@@ -75,7 +75,7 @@
 | `pnpm typecheck` / `pnpm test` | strict TS、命令条件、历史、Ribbon、Vue 模板、主题对比度、旋转矩形几何；27 项前端测试 |
 | `pnpm backend:test` | 安全/路径/CRUD/继承/并发分配编码/几何事务/短码/COG/三种矢量格式/取消/ONNX 协议与经纬度去重；36 项测试 |
 | `pnpm test:e2e` | 两个真实 Electron 场景：隔离生成输入的完整流程与恢复；私有真实影像的浏览、旋转矩形、顶点修改、撤销重做、保存重载、层级切换、真实模型文件选择与待确认图层 |
-| `pnpm lint` / `pnpm licenses:check` | ESLint、ruff、SPDX/密钥/大文件守卫、381 项依赖许可 |
+| `pnpm lint` | ESLint、ruff、密钥/非 LFS 大文件守卫（许可证检查已按 D-33 移除） |
 | `resources/tools/accept_real.py` | 真实数据导入、CUDA/CPU 标注、剖析、几何一致性、唯一编码、GPKG、关闭重开 |
 | `resources/tools/accept_legacy.py` | 相同真实输入的新旧算法对照；旧类/输入张量哈希、私有旧结果固化 |
 | `resources/tools/accept_runtime.py` | 真实瓦片响应与真实模型 GPU 取消、进程退出和显存释放 |

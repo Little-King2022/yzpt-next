@@ -4946,123 +4946,6 @@
       }
     },
     "/api/v1/models/{identifier}": {
-      "patch": {
-        "summary": "Update Model",
-        "operationId": "update_model_api_v1_models__identifier__patch",
-        "parameters": [
-          {
-            "name": "identifier",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Identifier"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ModelUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelAddin"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        }
-      },
       "delete": {
         "summary": "Delete Model",
         "operationId": "delete_model_api_v1_models__identifier__delete",
@@ -6425,24 +6308,11 @@
           "version": {
             "type": "string",
             "title": "Version"
-          },
-          "license": {
-            "type": "string",
-            "title": "License"
-          },
-          "dependencies": {
-            "items": {
-              "$ref": "#/components/schemas/ThirdParty"
-            },
-            "type": "array",
-            "title": "Dependencies"
           }
         },
         "type": "object",
         "required": [
-          "version",
-          "license",
-          "dependencies"
+          "version"
         ],
         "title": "About"
       },
@@ -6516,24 +6386,6 @@
               }
             ],
             "title": "Model Source"
-          },
-          "model_license": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "AGPL-3.0-only",
-                  "MIT",
-                  "Apache-2.0",
-                  "BSD-3-Clause",
-                  "LicenseRef-Private-Evaluation"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model License"
           },
           "mode": {
             "type": "string",
@@ -7294,17 +7146,6 @@
             "minLength": 1,
             "title": "Source"
           },
-          "license": {
-            "type": "string",
-            "enum": [
-              "AGPL-3.0-only",
-              "MIT",
-              "Apache-2.0",
-              "BSD-3-Clause",
-              "LicenseRef-Private-Evaluation"
-            ],
-            "title": "License"
-          },
           "input_size": {
             "items": {
               "type": "integer"
@@ -7360,33 +7201,11 @@
           "file",
           "sha256",
           "source",
-          "license",
           "path",
           "scope",
           "available"
         ],
         "title": "ModelAddin"
-      },
-      "ModelUpdate": {
-        "properties": {
-          "license": {
-            "type": "string",
-            "enum": [
-              "AGPL-3.0-only",
-              "MIT",
-              "Apache-2.0",
-              "BSD-3-Clause",
-              "LicenseRef-Private-Evaluation"
-            ],
-            "title": "License"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "license"
-        ],
-        "title": "ModelUpdate"
       },
       "ObservationInput": {
         "properties": {
@@ -8086,39 +7905,6 @@
           "crs"
         ],
         "title": "TemplateInput"
-      },
-      "ThirdParty": {
-        "properties": {
-          "ecosystem": {
-            "type": "string",
-            "title": "Ecosystem"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "version": {
-            "type": "string",
-            "title": "Version"
-          },
-          "license": {
-            "type": "string",
-            "title": "License"
-          },
-          "homepage": {
-            "type": "string",
-            "title": "Homepage",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "ecosystem",
-          "name",
-          "version",
-          "license"
-        ],
-        "title": "ThirdParty"
       },
       "VectorExport": {
         "properties": {

@@ -1,5 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
-"""Repository guards for private development and eventual public release."""
+"""Repository guards: secrets, generated folders, and large binaries outside Git LFS."""
 
 from __future__ import annotations
 
@@ -22,7 +21,6 @@ SKIP = {
     "test_projects",
     ".git",
 }
-SOURCE = {".py", ".ts", ".vue", ".mjs", ".css", ".html"}
 SECRET = re.compile(
     r"(?:sk-proj-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)"
 )
@@ -42,6 +40,20 @@ BLOCKED = {
     ".shx",
     ".dbf",
 }
+
+
+def lfs(relative: Path) -> bool:
+    """Bundled models may be large: they must be stored through Git LFS."""
+    if relative.parts[:2] != ("resources", "models"):
+        return False
+    result = subprocess.run(
+        ["git", "check-attr", "filter", "--", relative.as_posix()],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.stdout.strip().endswith(": filter: lfs")
 
 
 def check(staged: bool = False) -> list[str]:
@@ -65,14 +77,9 @@ def check(staged: bool = False) -> list[str]:
                 errors.append(f"Blocked generated/private path: {relative}")
             continue
         if path.suffix.lower() in BLOCKED or path.stat().st_size > 10 * 1024 * 1024:
-            errors.append(f"Blocked binary or large file: {relative}")
+            if not lfs(relative):
+                errors.append(f"Blocked binary or large file: {relative}")
             continue
-        if path.suffix.lower() in SOURCE:
-            text = path.read_text("utf-8-sig")
-            if "SPDX-License-Identifier: AGPL-3.0-only" not in "\n".join(
-                text.splitlines()[:8]
-            ):
-                errors.append(f"SPDX header missing: {relative}")
         try:
             text = path.read_text("utf-8-sig")
         except UnicodeDecodeError:

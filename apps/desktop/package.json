@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "license": "AGPL-3.0-only",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -12,7 +11,7 @@
     "test": "vitest run",
     "test:e2e": "node ../../resources/tools/prepare_electron.mjs && playwright test",
     "lint": "eslint src electron",
-    "api:generate": "openapi-typescript ../../resources/openapi.json -o src/api/schema.d.ts && node ../../resources/tools/stamp_generated.mjs"
+    "api:generate": "openapi-typescript ../../resources/openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
     "@ag-grid-community/locale": "36.3.0",

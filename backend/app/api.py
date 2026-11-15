@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 from __future__ import annotations
 
 import asyncio
@@ -433,7 +432,6 @@ def create_app(
                     "model_path": addin.path,
                     "model_sha256": addin.sha256,
                     "model_source": addin.source,
-                    "model_license": addin.license,
                 }
             )
         else:
@@ -455,10 +453,6 @@ def create_app(
     @api.post(PREFIX + "/models:install", response_model=model_library.ModelAddin)
     def install_model(body: s.PathRequest) -> model_library.ModelAddin:
         return model_library.install(access.selected(body.path))
-
-    @api.patch(PREFIX + "/models/{identifier}", response_model=model_library.ModelAddin)
-    def update_model(identifier: str, body: s.ModelUpdate) -> model_library.ModelAddin:
-        return model_library.set_license(identifier, body.license)
 
     @api.delete(PREFIX + "/models/{identifier}", status_code=204)
     def delete_model(identifier: str) -> None:
@@ -519,12 +513,7 @@ def create_app(
 
     @api.get(PREFIX + "/about", response_model=s.About)
     def about() -> dict:
-        path = Path(__file__).parents[2] / "resources/third-party.json"
-        return {
-            "version": "0.2.0",
-            "license": "AGPL-3.0-only",
-            "dependencies": json.loads(path.read_text("utf-8")) if path.exists() else [],
-        }
+        return {"version": "0.2.0"}
 
     @api.get(PREFIX + "/plot-fields", response_model=list[s.PlotFieldInput])
     def plot_fields() -> list:

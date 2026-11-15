@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -11,13 +10,6 @@ import AppDialog from './AppDialog.vue'
 const store = useWorkbench(),
   busy = ref(false),
   installing = ref(false)
-const licenses: ModelAddin['license'][] = [
-  'LicenseRef-Private-Evaluation',
-  'AGPL-3.0-only',
-  'MIT',
-  'Apache-2.0',
-  'BSD-3-Clause',
-]
 const form = reactive({
   model: '',
   mode: 'overview' as 'overview' | 'tiled',
@@ -28,8 +20,6 @@ const form = reactive({
 })
 const model = computed(() => store.models.find((item) => item.id === form.model))
 const canSubmit = computed(() => !!model.value?.available && !!store.datasetId)
-const licenseLabel = (value: string) =>
-  value === 'LicenseRef-Private-Evaluation' ? t('privateEvaluation') : value
 function useDefaults(id: string) {
   const entry = store.models.find((item) => item.id === id)
   if (entry) Object.assign(form, { confidence: entry.confidence, iou: entry.iou })
@@ -62,19 +52,6 @@ async function installModel() {
     useDefaults(installed.id)
   })
   installing.value = false
-}
-async function setLicense(value: ModelAddin['license']) {
-  const entry = model.value
-  if (!entry) return
-  await store.perform(async () => {
-    unwrap(
-      await api().PATCH('/api/v1/models/{identifier}', {
-        params: { path: { identifier: entry.id } },
-        body: { license: value },
-      }),
-    )
-    await store.loadModels()
-  })
 }
 async function removeModel() {
   const entry = model.value
@@ -179,21 +156,6 @@ async function submit() {
         <dd class="mono small">{{ model.sha256 }}</dd>
         <dt>{{ t('modelSource') }}</dt>
         <dd>{{ model.source }}</dd>
-        <dt>{{ t('modelLicense') }}</dt>
-        <dd>
-          <span v-if="model.scope === 'bundled'">{{ licenseLabel(model.license) }}</span>
-          <el-select
-            v-else
-            :model-value="model.license"
-            :aria-label="t('modelLicense')"
-            @change="setLicense"
-            ><el-option
-              v-for="item in licenses"
-              :key="item"
-              :label="licenseLabel(item)"
-              :value="item"
-          /></el-select>
-        </dd>
       </dl>
       <button
         v-if="model.scope === 'user'"

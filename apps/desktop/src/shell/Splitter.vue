@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { useWorkbench } from '../stores/workbench'
 const props = defineProps<{ side: 'left' | 'right' }>()

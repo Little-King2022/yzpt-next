@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
 import { when } from '../../src/app/commands'
 import { columns, groupLevels, ribbon } from '../../src/ribbon/manifest'

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from 'electron'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'

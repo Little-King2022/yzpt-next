@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Generate a bounded synthetic GeoTIFF only for desktop integration tests."""
 
 import sys

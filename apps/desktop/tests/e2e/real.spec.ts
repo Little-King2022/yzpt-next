@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, _electron as electron } from '@playwright/test'
 import { readFile, mkdir } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
@@ -235,10 +234,15 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     }, report.inputs.model)
     await ribbonButton('自动标注').click()
     const modelDialog = page.getByRole('dialog')
+    // The self-trained plot model ships with the app (resources/models, Git LFS).
+    const card = modelDialog.locator('.model-card')
+    await expect(card).toContainText('yolo11x-seg · 960×960 · plot')
+    await expect(card).toContainText('随附')
+    await expect(card).toContainText('efa16878195624a5')
+    // Adding the same weights again reuses the bundled add-in instead of copying them.
     await modelDialog.getByRole('button', { name: /添加模型/ }).click()
-    await expect(modelDialog.locator('.model-card')).toContainText(/[a-f0-9]{64}/)
-    await expect(modelDialog.locator('.model-card')).toContainText('本地私有验证')
-    await expect(modelDialog.locator('.model-card')).toContainText('960×960 · plot')
+    await expect(card).toContainText('随附')
+    await expect(modelDialog.getByRole('button', { name: '删除', exact: true })).toHaveCount(0)
     await expect(modelDialog.getByRole('spinbutton', { name: '置信度' })).toHaveValue('0.45')
     await page.screenshot({ path: '../../artifacts/real-acceptance/auto-model.png' })
     await modelDialog.getByRole('button', { name: '运行', exact: true }).click()

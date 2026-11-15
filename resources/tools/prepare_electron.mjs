@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 // Transpile Electron scripts for tests; the Vue renderer always runs in Vite dev mode.
 import ts from '../../apps/desktop/node_modules/typescript/lib/typescript.js'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'

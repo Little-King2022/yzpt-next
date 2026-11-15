@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Inspect runtime requirements and private legacy inputs without modifying them."""
 
 import json

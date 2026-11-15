@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 import GeoJSON from 'ol/format/GeoJSON'
 import proj4 from 'proj4'
 import { register } from 'ol/proj/proj4'

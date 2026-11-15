@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { t } from '../app/i18n'
 import ProjectLauncher from './ProjectLauncher.vue'

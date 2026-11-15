@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Inspect only the explicitly public administrative dictionaries, read-only."""
 
 import sqlite3

@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { AgGridVue } from 'ag-grid-vue3'

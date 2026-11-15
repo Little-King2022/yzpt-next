@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 import { reactive } from 'vue'
 import { authorizedFetch } from '../api/client'
 

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 import { reactive } from 'vue'
 import { useCommands } from './commands'
 import { t } from './i18n'

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 export const CATEGORY_PALETTE = [
   '#f2b705',
   '#2bb3c0',

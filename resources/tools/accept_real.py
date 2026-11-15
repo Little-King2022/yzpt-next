@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Private acceptance on user-authorized legacy assets. Outputs stay ignored."""
 
 from __future__ import annotations

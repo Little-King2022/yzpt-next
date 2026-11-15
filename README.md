@@ -10,6 +10,7 @@
 
 ```powershell
 uv sync --directory backend --frozen
+git lfs pull
 pnpm install --frozen-lockfile
 node apps/desktop/node_modules/electron/install.js
 pnpm dev
@@ -23,7 +24,6 @@ pnpm test
 pnpm backend:test
 pnpm test:e2e
 pnpm lint
-pnpm licenses:check
 pnpm api:generate
 uv run --directory backend python -m app.diagnostics
 ```
@@ -55,9 +55,8 @@ uv run --directory backend python -m app.diagnostics
 | 7 | 旧数据：**不兼容，全新建库** | 用户 |
 | 8 | 专题制图 v1：**导出地图图片 + 简易图框**，完整版面编辑器后置 | 用户 |
 | 9 | 视觉风格：**Office 2016+ 扁平浅色，可切换深色** | 用户 |
-| 10 | **开源发布，不做软件授权**（无注册码/机器指纹/试用限制） | 用户 |
-| 11 | 项目许可证：**AGPL-3.0**（可直接保留 ultralytics 依赖的 5 个算法） | 用户 |
-| 12 | 版本控制：**先私有 Git 开发，稳定后再公开**；不导入旧 SVN 历史，但从第一天起按开源规范管理 | 用户 |
+| 10 | **个人私有、非商业项目**：不开源、不考虑许可证；不做软件授权（D-33） | 用户 |
+| 12 | 版本控制：私有 GitHub 仓库（Git + LFS），不导入旧 SVN 历史 | 用户 |
 | 13 | 小区编码：**短码** `320682RGT01F01P001`（区划码 + 实验码 + 田块号 + 小区序号） | 用户 |
 | 14 | 辐射校正 / 几何校正 / 空间配准：**先做交互界面占位**，功能后续实现 | 用户 |
 | 15 | 前端文案：**默认不加解释性文本**，界面自己说话（见 `AGENTS.md`） | 用户 |
@@ -75,9 +74,9 @@ uv run --directory backend python -m app.diagnostics
 | [04-backend-algorithms.md](docs/04-backend-algorithms.md) | 后端 API、任务系统、**算法插件规范**、CUDA、Python 环境 |
 | [05-gis-map.md](docs/05-gis-map.md) | 地图与影像（COG + 切片）、数字小区编辑、样式、专题图导出 |
 | [06-data-model.md](docs/06-data-model.md) | 实体、表结构草案、小区编码规则、工作区目录 |
-| [07-packaging-licensing.md](docs/07-packaging-licensing.md) | 打包发布、体积策略、**开源发布与许可证**、仓库治理、更新 |
+| [07-packaging-licensing.md](docs/07-packaging-licensing.md) | 打包发布、体积策略、仓库与模型、更新 |
 | [08-roadmap.md](docs/08-roadmap.md) | 里程碑、验收标准、测试策略、迁移单个功能的 DoD |
-| [09-risks.md](docs/09-risks.md) | 风险登记与合规（含 AGPL 依赖） |
+| [09-risks.md](docs/09-risks.md) | 风险登记 |
 | [10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md) | M1–M3 实现与验证记录 |
 | [11-ux-redesign.md](docs/11-ux-redesign.md) | 交互重构：问题诊断、设计原则、界面结构与关键流程（D-26 – D-30） |
 
@@ -87,7 +86,6 @@ uv run --directory backend python -m app.diagnostics
 - 可直接复用的资产：`CODE\YZPT\MhGIS.MainSystem\wheat_traits\redbox\{scripts,models,pointcloud_leaf}`（14 个红框算法的 Python 封装与模型）、`DOC\` 下的设计稿与模型资料。
 - 业务依据优先级：**V2.0 功能框架设计稿**（`DOC\参考资料\250218-架构业务图&属性字段&数字小区.pdf`） > 旧版实际代码行为 > 旧 README。两者冲突处已在文档中标注。
 - 本目录当前是 SVN 工作副本里的**未版本控制**目录。新代码将用**独立的私有 Git 仓库**开发（D-19），**不导入旧 SVN 历史**——旧仓库含 DevExpress/Aspose/ArcGIS 等闭源 DLL、旧 venv、真实试验数据，不能进入将来公开的仓库。不要对本目录 `svn add`；`node_modules`、`.venv`、`dist` 不进入任何版本库。
-- 许可证已定为 **AGPL-3.0**（D-18）。**公开之前**需确认：O-13 著作权人与公开内容权属、O-14 贡献者协议（DCO/CLA）。
 
 ## 目录规划（脚手架阶段创建，详见 02-architecture.md）
 

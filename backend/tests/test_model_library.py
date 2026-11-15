@@ -1,7 +1,7 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Add-in model library: discovery, install, provenance and auto-label by model id."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import onnx
@@ -40,6 +40,10 @@ def segmentation_onnx(path, task="segment"):
     return path
 
 
+def user_models():
+    return [item.id for item in model_library.scan() if item.scope == "user"]
+
+
 @pytest.fixture
 def library(tmp_path, monkeypatch):
     config = tmp_path / "用户 配置"
@@ -62,11 +66,19 @@ def test_install_reads_metadata_and_legacy_config(tmp_path, library):
     assert model.architecture == "yolo11-seg"
     assert model.classes == ["plot"] and model.input_size == [256, 256]
     assert (model.confidence, model.iou) == (0.5, 0.3)
-    assert model.license == "LicenseRef-Private-Evaluation"
     assert model.path.startswith(str(library))
-    assert [item.id for item in model_library.scan()] == [model.id]
+    assert user_models() == [model.id]
     # Re-installing the same weights is idempotent.
     assert model_library.install(source / "Plot Seg.onnx").id == model.id
+
+
+def test_bundled_plot_model_is_listed():
+    bundled = {item.id: item for item in model_library.scan() if item.scope == "bundled"}
+    model = bundled["plot-yolo11x-seg-v1"]
+    assert model.classes == ["plot"] and model.input_size == [960, 960]
+    # Without `git lfs pull` the weights are a pointer file and must not be offered.
+    if model.available:
+        assert Path(model.path).stat().st_size == model.size_bytes
 
 
 def test_rejects_non_segmentation_models(tmp_path, library):
@@ -85,22 +97,14 @@ def test_invalid_or_escaping_manifests_are_skipped(tmp_path, library):
             "file": "..\\..\\x.onnx",
             "sha256": "0" * 64,
             "source": "x",
-            "license": "MIT",
         },
-        "noncommercial": {
-            "id": "nc",
-            "name": "x",
-            "file": "x.onnx",
-            "sha256": "0" * 64,
-            "source": "x",
-            "license": "CC-BY-NC-4.0",
-        },
+        "unsourced": {"id": "unsourced", "name": "x", "file": "x.onnx", "sha256": "0" * 64},
     }.items():
         folder = library / name
         folder.mkdir(parents=True)
         text = manifest if isinstance(manifest, str) else json.dumps(manifest)
         (folder / "model.json").write_text(text, "utf-8")
-    assert model_library.scan() == []
+    assert user_models() == []
 
 
 def test_api_lists_updates_and_removes(client, tmp_path, library):
@@ -110,11 +114,11 @@ def test_api_lists_updates_and_removes(client, tmp_path, library):
     installed = client.post("/api/v1/models:install", json={"path": str(path)})
     assert installed.status_code == 200, installed.text
     identifier = installed.json()["id"]
-    assert [item["id"] for item in client.get("/api/v1/models").json()] == [identifier]
-    updated = client.patch(f"/api/v1/models/{identifier}", json={"license": "AGPL-3.0-only"})
-    assert updated.json()["license"] == "AGPL-3.0-only"
+    listed = [item["id"] for item in client.get("/api/v1/models").json()]
+    assert identifier in listed
     assert client.delete(f"/api/v1/models/{identifier}").status_code == 204
-    assert client.get("/api/v1/models").json() == []
+    assert identifier not in [item["id"] for item in client.get("/api/v1/models").json()]
+    assert client.delete("/api/v1/models/plot-yolo11x-seg-v1").status_code == 403
     assert client.delete(f"/api/v1/models/{identifier}").status_code == 404
 
 
@@ -147,5 +151,4 @@ def test_auto_label_by_model_id(client, observation, raster, tmp_path, library):
     job = wait_job(client, started.json()["id"])
     assert job["state"] == "succeeded", job
     assert job["result"]["model"]["sha256"] == model.sha256
-    assert job["result"]["model"]["license"] == model.license
     assert job["result"]["pending"]["features"]

@@ -23,7 +23,7 @@ Treat UI as a product, not a tutorial. Don't explain what the user can already u
 - **占位符**：只放示例值、格式或单位（如 `0–100`、`mm`），不写"请输入……"。
 - **反馈信息**（成功/失败/确认）：一句话说明发生了什么、涉及哪个对象；破坏性确认写出对象名；技术细节折叠。这是结果反馈，不是教程。
 - **"开发中"**：用简短的状态标签表示，不配解释。
-- **例外**：错误详情、开源许可与第三方声明、"关于"页的版本信息、用户手册（在界面之外）。
+- **例外**：错误详情、"关于"页的版本信息、用户手册（在界面之外）。
 - **自检**：删掉一段文字后界面仍然可以理解，就删掉它。
 
 ## 必须遵守
@@ -33,13 +33,12 @@ Treat UI as a product, not a tutorial. Don't explain what the user can already u
 3. 决策以 `docs/00-decisions.md` 为准；与文档冲突的做法先问用户，不要自行偏离。功能范围与优先级以 `docs/01-scope.md` 为准。
 4. 业务依据顺序：V2.0 设计稿（`..\DOC\参考资料\250218-...pdf`）> 旧代码实际行为 > 旧 README。发现不一致时记入 `docs/00-decisions.md` 的待定项，不要悄悄选一个。
 5. **不写假数据、不做演示性固定结果**。未实现的功能通过命令 `flag` 处理（见 `docs/03-ui-ribbon.md` §3）：`wip` = 保留入口、不执行；`stub` = 打开完整交互界面但执行动作禁用（辐射校正、几何校正、空间配准，见 D-21）。
-6. 未经用户同意不执行 `svn add / commit`，不把 `node_modules`、`.venv`、`dist`、`*.tif` 等纳入版本控制。
-7. **项目将开源（D-16），不做任何授权/注册码/机器指纹/试用限制**；不要把旧 `Registion/LL.Register` 的逻辑搬进来。
-8. **公开仓库卫生**：不提交密钥/令牌、个人信息、真实试验田坐标与影像、来源不明的数据或权重、闭源 DLL（DevExpress/Aspose/ArcGIS/DDTek/DVCom）、旧 venv。
-9. **项目许可证是 AGPL-3.0（D-18）。依赖准入（D-17）**：新增任何依赖前先查许可证，须与 AGPL-3.0 兼容（MIT/BSD/Apache-2.0/ISC/LGPL/GPL-3.0/AGPL-3.0 可）；**不得引入** GPL-2.0-only、专有/商业、非商用或"源码可见"类许可（含 CC-BY-NC 的数据/模型）。每个算法 manifest 必填 `license`（含模型来源与许可）。
-10. 源码文件头使用 SPDX 标识：`SPDX-License-Identifier: AGPL-3.0-only`（由 lint 检查）。
-11. **版本控制**：新代码用独立私有 Git 仓库（D-19），不导入旧 SVN 历史；提交前确认无密钥、真实数据、闭源 DLL、大模型文件。
-12. **小区编码用短码（D-20）**：`{区划码6位}{实验编码}{田块号}{小区序号}`，如 `320682RGT01F01P001`；不含日期、观测号、校验码，也不反向解析（见 `docs/06-data-model.md` §4.1）。
+6. 未经用户同意不执行 `svn` / `git` 的提交与推送；不把 `node_modules`、`.venv`、`dist`、`*.tif` 等纳入版本控制。
+7. **个人私有、非商业项目（D-33）**：不开源，**不考虑开源许可证与合规**——不加 SPDX 文件头、不做依赖许可证准入或扫描、不维护第三方声明。也**不做授权/注册码/机器指纹/试用限制**；不要把旧 `Registion/LL.Register` 的逻辑搬进来。
+8. **仓库卫生**：不提交密钥/令牌、旧 venv、旧闭源 DLL（新架构不需要）、GB 级影像。
+9. **模型**：自有模型随软件与仓库提供，放 `resources/models/<id>/`（ONNX + `model.json`），`.onnx` 用 **Git LFS** 存储（D-32/D-33）；不要把大文件以普通 Git 对象提交。
+10. **版本控制**：私有 GitHub 仓库（Git + LFS），`main` 为主干，不导入旧 SVN 历史；提交前确认无密钥。
+11. **小区编码用短码（D-20）**：`{区划码6位}{实验编码}{田块号}{小区序号}`，如 `320682RGT01F01P001`；不含日期、观测号、校验码，也不反向解析（见 `docs/06-data-model.md` §4.1）。
 
 ## 约定
 
@@ -66,6 +65,7 @@ Treat UI as a product, not a tutorial. Don't explain what the user can already u
 
 ```powershell
 uv sync --directory backend --frozen
+git lfs pull
 pnpm install --frozen-lockfile
 node apps/desktop/node_modules/electron/install.js
 pnpm dev
@@ -74,8 +74,7 @@ pnpm test
 pnpm backend:test
 pnpm test:e2e
 pnpm lint
-pnpm licenses:check
 pnpm api:generate
 ```
 
-不要运行构建命令来检查 Vue 代码。`test:e2e` 在 Vite 开发模式运行渲染进程，只转换 Electron 脚本。打包属于 M7，尚未配置安装器。Git 初始化仍由用户决定；没有执行 SVN add/commit，也没有初始化或推送 Git 仓库。
+不要运行构建命令来检查 Vue 代码。`test:e2e` 在 Vite 开发模式运行渲染进程，只转换 Electron 脚本。打包属于 M7，尚未配置安装器。

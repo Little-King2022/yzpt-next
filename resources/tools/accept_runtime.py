@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Real-model GPU cancellation and tile response measurements on private acceptance workspace."""
 
 import json

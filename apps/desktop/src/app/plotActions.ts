@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 import { nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useWorkbench } from '../stores/workbench'

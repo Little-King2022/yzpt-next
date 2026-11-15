@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Read-only input inspection and real-model CUDA session verification."""
 
 import json

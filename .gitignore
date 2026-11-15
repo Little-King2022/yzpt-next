@@ -9,6 +9,8 @@ __pycache__/
 *.tif
 *.tiff
 *.onnx
+# Bundled add-in models are stored through Git LFS (D-32).
+!resources/models/**/*.onnx
 *.pt
 *.db
 *.db-*
@@ -21,5 +23,3 @@ playwright-report/
 cache/
 # Local workspaces created during user trials; never source or release inputs.
 /test_projects/
-# Add-in model library: weights and private manifests stay local (D-32).
-/resources/models/

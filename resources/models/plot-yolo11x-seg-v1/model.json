@@ -1,0 +1,15 @@
+{
+  "id": "plot-yolo11x-seg-v1",
+  "name": "育种小区分割 V1.0（YOLO11x-seg）",
+  "version": "1.0",
+  "task": "plot_segmentation",
+  "architecture": "yolo11x-seg",
+  "file": "yolo11-seg_v1.onnx",
+  "sha256": "efa16878195624a5a25f37afbac6c5eafe411592c2649432380d0c2e86264a08",
+  "size_bytes": 248530349,
+  "source": "自有试验数据训练；旧版 YZPT jinchuanjing_plot，Ultralytics 8.3.78 导出",
+  "input_size": [960, 960],
+  "classes": ["plot"],
+  "confidence": 0.45,
+  "iou": 0.25
+}

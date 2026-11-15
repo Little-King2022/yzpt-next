@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 from .core import merge_params
 
 

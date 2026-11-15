@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 const parse = (value: unknown) => {
   if (!value) return null
   const date = new Date(String(value))

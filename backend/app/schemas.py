@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -231,12 +230,6 @@ class AutoLabelInput(StrictModel):
     model_path: str | None = None
     model_sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
     model_source: str | None = Field(default=None, min_length=1)
-    model_license: (
-        Literal[
-            "AGPL-3.0-only", "MIT", "Apache-2.0", "BSD-3-Clause", "LicenseRef-Private-Evaluation"
-        ]
-        | None
-    ) = None
     mode: Literal["overview", "tiled"] = "overview"
     confidence: float = Field(default=0.35, ge=0.01, le=1)
     iou: float = Field(default=0.45, gt=0, le=1)
@@ -245,16 +238,10 @@ class AutoLabelInput(StrictModel):
 
     @model_validator(mode="after")
     def model_reference(self) -> AutoLabelInput:
-        file = [self.model_path, self.model_sha256, self.model_source, self.model_license]
+        file = [self.model_path, self.model_sha256, self.model_source]
         if self.model_id is None and not all(file):
-            raise ValueError("model_id or model_path/sha256/source/license required")
+            raise ValueError("model_id or model_path/sha256/source required")
         return self
-
-
-class ModelUpdate(StrictModel):
-    license: Literal[
-        "AGPL-3.0-only", "MIT", "Apache-2.0", "BSD-3-Clause", "LicenseRef-Private-Evaluation"
-    ]
 
 
 class JobResult(BaseModel):
@@ -346,18 +333,8 @@ class District(BaseModel):
     name: str
 
 
-class ThirdParty(BaseModel):
-    ecosystem: str
-    name: str
-    version: str
-    license: str
-    homepage: str = ""
-
-
 class About(BaseModel):
     version: str
-    license: str
-    dependencies: list[ThirdParty]
 
 
 class LogLines(BaseModel):

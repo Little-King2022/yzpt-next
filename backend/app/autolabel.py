@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 from __future__ import annotations
 
 import hashlib
@@ -203,7 +202,6 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
         "model": {
             "sha256": digest,
             "source": params["model_source"],
-            "license": params["model_license"],
             "execution": execution,
         },
     }

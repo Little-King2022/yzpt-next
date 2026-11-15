@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Synthetic ONNX protocol tests, not agricultural accuracy/golden tests."""
 
 import hashlib
@@ -55,7 +54,6 @@ def protocol_input(tmp_path):
         "model_path": str(path),
         "model_sha256": digest,
         "model_source": "test-only generated ONNX contract",
-        "model_license": "AGPL-3.0-only",
         "device": "cpu",
         "path_rel": image.name,
         "confidence": 0.35,

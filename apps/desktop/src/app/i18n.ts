@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 export const zh = {
   app: '育种表型信息筛选平台',
   appShort: '育种表型平台',
@@ -107,7 +106,6 @@ export const zh = {
   theme: '深色主题',
   resetLayout: '重置布局',
   about: '关于',
-  licenses: '开源许可',
   // Status
   ready: '就绪',
   offline: '后端未连接',
@@ -232,8 +230,6 @@ export const zh = {
   architecture: '结构',
   bundled: '随附',
   modelSource: '来源',
-  modelLicense: '许可',
-  privateEvaluation: '本地私有验证',
   inferenceMode: '范围',
   overviewMode: '整景',
   tiledMode: '分块',
@@ -325,8 +321,6 @@ export const zh = {
   unitM2: 'm²',
   // About
   version: '版本',
-  license: '许可证',
-  dependencies: '第三方组件',
   startTitle: '开始',
 } as const
 export type TextKey = keyof typeof zh

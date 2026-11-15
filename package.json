@@ -2,7 +2,6 @@
   "name": "yzpt-next",
   "version": "0.2.0",
   "private": true,
-  "license": "AGPL-3.0-only",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "dev": "pnpm --filter @yzpt/desktop dev",
@@ -12,8 +11,7 @@
     "api:generate": "uv run --directory backend python -m app.export_openapi && pnpm --filter @yzpt/desktop api:generate",
     "lint": "pnpm --filter @yzpt/desktop lint && uv run --project backend ruff check backend && uv run --project backend python resources/tools/check_source.py",
     "format": "prettier --write apps/desktop/src apps/desktop/electron apps/desktop/*.ts resources/tools/*.mjs",
-    "backend:test": "uv run --project backend pytest backend/tests -q",
-    "licenses:check": "uv run --project backend python resources/tools/licenses.py"
+    "backend:test": "uv run --project backend pytest backend/tests -q"
   },
   "devDependencies": {
     "prettier": "3.9.10"

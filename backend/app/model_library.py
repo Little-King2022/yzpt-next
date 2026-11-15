@@ -1,10 +1,9 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Add-in model library.
 
 An add-in is a folder holding one ONNX file and a ``model.json`` manifest. Folders are
 discovered under the bundled ``resources/models`` directory, the user library
-``<YZPT_CONFIG>/models`` and any extra directories in ``YZPT_MODELS``. Weights never live in
-the source repository; only manifests of redistributable models may be committed.
+``<YZPT_CONFIG>/models`` and any extra directories in ``YZPT_MODELS``. Bundled weights are
+stored in the repository through Git LFS.
 """
 
 from __future__ import annotations
@@ -19,9 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .core import UserError
 
-License = Literal[
-    "AGPL-3.0-only", "MIT", "Apache-2.0", "BSD-3-Clause", "LicenseRef-Private-Evaluation"
-]
 MANIFEST = "model.json"
 
 
@@ -37,7 +33,6 @@ class ModelManifest(BaseModel):
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     size_bytes: int = Field(default=0, ge=0)
     source: str = Field(min_length=1, max_length=500)
-    license: License
     input_size: list[int] = Field(default_factory=lambda: [960, 960], min_length=2, max_length=2)
     classes: list[str] = Field(default_factory=list)
     confidence: float = Field(default=0.45, ge=0.01, le=1)
@@ -80,6 +75,10 @@ def scan() -> list[ModelAddin]:
             weights = (manifest.parent / data.file).resolve()
             if not weights.is_relative_to(manifest.parent.resolve()):
                 continue
+            # A Git LFS pointer (weights not pulled) is not a usable model.
+            available = weights.is_file() and (
+                not data.size_bytes or weights.stat().st_size == data.size_bytes
+            )
             # Earlier directories win, so a bundled model cannot be shadowed by a user copy.
             models.setdefault(
                 data.id,
@@ -87,7 +86,7 @@ def scan() -> list[ModelAddin]:
                     **data.model_dump(),
                     path=str(weights),
                     scope=scope,
-                    available=weights.is_file(),
+                    available=available,
                 ),
             )
     return list(models.values())
@@ -149,7 +148,6 @@ def inspect(path: Path) -> dict:
 def install(
     path: Path,
     *,
-    license: License = "LicenseRef-Private-Evaluation",
     source: str | None = None,
     name: str | None = None,
     model_id: str | None = None,
@@ -165,6 +163,9 @@ def install(
     details = inspect(path)
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    duplicate = next((item for item in scan() if item.sha256 == digest and item.available), None)
+    if duplicate and model_id in (None, duplicate.id):
+        return duplicate
     legacy = _legacy_config(path.parent / "config.yaml")
     slug = re.sub(r"[^a-z0-9]+", "-", path.stem.lower()).strip("-") or "model"
     identifier = model_id or f"{slug[:48]}-{digest[:8]}"
@@ -192,7 +193,6 @@ def install(
         sha256=digest,
         size_bytes=weights.stat().st_size,
         source=source or details["description"] or path.name,
-        license=license,
         input_size=details["input_size"],
         classes=details["classes"],
         confidence=number("confidence_threshold", 0.45),
@@ -214,13 +214,6 @@ def _user_manifest(model_id: str) -> Path:
     if model.scope != "user":
         raise UserError("随软件提供的模型不可修改", "model_readonly", 403)
     return Path(model.path).parent / MANIFEST
-
-
-def set_license(model_id: str, license: License) -> ModelAddin:
-    manifest = _user_manifest(model_id)
-    data = json.loads(manifest.read_text("utf-8")) | {"license": license}
-    manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", "utf-8")
-    return next(item for item in scan() if item.id == model_id)
 
 
 def remove(model_id: str) -> None:

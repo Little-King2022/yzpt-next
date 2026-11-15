@@ -16,7 +16,7 @@
 | `analysis` | `POST /analysis/correlation`、`/analysis/regression`、`/analysis/trend` | 同步小计算可直接返回；大计算走 job |
 | `reports` | CRUD、`POST /reports/{id}:generate` | 报告生成也是 job |
 | `export` | `POST /export/map`（接收前端合成的 PNG + 元信息，生成 PDF 等） | 05 §7 |
-| `settings` | `GET/PUT /settings`、`GET /about`（版本、依赖许可清单、模型清单） | 07 §5.5 |
+| `settings` | `GET/PUT /settings`、`GET /about`（版本）；`GET /models` 模型库 | §7 |
 
 约定：时间一律 UTC ISO-8601；ID 用 ULID 字符串；分页用 `limit/cursor`；错误一律 RFC 7807；所有写操作记审计日志。
 
@@ -81,7 +81,7 @@ backend/algorithms/<algorithm_id>/
 ├─ main.py             入口：def run(ctx, inputs, params) -> dict
 ├─ models/             权重（或指向全局模型库，见 §7）
 ├─ samples/            黄金样例：输入 + 期望输出 + 容差（测试用）
-└─ README.md           算法说明、来源、许可
+└─ README.md           算法说明、来源
 ```
 
 ### 4.2 manifest 示例（LAI）
@@ -108,9 +108,7 @@ params:                            # JSON Schema 子集 + x-ui 提示
 outputs:
   - { id: lai, type: raster, title: LAI, default_style: { colormap: viridis, rescale: [0, 8] } }
 zonal: { enabled: true, param_code: LAI, unit: "m2/m2", stats: [mean, min, max, std] }
-license:                           # 开源发布后为必填，CI 校验（07 §5.4）
-  code: AGPL-3.0-only              # 本算法代码的 SPDX 标识
-  model: { source: "…", license: "…", sha256: "…" }   # 权重来源、许可、校验；无模型则省略
+model: { id: "…", sha256: "…" }    # 模型库中的模型（D-32）；无模型则省略
   deps_notes: "是否依赖 ultralytics 等 copyleft 库"
 ```
 

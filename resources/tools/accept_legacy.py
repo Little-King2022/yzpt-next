@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Compare the untouched legacy decoder on the same bounded real-image input."""
 
 import ast

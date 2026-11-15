@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 export class History<T> {
   private past: T[] = []
   private future: T[] = []

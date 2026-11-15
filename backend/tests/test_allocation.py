@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 from concurrent.futures import ThreadPoolExecutor
 
 

@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useWorkbench, dataValue } from '../stores/workbench'
@@ -45,9 +44,6 @@ async function run(id: string) {
       </button>
       <div class="backstage-spacer" />
       <button @click="run('system.about')"><Icon name="info" :size="18" />{{ t('about') }}</button>
-      <button @click="run('system.licenses')">
-        <Icon name="document" :size="18" />{{ t('licenses') }}
-      </button>
     </aside>
     <section v-if="page === 'info' && store.workspace.project">
       <h1>{{ store.workspace.project.name }}</h1>

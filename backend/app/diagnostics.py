@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Print runtime capabilities without paths, credentials or experiment data."""
 
 import json

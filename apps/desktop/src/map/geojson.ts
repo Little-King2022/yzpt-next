@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 import type { Collection } from '../stores/workbench'
 export function withoutNullIds(collection: Collection) {
   return {

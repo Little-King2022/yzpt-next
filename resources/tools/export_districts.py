@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Export only the administrative code/name dictionaries from the read-only legacy DB."""
 
 import json

@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 withDefaults(defineProps<{ size?: number }>(), { size: 22 })
 </script>

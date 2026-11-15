@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: AGPL-3.0-only
 """Install the explicitly requested optional NVIDIA runtime outside the source environment."""
 
 import json

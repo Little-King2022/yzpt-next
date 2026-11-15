@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 import { computed } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import type { TextKey } from './i18n'
@@ -263,13 +262,6 @@ function createRegistry(store: Store) {
     icon: 'info',
     featureId: 'F-SYS-02',
     run: dialog('about'),
-  })
-  add({
-    id: 'system.licenses',
-    title: 'licenses',
-    icon: 'document',
-    featureId: 'F-SYS-11',
-    run: dialog('licenses'),
   })
   // Map navigation and query
   for (const [id, title, icon, featureId, toggle] of [

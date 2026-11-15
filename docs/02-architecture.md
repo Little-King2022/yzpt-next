@@ -82,8 +82,8 @@ yzpt-next/
 │  ├─ tests/              含 golden 样例与对比脚本
 │  └─ pyproject.toml / uv.lock
 ├─ resources/             模板、示例数据（脱敏小样）、默认样式、算法清单、模型清单(manifest)
-├─ .github/               CI（lint/测试/OpenAPI 漂移/许可证扫描）、Issue/PR 模板（托管平台定后调整）
-└─ LICENSE · NOTICE · THIRD_PARTY_NOTICES.md · CONTRIBUTING.md · SECURITY.md · CITATION.cff   开源必备文件（07 §5.2）
+├─ .github/               CI（lint/测试/OpenAPI 漂移，按需）
+└─ README.md · CONTRIBUTING.md · AGENTS.md
 ```
 
 ## 4. 进程间通信
