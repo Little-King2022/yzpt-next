@@ -24,6 +24,7 @@ from .db import Workspace
 from .jobs import Events, Jobs
 from .parameters import layer_params
 from .plots import Plots, template, valid_crs
+from .preprocess.tools import Request as PreprocessRequest
 from .runtime import gpu_info
 
 PREFIX = "/api/v1"
@@ -59,7 +60,7 @@ def create_app(
 
     api = FastAPI(
         title="YZPT Desktop API",
-        version="0.2.0",
+        version="0.3.0",
         lifespan=lifespan,
         dependencies=[Depends(authorize)],
         responses={status: {"model": s.Problem} for status in [400, 401, 403, 404, 409, 422, 500]},
@@ -129,7 +130,7 @@ def create_app(
     @api.get("/health", response_model=s.Health)
     def health() -> dict:
         return {
-            "version": "0.2.0",
+            "version": "0.3.0",
             "status": "ready",
             "workspace": str(ws.path) if ws.path else None,
             "gpu": gpu_info(),
@@ -282,13 +283,17 @@ def create_app(
     @api.get(PREFIX + "/drafts/{observation_id}", response_model=s.PlotCollection | None)
     def get_draft(observation_id: str):
         ws.get("observation", observation_id)
-        records = ws.list("draft", observation_id)
+        records = [
+            record for record in ws.list("draft", observation_id) if "collection" in record["data"]
+        ]
         return records[0]["data"]["collection"] if records else None
 
     @api.put(PREFIX + "/drafts/{observation_id}")
     def put_draft(observation_id: str, body: s.DraftInput) -> dict:
         ws.get("observation", observation_id)
-        records = ws.list("draft", observation_id)
+        records = [
+            record for record in ws.list("draft", observation_id) if "collection" in record["data"]
+        ]
         if records:
             ws.update("draft", records[0]["id"], body.model_dump())
         else:
@@ -297,7 +302,9 @@ def create_app(
 
     @api.get(PREFIX + "/datasets", response_model=list[s.Record])
     def datasets(observation_id: str | None = None) -> list:
-        return ws.list("dataset", observation_id)
+        from .preprocess.plot_crops import backfill_sizes
+
+        return backfill_sizes(ws, ws.list("dataset", observation_id))
 
     @api.post(PREFIX + "/datasets:import", response_model=s.JobView)
     def import_dataset(body: s.ImportInput) -> dict:
@@ -317,6 +324,20 @@ def create_app(
         jobs.require_idle()
         ws.delete("dataset", identifier)
         return {"deleted": True}
+
+    @api.post(PREFIX + "/datasets/{identifier}:reveal", status_code=204)
+    def reveal_dataset(identifier: str) -> None:
+        import subprocess
+
+        path = inside(ws.require(), ws.get("dataset", identifier)["data"]["path_rel"])
+        if not path.exists():
+            raise UserError("数据文件已不存在", "not_found", 404)
+        command = ["explorer", str(path)] if path.is_dir() else ["explorer", "/select,", str(path)]
+        try:
+            subprocess.Popen(command)
+        except OSError as error:
+            logger.exception("Unable to open Explorer")
+            raise UserError("无法打开文件夹", "reveal_failed", 500) from error
 
     @api.get(PREFIX + "/datasets/{identifier}/thumbnail")
     def thumbnail(identifier: str):
@@ -400,6 +421,24 @@ def create_app(
             point = reader.point(lon, lat)
             return {"values": point.data.tolist(), "coordinates": [lon, lat]}
 
+    @api.get(PREFIX + "/crs/resolution", response_model=s.CrsResolution)
+    def crs_resolution(dataset_id: str, crs: str) -> dict:
+        import rasterio
+
+        from .preprocess.kernel import native_grid
+
+        target = valid_crs(crs)
+        dataset = ws.get("dataset", dataset_id)["data"]
+        if dataset.get("kind") != "raster":
+            raise UserError("须选择栅格数据集", "invalid_input")
+        with rasterio.open(inside(ws.require(), dataset["path_rel"])) as source:
+            transform, _, _ = native_grid(source, target)
+        return {
+            "resolution": abs(transform.a),
+            "unit": target.axis_info[0].unit_name,
+            "geographic": target.is_geographic,
+        }
+
     @api.get(PREFIX + "/crs/{code}", response_model=s.CrsView)
     def crs_definition(code: str) -> dict:
         crs = valid_crs(code)
@@ -458,6 +497,95 @@ def create_app(
     def delete_model(identifier: str) -> None:
         model_library.remove(identifier)
 
+    @api.get(PREFIX + "/crs", response_model=list[s.CrsOption])
+    def search_crs(q: str = "", near: str | None = None):
+        from .preprocess.crs import search
+
+        return search(q, near)
+
+    @api.get(PREFIX + "/plot-crops", response_model=list[s.RecordData])
+    def get_plot_crops(observation_id: str, source_dataset_id: str | None = None):
+        from .preprocess.plot_crops import plot_crops
+
+        return plot_crops(ws, observation_id, source_dataset_id)
+
+    @api.get(PREFIX + "/tool-drafts/{observation_id}/{tool}", response_model=s.ToolDraft | None)
+    def get_tool_draft(observation_id: str, tool: str):
+        ws.get("observation", observation_id)
+        records = [
+            record
+            for record in ws.list("draft", observation_id)
+            if record["code"] == f"tool:{tool}:{observation_id}"
+        ]
+        return {"state": records[0]["data"]["state"]} if records else None
+
+    @api.put(PREFIX + "/tool-drafts/{observation_id}/{tool}", response_model=s.ToolDraft)
+    def save_tool_draft(observation_id: str, tool: str, body: s.ToolDraft):
+        ws.get("observation", observation_id)
+        if tool not in ("radiometric", "geometric", "registration"):
+            raise UserError("校正工具无效", "invalid_tool")
+        key = f"tool:{tool}:{observation_id}"
+        records = [record for record in ws.list("draft", observation_id) if record["code"] == key]
+        if records:
+            ws.update("draft", records[0]["id"], body.model_dump())
+        else:
+            ws.add("draft", body.model_dump() | {"code": key}, observation_id)
+        return body
+
+    @api.post(PREFIX + "/jobs", response_model=s.JobView)
+    def preprocess(body: PreprocessRequest):
+        params = body.params.model_dump()
+        observation = ws.get("observation", params["observation_id"])
+        target = ws.get("observation", params.get("target_observation_id") or observation["id"])
+        if target["parent_id"] != observation["parent_id"]:
+            raise UserError("目标观测须属于同一实验", "experiment_mismatch")
+        for item in params["inputs"]:
+            if item.get("dataset_id"):
+                dataset = ws.get("dataset", item["dataset_id"])
+                if (
+                    dataset["data"].get("kind") != "raster"
+                    or dataset["parent_id"] != observation["id"]
+                ):
+                    raise UserError("须选择当前观测的栅格数据集", "invalid_input")
+                item.update(path_rel=dataset["data"]["path_rel"], name=dataset["name"])
+            else:
+                if params["tool"] != "convert":
+                    raise UserError("该工具须选择工作区数据集", "invalid_input")
+                access.selected(item["path"])
+        if params["tool"] == "convert":
+            directory = access.selected(params["output_directory"])
+            if not directory.is_dir() or directory.is_relative_to(ws.require()):
+                raise UserError("输出须为工作区外的文件夹", "invalid_output_directory")
+        if params["tool"] in ("plot_split", "clip"):
+            params["_plots"] = plots.collection(observation["id"])
+            if params.get("mask_path"):
+                access.selected(params["mask_path"])
+            if params.get("vector_dataset_id"):
+                vector = ws.get("dataset", params["vector_dataset_id"])
+                if vector["data"]["kind"] != "vector":
+                    raise UserError("须选择矢量掩膜", "invalid_mask")
+                params["mask_path"] = str(inside(ws.require(), vector["data"]["path_rel"]))
+        if params["tool"] == "standardize":
+            sensor = ws.get("sensor", observation["data"]["sensor_profile_id"])
+            params["_naming"] = {
+                "observation": observation["name"],
+                "date": observation["data"]["observed_at"][:10],
+                "sensor": sensor["name"],
+            }
+        if params.get("sensor_profile_id"):
+            params["_sensor_bands"] = ws.get("sensor", params["sensor_profile_id"])["data"]["bands"]
+        titles = {
+            "convert": "格式转换",
+            "standardize": "标准统一",
+            "mosaic": "田块拼接",
+            "plot_split": "小区分割",
+            "clip": "影像裁剪",
+            "reproject": "投影转换",
+            "resample": "重采样",
+            "stack": "数据合成",
+        }
+        return jobs.submit("preprocess", titles[params["tool"]], params)
+
     @api.get(PREFIX + "/jobs", response_model=list[s.JobView])
     def get_jobs() -> list:
         return jobs.list()
@@ -489,7 +617,26 @@ def create_app(
 
     @api.put(PREFIX + "/settings", response_model=s.SettingsView)
     def put_settings(body: s.SettingsUpdate) -> dict:
+        if body.jobs is not None:
+            from .resources import memory, validate_job_settings
+
+            validate_job_settings(body.jobs.model_dump(), memory()["total_mb"])
         return settings.write(body.model_dump(exclude_none=True))
+
+    @api.get(PREFIX + "/system/resources", response_model=s.SystemResources)
+    def system_resources() -> dict:
+        from .resources import job_cache_budget
+
+        budget = job_cache_budget(settings.read(), jobs.cpu_slots)
+        return {
+            "total_mb": budget["total_mb"],
+            "available_mb": budget["available_mb"],
+            "cpu_slots": jobs.cpu_slots,
+            "auto_cache_mb": budget["auto_mb"],
+            "effective_cache_mb": budget["mb"],
+            "mode": budget["mode"],
+            "env_override": budget["env_override"],
+        }
 
     @api.get(PREFIX + "/view-state", response_model=s.ViewState)
     def view_state() -> dict:
@@ -513,7 +660,7 @@ def create_app(
 
     @api.get(PREFIX + "/about", response_model=s.About)
     def about() -> dict:
-        return {"version": "0.2.0"}
+        return {"version": "0.3.0"}
 
     @api.get(PREFIX + "/plot-fields", response_model=list[s.PlotFieldInput])
     def plot_fields() -> list:

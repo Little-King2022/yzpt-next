@@ -20,6 +20,8 @@ import { api, unwrap } from '../api/client'
 import Icon from '../app/Icon.vue'
 import { showContextMenu, commandEntry } from '../app/contextMenu'
 import { plotCodes, copyText, fitPlots, removePlots } from '../app/plotActions'
+import { tools, type ToolId } from '../app/tools'
+import { revealDataset } from '../app/datasetActions'
 ModuleRegistry.registerModules([AllCommunityModule])
 
 const props = defineProps<{ type: string }>()
@@ -55,6 +57,7 @@ const sourceLabel: Record<string, TextKey> = {
   auto: 'autoSource',
 }
 const kindLabel: Record<string, TextKey> = {
+  plot_crop: 'plotCrop',
   raster: 'raster',
   table: 'table',
   pointcloud: 'pointcloud',
@@ -77,6 +80,17 @@ const rows = computed<Record<string, any>[]>(() => {
     size_bytes: record.data.size_bytes,
     created_at: record.created_at,
     parent_id: record.parent_id,
+    provenance_tool: tools[
+      (record.data.meta?.provenance as { tool?: ToolId } | undefined)?.tool as ToolId
+    ]?.title
+      ? t(tools[(record.data.meta?.provenance as { tool: ToolId }).tool].title)
+      : '',
+    provenance_inputs: (
+      (record.data.meta?.provenance as { inputs?: string[] } | undefined)?.inputs || []
+    )
+      .map((id) => catalog.value.find((item) => item.id === id)?.name || id)
+      .join(', '),
+    item_count: (record.data.meta?.items as unknown[] | undefined)?.length,
   }))
 })
 const columns = computed<ColDef[]>(() => {
@@ -145,6 +159,9 @@ const columns = computed<ColDef[]>(() => {
   return [
     { field: 'name', headerName: t('name'), minWidth: 200 },
     { field: 'observation', headerName: t('observation') },
+    { field: 'provenance_tool', headerName: t('provenanceTool') },
+    { field: 'provenance_inputs', headerName: t('provenanceInputs'), minWidth: 180 },
+    { field: 'item_count', headerName: t('itemCount') },
     {
       field: 'kind',
       headerName: t('format'),
@@ -224,6 +241,7 @@ async function openRecord(record: Record<string, any>) {
     store.datasetId = record.id
     store.inspectorFocus = 'layer'
     if (record.kind === 'table') store.openDocument('table')
+    if (record.kind === 'plot_crop' && !store.panels.inspector) store.togglePanel('inspector')
   }
 }
 function cellMenu(event: CellContextMenuEvent) {
@@ -270,7 +288,15 @@ function cellMenu(event: CellContextMenuEvent) {
   if (props.type === 'catalog')
     showContextMenu(
       mouse,
-      [{ label: t('open'), icon: 'open', run: () => openRecord(event.data!) }, copyValue],
+      [
+        { label: t('open'), icon: 'open', run: () => openRecord(event.data!) },
+        {
+          label: t('openFolder'),
+          icon: 'folder_open',
+          run: () => store.perform(() => revealDataset(event.data!.id)),
+        },
+        copyValue,
+      ],
       String(event.data.name || ''),
     )
   else showContextMenu(mouse, [copyValue])

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -10,6 +11,8 @@ import time
 from pathlib import Path
 
 import numpy as np
+import psutil
+import rasterio
 from fastapi.testclient import TestClient
 from shapely.geometry import shape
 
@@ -19,7 +22,152 @@ from app.api import create_app
 from app.core import Settings
 
 
+def import_only() -> None:
+    """Re-import the original GB raster in an isolated workspace, without inference."""
+    records = json.loads((ROOT / "resources/cache/real-inputs.json").read_text("utf-8"))
+    source = Path(next(row["path"] for row in records if row["bytes"] == 1_044_801_286))
+    original_stat = source.stat()
+    target = ROOT / "artifacts/real-acceptance/import-cache" / str(time.time_ns())
+    target.mkdir(parents=True)
+    report = {
+        "input": str(source),
+        "input_bytes": original_stat.st_size,
+        "baseline_seconds": 16.37,
+        "regression_limit_seconds": 16.37 * 1.25,
+        "requested_cache_override": os.environ.get("YZPT_JOB_GDAL_CACHE"),
+        "run_directory": str(target),
+        "os_file_cache_cleared": False,
+    }
+    app = create_app("import-cache", "private", Settings(target / "settings"))
+    with TestClient(app, headers={"Authorization": "Bearer import-cache"}) as client:
+
+        def request(method, path, **kwargs):
+            response = client.request(method, "/api/v1" + path, **kwargs)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        workspace = target / "中文 多光谱导入复核"
+        app.state.access.grant(str(workspace))
+        request(
+            "POST",
+            "/workspace/create",
+            json={
+                "path": str(workspace),
+                "name": "导入缓存复核",
+                "region_code": "320682",
+            },
+        )
+        experiment = request("POST", "/experiments", json={"name": "导入回归"})
+        sensor = request("GET", "/sensors")[0]
+        observation = request(
+            "POST",
+            "/observations",
+            json={
+                "experiment_id": experiment["id"],
+                "name": "真实多光谱",
+                "observed_at": "2026-11-15T00:00:00Z",
+                "sensor_profile_id": sensor["id"],
+            },
+        )
+        app.state.access.grant(str(source))
+        start = time.perf_counter()
+        submitted = request(
+            "POST",
+            "/datasets:import",
+            json={"path": str(source), "observation_id": observation["id"]},
+        )
+        identifier = submitted["id"]
+        process = None
+        peak = 0
+        samples = 0
+        deadline = time.monotonic() + 1200
+        while True:
+            try:
+                if process is None:
+                    control = app.state.jobs.active.get(identifier)
+                    worker = control.get("process") if control else None
+                    if worker is not None and worker.pid:
+                        process = psutil.Process(worker.pid)
+                        report["worker_pid"] = worker.pid
+                if process is not None:
+                    memory = process.memory_info()
+                    peak = max(peak, memory.rss, getattr(memory, "peak_wset", 0))
+                    samples += 1
+            except (psutil.NoSuchProcess, psutil.AccessDenied, ValueError):
+                pass
+            current = app.state.workspace.get("job", identifier)["data"]
+            if (
+                current["state"] in ("succeeded", "failed", "cancelled")
+                and identifier not in app.state.jobs.active
+            ):
+                break
+            if time.monotonic() > deadline:
+                request("POST", f"/jobs/{identifier}:cancel")
+                raise TimeoutError(identifier)
+            time.sleep(0.02)
+        duration = time.perf_counter() - start
+        report.update(
+            job_id=identifier,
+            state=current["state"],
+            wall_seconds=duration,
+            worker_peak_working_set_bytes=peak,
+            memory_samples=samples,
+            slowdown_percent=(duration / 16.37 - 1) * 100,
+            within_25_percent=duration <= 16.37 * 1.25,
+            job=current,
+        )
+        report["runtime"] = current.get("runtime")
+        report["worker_cache_mb"] = (current.get("runtime") or {}).get("gdal_cache_mb")
+        if current["state"] == "succeeded":
+            dataset = current["result"]["dataset"]
+            output = workspace / dataset["path_rel"]
+            with rasterio.open(output) as src:
+                report["output"] = {
+                    "bytes": output.stat().st_size,
+                    "crs": src.crs.to_string(),
+                    "width": src.width,
+                    "height": src.height,
+                    "count": src.count,
+                    "image_structure": src.tags(ns="IMAGE_STRUCTURE"),
+                    "overviews": src.overviews(1),
+                }
+                report["cog_valid"] = (
+                    src.tags(ns="IMAGE_STRUCTURE").get("LAYOUT") == "COG"
+                    and bool(src.overviews(1))
+                    and src.count == 5
+                )
+        report["source_stat_unchanged"] = (
+            original_stat.st_size,
+            original_stat.st_mtime_ns,
+        ) == (source.stat().st_size, source.stat().st_mtime_ns)
+        request("POST", "/workspace/close")
+    report["status"] = (
+        "passed"
+        if (
+            report["state"] == "succeeded"
+            and report.get("cog_valid")
+            and report["source_stat_unchanged"]
+            and report["within_25_percent"]
+            and samples > 0
+        )
+        else "failed"
+    )
+    text = json.dumps(report, ensure_ascii=False, indent=2)
+    (target / "report.json").write_text(text, "utf-8")
+    (ROOT / "artifacts/real-acceptance/import-cache-report.json").write_text(
+        text, "utf-8"
+    )
+    print(text, flush=True)
+    if report["status"] != "passed":
+        raise SystemExit(1)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--import-only", action="store_true")
+    if parser.parse_args().import_only:
+        import_only()
+        return
     records = json.loads((ROOT / "resources/cache/real-inputs.json").read_text("utf-8"))
     rgb = next(
         Path(row["path"]) for row in records if Path(row["path"]).stem == "wyl0716rbg"

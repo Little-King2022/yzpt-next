@@ -1281,6 +1281,9 @@ kbd {
 .observation-row {
   padding-left: 28px;
 }
+.crop-row {
+  padding-left: 44px;
+}
 .tree-date {
   color: var(--yz-muted);
   font-size: 11px;
@@ -2064,6 +2067,37 @@ button.stat-tile:hover {
 .mini-table td {
   padding: 3px 4px;
   border-bottom: 1px solid var(--yz-border);
+}
+.crop-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.crop-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--yz-radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  flex: none;
+}
+.crop-item:hover:not(:disabled) {
+  background: var(--yz-hover);
+}
+.crop-item.active {
+  background: var(--yz-selected);
+}
+.crop-item:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .plot-code {
   font-size: 15px;

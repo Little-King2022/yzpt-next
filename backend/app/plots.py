@@ -98,6 +98,11 @@ class Plots:
                 {
                     "observation_id": observation["id"],
                     "plots": counts.get(observation["id"], 0),
+                    "plot_crops": sum(
+                        len(item["data"].get("meta", {}).get("items", []))
+                        for item in items
+                        if item["data"].get("kind") == "plot_crop"
+                    ),
                     "rasters": kinds.count("raster"),
                     "tables": kinds.count("table"),
                     "pointclouds": kinds.count("pointcloud"),

@@ -75,6 +75,10 @@ async function save() {
 <template>
   <section class="inspector-section">
     <div class="stat-tiles">
+      <div class="stat-tile plot-crop-count">
+        <Icon name="image" :size="16" /><strong>{{ stats?.plot_crops || 0 }}</strong
+        ><span>{{ t('plotCrop') }}</span>
+      </div>
       <button class="stat-tile" @click="store.inspectorFocus = 'plotLayer'">
         <Icon name="grid_dots" :size="16" /><strong>{{ store.collection.features.length }}</strong
         ><span>{{ t('plot') }}</span>

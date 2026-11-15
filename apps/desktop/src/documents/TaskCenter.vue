@@ -70,7 +70,19 @@ const time = (value: string | null | undefined) =>
             </div>
             <small class="mono">{{ Math.round(job.progress * 100) }}%</small>
           </td>
-          <td class="muted">{{ job.message }}</td>
+          <td class="muted">
+            {{ job.message }}
+            <details v-if="job.result?.items?.length">
+              <summary>{{ t('details') }} · {{ job.result.items.length }}</summary>
+              <div v-for="(item, index) in job.result.items" :key="index">
+                <span class="status-tag" :class="String(item.state)">{{
+                  t(item.state as TextKey)
+                }}</span>
+                {{ item.plot_code || index + 1 }}
+                {{ item.message || item.output_path || item.dataset_id }}
+              </div>
+            </details>
+          </td>
           <td class="mono muted">{{ time(job.created_at) }}</td>
           <td class="actions">
             <button

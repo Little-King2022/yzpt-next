@@ -10,10 +10,10 @@ import numpy as np
 import rasterio
 from PIL import Image
 from rasterio.enums import Resampling
-from rasterio.shutil import copy as raster_copy
 from rasterio.warp import transform_bounds
 
 from .core import UserError, inside, uid
+from .preprocess.kernel import write_cog
 
 
 def import_data(root: Path, params: dict, progress: Callable) -> dict:
@@ -105,16 +105,7 @@ def import_data(root: Path, params: dict, progress: Callable) -> dict:
     relative = f"rasters/{identifier}.tif"
     output = staging / (identifier + ".tif")
     progress(0.10, "转换 COG")
-    raster_copy(
-        str(source),
-        str(output),
-        driver="COG",
-        compress="DEFLATE",
-        blocksize=512,
-        overview_resampling="NEAREST",
-        BIGTIFF="IF_SAFER",
-        NUM_THREADS="2",
-    )
+    write_cog(source, output)
     progress(0.75, "生成统计")
     with rasterio.open(output) as src:
         height = max(1, int(512 * src.height / max(src.height, src.width)))

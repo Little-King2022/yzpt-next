@@ -61,6 +61,32 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(page.locator('.ribbon')).toBeVisible()
     await expect(page.locator('.overview h1')).toHaveText('育种验证项目')
 
+    // Runtime cache settings persist across Backstage reopens.
+    await page.locator('.file-tab').click()
+    const backstage = page.getByRole('dialog', { name: '文件', exact: true })
+    await backstage.getByRole('button', { name: '设置', exact: true }).click()
+    await expect(backstage.locator('.memory-summary')).toContainText('GB')
+    await backstage.getByRole('button', { name: '手动', exact: true }).click()
+    const cacheInput = backstage.getByRole('spinbutton', { name: '处理缓存', exact: true })
+    await expect(cacheInput).toBeEnabled()
+    const cacheSaved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/settings') &&
+        response.request().method() === 'PUT' &&
+        response.status() === 200,
+    )
+    await cacheInput.fill('512')
+    await cacheInput.press('Tab')
+    await cacheSaved
+    await backstage.locator('.back-button').click()
+    await page.locator('.file-tab').click()
+    await backstage.getByRole('button', { name: '设置', exact: true }).click()
+    await expect(cacheInput).toHaveValue('512')
+    await shot(page, 'desktop-settings')
+    await backstage.getByRole('button', { name: '自动', exact: true }).click()
+    await expect(cacheInput).toHaveCount(0)
+    await backstage.locator('.back-button').click()
+
     // Experiment from the overview empty state.
     await page.locator('.overview .empty-card').getByRole('button', { name: '新建实验' }).click()
     await modal.getByRole('textbox', { name: '名称', exact: true }).fill('验证实验')
@@ -141,6 +167,90 @@ test('start → project → experiment → observation with imagery → grid plo
     await page.keyboard.press('Control+s')
     await expect(page.getByText('已保存 12 个小区', { exact: true })).toBeVisible()
     await expect(page.locator('.map-save')).toHaveCount(0)
+
+    // Leave the plot selection inspector before checking observation crop statistics.
+    await at(0.05, 0.9)
+
+    // M4: saved plots → crop manifest, resample → active raster, correction draft.
+    await page.locator('.ribbon-tabs').getByRole('tab', { name: '数据处理', exact: true }).click()
+    await page
+      .locator('.ribbon-body')
+      .getByRole('button', { name: '小区分割', exact: true })
+      .click()
+    const tool = page.locator('.tool-window')
+    await expect(tool).toHaveAttribute('aria-label', '小区分割')
+    await tool.getByRole('button', { name: '运行', exact: true }).click()
+    await expect(tool).toHaveCount(0)
+    await expect(page.getByText('小区分割完成 · 12 个小区', { exact: true })).toBeVisible({
+      timeout: 60000,
+    })
+    await expect(page.locator('.crop-row .tree-badge')).toHaveText('12')
+    await expect(page.locator('.crop-item')).toHaveCount(12)
+    await expect(page.locator('.layer-row', { hasText: '小区影像' })).toHaveCount(0)
+    await page
+      .locator('.inspector-panel')
+      .getByRole('button', { name: '关闭', exact: true })
+      .click()
+    await expect(page.locator('.plot-crop-count strong')).toHaveText('12')
+    await page.locator('.ribbon-body').getByRole('button', { name: '重采样', exact: true }).click()
+    await expect(tool.getByRole('button', { name: '运行', exact: true })).toBeEnabled()
+    await expect(tool.locator('.unit')).toHaveText('m')
+    await tool.getByRole('textbox', { name: '名称', exact: true }).fill('重采样产物')
+    await tool.getByRole('spinbutton', { name: '分辨率', exact: true }).fill('0.1')
+    await tool.getByRole('button', { name: '运行', exact: true }).click()
+    await expect(page.locator('.layer-row.active')).toContainText('重采样产物', { timeout: 60000 })
+    await page
+      .locator('.ribbon-body')
+      .getByRole('button', { name: '标准统一', exact: true })
+      .click()
+    await expect(tool.getByRole('button', { name: '运行', exact: true })).toBeEnabled()
+    await expect(tool.locator('.unit')).toHaveText('m')
+    await tool.getByRole('combobox', { name: '坐标系', exact: true }).fill('4269')
+    await page.getByRole('option', { name: 'EPSG:4269 · NAD83', exact: true }).click()
+    await expect(tool.getByRole('button', { name: '运行', exact: true })).toBeEnabled()
+    await expect(tool.locator('.unit')).toHaveText('°')
+    const degreeResolution = Number(
+      await tool.getByRole('spinbutton', { name: '分辨率', exact: true }).inputValue(),
+    )
+    expect(degreeResolution).toBeGreaterThan(0)
+    expect(degreeResolution).toBeLessThan(0.0001)
+    await tool.getByRole('button', { name: '取消', exact: true }).last().click()
+    await page
+      .locator('.ribbon-body')
+      .getByRole('button', { name: '影像裁剪', exact: true })
+      .click()
+    await tool.getByRole('button', { name: '地图框选范围', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await tool.getByRole('button', { name: '地图框选范围', exact: true }).click()
+    await at(0.25, 0.25)
+    await at(0.5, 0.55)
+    await expect(tool.getByRole('button', { name: '运行', exact: true })).toBeEnabled()
+    await tool.getByRole('button', { name: '取消', exact: true }).last().click()
+    await page
+      .locator('.ribbon-body')
+      .getByRole('button', { name: /几何校正/ })
+      .click()
+    await expect(tool).toHaveAttribute('aria-label', '几何校正')
+    await expect(tool.getByRole('button', { name: '执行', exact: true })).toBeDisabled()
+    await tool.getByRole('button', { name: '添加', exact: true }).click()
+    await expect(tool.locator('.control-points tbody tr')).toHaveCount(1)
+    await tool.getByRole('button', { name: '撤销', exact: true }).click()
+    await expect(tool.locator('.control-points tbody tr')).toHaveCount(0)
+    await tool.getByRole('button', { name: '重做', exact: true }).click()
+    await expect(tool.locator('.control-points tbody tr')).toHaveCount(1)
+    await tool.getByRole('button', { name: '从地图取点', exact: true }).click()
+    await at(0.5, 0.5)
+    await expect(tool.getByRole('spinbutton', { name: '源 X 1', exact: true })).not.toHaveValue('0')
+    await shot(page, 'desktop-m4-correction')
+    await tool.getByRole('button', { name: '取消', exact: true }).last().click()
+    await expect(tool).toHaveCount(0)
+    await page
+      .locator('.ribbon-body')
+      .getByRole('button', { name: /几何校正/ })
+      .click()
+    await expect(tool.locator('.control-points tbody tr')).toHaveCount(1)
+    await tool.getByRole('button', { name: '取消', exact: true }).last().click()
+    await page.locator('.ribbon-tabs').getByRole('tab', { name: '数字小区', exact: true }).click()
 
     // Right-click a plot on the map: delete through the menu, then undo.
     await page.mouse.click(box.x + box.width * 0.4625, box.y + box.height * 0.46, {

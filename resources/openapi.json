@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "YZPT Desktop API",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/health": {
@@ -3759,6 +3759,108 @@
         }
       }
     },
+    "/api/v1/datasets/{identifier}:reveal": {
+      "post": {
+        "summary": "Reveal Dataset",
+        "operationId": "reveal_dataset_api_v1_datasets__identifier__reveal_post",
+        "parameters": [
+          {
+            "name": "identifier",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifier"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/datasets/{identifier}/thumbnail": {
       "get": {
         "summary": "Thumbnail",
@@ -4215,6 +4317,124 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IdentifyResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/crs/resolution": {
+      "get": {
+        "summary": "Crs Resolution",
+        "operationId": "crs_resolution_api_v1_crs_resolution_get",
+        "parameters": [
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Dataset Id"
+            }
+          },
+          {
+            "name": "crs",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Crs"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrsResolution"
                 }
               }
             }
@@ -5047,7 +5267,626 @@
         }
       }
     },
+    "/api/v1/crs": {
+      "get": {
+        "summary": "Search Crs",
+        "operationId": "search_crs_api_v1_crs_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "near",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Near"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CrsOption"
+                  },
+                  "title": "Response Search Crs Api V1 Crs Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/plot-crops": {
+      "get": {
+        "summary": "Get Plot Crops",
+        "operationId": "get_plot_crops_api_v1_plot_crops_get",
+        "parameters": [
+          {
+            "name": "observation_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Observation Id"
+            }
+          },
+          {
+            "name": "source_dataset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Dataset Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecordData"
+                  },
+                  "title": "Response Get Plot Crops Api V1 Plot Crops Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/tool-drafts/{observation_id}/{tool}": {
+      "get": {
+        "summary": "Get Tool Draft",
+        "operationId": "get_tool_draft_api_v1_tool_drafts__observation_id___tool__get",
+        "parameters": [
+          {
+            "name": "observation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Observation Id"
+            }
+          },
+          {
+            "name": "tool",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tool"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ToolDraft"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Tool Draft Api V1 Tool Drafts  Observation Id   Tool  Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      },
+      "put": {
+        "summary": "Save Tool Draft",
+        "operationId": "save_tool_draft_api_v1_tool_drafts__observation_id___tool__put",
+        "parameters": [
+          {
+            "name": "observation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Observation Id"
+            }
+          },
+          {
+            "name": "tool",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tool"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/jobs": {
+      "post": {
+        "summary": "Preprocess",
+        "operationId": "preprocess_api_v1_jobs_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      },
       "get": {
         "summary": "Get Jobs",
         "operationId": "get_jobs_api_v1_jobs_get",
@@ -5499,6 +6338,106 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/system/resources": {
+      "get": {
+        "summary": "System Resources",
+        "operationId": "system_resources_api_v1_system_resources_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemResources"
                 }
               }
             }
@@ -6473,6 +7412,278 @@
         ],
         "title": "Band"
       },
+      "Clip": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "clip",
+            "title": "Tool"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bbox"
+          },
+          "bbox_crs": {
+            "type": "string",
+            "title": "Bbox Crs",
+            "default": "EPSG:3857"
+          },
+          "plot_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plot Ids"
+          },
+          "field_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field Id"
+          },
+          "vector_dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vector Dataset Id"
+          },
+          "mask_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mask Path"
+          },
+          "mask_outside": {
+            "type": "boolean",
+            "title": "Mask Outside",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool"
+        ],
+        "title": "Clip"
+      },
+      "Convert": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "convert",
+            "title": "Tool"
+          },
+          "output_directory": {
+            "type": "string",
+            "title": "Output Directory"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "GeoTIFF",
+              "COG",
+              "ERDAS IMG",
+              "ENVI",
+              "PNG",
+              "JPEG"
+            ],
+            "title": "Format",
+            "default": "COG"
+          },
+          "add_to_observation": {
+            "type": "boolean",
+            "title": "Add To Observation",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool",
+          "output_directory"
+        ],
+        "title": "Convert"
+      },
+      "CrsOption": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "recommended": {
+            "type": "boolean",
+            "title": "Recommended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "kind",
+          "recommended"
+        ],
+        "title": "CrsOption"
+      },
+      "CrsResolution": {
+        "properties": {
+          "resolution": {
+            "type": "number",
+            "title": "Resolution"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "geographic": {
+            "type": "boolean",
+            "title": "Geographic"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resolution",
+          "unit",
+          "geographic"
+        ],
+        "title": "CrsResolution"
+      },
       "CrsView": {
         "properties": {
           "code": {
@@ -6884,8 +8095,74 @@
         ],
         "title": "ImportInput"
       },
+      "Input": {
+        "properties": {
+          "dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "bands": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bands"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Input"
+      },
       "JobResult": {
         "properties": {
+          "datasets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Datasets"
+          },
+          "dataset_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dataset Ids"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Items"
+          },
           "dataset": {
             "anyOf": [
               {
@@ -6957,6 +8234,65 @@
         "type": "object",
         "title": "JobResult"
       },
+      "JobRuntime": {
+        "properties": {
+          "gdal_cache_mb": {
+            "type": "integer",
+            "title": "Gdal Cache Mb"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "manual"
+            ],
+            "title": "Mode"
+          },
+          "available_mb": {
+            "type": "integer",
+            "title": "Available Mb"
+          },
+          "env_override": {
+            "type": "boolean",
+            "title": "Env Override",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "gdal_cache_mb",
+          "mode",
+          "available_mb"
+        ],
+        "title": "JobRuntime"
+      },
+      "JobSettings": {
+        "properties": {
+          "gdal_cache_mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "manual"
+            ],
+            "title": "Gdal Cache Mode",
+            "default": "auto"
+          },
+          "gdal_cache_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gdal Cache Mb"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "JobSettings"
+      },
       "JobView": {
         "properties": {
           "id": {
@@ -7023,6 +8359,16 @@
               }
             ],
             "title": "Finished At"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRuntime"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -7207,6 +8553,97 @@
         ],
         "title": "ModelAddin"
       },
+      "Mosaic": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "mosaic",
+            "title": "Tool"
+          },
+          "resolution_mode": {
+            "type": "string",
+            "enum": [
+              "highest",
+              "lowest",
+              "first",
+              "custom"
+            ],
+            "title": "Resolution Mode",
+            "default": "first"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "overlap": {
+            "type": "string",
+            "enum": [
+              "first",
+              "last",
+              "min",
+              "max"
+            ],
+            "title": "Overlap",
+            "default": "first"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool"
+        ],
+        "title": "Mosaic"
+      },
       "ObservationInput": {
         "properties": {
           "experiment_id": {
@@ -7281,6 +8718,11 @@
           "plots": {
             "type": "integer",
             "title": "Plots"
+          },
+          "plot_crops": {
+            "type": "integer",
+            "title": "Plot Crops",
+            "default": 0
           },
           "rasters": {
             "type": "integer",
@@ -7531,6 +8973,87 @@
         ],
         "title": "PlotSave"
       },
+      "PlotSplit": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "plot_split",
+            "title": "Tool"
+          },
+          "plot_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plot Ids"
+          },
+          "buffer_m": {
+            "type": "number",
+            "title": "Buffer M",
+            "default": 0
+          },
+          "mask_outside": {
+            "type": "boolean",
+            "title": "Mask Outside",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool"
+        ],
+        "title": "PlotSplit"
+      },
       "Problem": {
         "properties": {
           "title": {
@@ -7689,6 +9212,201 @@
         "type": "object",
         "title": "RecordData"
       },
+      "Reproject": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "reproject",
+            "title": "Tool"
+          },
+          "crs": {
+            "type": "string",
+            "title": "Crs"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool",
+          "crs"
+        ],
+        "title": "Reproject"
+      },
+      "Request": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "preprocess",
+            "title": "Type"
+          },
+          "params": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Reproject"
+              },
+              {
+                "$ref": "#/components/schemas/Resample"
+              },
+              {
+                "$ref": "#/components/schemas/Standardize"
+              },
+              {
+                "$ref": "#/components/schemas/Mosaic"
+              },
+              {
+                "$ref": "#/components/schemas/Stack"
+              },
+              {
+                "$ref": "#/components/schemas/Clip"
+              },
+              {
+                "$ref": "#/components/schemas/PlotSplit"
+              },
+              {
+                "$ref": "#/components/schemas/Convert"
+              }
+            ],
+            "title": "Params",
+            "discriminator": {
+              "propertyName": "tool",
+              "mapping": {
+                "clip": "#/components/schemas/Clip",
+                "convert": "#/components/schemas/Convert",
+                "mosaic": "#/components/schemas/Mosaic",
+                "plot_split": "#/components/schemas/PlotSplit",
+                "reproject": "#/components/schemas/Reproject",
+                "resample": "#/components/schemas/Resample",
+                "stack": "#/components/schemas/Stack",
+                "standardize": "#/components/schemas/Standardize"
+              }
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "params"
+        ],
+        "title": "Request"
+      },
+      "Resample": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "resample",
+            "title": "Tool"
+          },
+          "resolution": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Resolution"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool",
+          "resolution"
+        ],
+        "title": "Resample"
+      },
       "SensorInput": {
         "properties": {
           "name": {
@@ -7762,6 +9480,16 @@
               }
             ],
             "title": "Preferences"
+          },
+          "jobs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -7802,10 +9530,219 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Preferences"
+          },
+          "jobs": {
+            "$ref": "#/components/schemas/JobSettings"
           }
         },
         "type": "object",
         "title": "SettingsView"
+      },
+      "Stack": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "stack",
+            "title": "Tool"
+          },
+          "sensor_profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sensor Profile Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool"
+        ],
+        "title": "Stack"
+      },
+      "Standardize": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "standardize",
+            "title": "Tool"
+          },
+          "crs": {
+            "type": "string",
+            "title": "Crs"
+          },
+          "resolution": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Resolution"
+          },
+          "dtype": {
+            "type": "string",
+            "enum": [
+              "uint8",
+              "uint16",
+              "int16",
+              "uint32",
+              "float32",
+              "float64"
+            ],
+            "title": "Dtype",
+            "default": "uint16"
+          },
+          "nodata": {
+            "type": "number",
+            "title": "Nodata",
+            "default": 0
+          },
+          "name_template": {
+            "type": "string",
+            "title": "Name Template",
+            "default": "{name}"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool",
+          "crs",
+          "resolution"
+        ],
+        "title": "Standardize"
+      },
+      "SystemResources": {
+        "properties": {
+          "total_mb": {
+            "type": "integer",
+            "title": "Total Mb"
+          },
+          "available_mb": {
+            "type": "integer",
+            "title": "Available Mb"
+          },
+          "cpu_slots": {
+            "type": "integer",
+            "title": "Cpu Slots"
+          },
+          "auto_cache_mb": {
+            "type": "integer",
+            "title": "Auto Cache Mb"
+          },
+          "effective_cache_mb": {
+            "type": "integer",
+            "title": "Effective Cache Mb"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "manual"
+            ],
+            "title": "Mode"
+          },
+          "env_override": {
+            "type": "boolean",
+            "title": "Env Override"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_mb",
+          "available_mb",
+          "cpu_slots",
+          "auto_cache_mb",
+          "effective_cache_mb",
+          "mode",
+          "env_override"
+        ],
+        "title": "SystemResources"
       },
       "TableRows": {
         "properties": {
@@ -7905,6 +9842,21 @@
           "crs"
         ],
         "title": "TemplateInput"
+      },
+      "ToolDraft": {
+        "properties": {
+          "state": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "ToolDraft"
       },
       "VectorExport": {
         "properties": {

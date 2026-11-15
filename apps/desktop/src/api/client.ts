@@ -18,6 +18,13 @@ export function unwrap<T>(result: { data?: T; error?: unknown }): T {
   }
   return result.data
 }
+/** For 204 No Content endpoints: fail only on an error, not on a missing body. */
+export function ensureOk(result: { error?: unknown }): void {
+  if (result.error) {
+    const error = result.error as Partial<components['schemas']['Problem']>
+    throw Object.assign(new Error(error?.title || '操作失败'), { code: error?.code })
+  }
+}
 export function backendUrl(path: string) {
   return credentials.baseUrl + path
 }

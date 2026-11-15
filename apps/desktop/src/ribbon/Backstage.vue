@@ -5,11 +5,12 @@ import { useCommands } from '../app/commands'
 import { t, format } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import ProjectLauncher from '../shell/ProjectLauncher.vue'
+import SettingsPage from '../settings/SettingsPage.vue'
 
 const emit = defineEmits<{ close: [] }>()
 const store = useWorkbench(),
   commands = useCommands(),
-  page = ref<'info' | 'open'>(store.workspace.path ? 'info' : 'open')
+  page = ref<'info' | 'open' | 'settings'>(store.workspace.path ? 'info' : 'open')
 async function run(id: string) {
   emit('close')
   await commands.execute(id)
@@ -43,9 +44,13 @@ async function run(id: string) {
         <Icon name="dismiss" :size="18" />{{ t('closeProject') }}
       </button>
       <div class="backstage-spacer" />
+      <button :class="{ active: page === 'settings' }" @click="page = 'settings'">
+        <Icon name="settings" :size="18" />{{ t('settings') }}
+      </button>
       <button @click="run('system.about')"><Icon name="info" :size="18" />{{ t('about') }}</button>
     </aside>
-    <section v-if="page === 'info' && store.workspace.project">
+    <section v-if="page === 'settings'"><SettingsPage /></section>
+    <section v-else-if="page === 'info' && store.workspace.project">
       <h1>{{ store.workspace.project.name }}</h1>
       <dl class="property-list wide">
         <dt>{{ t('code') }}</dt>
@@ -63,7 +68,7 @@ async function run(id: string) {
       </dl>
       <div class="button-row">
         <button class="button" @click="run('project.properties')">
-          <Icon name="settings" :size="16" />{{ t('projectProperties') }}
+          <Icon name="folder" :size="16" />{{ t('projectProperties') }}
         </button>
       </div>
     </section>

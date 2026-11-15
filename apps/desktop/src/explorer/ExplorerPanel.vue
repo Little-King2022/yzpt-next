@@ -8,6 +8,7 @@ import Icon from '../app/Icon.vue'
 import { showContextMenu, commandEntry } from '../app/contextMenu'
 import { acceptPending } from '../app/pending'
 import { fitPlots } from '../app/plotActions'
+import { revealDataset } from '../app/datasetActions'
 import { bandPresets } from '../map/raster'
 
 const store = useWorkbench(),
@@ -28,7 +29,12 @@ const importing = computed(() =>
   ),
 )
 const rasters = computed(() => store.datasets.filter((item) => item.data.kind === 'raster'))
-const others = computed(() => store.datasets.filter((item) => item.data.kind !== 'raster'))
+const others = computed(() =>
+  store.datasets.filter((item) => item.data.kind !== 'raster' && item.data.kind !== 'plot_crop'),
+)
+const plotCrops = computed(() => store.datasets.filter((item) => item.data.kind === 'plot_crop'))
+const cropCount = (record: RecordView) =>
+  record.data.meta?.count || (record.data.meta?.items as unknown[] | undefined)?.length || 0
 function expanded(id: string) {
   return !collapsed.value[id]
 }
@@ -44,6 +50,7 @@ function selectLayer(record: RecordView) {
   store.selectedIds = []
   store.inspectorFocus = 'layer'
   if (record.data.kind === 'table') store.openDocument('table')
+  if (record.data.kind === 'plot_crop' && !store.panels.inspector) store.togglePanel('inspector')
 }
 async function move(record: RecordView, delta: number) {
   const items = store.datasets.slice(),
@@ -111,6 +118,11 @@ function layerMenu(event: MouseEvent, record: RecordView) {
           selectLayer(record)
           if (!store.panels.inspector) store.togglePanel('inspector')
         },
+      },
+      {
+        label: t('openFolder'),
+        icon: 'folder_open',
+        run: () => store.perform(() => revealDataset(record.id)),
       },
       raster && {
         label: visible ? t('hide') : t('show'),
@@ -302,39 +314,61 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
           </button>
         </div>
         <template v-if="expanded(experiment.id)">
-          <div
-            v-for="observation in observationsOf(experiment.id)"
-            :key="observation.id"
-            class="tree-row observation-row"
-            :class="{ active: store.observationId === observation.id }"
-            role="treeitem"
-            @click="store.perform(() => store.openObservation(observation.id))"
-            @contextmenu="observationMenu($event, observation)"
-          >
-            <span class="tree-date mono">{{
-              shortDate(dataValue(observation, 'observed_at'))
-            }}</span>
-            <span class="tree-label">{{ observation.name }}</span>
-            <span class="tree-status">
-              <Icon
-                name="image"
-                :size="12"
-                :class="{ on: (store.stats[observation.id]?.rasters || 0) > 0 }"
-              />
-              <Icon
-                name="grid_dots"
-                :size="12"
-                :class="{ on: (store.stats[observation.id]?.plots || 0) > 0 }"
-              />
-            </span>
-            <button
-              class="tree-more"
-              :aria-label="t('more')"
-              @click.stop="observationMenu($event, observation)"
+          <template v-for="observation in observationsOf(experiment.id)" :key="observation.id">
+            <div
+              class="tree-row observation-row"
+              :class="{ active: store.observationId === observation.id }"
+              role="treeitem"
+              @click="store.perform(() => store.openObservation(observation.id))"
+              @contextmenu="observationMenu($event, observation)"
             >
-              <Icon name="more_horizontal" :size="14" />
-            </button>
-          </div>
+              <span class="tree-date mono">{{
+                shortDate(dataValue(observation, 'observed_at'))
+              }}</span>
+              <span class="tree-label">{{ observation.name }}</span>
+              <span class="tree-status">
+                <Icon
+                  name="image"
+                  :size="12"
+                  :class="{ on: (store.stats[observation.id]?.rasters || 0) > 0 }"
+                />
+                <Icon
+                  name="grid_dots"
+                  :size="12"
+                  :class="{ on: (store.stats[observation.id]?.plots || 0) > 0 }"
+                />
+              </span>
+              <button
+                class="tree-more"
+                :aria-label="t('more')"
+                @click.stop="observationMenu($event, observation)"
+              >
+                <Icon name="more_horizontal" :size="14" />
+              </button>
+            </div>
+            <template v-if="store.observationId === observation.id">
+              <div
+                v-for="crop in plotCrops"
+                :key="crop.id"
+                class="tree-row crop-row"
+                :class="{ active: store.datasetId === crop.id }"
+                role="treeitem"
+                @click="selectLayer(crop)"
+                @contextmenu="layerMenu($event, crop)"
+              >
+                <Icon name="image" :size="14" class="tree-icon" />
+                <span class="tree-label" :title="crop.name">{{ crop.name }}</span>
+                <span class="tree-badge">{{ cropCount(crop) }}</span>
+                <button
+                  class="tree-more"
+                  :aria-label="t('more')"
+                  @click.stop="layerMenu($event, crop)"
+                >
+                  <Icon name="more_horizontal" :size="14" />
+                </button>
+              </div>
+            </template>
+          </template>
           <button
             class="tree-row tree-add"
             @click="store.perform(() => newObservation(experiment))"

@@ -76,6 +76,7 @@ else {
       })
       ipcMain.handle('dialog:save', async (_event, format: string) => {
         const extensions: Record<string, string> = {
+          tif: 'tif',
           GeoJSON: 'geojson',
           GPKG: 'gpkg',
           'ESRI Shapefile': 'shp',

@@ -13,11 +13,22 @@ from loguru import logger
 
 from .core import UserError, inside, now, uid
 from .db import Workspace
+from .resources import job_cache_budget
+
+IO_KINDS = {"import", "vector_import", "vector_export", "preprocess"}
+
+
+def configure_worker_environment(kind: str, runtime: dict | None = None) -> None:
+    if os.environ.get("GDAL_CACHEMAX") == os.environ.pop("YZPT_API_GDAL_CACHE", None):
+        os.environ.pop("GDAL_CACHEMAX", None)
+    if kind in IO_KINDS:
+        if not runtime or not isinstance(runtime.get("gdal_cache_mb"), int):
+            raise UserError("任务运行配置无效", "invalid_job_runtime")
+        os.environ["GDAL_CACHEMAX"] = str(runtime["gdal_cache_mb"])
 
 
 def worker(kind: str, root: str, params: dict, messages) -> None:
-    if os.environ.get("GDAL_CACHEMAX") == os.environ.pop("YZPT_API_GDAL_CACHE", None):
-        os.environ.pop("GDAL_CACHEMAX", None)
+    configure_worker_environment(kind, params.get("_runtime"))
     parent = mp.parent_process()
     if parent is not None:
 
@@ -44,6 +55,10 @@ def worker(kind: str, root: str, params: dict, messages) -> None:
             from .gis import export_vector
 
             result = export_vector(Path(root), params, progress)
+        elif kind == "preprocess":
+            from .preprocess import run
+
+            result = run(Path(root), params, progress)
         elif kind == "auto_label":
             from .autolabel import run
 
@@ -82,7 +97,8 @@ class Jobs:
         self.active: dict[str, dict] = {}
         self.lock = threading.RLock()
         self.context = mp.get_context("spawn")
-        self.slots = threading.Semaphore(2)
+        self.cpu_slots = 2
+        self.slots = threading.Semaphore(self.cpu_slots)
         self.gpu_slot = threading.Semaphore(1)
 
     def list(self) -> list[dict]:
@@ -143,7 +159,19 @@ class Jobs:
                 return
             if control["cancel"].is_set():
                 return
-            self.update(identifier, {"state": "running", "message": "运行中"})
+            change = {"state": "running", "message": "运行中"}
+            if data["type"] in IO_KINDS:
+                budget = job_cache_budget(self.ws.settings.read(), self.cpu_slots)
+                runtime = {
+                    "gdal_cache_mb": budget["mb"],
+                    "mode": budget["mode"],
+                    "available_mb": budget["available_mb"],
+                    "env_override": budget["env_override"],
+                }
+                data["params"] = data["params"] | {"_runtime": runtime}
+                change.update(runtime=runtime, params=data["params"])
+                logger.info("Job {} runtime {}", identifier, runtime)
+            self.update(identifier, change)
             process = self.context.Process(
                 target=worker,
                 args=(data["type"], str(control["root"]), data["params"], messages),
@@ -183,25 +211,13 @@ class Jobs:
                         from .gis import publish_export
 
                         publish_export(control["root"], data["params"])
-                    for temporary, destination in payload.pop("staged", {}).items():
-                        inside(control["root"], temporary).replace(
-                            inside(control["root"], destination)
-                        )
-                    if "dataset" in payload:
-                        dataset = payload["dataset"]
-                        dataset["style"] = dataset.get("style", {}) | {
-                            "order": len(self.ws.list("dataset"))
-                        }
-                        payload["dataset_id"] = dataset["id"]
-                        self.ws.add(
-                            "dataset", dataset, data["params"]["observation_id"], dataset["id"]
-                        )
+                    self._publish(identifier, control, data, payload)
                     self.update(
                         identifier,
                         {
-                            "state": "succeeded",
+                            "state": "failed" if payload.get("all_failed") else "succeeded",
                             "progress": 1,
-                            "message": "已完成",
+                            "message": "全部处理失败" if payload.get("all_failed") else "已完成",
                             "result": payload,
                             "finished_at": now(),
                         },
@@ -220,7 +236,7 @@ class Jobs:
             self.update(
                 identifier,
                 {
-                    "state": "failed",
+                    "state": "cancelled" if error.code == "cancelled" else "failed",
                     "error_code": error.code,
                     "message": error.title,
                     "finished_at": now(),
@@ -262,11 +278,116 @@ class Jobs:
             with self.lock:
                 self.active.pop(identifier, None)
 
+    def _publish(self, identifier: str, control: dict, data: dict, payload: dict) -> None:
+        from .db import Entity
+
+        root = control["root"]
+        promoted, backups = [], []
+        with self.ws.lock, self.lock:
+            if control["cancel"].is_set():
+                raise UserError("任务已取消", "cancelled")
+            datasets = payload.get("datasets", [])
+            if "dataset" in payload:
+                datasets = [payload["dataset"], *datasets]
+            existing = self.ws.list("dataset")
+            previous = []
+            staged = payload.pop("staged", {})
+            for dataset in datasets:
+                parent = dataset.get("observation_id") or data["params"]["observation_id"]
+                old = next(
+                    (
+                        record
+                        for record in existing
+                        if dataset["kind"] == "plot_crop"
+                        and record["parent_id"] == parent
+                        and record["data"].get("kind") == "plot_crop"
+                        and record["data"]["meta"]["source_dataset_id"]
+                        == dataset["meta"]["source_dataset_id"]
+                    ),
+                    None,
+                )
+                previous.append(old)
+                if old and dataset.get("thumbnail_rel"):
+                    # A replaced record keeps its id, so its thumbnail follows the final id.
+                    thumbnail = f"thumbnails/{old['id']}.png"
+                    staged = {
+                        temporary: thumbnail
+                        if destination == dataset["thumbnail_rel"]
+                        else destination
+                        for temporary, destination in staged.items()
+                    }
+                    dataset["thumbnail_rel"] = thumbnail
+            try:
+                with self.ws.session() as session:
+                    for temporary, destination in staged.items():
+                        target = inside(root, destination)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        if target.exists():
+                            backup = inside(root, f"cache/{identifier}/backup-{uid()}")
+                            target.replace(backup)
+                            backups.append((backup, target))
+                        inside(root, temporary).replace(target)
+                        promoted.append(target)
+                    for temporary, destination in payload.pop("exports", {}).items():
+                        target = Path(destination)
+                        if target.exists():
+                            raise UserError(f"输出文件已存在：{target.name}", "output_exists")
+                        # Exclusive creation preserves files created after the worker preflight.
+                        with target.open("xb") as destination_stream:
+                            promoted.append(target)
+                            with inside(root, temporary).open("rb") as source_stream:
+                                while chunk := source_stream.read(8 * 1024 * 1024):
+                                    if control["cancel"].is_set():
+                                        raise UserError("已取消", "cancelled")
+                                    destination_stream.write(chunk)
+                    first_raster = True
+                    for dataset, old in zip(datasets, previous, strict=True):
+                        if data["type"] == "preprocess" and dataset["kind"] == "raster":
+                            dataset["style"] = dataset.get("style", {}) | {"visible": first_raster}
+                            first_raster = False
+                        parent = dataset.get("observation_id") or data["params"]["observation_id"]
+                        if old:
+                            row = session.get(Entity, old["id"])
+                            dataset["id"] = old["id"]
+                            row.data, row.name, row.updated_at = dataset, dataset["name"], now()
+                        else:
+                            dataset["style"] = dataset.get("style", {}) | {"order": len(existing)}
+                            session.add(
+                                Entity(
+                                    id=dataset["id"],
+                                    kind="dataset",
+                                    parent_id=parent,
+                                    name=dataset["name"],
+                                    data=dataset,
+                                    created_at=now(),
+                                    updated_at=now(),
+                                )
+                            )
+                        self.ws.audit(
+                            session, "preprocess.output", dataset["id"], {"job_id": identifier}
+                        )
+                    payload["dataset_ids"] = [item["id"] for item in datasets]
+                    raster = next((item for item in datasets if item["kind"] == "raster"), None)
+                    if raster:
+                        payload["dataset_id"] = raster["id"]
+                    if control["cancel"].is_set():
+                        raise UserError("已取消", "cancelled")
+                    control["published"] = True
+            except Exception:
+                for target in reversed(promoted):
+                    if target.is_dir():
+                        shutil.rmtree(target)
+                    else:
+                        target.unlink(missing_ok=True)
+                for backup, target in reversed(backups):
+                    backup.replace(target)
+                raise
+
     def cancel(self, identifier: str) -> dict:
-        self.ws.get("job", identifier)
-        with self.lock:
-            if identifier in self.active:
-                self.active[identifier]["cancel"].set()
+        # Signal before acquiring workspace locks so publication copies remain cancellable.
+        control = self.active.get(identifier)
+        if control is not None and not control.get("published"):
+            control["cancel"].set()
         return self.ws.get("job", identifier)["data"]
 
     def shutdown(self) -> None:

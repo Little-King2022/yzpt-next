@@ -438,6 +438,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/datasets/{identifier}:reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reveal Dataset */
+        post: operations["reveal_dataset_api_v1_datasets__identifier__reveal_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/datasets/{identifier}/thumbnail": {
         parameters: {
             query?: never;
@@ -498,6 +515,23 @@ export interface paths {
         };
         /** Identify */
         get: operations["identify_api_v1_datasets__identifier__identify_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/crs/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Crs Resolution */
+        get: operations["crs_resolution_api_v1_crs_resolution_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -625,6 +659,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/crs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Crs */
+        get: operations["search_crs_api_v1_crs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plot-crops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Plot Crops */
+        get: operations["get_plot_crops_api_v1_plot_crops_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tool-drafts/{observation_id}/{tool}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tool Draft */
+        get: operations["get_tool_draft_api_v1_tool_drafts__observation_id___tool__get"];
+        /** Save Tool Draft */
+        put: operations["save_tool_draft_api_v1_tool_drafts__observation_id___tool__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs": {
         parameters: {
             query?: never;
@@ -635,7 +721,8 @@ export interface paths {
         /** Get Jobs */
         get: operations["get_jobs_api_v1_jobs_get"];
         put?: never;
-        post?: never;
+        /** Preprocess */
+        post: operations["preprocess_api_v1_jobs_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -687,6 +774,23 @@ export interface paths {
         get: operations["get_settings_api_v1_settings_get"];
         /** Put Settings */
         put: operations["put_settings_api_v1_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** System Resources */
+        get: operations["system_resources_api_v1_system_resources_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -847,6 +951,114 @@ export interface components {
             role: string;
             /** Center Nm */
             center_nm?: number | null;
+        };
+        /** Clip */
+        Clip: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "clip";
+            /** Bbox */
+            bbox?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Bbox Crs
+             * @default EPSG:3857
+             */
+            bbox_crs: string;
+            /** Plot Ids */
+            plot_ids?: string[] | null;
+            /** Field Id */
+            field_id?: string | null;
+            /** Vector Dataset Id */
+            vector_dataset_id?: string | null;
+            /** Mask Path */
+            mask_path?: string | null;
+            /**
+             * Mask Outside
+             * @default true
+             */
+            mask_outside: boolean;
+        };
+        /** Convert */
+        Convert: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "convert";
+            /** Output Directory */
+            output_directory: string;
+            /**
+             * Format
+             * @default COG
+             * @enum {string}
+             */
+            format: "GeoTIFF" | "COG" | "ERDAS IMG" | "ENVI" | "PNG" | "JPEG";
+            /**
+             * Add To Observation
+             * @default false
+             */
+            add_to_observation: boolean;
+        };
+        /** CrsOption */
+        CrsOption: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Recommended */
+            recommended: boolean;
+        };
+        /** CrsResolution */
+        CrsResolution: {
+            /** Resolution */
+            resolution: number;
+            /** Unit */
+            unit: string;
+            /** Geographic */
+            geographic: boolean;
         };
         /** CrsView */
         CrsView: {
@@ -1041,8 +1253,27 @@ export interface components {
              */
             kind: "raster" | "table" | "pointcloud";
         };
+        /** Input */
+        Input: {
+            /** Dataset Id */
+            dataset_id?: string | null;
+            /** Path */
+            path?: string | null;
+            /** Bands */
+            bands?: number[] | null;
+        };
         /** JobResult */
         JobResult: {
+            /** Datasets */
+            datasets?: {
+                [key: string]: unknown;
+            }[];
+            /** Dataset Ids */
+            dataset_ids?: string[];
+            /** Items */
+            items?: {
+                [key: string]: unknown;
+            }[];
             /** Dataset */
             dataset?: {
                 [key: string]: unknown;
@@ -1058,6 +1289,34 @@ export interface components {
             model?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** JobRuntime */
+        JobRuntime: {
+            /** Gdal Cache Mb */
+            gdal_cache_mb: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "auto" | "manual";
+            /** Available Mb */
+            available_mb: number;
+            /**
+             * Env Override
+             * @default false
+             */
+            env_override: boolean;
+        };
+        /** JobSettings */
+        JobSettings: {
+            /**
+             * Gdal Cache Mode
+             * @default auto
+             * @enum {string}
+             */
+            gdal_cache_mode: "auto" | "manual";
+            /** Gdal Cache Mb */
+            gdal_cache_mb?: number | null;
         };
         /** JobView */
         JobView: {
@@ -1084,6 +1343,7 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at?: string | null;
+            runtime?: components["schemas"]["JobRuntime"] | null;
         };
         /** LayerStyle */
         LayerStyle: {
@@ -1179,6 +1439,45 @@ export interface components {
             /** Available */
             available: boolean;
         };
+        /** Mosaic */
+        Mosaic: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "mosaic";
+            /**
+             * Resolution Mode
+             * @default first
+             * @enum {string}
+             */
+            resolution_mode: "highest" | "lowest" | "first" | "custom";
+            /** Resolution */
+            resolution?: number | null;
+            /**
+             * Overlap
+             * @default first
+             * @enum {string}
+             */
+            overlap: "first" | "last" | "min" | "max";
+        };
         /** ObservationInput */
         ObservationInput: {
             /** Experiment Id */
@@ -1216,6 +1515,11 @@ export interface components {
             observation_id: string;
             /** Plots */
             plots: number;
+            /**
+             * Plot Crops
+             * @default 0
+             */
+            plot_crops: number;
             /** Rasters */
             rasters: number;
             /** Tables */
@@ -1331,6 +1635,43 @@ export interface components {
              */
             ignore_overlaps: boolean;
         };
+        /** PlotSplit */
+        PlotSplit: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "plot_split";
+            /** Plot Ids */
+            plot_ids?: string[] | null;
+            /**
+             * Buffer M
+             * @default 0
+             */
+            buffer_m: number;
+            /**
+             * Mask Outside
+             * @default true
+             */
+            mask_outside: boolean;
+        };
         /** Problem */
         Problem: {
             /** Title */
@@ -1417,6 +1758,72 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Reproject */
+        Reproject: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "reproject";
+            /** Crs */
+            crs: string;
+            /** Resolution */
+            resolution?: number | null;
+        };
+        /** Request */
+        Request: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "preprocess";
+            /** Params */
+            params: components["schemas"]["Reproject"] | components["schemas"]["Resample"] | components["schemas"]["Standardize"] | components["schemas"]["Mosaic"] | components["schemas"]["Stack"] | components["schemas"]["Clip"] | components["schemas"]["PlotSplit"] | components["schemas"]["Convert"];
+        };
+        /** Resample */
+        Resample: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "resample";
+            /** Resolution */
+            resolution: number;
+        };
         /** SensorInput */
         SensorInput: {
             /** Name */
@@ -1441,6 +1848,7 @@ export interface components {
             preferences?: {
                 [key: string]: unknown;
             } | null;
+            jobs?: components["schemas"]["JobSettings"] | null;
         };
         /** SettingsView */
         SettingsView: {
@@ -1460,6 +1868,99 @@ export interface components {
             preferences?: {
                 [key: string]: unknown;
             };
+            jobs?: components["schemas"]["JobSettings"];
+        };
+        /** Stack */
+        Stack: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "stack";
+            /** Sensor Profile Id */
+            sensor_profile_id?: string | null;
+        };
+        /** Standardize */
+        Standardize: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "standardize";
+            /** Crs */
+            crs: string;
+            /** Resolution */
+            resolution: number;
+            /**
+             * Dtype
+             * @default uint16
+             * @enum {string}
+             */
+            dtype: "uint8" | "uint16" | "int16" | "uint32" | "float32" | "float64";
+            /**
+             * Nodata
+             * @default 0
+             */
+            nodata: number;
+            /**
+             * Name Template
+             * @default {name}
+             */
+            name_template: string;
+        };
+        /** SystemResources */
+        SystemResources: {
+            /** Total Mb */
+            total_mb: number;
+            /** Available Mb */
+            available_mb: number;
+            /** Cpu Slots */
+            cpu_slots: number;
+            /** Auto Cache Mb */
+            auto_cache_mb: number;
+            /** Effective Cache Mb */
+            effective_cache_mb: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "auto" | "manual";
+            /** Env Override */
+            env_override: boolean;
         };
         /** TableRows */
         TableRows: {
@@ -1503,6 +2004,13 @@ export interface components {
             origin_y: number;
             /** Crs */
             crs: string;
+        };
+        /** ToolDraft */
+        ToolDraft: {
+            /** State */
+            state: {
+                [key: string]: unknown;
+            };
         };
         /** VectorExport */
         VectorExport: {
@@ -4567,6 +5075,91 @@ export interface operations {
             };
         };
     };
+    reveal_dataset_api_v1_datasets__identifier__reveal_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     thumbnail_api_v1_datasets__identifier__thumbnail_get: {
         parameters: {
             query?: never;
@@ -4861,6 +5454,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdentifyResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    crs_resolution_api_v1_crs_resolution_get: {
+        parameters: {
+            query: {
+                dataset_id: string;
+                crs: string;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrsResolution"];
                 };
             };
             /** @description Bad Request */
@@ -5541,6 +6222,362 @@ export interface operations {
             };
         };
     };
+    search_crs_api_v1_crs_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                near?: string | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrsOption"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_plot_crops_api_v1_plot_crops_get: {
+        parameters: {
+            query: {
+                observation_id: string;
+                source_dataset_id?: string | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordData"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_tool_draft_api_v1_tool_drafts__observation_id___tool__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                observation_id: string;
+                tool: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolDraft"] | null;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    save_tool_draft_api_v1_tool_drafts__observation_id___tool__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                observation_id: string;
+                tool: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolDraft"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_jobs_api_v1_jobs_get: {
         parameters: {
             query?: never;
@@ -5559,6 +6596,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobView"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preprocess_api_v1_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Request"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
                 };
             };
             /** @description Bad Request */
@@ -5906,6 +7032,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    system_resources_api_v1_system_resources_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemResources"];
                 };
             };
             /** @description Bad Request */

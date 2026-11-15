@@ -1,6 +1,6 @@
 # yzpt-next：育种表型信息筛选平台 · 重构工程
 
-> 状态：**M1–M3 可运行开发版（0.2.0，交互重构）**。界面按“试验 → 观测 → 小区”重新组织：起始页、试验概览、资源管理器 + 检查器、网格小区、候选结果审阅。已用旧版真实航拍影像、GB 级影像和 ONNX 模型验证导入、自动标注、手动编辑与保存重开。农业准确率仍需人工真值。重构方案见 [docs/11-ux-redesign.md](docs/11-ux-redesign.md)，实现与实测见 [docs/10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md)。
+> 状态：**M1–M4 可运行开发版（0.3.0）**。界面按“试验 → 观测 → 小区”重新组织：起始页、试验概览、资源管理器 + 检查器、网格小区、候选结果审阅。已用旧版真实航拍影像、GB 级影像和 ONNX 模型验证导入、自动标注、手动编辑与保存重开。农业准确率仍需人工真值。M4 新增预处理工具、批处理作业、小区影像产物和校正草稿界面；规格见 [docs/12-m4-preprocessing.md](docs/12-m4-preprocessing.md)。重构方案见 [docs/11-ux-redesign.md](docs/11-ux-redesign.md)，实现与实测见 [docs/10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md)。
 > 旧版（C# WinForms + ArcGIS Engine）位于 `..\CODE\`，**只读参考，不在其上修改**。
 > 协作约定（含 **UI Copywriting Guidelines**）见 [AGENTS.md](AGENTS.md)。
 

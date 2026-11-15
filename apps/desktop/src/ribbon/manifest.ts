@@ -95,6 +95,45 @@ export const ribbon: Tab[] = [
     ],
   },
   {
+    id: 'preprocess',
+    title: 'dataProcessing',
+    groups: [
+      group(
+        'preprocessing',
+        'preprocessing',
+        [
+          L('preprocess.plot_split'),
+          L('preprocess.mosaic'),
+          M('preprocess.convert'),
+          M('preprocess.standardize'),
+        ],
+        0,
+      ),
+      group(
+        'correction',
+        'correction',
+        [
+          M('correction.radiometric'),
+          M('correction.geometric'),
+          M('correction.registration'),
+          M('correction.atmospheric'),
+        ],
+        2,
+      ),
+      group(
+        'spatial',
+        'spatialTools',
+        [
+          M('preprocess.clip'),
+          M('preprocess.reproject'),
+          M('preprocess.resample'),
+          M('preprocess.stack'),
+        ],
+        1,
+      ),
+    ],
+  },
+  {
     id: 'view',
     title: 'view',
     groups: [

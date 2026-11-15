@@ -47,7 +47,7 @@ setting(kv) · audit_log · schema_migration
  - 唯一约束：`(observation_id, plot_code)`。
  - 品种、处理等业务属性放 `attrs_json`（字段字典由 `plot_field_def` 管理，支持自定义字段）。
 **plot_field_def**：`id, key, label, type(text|number|enum|date), enum_json, required, order` — 属性表列定义来源，替代旧 `sys_fieldlist`。
-**dataset**：`id, observation_id?, kind(raster|vector|pointcloud|table|image|report), name, path_rel, source_path, format, crs, bbox_json, meta_json(分辨率/波段/nodata/统计/点数…), size_bytes, sha256?, thumbnail_rel, role(source|result|plot_crop|…), produced_by_run_id?`
+**dataset**：`id, observation_id?, kind(raster|vector|pointcloud|table|image|report|plot_crop), name, path_rel, source_path, format, crs, bbox_json, meta_json(分辨率/波段/nodata/统计/点数…), size_bytes, sha256?, thumbnail_rel, role(source|result|plot_crop|…), produced_by_run_id?`
 **algorithm_run**：`id, algorithm_id, algorithm_version, job_id?, params_json, device, started_at, finished_at, git/lib_versions_json` — 记录**可复现信息**（含 torch/rasterio 版本、模型 sha256）。
 **plot_measurement**：`id, plot_id, observation_id, param_code(LAI/PANICLE_COUNT…), mean, min, max, std, count, value_text?, unit, algorithm_run_id, created_at` — 唯一约束 `(plot_id, param_code, algorithm_run_id)`；"最新一次"通过视图取。
 **job / job_item**：见 04 §3；`job_item` 对应批量中的"小区 × 算法"子任务。
@@ -96,13 +96,14 @@ setting(kv) · audit_log · schema_migration
 ├─ rasters/<dataset_id>.tif     COG（导入后），含 overview
 ├─ pointclouds/<dataset_id>.*   点云原件 + 降采样缓存
 ├─ vectors/                     导入/导出的 shp/gpkg 副本（可选）
-├─ plots/<observation>/<plot_code>.tif    小区分割产物（可再生，可清理）
+├─ plots/<observation>/<source_dataset>/<plot_code>.tif  小区分割产物（D-38）；同目录 index.json
 ├─ results/<run_id>/            算法输出（栅格/文本/图片/日志）
 ├─ reports/                     生成的报告
 ├─ thumbnails/
 └─ cache/                       可随时清空
 ```
 
+- M4 小区影像集合登记一个 `dataset(kind=plot_crop, role=plot_crop)`，`path_rel` 指向源影像分割目录；`meta.items` 与 `index.json` 一致，含小区 ID、短码、相对路径、尺寸与范围；`meta.count` 为小区数，`size_bytes` 为裁片与 `index.json` 之和，`thumbnail_rel` 指向拼图缩略图。读取接口见 12 §3。
 - 数据库里存**相对路径**，工作区移动后仍可打开；外部引用的文件另记绝对路径并检测丢失。
 - "备份"= 压缩 `yzpt.db` + 选定子目录；"清理缓存"只动 `cache/` 与 `plots/`。
 - 应用级设置不放工作区（见 02 §5）。

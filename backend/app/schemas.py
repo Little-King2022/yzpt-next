@@ -245,12 +245,22 @@ class AutoLabelInput(StrictModel):
 
 
 class JobResult(BaseModel):
+    datasets: list[Json] = Field(default_factory=list)
+    dataset_ids: list[str] = Field(default_factory=list)
+    items: list[Json] = Field(default_factory=list)
     dataset: Json | None = None
     dataset_id: str | None = None
     pending: PlotCollection | None = None
     output_path: str | None = None
     device: str | None = None
     model: Json | None = None
+
+
+class JobRuntime(BaseModel):
+    gdal_cache_mb: int
+    mode: Literal["auto", "manual"]
+    available_mb: int
+    env_override: bool = False
 
 
 class JobView(BaseModel):
@@ -265,12 +275,19 @@ class JobView(BaseModel):
     error_code: str | None = None
     created_at: str
     finished_at: str | None = None
+    runtime: JobRuntime | None = None
+
+
+class JobSettings(StrictModel):
+    gdal_cache_mode: Literal["auto", "manual"] = "auto"
+    gdal_cache_mb: int | None = Field(default=None, strict=True)
 
 
 class SettingsUpdate(StrictModel):
     theme: Literal["light", "dark"] | None = None
     layout: Json | None = None
     preferences: Json | None = None
+    jobs: JobSettings | None = None
 
 
 class DraftInput(StrictModel):
@@ -287,11 +304,23 @@ class SettingsView(BaseModel):
     recent: list[str] = Field(default_factory=list)
     layout: Json | None = None
     preferences: Json = Field(default_factory=dict)
+    jobs: JobSettings = Field(default_factory=JobSettings)
+
+
+class SystemResources(BaseModel):
+    total_mb: int
+    available_mb: int
+    cpu_slots: int
+    auto_cache_mb: int
+    effective_cache_mb: int
+    mode: Literal["auto", "manual"]
+    env_override: bool
 
 
 class ObservationStats(BaseModel):
     observation_id: str
     plots: int
+    plot_crops: int = 0
     rasters: int
     tables: int
     pointclouds: int
@@ -316,6 +345,23 @@ class CrsView(BaseModel):
     code: str
     definition: str
     name: str
+
+
+class CrsOption(BaseModel):
+    code: str
+    name: str
+    kind: str
+    recommended: bool
+
+
+class CrsResolution(BaseModel):
+    resolution: float
+    unit: str
+    geographic: bool
+
+
+class ToolDraft(StrictModel):
+    state: Json
 
 
 class TableRows(BaseModel):

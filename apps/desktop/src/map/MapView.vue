@@ -16,6 +16,7 @@ import type Geometry from 'ol/geom/Geometry'
 import type { FeatureLike } from 'ol/Feature'
 import Polygon from 'ol/geom/Polygon'
 import LineString from 'ol/geom/LineString'
+import Point from 'ol/geom/Point'
 import { Fill, Stroke, Style, Text, Circle as CircleStyle } from 'ol/style'
 import { fromLonLat, toLonLat, transformExtent } from 'ol/proj'
 import { getWidth, getHeight } from 'ol/extent'
@@ -413,6 +414,15 @@ async function generateGrid() {
   action('select')
 }
 function action(name: string, params?: unknown) {
+  if (name === 'controlPoint') {
+    clearTool()
+    previewSource.clear()
+    const coordinate = params as number[]
+    previewSource.addFeature(new Feature(new Point(coordinate)))
+    map.getView().setCenter(coordinate)
+    store.tool = 'select'
+    return
+  }
   const view = map.getView()
   if (name === 'zoomIn' || name === 'zoomOut') {
     view.animate({ zoom: (view.getZoom() || 2) + (name === 'zoomIn' ? 1 : -1), duration: 180 })
@@ -496,6 +506,15 @@ function action(name: string, params?: unknown) {
   if (name !== 'grid') gridSource.clear()
   store.tool = name
   select.setActive(['select', 'modify', 'translate'].includes(name))
+  if (name === 'toolBbox') {
+    const draw = new Draw({ type: 'Circle', geometryFunction: createBox(), style: sketchStyle })
+    draw.on('drawend', ({ feature }) => {
+      const extent = feature.getGeometry()!.getExtent()
+      store.mapPick?.accept([...extent])
+    })
+    activate(draw)
+    return
+  }
   if (name === 'grid') {
     store.grid.corners = null
     store.grid.clicks = 0
@@ -838,6 +857,10 @@ onMounted(() => {
     store.coordinate = `${lon.toFixed(6)}, ${lat.toFixed(6)}`
   })
   map.on('singleclick', (event) => {
+    if (store.tool === 'toolPoint') {
+      store.mapPick?.accept([...event.coordinate])
+      return
+    }
     if (store.tool === 'identify' && store.datasetId)
       void store.perform(async () => {
         const [lon, lat] = toLonLat(event.coordinate)

@@ -5,6 +5,7 @@ import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import ObservationInspector from './ObservationInspector.vue'
 import LayerInspector from './LayerInspector.vue'
+import PlotCropInspector from './PlotCropInspector.vue'
 import PlotInspector from './PlotInspector.vue'
 import PlotLayerInspector from './PlotLayerInspector.vue'
 import PendingInspector from './PendingInspector.vue'
@@ -23,6 +24,8 @@ const heading = computed<{ icon: string; title: TextKey }>(() => {
       return { icon: 'paint_brush', title: 'style' }
     case 'layer':
       return { icon: 'image', title: 'layerProperties' }
+    case 'plotCrop':
+      return { icon: 'image', title: 'plotCrop' }
     case 'observation':
       return { icon: 'camera', title: 'observation' }
     case 'experiment':
@@ -38,7 +41,8 @@ const heading = computed<{ icon: string; title: TextKey }>(() => {
       <span><Icon :name="heading.icon" :size="14" />{{ t(heading.title) }}</span>
       <button
         v-if="
-          store.inspectorFocus !== 'auto' && ['layer', 'plotLayer'].includes(store.inspectorView)
+          store.inspectorFocus !== 'auto' &&
+          ['layer', 'plotCrop', 'plotLayer'].includes(store.inspectorView)
         "
         class="icon-button"
         :title="t('close')"
@@ -54,6 +58,7 @@ const heading = computed<{ icon: string; title: TextKey }>(() => {
       <PlotInspector v-else-if="store.inspectorView === 'plots'" />
       <PlotLayerInspector v-else-if="store.inspectorView === 'plotLayer'" />
       <LayerInspector v-else-if="store.inspectorView === 'layer'" />
+      <PlotCropInspector v-else-if="store.inspectorView === 'plotCrop'" />
       <ObservationInspector v-else-if="store.inspectorView === 'observation'" />
       <section
         v-else-if="store.inspectorView === 'experiment' && store.activeExperiment"

@@ -26,7 +26,7 @@ def test_view_state_and_seed(client, observation):
     assert client.put("/api/v1/view-state", json=state).status_code == 200
     assert client.get("/api/v1/view-state").json() == state
     assert {"code": "320682", "name": "如皋市"} in client.get("/api/v1/districts").json()
-    assert client.get("/api/v1/about").json() == {"version": "0.2.0"}
+    assert client.get("/api/v1/about").json() == {"version": "0.3.0"}
 
 
 def test_structured_parameters_participate_in_inheritance(client):

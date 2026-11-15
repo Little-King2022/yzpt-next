@@ -1,8 +1,10 @@
 import { computed } from 'vue'
+import { tools } from './tools'
 import { useWorkbench } from '../stores/workbench'
 import type { TextKey } from './i18n'
 import { bandPresets } from '../map/raster'
 import { removePlots } from './plotActions'
+import { revealDataset } from './datasetActions'
 
 export type Context = Record<string, string | number | boolean | undefined>
 export interface Command {
@@ -133,7 +135,7 @@ function createRegistry(store: Store) {
   add({
     id: 'project.properties',
     title: 'projectProperties',
-    icon: 'settings',
+    icon: 'folder',
     featureId: 'F-PRJ-04',
     when: 'workspace.open',
     run: dialog('projectProperties'),
@@ -340,6 +342,13 @@ function createRegistry(store: Store) {
       if (!store.panels.inspector) store.togglePanel('inspector')
     },
   })
+  add({
+    id: 'data.reveal',
+    title: 'openFolder',
+    icon: 'folder_open',
+    when: 'layer.selected',
+    run: () => revealDataset(store.datasetId),
+  })
   // Digital plots
   add({
     id: 'plot.grid',
@@ -472,6 +481,33 @@ function createRegistry(store: Store) {
     run: dialog('export'),
   })
 
+  for (const [id, definition] of Object.entries(tools))
+    add({
+      id: `preprocess.${id}`,
+      title: definition.title,
+      icon: id === 'plot_split' ? 'grid_dots' : 'image',
+      featureId: definition.featureId,
+      when:
+        id === 'plot_split'
+          ? 'workspace.open && observation.open && plots.saved && data.raster'
+          : 'workspace.open && observation.open',
+      run: dialog(`preprocess:${id}`),
+    })
+  for (const [id, featureId, flag] of [
+    ['radiometric', 'F-PRE-05', 'stub'],
+    ['geometric', 'F-PRE-06', 'stub'],
+    ['registration', 'F-PRE-07', 'stub'],
+    ['atmospheric', 'F-GIS-14', 'wip'],
+  ] as const)
+    add({
+      id: `correction.${id}`,
+      title: id,
+      icon: 'settings',
+      featureId,
+      flag,
+      when: 'workspace.open && observation.open',
+      run: dialog(`correction:${id}`),
+    })
   const context = computed<Context>(() => ({
     'workspace.open': !!store.workspace.path,
     'experiment.open': !!store.experimentId,
@@ -481,6 +517,8 @@ function createRegistry(store: Store) {
     'layer.multiband':
       store.activeDataset?.data.kind === 'raster' && !!bandPresets(store.activeDataset).falseColor,
     'selection.any': store.selectedIds.length > 0,
+    'plots.saved': (store.stats[store.observationId]?.plots || 0) > 0,
+    'data.raster': store.datasets.some((item) => item.data.kind === 'raster'),
     'plots.empty': store.collection.features.length === 0,
     'plots.dirty': store.dirty,
     'editing.undo': store.canUndo,

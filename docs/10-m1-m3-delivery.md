@@ -116,3 +116,187 @@ M4–M8 功能不计入本次 M1–M3 交付。
 验证（同机）：`pnpm typecheck`、`pnpm test`（56 项，新增网格几何、Ribbon 降级、命令注册）、`pnpm lint`、`pnpm backend:test`（38 项，新增统计与级联删除、偏好设置）、`pnpm licenses:check`（381 项）均通过。`pnpm test:e2e` 两个场景通过：合成影像全流程（起始页 → 项目 → 实验 → 带影像的观测 → 网格 12 个小区 → 属性编辑撤销重做 → 保存 → 第二次观测沿用小区 → 主题 → 后端崩溃恢复 → 重开）；私有真实影像（首屏 ≤1.5 s、平移 ≥30 FPS、空闲内存 <800 MiB 断言、旋转矩形、顶点修改、保存重载、真实 ONNX 自动标注 28 个候选进入审阅）。截图：`artifacts/desktop-start.png`、`desktop-imagery.png`、`desktop-grid.png`、`desktop-overview.png`、`desktop-1366-light.png`、`desktop-1920-light.png`、`desktop-dark.png`。
 
 未覆盖：人工 Snap/多屏 DPI 回归；网格小区一次框定一个矩形区块（多区块需多次框定）；田间种植表（品种/重复按行列批量导入）尚未实现，暂用属性表批量赋值。
+
+
+## M4 预处理（0.3.0）
+
+日期：2026-11-15。依据 [12-m4-preprocessing.md](12-m4-preprocessing.md)（D-34–D-41）。
+
+| 功能 | 实现 |
+|---|---|
+| F-PRE-01 格式转换 | 工作区栅格或原生选择的外部文件；GeoTIFF、COG、ERDAS IMG、ENVI、PNG、JPEG；高位深影像窗口化拉伸到 8 位；外部文件及 GDAL sidecar 在成功时发布；可同时转 COG 加入观测 |
+| F-PRE-02 标准统一 | 批量 CRS、分辨率、重采样、数据类型、NoData、命名模板；逐项失败隔离与参数范围校验 |
+| F-PRE-03 田块拼接 | 不同 CRS 对齐到首幅 CRS；最高/最低/首幅/自定义分辨率；first/last/min/max 重叠策略；按块读写 |
+| F-PRE-04 小区分割 | 已保存的小区全部/选中；米制正负缓冲、几何重投影、外部 NoData；分块 deflate GeoTIFF；`plots/<observation>/<source>/`、`index.json` 与 `meta.items`；同源重做替换；`plot_crops()` 与 `GET /plot-crops` 供后续算法读取 |
+| F-GIS-01..04 | 地图 bbox、已保存小区/田块、矢量数据集或外部掩膜裁剪；投影转换、重采样；按输入及波段列表顺序合成，异网格对齐到首幅，保留波段描述，可选传感器配置 |
+| F-PRE-05..07 / F-GIS-14 | 三种非模态校正草稿窗口；控制点增删改/清空/地图取点/CSV/撤销重做；`draft` 键 `tool:<id>:<observation_id>`；校正执行禁用，无执行 API；大气校正仅 `wip` |
+| 共用界面与作业 | 数据处理 Ribbon；声明式工具表单、数据集缩略图/CRS、EPSG 搜索与中心推荐、分辨率/重采样/可排序波段控件；一个批处理一个 `preprocess` 作业，`items[]` 显示失败项；事务登记多个产出、文件发布失败回滚、取消清理暂存；首个栅格自动选中，其余默认隐藏；检查器小区影像数、数据目录来源 |
+
+后端 API 类型通过 `pnpm api:generate` 重新生成；没有手改 `schema.d.ts`，没有运行 Vue 构建，没有提交或推送，也没有修改旧 `CODE/`。
+
+首次交付验证（本机，未构建 Vue 应用；复核结果见后文）：
+
+| 命令 | 实测结果 |
+|---|---|
+| `pnpm typecheck` | 通过，退出码 0 |
+| `pnpm test` | 5 个测试文件，66 项通过，2.16 秒 |
+| `pnpm lint` | 通过；ESLint、ruff、源码守卫 0 问题 |
+| `pnpm backend:test` | 66 项通过，95.92 秒；115 条依赖/既有 API 弃用告警，无失败 |
+| `pnpm test:e2e` | 2 个场景通过，1.3 分钟；合成全流程含 M4 40.3 秒，私有真实影像回归 35.6 秒 |
+| `pnpm api:generate` | 通过，OpenAPI 与 TS 类型由命令生成 |
+| `git diff --check` | 通过；仅有 Windows CRLF 规范化提示 |
+
+新增测试覆盖：八种工具、六种外部格式、中文/空格路径、uint16 多波段、不同 CRS、分块 COG/overview、像元及波段描述、负缓冲/掩膜、索引一致与重复替换、逐项部分失败/全部失败、多个产物、排队与运行取消、外部文件发布取消及同名冲突保留原件。桌面覆盖小区分割数量、重采样自动选中、框选范围/Esc、控制点取点/撤销重做/禁用执行/草稿重开。证据：忽略目录 `artifacts/m4-progress.md`、`artifacts/desktop-m4-correction.png` 与 Playwright 报告。
+
+边界与偏差：
+
+- 现有田块实体没有独立边界；田块掩膜采用该田块已保存小区的几何并集。建议后续定义田块边界的采集/编辑流程；需要独立边界时可先选择外部矢量掩膜。
+
+- JPEG 不能存储 alpha，四波段影像导出为 RGB；PNG 保留四波段。非 1/3/4 波段的外部图片导出取首三个波段（不足三波段取首波段），再按有界样本 min/max 拉伸到 8 位。建议保留格式能力限制，后续如需任意通道映射可扩展转换表单。
+- 共享 COG 块大小由 512 调为 256，以让小尺寸产物仍分块并生成 overview；处理窗口保持至多 512×512。极小影像可能无需 overview。
+- 外部转换遇到同名现有文件会失败并回滚本作业新发布文件，保留原件。没有增加覆盖现有文件的授权流程。
+- 真实 1.045 GB 影像专项已在主管复核第 1 轮执行，结果见下；第 2 轮固定缓存的历史结果保留；第 4 轮按用户要求改为自适应/手动，最新阈值为实际缓存预算 + 1024 MiB，见后文。人工 Snap/多屏 DPI 验收仍未执行。
+
+
+M4 文件清单（不含主管已提供的 00 决策登记与 12 需求规格）：
+
+| 分组 | 新增 / 修改 |
+|---|---|
+| 后端 | 新增 `app/preprocess/{__init__,kernel,tools,plot_crops,crs}.py`；修改 `app/{api,gis,jobs,plots,schemas}.py`、`pyproject.toml`、`uv.lock` |
+| 前端 | 新增 `app/{tools,controlPoints}.ts`、`dialogs/{ToolWindow,ToolFrame,CorrectionWindow}.vue`、`dialogs/controls/{DatasetPicker,CrsPicker,BandList}.vue`；修改 `app/{commands,i18n}.ts`、`ribbon/manifest.ts`、`stores/workbench.ts`、`map/MapView.vue`、`dialogs/Dialogs.vue`、`documents/{TaskCenter,DataGrid}.vue`、`explorer/ExplorerPanel.vue`、`inspector/ObservationInspector.vue`、`electron/main/index.ts` |
+| 生成文件 | `resources/openapi.json`、`apps/desktop/src/api/schema.d.ts` |
+| 测试 | 新增 `backend/tests/test_preprocess.py`、`apps/desktop/tests/unit/preprocess.test.ts`；修改 `backend/tests/test_fields_state.py`、`apps/desktop/tests/e2e/desktop.spec.ts` |
+| 文档 / 版本 | `README.md`、`docs/{01-scope,06-data-model,10-m1-m3-delivery}.md`、根与桌面 `package.json`；进度日志 `artifacts/m4-progress.md`（git-ignored） |
+
+
+### 主管复核第 1–2 轮（历史；缓存方案已由第 4 轮替换）
+
+分辨率安全修复：`kernel.raster_tool` 先计算无指定分辨率的原生等效目标网格，拒绝细于原生 1/4 的请求（`目标分辨率过细 / resolution_too_fine`），拼接以所有输入重投影后的最细分辨率为基准；输出超过 2^32 像元在创建文件前拒绝（`输出影像过大 / output_too_large`）。
+
+新增 `GET /crs/resolution?dataset_id=&crs=`，返回 `{resolution, unit, geographic}`，单位来自 pyproj 轴定义。前端更换首个输入或目标 CRS 后获取并重置分辨率，加载时禁用运行，忽略过期响应；用实际单位显示 ° / m / 其他单位，删除 EPSG 正则判断。地理 CRS 默认优先推荐的 CGCS2000 三度高斯，其次 UTM；投影 CRS 保持原值。API 类型已重新生成。
+
+真实专项脚本：`uv run --project backend python resources/tools/accept_m4.py`（`PYTHONUTF8=1`）。`psutil 7.2.2` 仅作为开发依赖通过 uv 添加。脚本仅在 `artifacts/real-acceptance` 写入，使用独立工作区及已导入 COG 的硬链接（读取模式）；没有改动原始影像。第 1 轮保留默认缓存，第 2 轮按主管决策 D-41 在 worker 代码中设置 512 MB；没有用 shell GDAL_CACHEMAX、改变采样口径或改线程数来调整测量。用 psutil 每 20 ms 采样 worker 的绝对 RSS，并取 Windows `peak_wset` 与采样峰值的较大值，不减基线。墙钟包含提交、spawn、处理、发布和清理；输出大小为主 COG 或裁片目录（含 index.json），不含缩略图/临时文件。阈值预先设为 1.5 GiB = 1,610,612,736 字节。
+
+输入为真实 1,044,801,286 字节原始多光谱影像对应的已导入 10285×6892、5 波段 uint16 COG，以及真实 15230×24584 RGBA COG。小区采用已留存原始 GPU 自动标注的全部 28 个结果，未按运行结果筛选；先保存到本轮独立验收观测，再执行小区分割。单波段 B1/B5 先分别通过后端作业提取为 COG，再用两个单波段 COG 合成。
+
+本轮验证了缓存假设：物理内存 68,439,576,576 字节，GDAL 默认块缓存为 3,421,978,828 字节（5%），旧 worker 会移除 API 的 384 MB（402,653,184 字节）上限。多光谱 COG 的 IMAGE_STRUCTURE 为 `LAYOUT=COG, COMPRESSION=DEFLATE, INTERLEAVE=PIXEL`，其像素块包含全部五个波段，单波段读取仍需解压该块。D-41 四种 IO 作业的新进程有效缓存均为 536,870,912 字节；auto_label 原行为保留。前后采样口径、输入与内容检查相同。
+
+以下用第 2 轮 512 MB 复测替换原验收值，同时保留第 1 轮对照：
+
+| 作业 | 原默认缓存：秒 / 峰值 MiB | D-41：秒 / 峰值 MiB | D-41 峰值（字节） | 主产物（字节） | 结果 |
+|---|---:|---:|---:|---:|---|
+| 多光谱 → EPSG:4549 | 43.080 / 1623.734 | 50.236 / 738.754 | 774,639,616 | 759,372,677 | 空间/像元/内存均通过 |
+| RGB 28 小区分割 | 20.334 / 622.781 | 23.663 / 621.941 | 652,152,832 | 170,274,602 | 空间/像元/内存均通过 |
+| 多光谱 B1 提取 | 14.994 / 1667.477 | 16.312 / 687.730 | 721,137,664 | 146,892,559 | 空间/像元/内存均通过 |
+| 多光谱 B5 提取 | 14.953 / 1667.031 | 17.264 / 686.965 | 720,334,848 | 149,325,401 | 空间/像元/内存均通过 |
+| B1 + B5 合成 | 19.730 / 760.617 | 23.960 / 709.906 | 744,390,656 | 302,230,537 | 空间/像元/内存均通过 |
+
+空间与内容核查：
+
+- 重投影为 EPSG:4549，10334×6965、5 波段；输出 COG 的 CRS、transform、尺寸与独立 `calculate_default_transform` 结果一致，COG 布局/分块/overview 有效。将输出外包矩形变回源 CRS 后，四侧差值为 `[-1.032403581291419e-5, -1.3154137505466679e-5, 1.0439532573514043e-5, 1.310852442770738e-5]` 度，约 `[-48.7883, -73.1635, 49.3341, 72.9098]` 个源像元；这是投影后轴对齐外包矩形的回转扩张，**不宣称亚像元范围一致**。预先使用“对应源范围 5% + 两个源像元”检查外包范围，结果通过；精确输出网格另外逐项核对通过。
+- 28 个裁片为 D-38 规定的分块 deflate GeoTIFF，不把它们冒称为 COG；每个均有地理参考，`index.json` 与登记项一致。逐块用独立 Shapely 点面判断检查全部 66,040,271 个有效像元中心，越界像元 0；数值容差为 1e-6 个源像元，源像元抽检不一致 0。
+- 两个单波段提取产物及最终两波段产物均为有效 COG；合成网格与源影像一致，波段描述与 B1/B5 一致。逐块比较全部 141,768,440 个波段值，不一致 0。
+- 两个原始已导入 COG 的 SHA256 前后完全一致。
+
+**第 2 轮专项命令退出码 0，所有作业通过**。最高峰值为重投影的 774,639,616 字节（738.754 MiB），低于 1.5 GiB；B1/B5 峰值分别为 721,137,664 / 720,334,848 字节。第 1 轮对应的 1,702,608,896 / 1,748,475,904 / 1,748,008,960 字节超限记录保留于原报告。显式块缓存预算使整景读取峰值降低约 55%–59%，小窗裁片峰值变化很小，测量支持未限制的块缓存是主要原因；本轮无需触发“仍超限时按阶段追踪分配”的分支。
+
+首轮还保留了一次使用当前保存的全部 49 个小区的报告：28 项成功、21 项因与 RGB 无重叠失败，整体作业按部分成功返回；验收因输入集合不全覆盖而失败。没有静默过滤这些小区，随后明确改用需求允许的原始 28 个自动标注结果。首轮重投影/B1/B5 峰值分别为 1,704,132,608 / 1,747,668,992 / 1,747,693,568 字节，同样超限。
+
+其他已记录限制：按主管要求，本轮不修改无 nodata 的拼接语义：对齐 VRT 使用 nodata=0，真实零像元可能在重叠合并时被掩蔽。真实 RGB 处理中还出现 `NodataShadowWarning`（nodata 覆盖 alpha 掩膜）；本轮记录而未改变该行为。
+
+私有证据：512 MB 复测 `artifacts/real-acceptance/m4/20261115T144407263469Z/report.json`、`artifacts/real-acceptance/m4-report.json`、`artifacts/real-acceptance/m4-review2-console.log`；默认缓存对照 `artifacts/real-acceptance/m4/20261115T142807857486Z/report.json`；首轮 `artifacts/real-acceptance/m4/20261115T142307421128Z/report.json`。报告含 worker PID/采样数量/采样 RSS/Windows 峰值、全部产物空间信息、每个小区核查和失败项。
+
+第 1 轮完整回归：`pnpm typecheck` 通过；`pnpm test` 67 项/5 个文件通过（2.76 秒）；`pnpm lint` 通过；`pnpm backend:test` 73 项通过（98.99 秒、125 条弃用告警）；`pnpm api:generate` 通过。`pnpm test:e2e` 2 个场景通过（1.2 分钟；合成 M4 流程 36.7 秒，私有真实影像回归 35.0 秒），新增 EPSG:4269 单位切换/分辨率重置检查。
+
+本轮文件：后端 `app/preprocess/kernel.py`、`app/api.py`、`app/schemas.py`、`tests/test_preprocess.py`、`pyproject.toml`、`uv.lock`；前端新增 `src/app/crs.ts`，修改 `src/dialogs/ToolWindow.vue`、`src/dialogs/controls/CrsPicker.vue`、`tests/unit/preprocess.test.ts`、`tests/e2e/desktop.spec.ts`；生成 `resources/openapi.json` 与 `src/api/schema.d.ts`；新增 `resources/tools/accept_m4.py`；更新本文与 `artifacts/m4-progress.md`。
+
+
+### 第 2 轮固定 512 MB 导入回归与验证（历史）
+
+- `jobs.configure_worker_environment` 在 worker 入口首先执行：`import / vector_import / vector_export / preprocess` 使用 `GDAL_CACHEMAX=512`，可由 `YZPT_JOB_GDAL_CACHE` 覆盖；API 384 MB 不变，auto_label 仍移除继承的 API 专用上限。新增 9 项测试，含新进程实测缓存字节数及所有作业类型、覆盖值、auto_label 原行为。
+- `resources/tools/accept_real.py --import-only` 强制在新的私有工作区重新导入原始 1,044,801,286 字节多光谱文件，不复用已有产物、不运行模型；记录 wall time、worker 绝对峰值、原件 size/mtime、COG 元数据及相对历史 M2 基线的变化。没有清除操作系统文件缓存；这是与历史基线比较，不宣称同版本严格冷缓存 A/B。
+- 实测导入 **18.337525 秒**，相对 16.37 秒为 **+12.019%**，未超过 +25%（20.4625 秒）；worker 峰值 690,683,904 字节（658.688 MiB）。产物 758,857,620 字节，10285×6892、5 波段、EPSG:4326，有效 COG，原件 size/mtime 不变；命令退出码 0。没有改变 512 MB 上限。
+- 导入证据：`artifacts/real-acceptance/import-cache/1794754098118388000/report.json`、`artifacts/real-acceptance/import-cache-report.json`、`artifacts/real-acceptance/import-review2-console.log`。缓存探针：`artifacts/real-acceptance/m4-cache-baseline.json` / `m4-cache-after.json`。
+
+第 2 轮验证（所有命令退出码均为 0）：
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm typecheck` | 通过 |
+| `pnpm test` | 67 项 / 5 个文件通过，2.52 秒 |
+| `pnpm lint` | ESLint、ruff、源码守卫通过，0 问题 |
+| `pnpm backend:test` | 82 项通过，99.84 秒；125 条弃用告警 |
+| `pnpm test:e2e` | 2 个场景通过，1.2 分钟（合成流程 38.4 秒，私有真实影像 33.0 秒） |
+| `uv run --project backend python resources/tools/accept_m4.py` | 通过，全部真实作业低于 1.5 GiB，空间/像元检查通过 |
+| `uv run --project backend python resources/tools/accept_real.py --import-only` | 通过，18.337525 秒，较 16.37 秒 +12.019%，低于 +25% |
+| `ruff check resources/tools/accept_real.py resources/tools/accept_m4.py` / `git diff --check` | 通过 |
+
+API 未变，本轮不重写生成类型。没有提交、推送或 Vue 构建。此前的超预算问题已由固定 worker 缓存解决；无 nodata 拼接零值语义和 RGB nodata/alpha 告警仍保留原行为。
+
+本轮文件：`backend/app/jobs.py`、`backend/app/__main__.py`（仅缓存说明注释）、新增 `backend/tests/test_worker_environment.py`、`resources/tools/accept_m4.py`（缓存配置/INTERLEAVE 记录）、`resources/tools/accept_real.py`（隔离导入模式）、`docs/00-decisions.md`、`docs/12-m4-preprocessing.md`、本文及忽略的 `artifacts/m4-progress.md`。
+
+
+### 第 4 轮：自适应缓存与设置（2026-11-15 用户要求修订 D-41）
+
+固定 512 MB 不再是默认策略。`backend/app/resources.py` 使用运行依赖 psutil 实测总内存和当前可用内存（MiB），自动预算为 `clamp(available_mb × 0.15 / cpu_slots, 256, min(2048, total_mb × 0.10))`，向下取整至 64 MB 倍数；手动整数范围 `128..total_mb//2`，优先级 `YZPT_JOB_GDAL_CACHE > manual > auto`。实际 CPU 槽数由 `Jobs.cpu_slots` 提供，信号量也使用该属性。预算在父进程拿到槽位后、spawn 前计算，而非提交时计算；`runtime={gdal_cache_mb,mode,available_mb,env_override}` 与 `params._runtime` 随作业保存并记录日志。worker 只采用这个启动快照，四种 IO 作业设置 GDAL 环境；API 384 MB 与 auto_label 原行为保留。
+
+`GET /system/resources` 提供 total/available、CPU 槽数、自动与实际缓存、模式和环境覆盖状态；`SettingsView/Update.jobs` 持久化自动/手动设置。手动越界返回中文 `缓存大小超出范围`。Backstage → 设置 → 运行环境 显示内存数据，打开页面刷新；自动为只读值、手动为 MB 数值输入并随修改保存；环境覆盖时显示“环境变量”标签和实际值、禁用控件。项目属性改用文件夹图标。所有界面文案集中在 i18n；F-SYS-03 仅标记处理缓存部分实现。
+
+验收脚本新增 `--cache-mode auto|manual --cache-mb`，通过真实设置 API 选择模式，不用 shell 缓存覆盖；每个作业读取其记录的实际 runtime，将阈值设为 `(effective_cache_mb + 1024) × 1024²` 字节。原固定 1.5 GiB 阈值只属于历史方案。两次运行的输入、28 个原始自动标注小区、采样方法、空间和像元核查不变；未为通过测量调节任何参数。每项报告保留启动时可用内存、实际缓存、模式、阈值、峰值和耗时。
+
+自动模式（命令退出码 0，全部核查通过）：
+
+| 作业 | 启动可用 MB | 实际缓存 MB | 阈值 MiB | 墙钟秒 | 峰值 MiB / 字节 | 主产物字节 |
+|---|---:|---:|---:|---:|---:|---:|
+| 多光谱重投影 EPSG:4549 | 34,691 | 2048 | 3072 | 40.609822 | 1622.961 / 1,701,797,888 | 759,372,677 |
+| RGB 28 小区分割 | 33,975 | 2048 | 3072 | 20.011737 | 622.922 / 653,180,928 | 170,274,602 |
+| B1 提取 | 34,299 | 2048 | 3072 | 15.684894 | 1665.312 / 1,746,206,720 | 146,892,559 |
+| B5 提取 | 34,380 | 2048 | 3072 | 15.217502 | 1666.793 / 1,747,759,104 | 149,325,401 |
+| B1+B5 合成 | 34,350 | 2048 | 3072 | 21.647325 | 760.180 / 797,106,176 | 302,230,537 |
+
+手动 512 MB（命令退出码 0，全部核查通过）：
+
+| 作业 | 启动可用 MB | 实际缓存 MB | 阈值 MiB | 墙钟秒 | 峰值 MiB / 字节 | 主产物字节 |
+|---|---:|---:|---:|---:|---:|---:|
+| 多光谱重投影 EPSG:4549 | 34,759 | 512 | 1536 | 57.180667 | 739.629 / 775,557,120 | 759,372,677 |
+| RGB 28 小区分割 | 33,243 | 512 | 1536 | 23.249181 | 622.785 / 653,037,568 | 170,274,602 |
+| B1 提取 | 34,253 | 512 | 1536 | 15.099106 | 686.496 / 719,843,328 | 146,892,559 |
+| B5 提取 | 34,367 | 512 | 1536 | 14.873042 | 687.211 / 720,592,896 | 149,325,401 |
+| B1+B5 合成 | 34,349 | 512 | 1536 | 21.258524 | 709.266 / 743,718,912 | 302,230,537 |
+
+两种模式对照（同一输入，秒 / 峰值 MiB）：
+
+| 作业 | 自动 | 手动 512 MB |
+|---|---:|---:|
+| 多光谱重投影 EPSG:4549 | 40.610 / 1622.961 | 57.181 / 739.629 |
+| RGB 28 小区分割 | 20.012 / 622.922 | 23.249 / 622.785 |
+| B1 提取 | 15.685 / 1665.312 | 15.099 / 686.496 |
+| B5 提取 | 15.218 / 1666.793 | 14.873 / 687.211 |
+| B1+B5 合成 | 21.647 / 760.180 | 21.259 / 709.266 |
+
+本机总内存 65,269 MB，自动运行打开时可用 34,685 MB，每个作业实际预算均为 2048 MB（env_override=false）；手动运行每个作业实际预算均为 512 MB（env_override=false）。自动阈值 3,221,225,472 字节，手动阈值 1,610,612,736 字节。自动峰值较高符合修订策略，不能把它宣称为仍低于历史 1.5 GiB。
+
+两种模式均通过：5 波段重投影 COG 网格/回转范围、28 裁片的所有有效像元中心面内检查（越界 0，索引一致）、B1/B5 单波段与合成 COG 有效性、141,768,440 个合成波段值对比（不一致 0）。两份原始已导入 COG 的 SHA256 均保持不变。原 nodata/零值与 RGB alpha 告警仍是既有记录，本轮未改变。
+
+- 自动证据：`artifacts/real-acceptance/m4/20261115T151353663666Z/report.json`。
+
+- 手动证据：`artifacts/real-acceptance/m4/20261115T151746769369Z/report.json`。
+
+汇总报告：`artifacts/real-acceptance/m4-auto-report.json`、`m4-manual-512-report.json`；完整日志：`m4-round4-auto-console.log`、`m4-round4-manual-512-console.log`。所有真实产物在忽略目录内，未改动原始影像。
+
+第 4 轮验证（最终运行退出码均为 0）：
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm typecheck` | 通过 |
+| `pnpm test` | 83 项 / 6 个文件通过，2.56 秒 |
+| `pnpm lint` | ESLint、ruff、源码守卫通过，0 问题 |
+| `pnpm backend:test` | 100 项通过，100.89 秒；126 条弃用告警 |
+| `pnpm test:e2e` | 2 个场景通过，1.3 分钟（合成流程 38.0 秒，私有真实影像 36.2 秒） |
+| `uv run --project backend python resources/tools/accept_m4.py --cache-mode auto` | 5 个真实作业及空间/像元核查通过 |
+| `uv run --project backend python resources/tools/accept_m4.py --cache-mode manual --cache-mb 512` | 5 个真实作业及空间/像元核查通过 |
+| `pnpm api:generate` | 通过，OpenAPI 与前端类型重新生成，没有手改 schema.d.ts |
+
+E2E 首轮两项失败也保留记录：合成流程在小区选择检查器中等待 `.plot-crop-count strong`，60 秒超时；流程增加地图空白处点击，清除选择后再核查观测统计。真实场景首轮空闲内存 804.0546875 MiB，超过既有 `<800 MiB` 断言；完整重跑为 774.40625 MiB 并通过，后端工作集 187,473,920 字节。没有放宽断言、调整缓存或修剪工作集，仍存在接近该内存边界的运行波动。设置 E2E 覆盖切换手动、输入 512、关闭后重新打开验证持久化，并恢复自动。
+
+本轮文件：新增 `backend/app/resources.py`、`backend/tests/test_resources.py`、`apps/desktop/src/app/settings.ts`、`apps/desktop/src/settings/SettingsPage.vue`、`apps/desktop/tests/unit/settings.test.ts`；修改 `backend/app/{jobs,api,schemas}.py`、`backend/tests/test_worker_environment.py`、`backend/pyproject.toml`/`uv.lock`（psutil 改为运行依赖）、`src/ribbon/Backstage.vue`、`src/app/{commands,i18n}.ts`、`tests/e2e/desktop.spec.ts`、`resources/tools/accept_m4.py`（双模式/动态阈值）、`accept_real.py`（读取作业实际 runtime 以免报告旧固定值）；生成 OpenAPI/schema.d.ts；更新文档 00/01/12/本文及进度日志。

@@ -12,7 +12,15 @@ export type Job = components['schemas']['JobView']
 export type ObservationStats = components['schemas']['ObservationStats']
 export type DocumentType = 'overview' | 'map' | 'attributes' | 'tasks' | 'catalog' | 'table'
 export type InspectorView =
-  'project' | 'experiment' | 'observation' | 'layer' | 'plots' | 'plotLayer' | 'pending' | 'grid'
+  | 'project'
+  | 'experiment'
+  | 'observation'
+  | 'layer'
+  | 'plotCrop'
+  | 'plots'
+  | 'plotLayer'
+  | 'pending'
+  | 'grid'
 export type ModelAddin = components['schemas']['ModelAddin']
 export interface GridSettings {
   rows: number
@@ -73,6 +81,10 @@ export const useWorkbench = defineStore('workbench', () => {
     inspectorWidth: 312,
   })
   const dialog = ref<string | null>(null)
+  const mapPick = shallowRef<{
+    mode: 'bbox' | 'point'
+    accept: (coordinates: number[]) => void
+  } | null>(null)
   const overlays = reactive({ plots: true, pending: true, labels: true })
   const inspectorFocus = ref<'auto' | 'layer' | 'plotLayer'>('auto')
   const mapAction = shallowRef<(name: string, params?: unknown) => void>(() => {})
@@ -137,6 +149,9 @@ export const useWorkbench = defineStore('workbench', () => {
   const inspectorView = computed<InspectorView>(() => {
     if (grid.active) return 'grid'
     if (pending.value) return 'pending'
+    // The crop list selects plots itself, so it stays in view while they are selected.
+    if (inspectorFocus.value === 'layer' && activeDataset.value?.data.kind === 'plot_crop')
+      return 'plotCrop'
     if (selectedIds.value.length) return 'plots'
     if (inspectorFocus.value === 'layer' && activeDataset.value) return 'layer'
     if (inspectorFocus.value === 'plotLayer' && observationId.value) return 'plotLayer'
@@ -189,12 +204,29 @@ export const useWorkbench = defineStore('workbench', () => {
     if (job.state !== 'succeeded') return
     await perform(async () => {
       const ownObservation = job.params.observation_id === observationId.value
-      if (job.result?.dataset) {
+      if (job.result?.dataset || job.result?.datasets?.length) {
+        const target = String(job.params.target_observation_id || job.params.observation_id)
+        if (ownObservation && target !== observationId.value) await switchObservation(target)
         await refreshData()
         await refreshStats()
-        if (ownObservation && job.result.dataset_id) {
+        if (
+          (job.params.target_observation_id || job.params.observation_id) === observationId.value &&
+          job.result.dataset_id
+        ) {
           datasetId.value = job.result.dataset_id
           mapAction.value('extent')
+        }
+        const cropId = job.params.tool === 'plot_split' ? job.result.dataset_ids?.[0] : undefined
+        if (cropId) {
+          const count = (job.result.datasets?.[0] as { meta?: { count?: number } } | undefined)
+            ?.meta?.count
+          ElMessage.success(format('plotSplitDone', count ?? 0))
+          if (target === observationId.value && datasets.value.some((item) => item.id === cropId)) {
+            datasetId.value = cropId
+            selectedIds.value = []
+            inspectorFocus.value = 'layer'
+            if (!panels.inspector) togglePanel('inspector')
+          }
         }
       }
       if (job.result?.pending && ownObservation) {
@@ -306,6 +338,7 @@ export const useWorkbench = defineStore('workbench', () => {
     historyVersion.value++
   }
   function stopTools() {
+    mapPick.value = null
     grid.active = false
     grid.corners = null
     grid.clicks = 0
@@ -313,6 +346,7 @@ export const useWorkbench = defineStore('workbench', () => {
     tool.value = 'select'
   }
   function resetObservationState() {
+    dialog.value = null
     lifecycle++
     clearTimeout(draftTimer)
     stopTools()
@@ -670,6 +704,7 @@ export const useWorkbench = defineStore('workbench', () => {
     preferences,
     panels,
     dialog,
+    mapPick,
     overlays,
     inspectorFocus,
     inspectorView,

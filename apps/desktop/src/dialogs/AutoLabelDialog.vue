@@ -2,7 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useWorkbench, type ModelAddin } from '../stores/workbench'
-import { api, unwrap } from '../api/client'
+import { api, ensureOk, unwrap } from '../api/client'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import AppDialog from './AppDialog.vue'
@@ -67,7 +67,7 @@ async function removeModel() {
     return
   }
   await store.perform(async () => {
-    unwrap(
+    ensureOk(
       await api().DELETE('/api/v1/models/{identifier}', {
         params: { path: { identifier: entry.id } },
       }),
