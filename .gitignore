@@ -1,0 +1,23 @@
+node_modules/
+.venv/
+dist/
+out/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+*.tif
+*.tiff
+*.onnx
+*.pt
+*.db
+*.db-*
+.env*
+!.env.example
+artifacts/
+test-results/
+playwright-report/
+*.log
+cache/
+# Local workspaces created during user trials; never source or release inputs.
+/test_projects/

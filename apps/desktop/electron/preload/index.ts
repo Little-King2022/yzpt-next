@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+contextBridge.exposeInMainWorld('yzpt', {
+  backend: () => ipcRenderer.invoke('backend:credentials'),
+  dialogs: {
+    dropped: (file: File) => {
+      const path = webUtils.getPathForFile(file)
+      if (!path) return Promise.resolve('')
+      return ipcRenderer.invoke('dialog:dropped', path)
+    },
+    open: (kind: string, multiple = false) => ipcRenderer.invoke('dialog:open', kind, multiple),
+    save: (format: string) => ipcRenderer.invoke('dialog:save', format),
+    recent: (path: string) => ipcRenderer.invoke('dialog:recent', path),
+  },
+  shell: { show: (path: string) => ipcRenderer.invoke('shell:show', path) },
+  app: {
+    theme: (theme: string) => ipcRenderer.invoke('app:theme', theme),
+    onBackendChange: (listener: (ready: boolean) => void) => {
+      const callback = (_event: unknown, ready: boolean) => listener(ready)
+      ipcRenderer.on('backend:changed', callback)
+      return () => ipcRenderer.removeListener('backend:changed', callback)
+    },
+  },
+})

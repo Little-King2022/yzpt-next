@@ -1,0 +1,99 @@
+# yzpt-next：育种表型信息筛选平台 · 重构工程
+
+> 状态：**M1–M3 可运行开发版（0.1.0）**。已用旧版真实航拍影像、GB 级影像和 ONNX 模型验证导入、CUDA 自动标注、手动编辑与保存重开；层级导航与自动编号已调整。农业准确率仍需人工真值。实现与实测数据见 [docs/10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md)。
+> 旧版（C# WinForms + ArcGIS Engine）位于 `..\CODE\`，**只读参考，不在其上修改**。
+> 协作约定（含 **UI Copywriting Guidelines**）见 [AGENTS.md](AGENTS.md)。
+
+## 开发启动
+
+要求：Windows 10/11 x64、Node.js 24、pnpm 10.28、uv。Python 由 uv 固定为 3.11 x64。
+
+```powershell
+uv sync --directory backend --frozen
+pnpm install --frozen-lockfile
+node apps/desktop/node_modules/electron/install.js
+pnpm dev
+```
+
+Electron 自动拉起后端、生成随机端口与凭据，并在退出时回收进程。新建项目选择空文件夹；工作区数据与源代码分开存放。首次运行没有内置影像或演示结果。
+
+```powershell
+pnpm typecheck
+pnpm test
+pnpm backend:test
+pnpm test:e2e
+pnpm lint
+pnpm licenses:check
+pnpm api:generate
+uv run --directory backend python -m app.diagnostics
+```
+
+验证使用类型检查、单测、模板语法检查和 Vite 开发模式下的 Electron E2E；不重新构建 Vue 应用。E2E 只转换 Electron 主进程/preload 脚本，使用临时目录生成测试影像与工作区，产物在被忽略的 `artifacts/`。
+
+当前 ONNX Runtime 1.31.1 使用 CUDA 13；本机 RTX 3060 已验证实际 CUDA 节点执行。可选 NVIDIA 运行库独立存放于 `%LOCALAPPDATA%/YZPT/runtime/cuda-13`，保留 NVIDIA 原许可，不随源码分发；未替换系统 CUDA 11.3。首次配置可运行 `uv run --project backend python resources/tools/setup_cuda.py`，随后重启应用；自定义目录用 `YZPT_CUDA_RUNTIME`。CUDA 不可用时明确回退 CPU。模型选择后自动计算 SHA-256，来源与许可随作业保存；旧模型只用于已授权的本地私有验证，不冒称其公开许可。
+
+默认流程：项目选择目录并自动带入名称 → 实验填写名称/作物 → 观测沿用实验、日期和传感器 → 导入影像。项目/实验/观测/田块编码由后端分配，保留高级参数中的自定义入口；首次并入或保存小区自动创建田块。
+
+## 产品目标
+
+把现有的 WinForms/ArcGIS 单机桌面软件，重构为 **Electron + Vue 3 + TypeScript（界面）+ Python FastAPI（算法与数据后端）** 的单机桌面软件；保留 DevExpress 风格的**顶部 Ribbon 选项卡**，保留业务主线：
+
+```
+项目 → 实验 → 观测 → 导入影像 → 数字小区 → 数据预处理 → 参数解析(算法) → 表型筛选 → 报告 / 专题图
+```
+
+## 已确定的约束与决策（摘要）
+
+| # | 决策 | 来源 |
+|---|---|---|
+| 1 | 部署形态：**仅单机桌面**，无多用户 / 服务器 / Web 端 | 用户 |
+| 2 | 运行环境：Win10/11 x64，**默认有 NVIDIA 显卡，使用 CUDA 加速**（无 GPU 时回退 CPU） | 用户 |
+| 3 | 开发者精通 Vue3 / JS / TS / Electron / Python，可直接采用该技术栈 | 用户 |
+| 4 | 功能：**大部分保留**，范围见 [docs/01-scope.md](docs/01-scope.md) | 用户 + 分析 |
+| 5 | 界面：**顶部 Ribbon 选项卡**（非侧边栏后台风格），底层仍是 Vue | 用户 |
+| 6 | 演示/占位功能：**保留入口，标"开发中"**，用 feature flag 控制，不写假数据 | 用户 |
+| 7 | 旧数据：**不兼容，全新建库** | 用户 |
+| 8 | 专题制图 v1：**导出地图图片 + 简易图框**，完整版面编辑器后置 | 用户 |
+| 9 | 视觉风格：**Office 2016+ 扁平浅色，可切换深色** | 用户 |
+| 10 | **开源发布，不做软件授权**（无注册码/机器指纹/试用限制） | 用户 |
+| 11 | 项目许可证：**AGPL-3.0**（可直接保留 ultralytics 依赖的 5 个算法） | 用户 |
+| 12 | 版本控制：**先私有 Git 开发，稳定后再公开**；不导入旧 SVN 历史，但从第一天起按开源规范管理 | 用户 |
+| 13 | 小区编码：**短码** `320682RGT01F01P001`（区划码 + 实验码 + 田块号 + 小区序号） | 用户 |
+| 14 | 辐射校正 / 几何校正 / 空间配准：**先做交互界面占位**，功能后续实现 | 用户 |
+| 15 | 前端文案：**默认不加解释性文本**，界面自己说话（见 `AGENTS.md`） | 用户 |
+
+完整决策与待定事项见 [docs/00-decisions.md](docs/00-decisions.md)。
+
+## 文档索引（建议阅读顺序）
+
+| 文档 | 内容 |
+|---|---|
+| [00-decisions.md](docs/00-decisions.md) | 已定决策、待定事项、决策原则 |
+| [01-scope.md](docs/01-scope.md) | **功能清单与迁移范围**：旧入口 → 新模块，优先级 P0/P1/P2/开发中/不迁移 |
+| [02-architecture.md](docs/02-architecture.md) | 进程模型、通信、技术选型、目录结构、安全与生命周期 |
+| [03-ui-ribbon.md](docs/03-ui-ribbon.md) | Ribbon 规格、命令系统、停靠布局、主题、各选项卡内容 |
+| [04-backend-algorithms.md](docs/04-backend-algorithms.md) | 后端 API、任务系统、**算法插件规范**、CUDA、Python 环境 |
+| [05-gis-map.md](docs/05-gis-map.md) | 地图与影像（COG + 切片）、数字小区编辑、样式、专题图导出 |
+| [06-data-model.md](docs/06-data-model.md) | 实体、表结构草案、小区编码规则、工作区目录 |
+| [07-packaging-licensing.md](docs/07-packaging-licensing.md) | 打包发布、体积策略、**开源发布与许可证**、仓库治理、更新 |
+| [08-roadmap.md](docs/08-roadmap.md) | 里程碑、验收标准、测试策略、迁移单个功能的 DoD |
+| [09-risks.md](docs/09-risks.md) | 风险登记与合规（含 AGPL 依赖） |
+
+## 与旧代码、旧资料的关系
+
+- 旧代码只用来**理解业务与复用算法脚本**，不做逐行移植。旧版 `MhGIS.*` 底座（约 7 万行）是通用 GIS 平台遗留，大部分不会被主界面触达。
+- 可直接复用的资产：`CODE\YZPT\MhGIS.MainSystem\wheat_traits\redbox\{scripts,models,pointcloud_leaf}`（14 个红框算法的 Python 封装与模型）、`DOC\` 下的设计稿与模型资料。
+- 业务依据优先级：**V2.0 功能框架设计稿**（`DOC\参考资料\250218-架构业务图&属性字段&数字小区.pdf`） > 旧版实际代码行为 > 旧 README。两者冲突处已在文档中标注。
+- 本目录当前是 SVN 工作副本里的**未版本控制**目录。新代码将用**独立的私有 Git 仓库**开发（D-19），**不导入旧 SVN 历史**——旧仓库含 DevExpress/Aspose/ArcGIS 等闭源 DLL、旧 venv、真实试验数据，不能进入将来公开的仓库。不要对本目录 `svn add`；`node_modules`、`.venv`、`dist` 不进入任何版本库。
+- 许可证已定为 **AGPL-3.0**（D-18）。**公开之前**需确认：O-13 著作权人与公开内容权属、O-14 贡献者协议（DCO/CLA）。
+
+## 目录规划（脚手架阶段创建，详见 02-architecture.md）
+
+```
+yzpt-next/
+├─ docs/                 本指南
+├─ apps/desktop/         Electron（main / preload）+ Vue 3 渲染进程
+├─ packages/             共享 TS 包（API 客户端、Ribbon 组件库等）
+├─ backend/              Python：FastAPI、算法插件、任务系统、测试
+└─ resources/            随安装包分发的资源（模板、示例数据、算法清单）
+```

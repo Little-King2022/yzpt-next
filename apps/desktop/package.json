@@ -1,0 +1,46 @@
+{
+  "name": "@yzpt/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "node ../../resources/tools/prepare_electron.mjs && playwright test",
+    "lint": "eslint src electron",
+    "api:generate": "openapi-typescript ../../resources/openapi.json -o src/api/schema.d.ts && node ../../resources/tools/stamp_generated.mjs"
+  },
+  "dependencies": {
+    "@ag-grid-community/locale": "36.3.0",
+    "@fluentui/svg-icons": "1.1.345",
+    "ag-grid-community": "36.3.0",
+    "ag-grid-vue3": "36.3.0",
+    "dockview-vue": "8.9.0",
+    "electron-log": "5.4.4",
+    "element-plus": "2.14.8",
+    "ol": "10.11.0",
+    "openapi-fetch": "0.17.0",
+    "pinia": "4.1.0",
+    "proj4": "2.22.0",
+    "vue": "3.5.45"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "@types/node": "26.6.6",
+    "@vitejs/plugin-vue": "6.0.10",
+    "electron": "45.2.3",
+    "electron-vite": "6.0.0",
+    "eslint": "10.14.0",
+    "eslint-plugin-vue": "10.12.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.2",
+    "vite": "8.3.7",
+    "vitest": "5.1.0",
+    "vue-tsc": "3.3.14"
+  }
+}

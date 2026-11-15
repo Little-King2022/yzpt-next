@@ -1,0 +1,9 @@
+node_modules
+out
+backend
+resources/openapi.json
+resources/third-party.json
+apps/desktop/src/api/schema.d.ts
+apps/desktop/src/app/icons.ts
+resources/cache
+artifacts

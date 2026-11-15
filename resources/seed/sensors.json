@@ -1,0 +1,15 @@
+[
+  { "name": "RGB", "kind": "rgb", "bands": [
+    {"index":1,"name":"Red","role":"red"},
+    {"index":2,"name":"Green","role":"green"},
+    {"index":3,"name":"Blue","role":"blue"}
+  ]},
+  { "name": "MS600 V2", "kind": "multispectral", "bands": [
+    {"index":1,"name":"Blue","role":"blue","center_nm":450},
+    {"index":2,"name":"Green","role":"green","center_nm":555},
+    {"index":3,"name":"Red","role":"red","center_nm":660},
+    {"index":4,"name":"Red edge 1","role":"rededge","center_nm":720},
+    {"index":5,"name":"Red edge 2","role":"rededge2","center_nm":750},
+    {"index":6,"name":"NIR","role":"nir","center_nm":840}
+  ]}
+]

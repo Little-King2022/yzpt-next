@@ -1,0 +1,26 @@
+name: checks
+on: [push, pull_request]
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --directory backend --frozen
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/desktop/node_modules/electron/install.js
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm backend:test
+      - run: pnpm api:generate
+      - run: git diff --exit-code -- resources/openapi.json apps/desktop/src/api/schema.d.ts
+      - run: pnpm licenses:check
+      - run: pnpm test:e2e

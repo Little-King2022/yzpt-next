@@ -1,0 +1,540 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from loguru import logger
+from rio_tiler.colormap import cmap
+from rio_tiler.errors import TileOutsideBounds
+from rio_tiler.io import Reader
+from sqlalchemy.exc import IntegrityError
+
+from . import schemas as s
+from .core import Access, Settings, UserError, inside, merge_params
+from .db import Workspace
+from .jobs import Events, Jobs
+from .parameters import layer_params
+from .plots import Plots, template, valid_crs
+from .runtime import gpu_info
+
+PREFIX = "/api/v1"
+
+
+def create_app(
+    token: str | None = None, desktop_key: str | None = None, settings: Settings | None = None
+) -> FastAPI:
+    token = token or os.environ.get("YZPT_TOKEN") or secrets.token_urlsafe(32)
+    desktop_key = desktop_key or os.environ.get("YZPT_DESKTOP_KEY") or secrets.token_urlsafe(32)
+    settings = settings or Settings()
+    access = Access()
+    ws = Workspace(settings)
+    events = Events()
+    jobs = Jobs(ws, events)
+    plots = Plots(ws)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        last = settings.read().get("last_workspace")
+        if last and Path(last, "yzpt.db").is_file():
+            try:
+                ws.open(Path(last))
+            except Exception:
+                logger.exception("Unable to restore the previous workspace")
+        yield
+        await asyncio.to_thread(jobs.shutdown)
+        ws.close()
+
+    def authorize(authorization: str = Header(default="")) -> None:
+        if not secrets.compare_digest(authorization, "Bearer " + token):
+            raise UserError("访问凭据无效", "unauthorized", 401)
+
+    api = FastAPI(
+        title="YZPT Desktop API",
+        version="0.1.0",
+        lifespan=lifespan,
+        dependencies=[Depends(authorize)],
+        responses={status: {"model": s.Problem} for status in [400, 401, 403, 404, 409, 422, 500]},
+    )
+    api.state.workspace, api.state.access, api.state.jobs, api.state.events = (
+        ws,
+        access,
+        jobs,
+        events,
+    )
+    origins = os.environ.get(
+        "YZPT_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173,null"
+    ).split(",")
+    api.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+    )
+
+    @api.exception_handler(UserError)
+    async def user_error(_request, error: UserError):
+        return JSONResponse(
+            {"title": error.title, "code": error.code, "status": error.status},
+            status_code=error.status,
+            media_type="application/problem+json",
+        )
+
+    @api.exception_handler(RequestValidationError)
+    async def validation_error(_request, error):
+        logger.warning("Validation: {}", error.errors())
+        return JSONResponse(
+            {
+                "title": "字段格式无效，请检查必填项与数值范围",
+                "code": "validation_error",
+                "status": 422,
+            },
+            status_code=422,
+            media_type="application/problem+json",
+        )
+
+    @api.exception_handler(Exception)
+    async def unexpected_error(_request, error):
+        logger.opt(exception=error).error("API failure")
+        return JSONResponse(
+            {"title": "操作失败，请查看日志", "code": "internal_error", "status": 500},
+            status_code=500,
+            media_type="application/problem+json",
+        )
+
+    @api.exception_handler(IntegrityError)
+    async def conflict_error(_request, error):
+        logger.warning("Constraint failure: {}", error)
+        return JSONResponse(
+            {"title": "编码重复或关联数据无效", "code": "constraint_conflict", "status": 409},
+            status_code=409,
+            media_type="application/problem+json",
+        )
+
+    @api.post(PREFIX + "/grants", include_in_schema=False)
+    def grant(body: s.PathRequest, x_desktop_key: str = Header(default="")) -> dict:
+        if not secrets.compare_digest(x_desktop_key, desktop_key):
+            raise UserError("系统路径授权无效", "forbidden", 403)
+        access.grant(body.path)
+        return {"granted": True}
+
+    @api.get("/health", response_model=s.Health)
+    def health() -> dict:
+        return {
+            "version": "0.1.0",
+            "status": "ready",
+            "workspace": str(ws.path) if ws.path else None,
+            "gpu": gpu_info(),
+        }
+
+    @api.post("/shutdown")
+    async def shutdown() -> dict:
+        await asyncio.to_thread(jobs.shutdown)
+        if hasattr(api.state, "server"):
+            api.state.server.should_exit = True
+        return {"stopping": True}
+
+    @api.get(PREFIX + "/workspace", response_model=s.WorkspaceView)
+    def workspace() -> dict:
+        return ws.view()
+
+    @api.post(PREFIX + "/workspace/create", response_model=s.WorkspaceView)
+    def create_workspace(body: s.WorkspaceCreate) -> dict:
+        with ws.lock:
+            jobs.require_idle()
+            return ws.create(access.selected(body.path), body.model_dump(exclude={"path"}))
+
+    @api.post(PREFIX + "/workspace/open", response_model=s.WorkspaceView)
+    def open_workspace(body: s.PathRequest) -> dict:
+        with ws.lock:
+            jobs.require_idle()
+            return ws.open(access.selected(body.path))
+
+    @api.post(PREFIX + "/workspace/close")
+    def close_workspace() -> dict:
+        with ws.lock:
+            jobs.require_idle()
+            ws.close()
+            settings.write({"last_workspace": None})
+        return {"closed": True}
+
+    @api.put(PREFIX + "/project", response_model=s.Record)
+    def update_project(body: s.ProjectUpdate) -> dict:
+        return ws.update("project", ws.list("project")[0]["id"], body.model_dump())
+
+    @api.get(PREFIX + "/experiments", response_model=list[s.Record])
+    def experiments() -> list:
+        return ws.list("experiment")
+
+    @api.post(PREFIX + "/experiments", response_model=s.Record)
+    def add_experiment(body: s.ExperimentInput) -> dict:
+        return ws.add(
+            "experiment", body.model_dump(exclude_unset=True), ws.list("project")[0]["id"]
+        )
+
+    @api.put(PREFIX + "/experiments/{identifier}", response_model=s.Record)
+    def update_experiment(identifier: str, body: s.ExperimentInput) -> dict:
+        return ws.update("experiment", identifier, body.model_dump())
+
+    @api.delete(PREFIX + "/experiments/{identifier}")
+    def delete_experiment(identifier: str) -> dict:
+        jobs.require_idle()
+        ws.delete("experiment", identifier)
+        return {"deleted": True}
+
+    @api.get(PREFIX + "/observations", response_model=list[s.Record])
+    def observations(experiment_id: str | None = None) -> list:
+        return ws.list("observation", experiment_id)
+
+    @api.post(PREFIX + "/observations", response_model=s.Record)
+    def add_observation(body: s.ObservationInput) -> dict:
+        ws.get("experiment", body.experiment_id)
+        ws.get("sensor", body.sensor_profile_id)
+        return ws.add("observation", body.model_dump(), body.experiment_id)
+
+    @api.put(PREFIX + "/observations/{identifier}", response_model=s.Record)
+    def update_observation(identifier: str, body: s.ObservationInput) -> dict:
+        current = ws.get("observation", identifier)
+        if current["parent_id"] != body.experiment_id:
+            raise UserError("观测不能移动到其他实验", "parent_immutable")
+        ws.get("sensor", body.sensor_profile_id)
+        return ws.update("observation", identifier, body.model_dump())
+
+    @api.delete(PREFIX + "/observations/{identifier}")
+    def delete_observation(identifier: str) -> dict:
+        jobs.require_idle()
+        ws.delete("observation", identifier)
+        return {"deleted": True}
+
+    @api.get(PREFIX + "/effective-params/{kind}/{identifier}", response_model=s.EffectiveParams)
+    def effective_params(kind: str, identifier: str) -> dict:
+        if kind not in ("project", "experiment", "observation"):
+            raise UserError("参数层级无效", "invalid_kind")
+        project = ws.list("project")[0]
+        layers = [("project", project["data"].get("default_params", {}))]
+        record = ws.get(kind, identifier)
+        if kind == "observation":
+            experiment = ws.get("experiment", record["parent_id"])
+            layers.append(("experiment", layer_params(experiment["data"], "experiment")))
+        if kind != "project":
+            layers.append((kind, layer_params(record["data"], kind)))
+        return merge_params(*layers)
+
+    @api.get(PREFIX + "/sensors", response_model=list[s.Record])
+    def sensors() -> list:
+        return ws.list("sensor")
+
+    @api.post(PREFIX + "/sensors", response_model=s.Record)
+    def add_sensor(body: s.SensorInput) -> dict:
+        return ws.add("sensor", body.model_dump())
+
+    @api.get(PREFIX + "/fields", response_model=list[s.Record])
+    def fields(observation_id: str) -> list:
+        ws.get("observation", observation_id)
+        return ws.list("field", observation_id)
+
+    @api.post(PREFIX + "/fields", response_model=s.Record)
+    def add_field(body: s.FieldInput) -> dict:
+        ws.get("observation", body.observation_id)
+        valid_crs(body.crs)
+        return ws.add("field", body.model_dump(), body.observation_id)
+
+    @api.get(PREFIX + "/plots", response_model=s.PlotResult)
+    def get_plots(observation_id: str) -> dict:
+        return plots.collection(observation_id)
+
+    @api.post(PREFIX + "/plots:batch", response_model=s.PlotResult)
+    def save_plots(body: s.PlotSave) -> dict:
+        return plots.save(body)
+
+    @api.get(PREFIX + "/plot-templates", response_model=list[s.Record])
+    def templates() -> list:
+        return ws.list("plot_template")
+
+    @api.post(PREFIX + "/plot-templates", response_model=s.PlotCollection)
+    def add_template(body: s.TemplateInput) -> dict:
+        collection = template(body)
+        ws.add("plot_template", body.model_dump())
+        return collection
+
+    @api.post(PREFIX + "/plots:apply", response_model=s.PlotResult)
+    def apply_plots(body: s.ApplyPlots) -> dict:
+        return plots.apply(body.source_observation_id, body.target_observation_id)
+
+    @api.get(PREFIX + "/drafts/{observation_id}", response_model=s.PlotCollection | None)
+    def get_draft(observation_id: str):
+        ws.get("observation", observation_id)
+        records = ws.list("draft", observation_id)
+        return records[0]["data"]["collection"] if records else None
+
+    @api.put(PREFIX + "/drafts/{observation_id}")
+    def put_draft(observation_id: str, body: s.DraftInput) -> dict:
+        ws.get("observation", observation_id)
+        records = ws.list("draft", observation_id)
+        if records:
+            ws.update("draft", records[0]["id"], body.model_dump())
+        else:
+            ws.add("draft", body.model_dump(), observation_id)
+        return {"saved": True}
+
+    @api.get(PREFIX + "/datasets", response_model=list[s.Record])
+    def datasets(observation_id: str | None = None) -> list:
+        return ws.list("dataset", observation_id)
+
+    @api.post(PREFIX + "/datasets:import", response_model=s.JobView)
+    def import_dataset(body: s.ImportInput) -> dict:
+        observation = ws.get("observation", body.observation_id)
+        sensor = ws.get("sensor", observation["data"]["sensor_profile_id"])
+        access.selected(body.path)
+        return jobs.submit(
+            "import", "导入数据", body.model_dump() | {"sensor_bands": sensor["data"]["bands"]}
+        )
+
+    @api.put(PREFIX + "/datasets/{identifier}", response_model=s.Record)
+    def update_dataset(identifier: str, body: s.DatasetUpdate) -> dict:
+        return ws.update("dataset", identifier, body.model_dump())
+
+    @api.delete(PREFIX + "/datasets/{identifier}")
+    def delete_dataset(identifier: str) -> dict:
+        jobs.require_idle()
+        ws.delete("dataset", identifier)
+        return {"deleted": True}
+
+    @api.get(PREFIX + "/datasets/{identifier}/thumbnail")
+    def thumbnail(identifier: str):
+        data = ws.get("dataset", identifier)["data"]
+        if "thumbnail_rel" not in data:
+            raise UserError("该数据没有缩略图", "not_found", 404)
+        return FileResponse(inside(ws.require(), data["thumbnail_rel"]), media_type="image/png")
+
+    @api.get(PREFIX + "/datasets/{identifier}/rows", response_model=s.TableRows)
+    def table_rows(identifier: str, offset: int = 0, limit: int = 500) -> dict:
+        import csv
+        import itertools
+
+        data = ws.get("dataset", identifier)["data"]
+        if data["kind"] != "table" or offset < 0 or not 1 <= limit <= 5000:
+            raise UserError("表格查询参数无效", "invalid_table_query")
+        with inside(ws.require(), data["meta"].get("preview_rel", data["path_rel"])).open(
+            encoding="utf-8-sig", newline=""
+        ) as stream:
+            reader = csv.DictReader(stream, delimiter="\t" if data["format"] == "tsv" else ",")
+            return {
+                "rows": list(itertools.islice(reader, offset, offset + limit)),
+                "total": data["meta"]["row_count"],
+            }
+
+    @api.get(PREFIX + "/tiles/{identifier}/{z}/{x}/{y}.png")
+    def tile(
+        identifier: str,
+        z: int,
+        x: int,
+        y: int,
+        bands: str = "1,2,3",
+        stretch: str = "percentile",
+        colormap: str | None = None,
+    ):
+        data = ws.get("dataset", identifier)["data"]
+        if data["kind"] != "raster":
+            raise UserError("该数据不是栅格影像", "not_raster")
+        try:
+            indexes = tuple(int(index) for index in bands.split(","))
+        except ValueError as error:
+            raise UserError("波段组合无效", "invalid_bands") from error
+        if (
+            len(indexes) not in (1, 3)
+            or any(i < 1 or i > data["meta"]["count"] for i in indexes)
+            or not 0 <= z <= 30
+        ):
+            raise UserError("波段或瓦片参数无效", "invalid_bands")
+        statistics = data["meta"]["statistics"]
+        ranges = []
+        for index in indexes:
+            stat = statistics[index - 1]
+            if stretch == "percentile":
+                low, high = stat["p2"], stat["p98"]
+            elif stretch == "std":
+                low, high = stat["mean"] - 2 * stat["std"], stat["mean"] + 2 * stat["std"]
+            else:
+                low, high = stat["min"], stat["max"]
+            ranges.append((low, max(high, low + 1e-9)))
+        try:
+            with Reader(str(inside(ws.require(), data["path_rel"]))) as reader:
+                image = reader.tile(x, y, z, indexes=indexes, tilesize=256)
+                image.rescale(in_range=ranges)
+                color = cmap.get(colormap) if colormap else None
+                return Response(
+                    image.render(img_format="PNG", colormap=color),
+                    media_type="image/png",
+                    headers={"Cache-Control": "private, max-age=3600"},
+                )
+        except TileOutsideBounds:
+            return Response(status_code=204)
+        except KeyError as error:
+            raise UserError("色带无效", "invalid_colormap") from error
+
+    @api.get(PREFIX + "/datasets/{identifier}/identify", response_model=s.IdentifyResult)
+    def identify(identifier: str, lon: float, lat: float) -> dict:
+        data = ws.get("dataset", identifier)["data"]
+        if data["kind"] != "raster":
+            raise UserError("该数据不是栅格影像", "not_raster")
+        with Reader(str(inside(ws.require(), data["path_rel"]))) as reader:
+            point = reader.point(lon, lat)
+            return {"values": point.data.tolist(), "coordinates": [lon, lat]}
+
+    @api.get(PREFIX + "/crs/{code}", response_model=s.CrsView)
+    def crs_definition(code: str) -> dict:
+        crs = valid_crs(code)
+        return {"code": crs.to_string(), "definition": crs.to_proj4(), "name": crs.name}
+
+    @api.post(PREFIX + "/plots:import", response_model=s.JobView)
+    def import_plots(body: s.VectorImport) -> dict:
+        access.selected(body.path)
+        ws.get("observation", body.observation_id)
+        return jobs.submit("vector_import", "导入小区", body.model_dump())
+
+    @api.post(PREFIX + "/plots:export", response_model=s.JobView)
+    def export_plots(body: s.VectorExport) -> dict:
+        output = access.selected(body.path)
+        expected = {"GeoJSON": ".geojson", "GPKG": ".gpkg", "ESRI Shapefile": ".shp"}[body.format]
+        if output.suffix.lower() != expected:
+            raise UserError("文件扩展名与导出格式不一致", "format_mismatch")
+        return jobs.submit(
+            "vector_export",
+            "导出小区",
+            body.model_dump() | {"collection": plots.collection(body.observation_id)},
+        )
+
+    @api.post(PREFIX + "/plots:auto-label", response_model=s.JobView)
+    def auto_label(body: s.AutoLabelInput) -> dict:
+        access.selected(body.model_path)
+        dataset = ws.get("dataset", body.dataset_id)
+        if dataset["data"]["kind"] != "raster":
+            raise UserError("自动标注需要栅格影像", "not_raster")
+        return jobs.submit(
+            "auto_label",
+            "自动标注",
+            body.model_dump()
+            | {"path_rel": dataset["data"]["path_rel"], "observation_id": dataset["parent_id"]},
+        )
+
+    @api.post(PREFIX + "/models:inspect", response_model=s.ModelInspection)
+    def inspect_model(body: s.PathRequest) -> dict:
+        import hashlib
+
+        path = access.selected(body.path)
+        if path.suffix.lower() != ".onnx" or not path.is_file():
+            raise UserError("请选择 ONNX 模型", "invalid_model")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        return {"sha256": digest, "name": path.name, "source": path.name}
+
+    @api.get(PREFIX + "/jobs", response_model=list[s.JobView])
+    def get_jobs() -> list:
+        return jobs.list()
+
+    @api.post(PREFIX + "/jobs/{identifier}:cancel", response_model=s.JobView)
+    def cancel_job(identifier: str) -> dict:
+        return jobs.cancel(identifier)
+
+    @api.get(PREFIX + "/events")
+    async def stream_events(request: Request, last_event_id: str = Header(default="0")):
+        async def stream():
+            sequence = int(last_event_id) if last_event_id.isdigit() else 0
+            while not await request.is_disconnected():
+                for item in events.after(sequence):
+                    sequence = item["id"]
+                    yield f"id: {sequence}\nevent: {item['event']}\ndata: {json.dumps(item['data'], ensure_ascii=False)}\n\n"
+                yield ": heartbeat\n\n"
+                await asyncio.sleep(0.5)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @api.get(PREFIX + "/settings", response_model=s.SettingsView)
+    def get_settings() -> dict:
+        return settings.read()
+
+    @api.put(PREFIX + "/settings", response_model=s.SettingsView)
+    def put_settings(body: s.SettingsUpdate) -> dict:
+        return settings.write(body.model_dump(exclude_none=True))
+
+    @api.get(PREFIX + "/view-state", response_model=s.ViewState)
+    def view_state() -> dict:
+        records = ws.list("view_state")
+        return records[0]["data"] if records else s.ViewState().model_dump()
+
+    @api.put(PREFIX + "/view-state", response_model=s.ViewState)
+    def save_view_state(body: s.ViewState) -> dict:
+        if body.observation_id:
+            ws.get("observation", body.observation_id)
+        records = ws.list("view_state")
+        if records:
+            return ws.update("view_state", records[0]["id"], body.model_dump())["data"]
+        return ws.add("view_state", body.model_dump())["data"]
+
+    @api.get(PREFIX + "/districts", response_model=list[s.District])
+    def districts() -> list:
+        return json.loads(
+            (Path(__file__).parents[2] / "resources/seed/districts.json").read_text("utf-8")
+        )
+
+    @api.get(PREFIX + "/about", response_model=s.About)
+    def about() -> dict:
+        path = Path(__file__).parents[2] / "resources/third-party.json"
+        return {
+            "version": "0.1.0",
+            "license": "AGPL-3.0-only",
+            "dependencies": json.loads(path.read_text("utf-8")) if path.exists() else [],
+        }
+
+    @api.get(PREFIX + "/plot-fields", response_model=list[s.PlotFieldInput])
+    def plot_fields() -> list:
+        return [row["data"] for row in ws.list("plot_field_def")]
+
+    @api.post(PREFIX + "/plot-fields", response_model=s.PlotFieldInput)
+    def add_plot_field(body: s.PlotFieldInput) -> dict:
+        reserved = {
+            "plot_code",
+            "plot_seq",
+            "field_id",
+            "area_m2",
+            "bbox",
+            "centroid_lon",
+            "centroid_lat",
+            "region_code",
+            "source",
+            "confidence",
+            "name",
+            "variety",
+        }
+        if body.key in reserved or any(
+            item["data"]["key"] == body.key for item in ws.list("plot_field_def")
+        ):
+            raise UserError("字段名已存在或为系统字段", "reserved_field")
+        if body.type == "enum" and not body.enumeration:
+            raise UserError("枚举字段至少需要一个值", "empty_enumeration")
+        return ws.add("plot_field_def", body.model_dump())["data"]
+
+    @api.get(PREFIX + "/logs", response_model=s.LogLines)
+    def log_lines() -> dict:
+        from collections import deque
+
+        paths = sorted((settings.directory / "logs").glob("backend-*.log"))
+        if not paths:
+            return {"lines": []}
+        with paths[-1].open(encoding="utf-8", errors="replace") as stream:
+            return {"lines": list(deque(stream, maxlen=200))}
+
+    return api

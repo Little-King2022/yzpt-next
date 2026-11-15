@@ -1,0 +1,342 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+Json = dict[str, Any]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class Problem(BaseModel):
+    title: str
+    code: str
+    status: int
+    detail: str | None = None
+
+
+class WorkspaceCreate(StrictModel):
+    path: str
+    name: str = Field(min_length=1, max_length=120)
+    code: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    region_code: str = Field(pattern=r"^\d{6}$")
+    default_params: Json = Field(default_factory=dict)
+
+
+class PathRequest(StrictModel):
+    path: str
+
+
+class ProjectUpdate(StrictModel):
+    name: str = Field(min_length=1, max_length=120)
+    default_params: Json = Field(default_factory=dict)
+    owner: str = ""
+    description: str = ""
+
+
+class ExperimentInput(StrictModel):
+    code: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(min_length=1, max_length=120)
+    crop: str = "水稻"
+    variety_desc: str = ""
+    soil: Json = Field(default_factory=dict)
+    climate: Json = Field(default_factory=dict)
+    fertilization: Json = Field(default_factory=dict)
+    irrigation: Json = Field(default_factory=dict)
+    field_count: int = Field(default=1, ge=1, le=99)
+    plant_density: float | None = Field(default=None, gt=0)
+    plot_size: Json = Field(default_factory=dict)
+    params_override: Json = Field(default_factory=dict)
+
+
+class Band(StrictModel):
+    index: int = Field(ge=1, le=256)
+    name: str = Field(min_length=1)
+    role: str
+    center_nm: float | None = Field(default=None, gt=0)
+
+
+class SensorInput(StrictModel):
+    name: str = Field(min_length=1)
+    kind: Literal["rgb", "multispectral", "lidar"]
+    bands: list[Band]
+
+    @field_validator("bands")
+    @classmethod
+    def unique_bands(cls, bands: list[Band]) -> list[Band]:
+        if len({b.index for b in bands}) != len(bands):
+            raise ValueError("波段序号重复")
+        return bands
+
+
+class ObservationInput(StrictModel):
+    experiment_id: str
+    code: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(min_length=1, max_length=120)
+    observed_at: str
+    location: str = ""
+    sensor_profile_id: str
+    flight: Json = Field(default_factory=dict)
+    remark: str = ""
+    params_override: Json = Field(default_factory=dict)
+
+    @field_validator("observed_at")
+    @classmethod
+    def valid_date(cls, value: str) -> str:
+        from datetime import datetime
+
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return value
+
+
+class LayerStyle(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    bands: list[int] = Field(default_factory=lambda: [1])
+    stretch: str = "percentile"
+    colormap: str = ""
+    opacity: float = 1
+    visible: bool = True
+    order: int = 0
+
+
+class DatasetMeta(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    count: int = 0
+    width: int = 0
+    height: int = 0
+    resolution: list[float] = Field(default_factory=list)
+    statistics: list[Json] = Field(default_factory=list)
+    row_count: int = 0
+
+
+class RecordData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    kind: str = ""
+    crs: str = ""
+    bbox: list[float] = Field(default_factory=list)
+    style: LayerStyle = Field(default_factory=LayerStyle)
+    meta: DatasetMeta = Field(default_factory=DatasetMeta)
+    size_bytes: int = 0
+    thumbnail_rel: str = ""
+    observed_at: str = ""
+
+
+class Record(BaseModel):
+    id: str
+    code: str = ""
+    name: str = ""
+    parent_id: str | None = None
+    data: RecordData
+    created_at: str
+    updated_at: str
+
+
+class WorkspaceView(BaseModel):
+    path: str | None
+    project: Record | None
+
+
+class Health(BaseModel):
+    version: str
+    status: str
+    workspace: str | None
+    gpu: Json
+
+
+class FieldInput(StrictModel):
+    observation_id: str
+    code: str | None = Field(default=None, pattern=r"^F\d{2}$")
+    name: str = Field(min_length=1)
+    crs: str
+
+
+class Geometry(BaseModel):
+    type: Literal["Polygon", "MultiPolygon"]
+    coordinates: list[Any]
+
+
+class PlotFeature(StrictModel):
+    type: Literal["Feature"] = "Feature"
+    id: str | None = None
+    geometry: Geometry
+    properties: Json = Field(default_factory=dict)
+
+
+class PlotCollection(StrictModel):
+    type: Literal["FeatureCollection"] = "FeatureCollection"
+    features: list[PlotFeature]
+    crs: str
+    revision: int = 0
+
+
+class PlotSave(PlotCollection):
+    observation_id: str
+    field_id: str
+    ignore_overlaps: bool = False
+
+
+class PlotResult(PlotCollection):
+    warnings: list[str] = Field(default_factory=list)
+
+
+class TemplateInput(StrictModel):
+    name: str = Field(min_length=1)
+    rows: int = Field(ge=1, le=100)
+    columns: int = Field(ge=1, le=100)
+    width: float = Field(gt=0, le=10000)
+    height: float = Field(gt=0, le=10000)
+    gap_x: float = Field(default=0.5, ge=0)
+    gap_y: float = Field(default=0.5, ge=0)
+    angle: float = Field(default=0, ge=-360, le=360)
+    origin_x: float
+    origin_y: float
+    crs: str
+
+
+class ApplyPlots(StrictModel):
+    source_observation_id: str
+    target_observation_id: str
+
+
+class ImportInput(StrictModel):
+    path: str
+    observation_id: str
+    kind: Literal["raster", "table", "pointcloud"] = "raster"
+
+
+class VectorImport(StrictModel):
+    path: str
+    observation_id: str
+
+
+class VectorExport(StrictModel):
+    path: str
+    observation_id: str
+    format: Literal["GeoJSON", "GPKG", "ESRI Shapefile"]
+
+
+class DatasetUpdate(StrictModel):
+    name: str = Field(min_length=1)
+    style: Json = Field(default_factory=dict)
+
+
+class AutoLabelInput(StrictModel):
+    dataset_id: str
+    model_path: str
+    model_sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
+    model_source: str = Field(min_length=1)
+    model_license: Literal[
+        "AGPL-3.0-only", "MIT", "Apache-2.0", "BSD-3-Clause", "LicenseRef-Private-Evaluation"
+    ]
+    mode: Literal["overview", "tiled"] = "overview"
+    confidence: float = Field(default=0.35, ge=0.01, le=1)
+    iou: float = Field(default=0.45, gt=0, le=1)
+    tile_size: int = Field(default=4096, ge=256, le=32768)
+    device: Literal["cpu", "cuda:0"] = "cuda:0"
+
+
+class ModelInspection(BaseModel):
+    sha256: str
+    name: str
+    source: str
+
+
+class JobResult(BaseModel):
+    dataset: Json | None = None
+    dataset_id: str | None = None
+    pending: PlotCollection | None = None
+    output_path: str | None = None
+    device: str | None = None
+    model: Json | None = None
+
+
+class JobView(BaseModel):
+    id: str
+    type: str
+    title: str
+    state: str
+    progress: float
+    message: str
+    params: Json
+    result: JobResult | None = None
+    error_code: str | None = None
+    created_at: str
+    finished_at: str | None = None
+
+
+class SettingsUpdate(StrictModel):
+    theme: Literal["light", "dark"] | None = None
+    layout: Json | None = None
+
+
+class DraftInput(StrictModel):
+    collection: PlotCollection
+
+
+class EffectiveParams(BaseModel):
+    values: Json
+    sources: dict[str, str]
+
+
+class SettingsView(BaseModel):
+    theme: Literal["light", "dark"] = "light"
+    recent: list[str] = Field(default_factory=list)
+    layout: Json | None = None
+
+
+class ViewState(StrictModel):
+    observation_id: str = ""
+    dataset_id: str = ""
+    vector_style: Json = Field(default_factory=dict)
+    map_view: Json = Field(default_factory=dict)
+
+
+class CrsView(BaseModel):
+    code: str
+    definition: str
+    name: str
+
+
+class TableRows(BaseModel):
+    rows: list[Json]
+    total: int
+
+
+class IdentifyResult(BaseModel):
+    values: list[float | None]
+    coordinates: list[float]
+
+
+class District(BaseModel):
+    code: str
+    name: str
+
+
+class ThirdParty(BaseModel):
+    ecosystem: str
+    name: str
+    version: str
+    license: str
+    homepage: str = ""
+
+
+class About(BaseModel):
+    version: str
+    license: str
+    dependencies: list[ThirdParty]
+
+
+class LogLines(BaseModel):
+    lines: list[str]
+
+
+class PlotFieldInput(StrictModel):
+    key: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,39}$")
+    label: str = Field(min_length=1, max_length=40)
+    type: Literal["text", "number", "enum", "date"] = "text"
+    required: bool = False
+    enumeration: list[str] = Field(default_factory=list)

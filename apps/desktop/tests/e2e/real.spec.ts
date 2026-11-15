@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { test, expect, _electron as electron } from '@playwright/test'
+import { readFile, mkdir } from 'node:fs/promises'
+import { resolve, join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+
+test('private real imagery: map performance, rotated rectangle, scope switching', async () => {
+  test.setTimeout(180000)
+  const reportFile = resolve('../../artifacts/real-acceptance/report.json')
+  let report: {
+    workspace: string
+    observation_id: string
+    inputs: { model: string }
+    imports: { name: string; dataset_id: string }[]
+  }
+  try {
+    report = JSON.parse(await readFile(reportFile, 'utf8'))
+  } catch {
+    test.skip(true, 'Run resources/tools/accept_real.py with authorized private inputs first')
+    return
+  }
+  const directory = resolve(`../../artifacts/real-acceptance/desktop-settings-${Date.now()}`)
+  await mkdir(directory, { recursive: true })
+  const app = await electron.launch({
+    args: [resolve('.')],
+    env: {
+      ...process.env,
+      ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173',
+      YZPT_USER_DATA: directory,
+    },
+  })
+  const page = await app.firstWindow()
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const state = () =>
+    page.evaluate(async () => {
+      // Read actual Pinia state from Vite's development module; no API or data mocks.
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      const store = useWorkbench()
+      return {
+        observation: store.observationId,
+        experiment: store.experimentId,
+        dataset: store.datasetId,
+        features: JSON.parse(JSON.stringify(store.collection.features)),
+        layers: store.datasets.length,
+        dirty: store.dirty,
+        mapView: JSON.parse(JSON.stringify(store.mapView)),
+      }
+    })
+  try {
+    await expect(
+      page.locator('.ribbon-content').getByRole('button', { name: '打开项目', exact: true }),
+    ).toBeEnabled()
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+    }, report.workspace)
+    await page
+      .locator('.ribbon-content')
+      .getByRole('button', { name: '打开项目', exact: true })
+      .click()
+    await expect(page.locator('.observation-node').filter({ hasText: '真实航拍' })).toBeVisible()
+    await page.locator('.observation-node').filter({ hasText: '真实航拍' }).click()
+    const draftDialog = page.getByRole('dialog', { name: '草稿', exact: true })
+    await expect
+      .poll(async () => (await draftDialog.isVisible()) || (await state()).layers === 2)
+      .toBe(true)
+    if (await draftDialog.isVisible())
+      await draftDialog.getByRole('button', { name: '放弃', exact: true }).click()
+    await expect.poll(async () => (await state()).layers).toBe(2)
+    await page.getByRole('button', { name: '图层', exact: true }).click()
+    const rgb = page.locator('.layer-row').filter({ hasText: 'wyl0716rbg' })
+    await rgb.locator('input[type=checkbox]').uncheck()
+    const gbRow = page.locator('.layer-row').filter({ hasText: '20220307_DGB_RG_30' })
+    await gbRow.locator('input[type=checkbox]').uncheck()
+    await page.locator('.layer-name').filter({ hasText: '20220307_DGB_RG_30' }).click()
+    await page.waitForTimeout(500)
+    await page.reload()
+    await expect.poll(async () => (await state()).layers).toBe(2)
+    await page.getByRole('button', { name: '图层', exact: true }).click()
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Network.enable')
+    await cdp.send('Network.clearBrowserCache')
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+    let firstTile = 0
+    const gb = report.imports.find((row) => row.name === '20220307_DGB_RG_30')!
+    const started = performance.now()
+    const browserStarted = await page.evaluate(() => performance.now())
+    page.on('response', (response) => {
+      if (
+        !firstTile &&
+        response.url().includes(`/tiles/${gb.dataset_id}/`) &&
+        response.status() === 200
+      )
+        firstTile = performance.now() - started
+    })
+    await gbRow.locator('input[type=checkbox]').check()
+    await expect.poll(() => firstTile).toBeGreaterThan(0)
+    const ready = () =>
+      page.evaluate(
+        (start) =>
+          performance
+            .getEntriesByName('yzpt:map-ready')
+            .filter((entry) => entry.startTime > start)
+            .at(-1)?.startTime || 0,
+        browserStarted,
+      )
+    await expect.poll(ready).toBeGreaterThan(browserStarted)
+    await expect(page.locator('.map-canvas')).toHaveAttribute('aria-busy', 'false')
+    const viewportMs = (await ready()) - browserStarted
+    // Allow the complete viewport to settle before measuring interactive frames.
+    await page.waitForTimeout(1000)
+    await cdp.send('Performance.enable')
+    const before = await cdp.send('Performance.getMetrics')
+    const canvas = page.locator('.map-canvas')
+    const bounds = (await canvas.boundingBox())!
+    await page.evaluate(() => {
+      const frameTimes: number[] = []
+      let last = performance.now()
+      ;(window as any).__frames = frameTimes
+      ;(window as any).__panning = true
+      const tick = () => {
+        if (!(window as any).__panning) return
+        const now = performance.now()
+        frameTimes.push(now - last)
+        last = now
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + bounds.width / 2 + 130, bounds.y + bounds.height / 2 + 60, {
+      steps: 90,
+    })
+    await page.mouse.up()
+    await page.evaluate(() => {
+      ;(window as any).__panning = false
+    })
+    await page.waitForTimeout(3200)
+    const frames = await page.evaluate(() => (window as any).__frames as number[])
+    const after = await cdp.send('Performance.getMetrics')
+    const memoryBefore = await app.evaluate(({ app }) =>
+      app
+        .getAppMetrics()
+        .filter((item) => ['Browser', 'Tab'].includes(item.type))
+        .map((item) => ({ type: item.type, working_set_kb: item.memory.workingSetSize })),
+    )
+    const original = (await state()).features.length
+    const originalIds = new Set((await state()).features.map((feature: any) => feature.id))
+    await page.getByRole('tab', { name: '数字小区', exact: true }).click()
+    await page.getByRole('button', { name: '旋转矩形', exact: true }).click()
+    const click = async (x: number, y: number) => {
+      await page.mouse.click(bounds.x + x, bounds.y + y)
+      await page.waitForTimeout(280)
+    }
+    await click(bounds.width * 0.3, bounds.height * 0.32)
+    await click(bounds.width * 0.48, bounds.height * 0.43)
+    await page.mouse.move(bounds.x + bounds.width * 0.42, bounds.y + bounds.height * 0.6, {
+      steps: 10,
+    })
+    await page.waitForTimeout(180)
+    await expect(page.locator('.map-result')).toContainText('宽度')
+    await page.screenshot({ path: '../../artifacts/real-acceptance/rotated-preview.png' })
+    await click(bounds.width * 0.42, bounds.height * 0.6)
+    await expect.poll(async () => (await state()).features.length).toBe(original + 1)
+    const ring = (await state()).features.find((feature: any) => !originalIds.has(feature.id))
+      .geometry.coordinates[0]
+    expect(ring).toHaveLength(5)
+    expect(ring[0]).toEqual(ring[4])
+    expect(Math.abs(ring[1][0] - ring[0][0])).toBeGreaterThan(0)
+    expect(Math.abs(ring[1][1] - ring[0][1])).toBeGreaterThan(0)
+    await page.keyboard.press('Control+z')
+    await expect.poll(async () => (await state()).features.length).toBe(original)
+    await page.keyboard.press('Control+y')
+    await expect.poll(async () => (await state()).features.length).toBe(original + 1)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '选择要素', exact: true }).click()
+    const pixelOf = async (point: number[]) => {
+      const view = (await state()).mapView
+      const x = (point[0] * Math.PI * 6378137) / 180
+      const y = Math.log(Math.tan(Math.PI / 4 + (point[1] * Math.PI) / 360)) * 6378137
+      return [
+        bounds.x + bounds.width / 2 + (x - view.center[0]) / view.resolution,
+        bounds.y + bounds.height / 2 - (y - view.center[1]) / view.resolution,
+      ]
+    }
+    await expect(page.locator('.context-actions')).toContainText('1 已选择')
+    await page.getByRole('button', { name: '捕捉', exact: true }).click()
+    await page.getByRole('button', { name: '修改顶点', exact: true }).click()
+    const vertex = await pixelOf(ring[0])
+    await page.mouse.move(vertex[0], vertex[1])
+    await page.mouse.down()
+    await page.mouse.move(vertex[0] - 18, vertex[1] + 8, { steps: 12 })
+    await page.mouse.up()
+    await expect
+      .poll(async () =>
+        JSON.stringify(
+          (await state()).features.find((feature: any) => !originalIds.has(feature.id)).geometry
+            .coordinates,
+        ),
+      )
+      .not.toBe(JSON.stringify([ring]))
+    await page.getByRole('button', { name: '选择要素', exact: true }).click()
+    const saved = page.waitForResponse(
+      (response) => response.url().includes('/plots:batch') && response.status() === 200,
+    )
+    await page.keyboard.press('Control+s')
+    const confirm = page.getByRole('dialog', { name: '确认', exact: true })
+    await expect.poll(async () => (await confirm.isVisible()) || !(await state()).dirty).toBe(true)
+    if (await confirm.isVisible())
+      await confirm.getByRole('button', { name: '保存', exact: true }).click()
+    const persisted = await (await saved).json()
+    await expect.poll(async () => (await state()).dirty).toBe(false)
+    await page.reload()
+    await expect.poll(async () => (await state()).features.length).toBe(original + 1)
+    expect((await state()).features).toEqual(persisted.features)
+    await page.screenshot({ path: '../../artifacts/real-acceptance/desktop-real.png' })
+    await page.getByRole('button', { name: '项目树', exact: true }).click()
+    await page.locator('.experiment-node > button').first().click()
+    await expect.poll(async () => (await state()).observation).toBe('')
+    expect((await state()).layers).toBe(0)
+    expect((await state()).features).toHaveLength(0)
+    await page.locator('.observation-node').filter({ hasText: '真实航拍' }).click()
+    await expect.poll(async () => (await state()).features.length).toBe(original + 1)
+    await page.getByRole('button', { name: '图层', exact: true }).click()
+    await page
+      .locator('.layer-row')
+      .filter({ hasText: 'wyl0716rbg' })
+      .locator('input[type=checkbox]')
+      .check()
+    await page
+      .locator('.layer-row')
+      .filter({ hasText: '20220307_DGB_RG_30' })
+      .locator('input[type=checkbox]')
+      .uncheck()
+    await page.locator('.layer-name').filter({ hasText: 'wyl0716rbg' }).click()
+    await page.getByRole('tab', { name: '数字小区', exact: true }).click()
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+    }, report.inputs.model)
+    await page.getByRole('button', { name: '自动标注', exact: true }).click()
+    const modelDialog = page.getByRole('dialog', { name: '自动标注', exact: true })
+    await modelDialog.getByRole('button', { name: '选择', exact: true }).click()
+    await expect(modelDialog.getByRole('textbox', { name: 'SHA-256', exact: true })).toHaveValue(
+      /^[a-f0-9]{64}$/,
+    )
+    await modelDialog.getByRole('combobox', { name: '模型许可', exact: true }).press('ArrowDown')
+    await page.getByRole('option', { name: '本地私有验证', exact: true }).click()
+    await modelDialog.getByRole('button', { name: '运行', exact: true }).click()
+    await expect(page.locator('.pending-bar')).toContainText('28')
+    await page.screenshot({ path: '../../artifacts/real-acceptance/auto-review.png' })
+    await page.locator('.pending-bar').getByRole('button', { name: '放弃', exact: true }).click()
+    await expect(page.locator('.pending-bar')).not.toBeVisible()
+    const memoryAfter = await app.evaluate(({ app }) =>
+      app
+        .getAppMetrics()
+        .filter((item) => ['Browser', 'Tab'].includes(item.type))
+        .map((item) => ({ type: item.type, working_set_kb: item.memory.workingSetSize })),
+    )
+    const credentials = await page.evaluate(() => window.yzpt.backend())
+    const backendPort = Number(new URL(credentials.baseUrl).port)
+    const backendMemory = JSON.parse(
+      execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-Command',
+          `Get-Process -Id (Get-NetTCPConnection -LocalPort ${backendPort} -State Listen).OwningProcess | Select-Object WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress`,
+        ],
+        { encoding: 'utf8', windowsHide: true },
+      ),
+    )
+    const idleMb =
+      memoryAfter.reduce((sum, item) => sum + item.working_set_kb / 1024, 0) +
+      backendMemory.WorkingSet64 / 1048576
+    expect(idleMb).toBeLessThan(800)
+    expect(viewportMs).toBeLessThanOrEqual(1500)
+    expect(1000 / (frames.reduce((a, b) => a + b, 0) / frames.length)).toBeGreaterThanOrEqual(30)
+    expect(errors).toEqual([])
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(
+      resolve('../../artifacts/real-acceptance/process-memory.json'),
+      JSON.stringify(
+        {
+          before: memoryBefore,
+          after: memoryAfter,
+          backend: backendMemory,
+          total_idle_mb:
+            memoryAfter.reduce((sum, item) => sum + item.working_set_kb / 1024, 0) +
+            backendMemory.WorkingSet64 / 1048576,
+          scope:
+            'Electron Browser + Tab working sets + backend working set; excludes GPU/utility/active algorithm worker',
+        },
+        null,
+        2,
+      ),
+    )
+    await writeFile(
+      resolve('../../artifacts/real-acceptance/desktop-metrics.json'),
+      JSON.stringify(
+        {
+          first_tile_ms: firstTile,
+          viewport_ms: viewportMs,
+          vertex_modified: true,
+          frame_count: frames.length,
+          frame_mean_ms: frames.reduce((a, b) => a + b, 0) / frames.length,
+          fps: 1000 / (frames.reduce((a, b) => a + b, 0) / frames.length),
+          before: before.metrics,
+          after: after.metrics,
+          rotated_rectangle: true,
+          undo_redo: true,
+          save_reload_exact: true,
+          scope_isolation: true,
+          errors,
+        },
+        null,
+        2,
+      ),
+    )
+  } finally {
+    await app.close()
+  }
+})

@@ -1,0 +1,9 @@
+{
+  "id": "plot_auto_label", "version": "0.1.0", "name": "自动标注",
+  "feature_id": "F-PLT-03", "scope": "detect", "runtime": {"device": ["cuda", "cpu"]},
+  "inputs": [{"id": "image", "type": "raster"}],
+  "outputs": [{"id": "pending", "type": "vector"}],
+  "license": {"code": "AGPL-3.0-only"},
+  "models": {"bundled": [], "runtime": {"source_param": "model_source", "license_param": "model_license", "sha256_param": "model_sha256"}},
+  "entry": "app.autolabel:run"
+}
