@@ -300,3 +300,5 @@ API 未变，本轮不重写生成类型。没有提交、推送或 Vue 构建�
 E2E 首轮两项失败也保留记录：合成流程在小区选择检查器中等待 `.plot-crop-count strong`，60 秒超时；流程增加地图空白处点击，清除选择后再核查观测统计。真实场景首轮空闲内存 804.0546875 MiB，超过既有 `<800 MiB` 断言；完整重跑为 774.40625 MiB 并通过，后端工作集 187,473,920 字节。没有放宽断言、调整缓存或修剪工作集，仍存在接近该内存边界的运行波动。设置 E2E 覆盖切换手动、输入 512、关闭后重新打开验证持久化，并恢复自动。
 
 本轮文件：新增 `backend/app/resources.py`、`backend/tests/test_resources.py`、`apps/desktop/src/app/settings.ts`、`apps/desktop/src/settings/SettingsPage.vue`、`apps/desktop/tests/unit/settings.test.ts`；修改 `backend/app/{jobs,api,schemas}.py`、`backend/tests/test_worker_environment.py`、`backend/pyproject.toml`/`uv.lock`（psutil 改为运行依赖）、`src/ribbon/Backstage.vue`、`src/app/{commands,i18n}.ts`、`tests/e2e/desktop.spec.ts`、`resources/tools/accept_m4.py`（双模式/动态阈值）、`accept_real.py`（读取作业实际 runtime 以免报告旧固定值）；生成 OpenAPI/schema.d.ts；更新文档 00/01/12/本文及进度日志。
+
+内存判定（D-42，2026-11-16）：真实场景 E2E 空闲内存多次落在 797–804 MiB（M3 约 710 MiB），在 800 MiB 断言附近波动。按用户决定，开发阶段取消内存上限：E2E 输出 Electron 各进程与后端工作集明细，`accept_m4.py` 超出“缓存 + 1 GiB”时只记入 `notes`，均不再判失败。

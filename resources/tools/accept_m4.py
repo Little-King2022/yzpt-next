@@ -382,8 +382,9 @@ def main() -> None:
                 else []
             )
             if peak > limit:
-                report["issues"].append(
-                    f"{name}: peak working set {peak} bytes exceeds cache + overhead {limit}"
+                # Informational only (D-42): no memory pass/fail during development.
+                report.setdefault("notes", []).append(
+                    f"{name}: peak working set {peak} bytes above cache + overhead {limit}"
                 )
             assert current["state"] == "succeeded", current
             print(

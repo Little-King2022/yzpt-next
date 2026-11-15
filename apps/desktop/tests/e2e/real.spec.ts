@@ -277,11 +277,14 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     const idleMb =
       memoryAfter.reduce((sum, item) => sum + item.working_set_kb / 1024, 0) +
       backendMemory.WorkingSet64 / 1048576
-    const breakdown = JSON.stringify({
-      electron: memoryAfter.map((item) => [item.type, Math.round(item.working_set_kb / 1024)]),
-      backend: Math.round(backendMemory.WorkingSet64 / 1048576),
-    })
-    expect(idleMb, breakdown).toBeLessThan(800)
+    // Idle memory is recorded, not asserted (D-42): no memory limit during development.
+    console.log(
+      `idle memory ${idleMb.toFixed(1)} MiB`,
+      JSON.stringify({
+        electron: memoryAfter.map((item) => [item.type, Math.round(item.working_set_kb / 1024)]),
+        backend: Math.round(backendMemory.WorkingSet64 / 1048576),
+      }),
+    )
     expect(viewportMs).toBeLessThanOrEqual(1500)
     expect(1000 / (frames.reduce((a, b) => a + b, 0) / frames.length)).toBeGreaterThanOrEqual(30)
     expect(errors).toEqual([])

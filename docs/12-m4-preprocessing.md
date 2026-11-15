@@ -35,6 +35,7 @@
 | D-39 | **格式转换**：输入 = 工作区数据集或外部文件；输出 = 外部文件夹，格式 GeoTIFF / COG / ERDAS IMG / ENVI / PNG / JPEG（PNG/JPEG 仅 8 位 1/3/4 波段，否则按拉伸转 8 位）；可选"加入当前观测"（走现有导入流程转 COG）。**标准统一**：对多个数据集统一 CRS、分辨率、重采样方法、数据类型、nodata，并按命名模板（`{observation}`、`{date}`、`{sensor}`、`{name}`）命名产出。 |
 | D-40 | 坐标系选择器：常用列表（WGS 84 EPSG:4326、CGCS2000 EPSG:4490、CGCS2000 3° 高斯带按影像中心自动推荐、WGS 84 UTM 按中心自动推荐、Web Mercator 3857）+ EPSG 代码/名称搜索（pyproj 数据库，后端 `GET /crs?q=`）。 |
 | D-41 | 按用户要求于 2026-11-15 修订：`import / vector_import / vector_export / preprocess` 在作业启动、取得实际 CPU 槽位后，由父进程按总内存与当前可用内存计算缓存。自动公式 `clamp(available_mb × 0.15 / cpu_slots, 256, min(2048, total_mb × 0.10))`，向下取整到 64 MB 倍数；设置 → 运行环境 可切换自动/手动，手动整数范围 `128..total_mb // 2`。优先级为开发环境 `YZPT_JOB_GDAL_CACHE` > 手动 > 自动。预算随 runtime 写入作业并在 worker 首次 GDAL 导入前设置；API 384 MB、auto_label 原行为保持。 |
+| D-42 | 开发阶段不设内存上限。02 §8 的空闲内存预算（≤ 800 MB）为规划期估计，已取消；E2E 与 `accept_m4.py` 只记录内存实测值，不作通过/失败判定。最低硬件要求仍待 O-09。 |
 
 ## 3. 后端
 
