@@ -4731,10 +4731,114 @@
         }
       }
     },
-    "/api/v1/models:inspect": {
+    "/api/v1/models": {
+      "get": {
+        "summary": "List Models",
+        "operationId": "list_models_api_v1_models_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModelAddin"
+                  },
+                  "title": "Response List Models Api V1 Models Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/models:install": {
       "post": {
-        "summary": "Inspect Model",
-        "operationId": "inspect_model_api_v1_models_inspect_post",
+        "summary": "Install Model",
+        "operationId": "install_model_api_v1_models_install_post",
         "parameters": [
           {
             "name": "authorization",
@@ -4763,10 +4867,229 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ModelInspection"
+                  "$ref": "#/components/schemas/ModelAddin"
                 }
               }
             }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/models/{identifier}": {
+      "patch": {
+        "summary": "Update Model",
+        "operationId": "update_model_api_v1_models__identifier__patch",
+        "parameters": [
+          {
+            "name": "identifier",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifier"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelAddin"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Model",
+        "operationId": "delete_model_api_v1_models__identifier__delete",
+        "parameters": [
+          {
+            "name": "identifier",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifier"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -6148,28 +6471,67 @@
             "type": "string",
             "title": "Dataset Id"
           },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
           "model_path": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Model Path"
           },
           "model_sha256": {
-            "type": "string",
-            "pattern": "^[a-fA-F0-9]{64}$",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Model Sha256"
           },
           "model_source": {
-            "type": "string",
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Model Source"
           },
           "model_license": {
-            "type": "string",
-            "enum": [
-              "AGPL-3.0-only",
-              "MIT",
-              "Apache-2.0",
-              "BSD-3-Clause",
-              "LicenseRef-Private-Evaluation"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "AGPL-3.0-only",
+                  "MIT",
+                  "Apache-2.0",
+                  "BSD-3-Clause",
+                  "LicenseRef-Private-Evaluation"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Model License"
           },
@@ -6216,11 +6578,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "dataset_id",
-          "model_path",
-          "model_sha256",
-          "model_source",
-          "model_license"
+          "dataset_id"
         ],
         "title": "AutoLabelInput"
       },
@@ -6883,28 +7241,152 @@
         ],
         "title": "LogLines"
       },
-      "ModelInspection": {
+      "ModelAddin": {
         "properties": {
-          "sha256": {
+          "id": {
             "type": "string",
-            "title": "Sha256"
+            "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+            "title": "Id"
           },
           "name": {
             "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
             "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Version",
+            "default": "1"
+          },
+          "task": {
+            "type": "string",
+            "const": "plot_segmentation",
+            "title": "Task",
+            "default": "plot_segmentation"
+          },
+          "architecture": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Architecture",
+            "default": "yolo-seg"
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^[^/\\\\]+\\.onnx$",
+            "title": "File"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "default": 0
           },
           "source": {
             "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
             "title": "Source"
+          },
+          "license": {
+            "type": "string",
+            "enum": [
+              "AGPL-3.0-only",
+              "MIT",
+              "Apache-2.0",
+              "BSD-3-Clause",
+              "LicenseRef-Private-Evaluation"
+            ],
+            "title": "License"
+          },
+          "input_size": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Input Size"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.01,
+            "title": "Confidence",
+            "default": 0.45
+          },
+          "iou": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Iou",
+            "default": 0.25
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "bundled",
+              "user"
+            ],
+            "title": "Scope"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "sha256",
+          "id",
           "name",
-          "source"
+          "file",
+          "sha256",
+          "source",
+          "license",
+          "path",
+          "scope",
+          "available"
         ],
-        "title": "ModelInspection"
+        "title": "ModelAddin"
+      },
+      "ModelUpdate": {
+        "properties": {
+          "license": {
+            "type": "string",
+            "enum": [
+              "AGPL-3.0-only",
+              "MIT",
+              "Apache-2.0",
+              "BSD-3-Clause",
+              "LicenseRef-Private-Evaluation"
+            ],
+            "title": "License"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "license"
+        ],
+        "title": "ModelUpdate"
       },
       "ObservationInput": {
         "properties": {

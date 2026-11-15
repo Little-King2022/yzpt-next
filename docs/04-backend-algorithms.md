@@ -187,7 +187,7 @@ def run(ctx: RunContext, inputs: dict[str, Path], params: dict) -> dict[str, Pat
 - **版本**：Python 3.11 x64；依赖由 `uv` 锁定（`uv.lock` 入库），区分 `core`（API/GIS）与 `ml`（torch/onnxruntime/open3d）两组 extra，便于缩包与 CPU 版构建。
 - **轮子来源**：GDAL 走 `rasterio` 自带的二进制 wheel，**避免 Windows 上自编 GDAL**；torch 走官方 CUDA index；所有 wheel 缓存到内部 wheelhouse，保证**可离线构建**。
 - **运行环境布局**（打包后）：`resources/backend/python/`（内嵌解释器 + site-packages）+ `resources/backend/app`。开发期用 `.venv`。
-- **模型库**：`%PROGRAMDATA%\YZPT\models` 或安装目录 `resources/models`（只读，随包/按需下载）+ 用户目录 `models`（用户导入）。每个模型记录 `sha256`、来源、许可、适用算法版本；加载前校验。
+- **模型库**（已实现，D-32，`backend/app/model_library.py`）：安装目录 `resources/models`（只读，随包）+ 用户目录 `%APPDATA%\YZPT\models`（"添加模型"或 `resources/tools/install_model.py` 安装）+ `YZPT_MODELS`。每个模型一个文件夹（权重 + `model.json`）。API：`GET /models`、`POST /models:install`、`PATCH|DELETE /models/{id}`（仅用户模型）；自动标注按 `model_id` 调用。每个模型记录 `sha256`、来源、许可、适用算法版本；加载前校验。
 - **不要再依赖旧 venv**：旧 venv 里的 `activate.bat` 写死了 `E:\MINHOO_CODE\...`、`pyvenv.cfg` 指向作者本机 Python，不可搬运。
 
 ## 8. 分区统计（主线关键环节）

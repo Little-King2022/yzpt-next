@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Json = dict[str, Any]
 
@@ -226,23 +226,35 @@ class DatasetUpdate(StrictModel):
 
 class AutoLabelInput(StrictModel):
     dataset_id: str
-    model_path: str
-    model_sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
-    model_source: str = Field(min_length=1)
-    model_license: Literal[
-        "AGPL-3.0-only", "MIT", "Apache-2.0", "BSD-3-Clause", "LicenseRef-Private-Evaluation"
-    ]
+    # Either an add-in from the model library, or a user-picked file with its provenance.
+    model_id: str | None = None
+    model_path: str | None = None
+    model_sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+    model_source: str | None = Field(default=None, min_length=1)
+    model_license: (
+        Literal[
+            "AGPL-3.0-only", "MIT", "Apache-2.0", "BSD-3-Clause", "LicenseRef-Private-Evaluation"
+        ]
+        | None
+    ) = None
     mode: Literal["overview", "tiled"] = "overview"
     confidence: float = Field(default=0.35, ge=0.01, le=1)
     iou: float = Field(default=0.45, gt=0, le=1)
     tile_size: int = Field(default=4096, ge=256, le=32768)
     device: Literal["cpu", "cuda:0"] = "cuda:0"
 
+    @model_validator(mode="after")
+    def model_reference(self) -> AutoLabelInput:
+        file = [self.model_path, self.model_sha256, self.model_source, self.model_license]
+        if self.model_id is None and not all(file):
+            raise ValueError("model_id or model_path/sha256/source/license required")
+        return self
 
-class ModelInspection(BaseModel):
-    sha256: str
-    name: str
-    source: str
+
+class ModelUpdate(StrictModel):
+    license: Literal[
+        "AGPL-3.0-only", "MIT", "Apache-2.0", "BSD-3-Clause", "LicenseRef-Private-Evaluation"
+    ]
 
 
 class JobResult(BaseModel):

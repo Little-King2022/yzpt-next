@@ -137,7 +137,9 @@ def test_stats_and_cascade_delete(client, observation):
     payload = save_payload(client, observation)
     assert client.post("/api/v1/plots:batch", json=payload).status_code == 200
     observation_id = observation["observation"]["id"]
-    stats = {item["observation_id"]: item for item in client.get("/api/v1/observation-stats").json()}
+    stats = {
+        item["observation_id"]: item for item in client.get("/api/v1/observation-stats").json()
+    }
     assert stats[observation_id]["plots"] == 6
     assert stats[observation_id]["rasters"] == 0
     assert client.delete(f"/api/v1/observations/{observation_id}").status_code == 409

@@ -229,6 +229,8 @@ export const zh = {
   // Auto label
   model: '模型',
   addModel: '添加模型',
+  architecture: '结构',
+  bundled: '随附',
   modelSource: '来源',
   modelLicense: '许可',
   privateEvaluation: '本地私有验证',

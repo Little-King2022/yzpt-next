@@ -14,13 +14,7 @@ export type ObservationStats = components['schemas']['ObservationStats']
 export type DocumentType = 'overview' | 'map' | 'attributes' | 'tasks' | 'catalog' | 'table'
 export type InspectorView =
   'project' | 'experiment' | 'observation' | 'layer' | 'plots' | 'plotLayer' | 'pending' | 'grid'
-export interface ModelEntry {
-  path: string
-  name: string
-  sha256: string
-  source: string
-  license: components['schemas']['AutoLabelInput']['model_license']
-}
+export type ModelAddin = components['schemas']['ModelAddin']
 export interface GridSettings {
   rows: number
   columns: number
@@ -129,7 +123,10 @@ export const useWorkbench = defineStore('workbench', () => {
   const running = computed(() =>
     jobs.value.filter((job) => ['queued', 'running'].includes(job.state)),
   )
-  const models = computed<ModelEntry[]>(() => preferences.value.models || [])
+  const models = ref<ModelAddin[]>([])
+  async function loadModels() {
+    models.value = unwrap(await api().GET('/api/v1/models'))
+  }
   const canUndo = computed(() => {
       void historyVersion.value
       return history.canUndo
@@ -692,6 +689,7 @@ export const useWorkbench = defineStore('workbench', () => {
     experimentObservations,
     running,
     models,
+    loadModels,
     canUndo,
     canRedo,
     perform,

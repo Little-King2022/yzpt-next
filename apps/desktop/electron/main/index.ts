@@ -94,13 +94,7 @@ else {
         const settings = JSON.parse(
           await readFile(join(app.getPath('userData'), 'settings.json'), 'utf8'),
         )
-        const models = Array.isArray(settings.preferences?.models)
-          ? settings.preferences.models.map((model: { path?: string }) => model.path)
-          : []
-        if (
-          !(Array.isArray(settings.recent) && settings.recent.includes(path)) &&
-          !models.includes(path)
-        )
+        if (!(Array.isArray(settings.recent) && settings.recent.includes(path)))
           throw new Error('路径不存在于最近记录')
         await backend.grant(path)
         selected.add(path)

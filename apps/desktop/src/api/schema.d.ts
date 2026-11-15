@@ -575,7 +575,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/models:inspect": {
+    "/api/v1/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Models */
+        get: operations["list_models_api_v1_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/models:install": {
         parameters: {
             query?: never;
             header?: never;
@@ -584,12 +601,30 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Inspect Model */
-        post: operations["inspect_model_api_v1_models_inspect_post"];
+        /** Install Model */
+        post: operations["install_model_api_v1_models_install_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/models/{identifier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Model */
+        delete: operations["delete_model_api_v1_models__identifier__delete"];
+        options?: never;
+        head?: never;
+        /** Update Model */
+        patch: operations["update_model_api_v1_models__identifier__patch"];
         trace?: never;
     };
     "/api/v1/jobs": {
@@ -772,17 +807,16 @@ export interface components {
         AutoLabelInput: {
             /** Dataset Id */
             dataset_id: string;
+            /** Model Id */
+            model_id?: string | null;
             /** Model Path */
-            model_path: string;
+            model_path?: string | null;
             /** Model Sha256 */
-            model_sha256: string;
+            model_sha256?: string | null;
             /** Model Source */
-            model_source: string;
-            /**
-             * Model License
-             * @enum {string}
-             */
-            model_license: "AGPL-3.0-only" | "MIT" | "Apache-2.0" | "BSD-3-Clause" | "LicenseRef-Private-Evaluation";
+            model_source?: string | null;
+            /** Model License */
+            model_license?: ("AGPL-3.0-only" | "MIT" | "Apache-2.0" | "BSD-3-Clause" | "LicenseRef-Private-Evaluation") | null;
             /**
              * Mode
              * @default overview
@@ -1096,14 +1130,75 @@ export interface components {
             /** Lines */
             lines: string[];
         };
-        /** ModelInspection */
-        ModelInspection: {
-            /** Sha256 */
-            sha256: string;
+        /** ModelAddin */
+        ModelAddin: {
+            /** Id */
+            id: string;
             /** Name */
             name: string;
+            /**
+             * Version
+             * @default 1
+             */
+            version: string;
+            /**
+             * Task
+             * @default plot_segmentation
+             * @constant
+             */
+            task: "plot_segmentation";
+            /**
+             * Architecture
+             * @default yolo-seg
+             */
+            architecture: string;
+            /** File */
+            file: string;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Size Bytes
+             * @default 0
+             */
+            size_bytes: number;
             /** Source */
             source: string;
+            /**
+             * License
+             * @enum {string}
+             */
+            license: "AGPL-3.0-only" | "MIT" | "Apache-2.0" | "BSD-3-Clause" | "LicenseRef-Private-Evaluation";
+            /** Input Size */
+            input_size?: number[];
+            /** Classes */
+            classes?: string[];
+            /**
+             * Confidence
+             * @default 0.45
+             */
+            confidence: number;
+            /**
+             * Iou
+             * @default 0.25
+             */
+            iou: number;
+            /** Path */
+            path: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "bundled" | "user";
+            /** Available */
+            available: boolean;
+        };
+        /** ModelUpdate */
+        ModelUpdate: {
+            /**
+             * License
+             * @enum {string}
+             */
+            license: "AGPL-3.0-only" | "MIT" | "Apache-2.0" | "BSD-3-Clause" | "LicenseRef-Private-Evaluation";
         };
         /** ObservationInput */
         ObservationInput: {
@@ -5224,7 +5319,92 @@ export interface operations {
             };
         };
     };
-    inspect_model_api_v1_models_inspect_post: {
+    list_models_api_v1_models_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelAddin"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    install_model_api_v1_models_install_post: {
         parameters: {
             query?: never;
             header?: {
@@ -5245,7 +5425,183 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ModelInspection"];
+                    "application/json": components["schemas"]["ModelAddin"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_model_api_v1_models__identifier__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_model_api_v1_models__identifier__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelAddin"];
                 };
             };
             /** @description Bad Request */

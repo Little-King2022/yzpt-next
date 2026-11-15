@@ -18,6 +18,7 @@ from rio_tiler.errors import TileOutsideBounds
 from rio_tiler.io import Reader
 from sqlalchemy.exc import IntegrityError
 
+from . import model_library
 from . import schemas as s
 from .core import Access, Settings, UserError, inside, merge_params
 from .db import Workspace
@@ -425,7 +426,18 @@ def create_app(
 
     @api.post(PREFIX + "/plots:auto-label", response_model=s.JobView)
     def auto_label(body: s.AutoLabelInput) -> dict:
-        access.selected(body.model_path)
+        if body.model_id:
+            addin = model_library.resolve(body.model_id)
+            body = body.model_copy(
+                update={
+                    "model_path": addin.path,
+                    "model_sha256": addin.sha256,
+                    "model_source": addin.source,
+                    "model_license": addin.license,
+                }
+            )
+        else:
+            access.selected(body.model_path or "")
         dataset = ws.get("dataset", body.dataset_id)
         if dataset["data"]["kind"] != "raster":
             raise UserError("自动标注需要栅格影像", "not_raster")
@@ -436,16 +448,21 @@ def create_app(
             | {"path_rel": dataset["data"]["path_rel"], "observation_id": dataset["parent_id"]},
         )
 
-    @api.post(PREFIX + "/models:inspect", response_model=s.ModelInspection)
-    def inspect_model(body: s.PathRequest) -> dict:
-        import hashlib
+    @api.get(PREFIX + "/models", response_model=list[model_library.ModelAddin])
+    def list_models() -> list[model_library.ModelAddin]:
+        return model_library.scan()
 
-        path = access.selected(body.path)
-        if path.suffix.lower() != ".onnx" or not path.is_file():
-            raise UserError("请选择 ONNX 模型", "invalid_model")
-        with path.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        return {"sha256": digest, "name": path.name, "source": path.name}
+    @api.post(PREFIX + "/models:install", response_model=model_library.ModelAddin)
+    def install_model(body: s.PathRequest) -> model_library.ModelAddin:
+        return model_library.install(access.selected(body.path))
+
+    @api.patch(PREFIX + "/models/{identifier}", response_model=model_library.ModelAddin)
+    def update_model(identifier: str, body: s.ModelUpdate) -> model_library.ModelAddin:
+        return model_library.set_license(identifier, body.license)
+
+    @api.delete(PREFIX + "/models/{identifier}", status_code=204)
+    def delete_model(identifier: str) -> None:
+        model_library.remove(identifier)
 
     @api.get(PREFIX + "/jobs", response_model=list[s.JobView])
     def get_jobs() -> list:
