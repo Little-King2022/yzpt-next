@@ -32,8 +32,8 @@ else {
         minHeight: 680,
         title: '育种表型信息筛选平台',
         titleBarStyle: 'hidden',
-        titleBarOverlay: { color: '#174e43', symbolColor: '#ffffff', height: 36 },
-        backgroundColor: '#f3f5f4',
+        titleBarOverlay: { color: '#eef1ef', symbolColor: '#1c2b26', height: 36 },
+        backgroundColor: '#f4f6f5',
         webPreferences: {
           preload: join(import.meta.dirname, '../preload/index.cjs'),
           contextIsolation: true,
@@ -94,8 +94,14 @@ else {
         const settings = JSON.parse(
           await readFile(join(app.getPath('userData'), 'settings.json'), 'utf8'),
         )
-        if (!Array.isArray(settings.recent) || !settings.recent.includes(path))
-          throw new Error('最近项目不存在')
+        const models = Array.isArray(settings.preferences?.models)
+          ? settings.preferences.models.map((model: { path?: string }) => model.path)
+          : []
+        if (
+          !(Array.isArray(settings.recent) && settings.recent.includes(path)) &&
+          !models.includes(path)
+        )
+          throw new Error('路径不存在于最近记录')
         await backend.grant(path)
         selected.add(path)
         return path
@@ -116,9 +122,10 @@ else {
       ipcMain.handle('app:theme', (_event, theme: string) => {
         if (!['light', 'dark'].includes(theme)) return
         window?.setTitleBarOverlay({
-          color: theme === 'dark' ? '#17372f' : '#174e43',
-          symbolColor: '#ffffff',
+          color: theme === 'dark' ? '#1a201f' : '#eef1ef',
+          symbolColor: theme === 'dark' ? '#e4ebe8' : '#1c2b26',
         })
+        window?.setBackgroundColor(theme === 'dark' ? '#151a19' : '#f4f6f5')
       })
       if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)
       else await window.loadFile(join(import.meta.dirname, '../renderer/index.html'))

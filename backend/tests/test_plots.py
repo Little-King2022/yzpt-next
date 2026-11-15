@@ -131,3 +131,29 @@ def test_draft_persistence(client, observation):
         == 200
     )
     assert client.get(f"/api/v1/drafts/{identifier}").json() == collection
+
+
+def test_stats_and_cascade_delete(client, observation):
+    payload = save_payload(client, observation)
+    assert client.post("/api/v1/plots:batch", json=payload).status_code == 200
+    observation_id = observation["observation"]["id"]
+    stats = {item["observation_id"]: item for item in client.get("/api/v1/observation-stats").json()}
+    assert stats[observation_id]["plots"] == 6
+    assert stats[observation_id]["rasters"] == 0
+    assert client.delete(f"/api/v1/observations/{observation_id}").status_code == 409
+    experiment_id = observation["experiment"]["id"]
+    preview = client.get(f"/api/v1/experiments/{experiment_id}/delete-preview").json()
+    assert preview == {"deleted": False, "observations": 1, "datasets": 0, "plots": 6}
+    result = client.delete(f"/api/v1/experiments/{experiment_id}", params={"cascade": True})
+    assert result.status_code == 200, result.text
+    assert result.json()["plots"] == 6
+    assert client.get("/api/v1/observations").json() == []
+    assert client.get("/api/v1/observation-stats").json() == []
+
+
+def test_preferences_round_trip(client):
+    saved = client.put(
+        "/api/v1/settings", json={"preferences": {"panels": {"inspector": False}}}
+    ).json()
+    assert saved["preferences"] == {"panels": {"inspector": False}}
+    assert client.get("/api/v1/settings").json()["preferences"]["panels"]["inspector"] is False

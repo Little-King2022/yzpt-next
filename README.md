@@ -1,6 +1,6 @@
 # yzpt-next：育种表型信息筛选平台 · 重构工程
 
-> 状态：**M1–M3 可运行开发版（0.1.0）**。已用旧版真实航拍影像、GB 级影像和 ONNX 模型验证导入、CUDA 自动标注、手动编辑与保存重开；层级导航与自动编号已调整。农业准确率仍需人工真值。实现与实测数据见 [docs/10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md)。
+> 状态：**M1–M3 可运行开发版（0.2.0，交互重构）**。界面按“试验 → 观测 → 小区”重新组织：起始页、试验概览、资源管理器 + 检查器、网格小区、候选结果审阅。已用旧版真实航拍影像、GB 级影像和 ONNX 模型验证导入、自动标注、手动编辑与保存重开。农业准确率仍需人工真值。重构方案见 [docs/11-ux-redesign.md](docs/11-ux-redesign.md)，实现与实测见 [docs/10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md)。
 > 旧版（C# WinForms + ArcGIS Engine）位于 `..\CODE\`，**只读参考，不在其上修改**。
 > 协作约定（含 **UI Copywriting Guidelines**）见 [AGENTS.md](AGENTS.md)。
 
@@ -32,7 +32,7 @@ uv run --directory backend python -m app.diagnostics
 
 当前 ONNX Runtime 1.31.1 使用 CUDA 13；本机 RTX 3060 已验证实际 CUDA 节点执行。可选 NVIDIA 运行库独立存放于 `%LOCALAPPDATA%/YZPT/runtime/cuda-13`，保留 NVIDIA 原许可，不随源码分发；未替换系统 CUDA 11.3。首次配置可运行 `uv run --project backend python resources/tools/setup_cuda.py`，随后重启应用；自定义目录用 `YZPT_CUDA_RUNTIME`。CUDA 不可用时明确回退 CPU。模型选择后自动计算 SHA-256，来源与许可随作业保存；旧模型只用于已授权的本地私有验证，不冒称其公开许可。
 
-默认流程：项目选择目录并自动带入名称 → 实验填写名称/作物 → 观测沿用实验、日期和传感器 → 导入影像。项目/实验/观测/田块编码由后端分配，保留高级参数中的自定义入口；首次并入或保存小区自动创建田块。
+默认流程：起始页新建项目（选空文件夹 + 行政区划）→ 新建实验（名称、作物）→ 新建观测（日期、传感器，同时选影像；同试验已有小区时自动沿用）→ 数字小区：网格小区（影像上三点框定 + 行列）或自动标注（审阅候选后并入）→ Ctrl+S 保存。试验设计在概览页就地编辑；图层渲染、小区属性在右侧检查器编辑。项目/实验/观测/田块编码由后端分配，可在对话框中自定义。
 
 ## 产品目标
 
@@ -78,6 +78,8 @@ uv run --directory backend python -m app.diagnostics
 | [07-packaging-licensing.md](docs/07-packaging-licensing.md) | 打包发布、体积策略、**开源发布与许可证**、仓库治理、更新 |
 | [08-roadmap.md](docs/08-roadmap.md) | 里程碑、验收标准、测试策略、迁移单个功能的 DoD |
 | [09-risks.md](docs/09-risks.md) | 风险登记与合规（含 AGPL 依赖） |
+| [10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md) | M1–M3 实现与验证记录 |
+| [11-ux-redesign.md](docs/11-ux-redesign.md) | 交互重构：问题诊断、设计原则、界面结构与关键流程（D-26 – D-30） |
 
 ## 与旧代码、旧资料的关系
 

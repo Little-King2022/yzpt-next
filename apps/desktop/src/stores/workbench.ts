@@ -1,15 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, reactive, ref, shallowRef } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, connect, eventStream, unwrap } from '../api/client'
 import type { components } from '../api/schema'
 import { History } from '../app/history'
-import { t } from '../app/i18n'
+import { t, format } from '../app/i18n'
 
 export type RecordView = components['schemas']['Record']
 export type Collection = components['schemas']['PlotCollection']
 export type Job = components['schemas']['JobView']
+export type ObservationStats = components['schemas']['ObservationStats']
+export type DocumentType = 'overview' | 'map' | 'attributes' | 'tasks' | 'catalog' | 'table'
+export type InspectorView =
+  'project' | 'experiment' | 'observation' | 'layer' | 'plots' | 'plotLayer' | 'pending' | 'grid'
+export interface ModelEntry {
+  path: string
+  name: string
+  sha256: string
+  source: string
+  license: components['schemas']['AutoLabelInput']['model_license']
+}
+export interface GridSettings {
+  rows: number
+  columns: number
+  rowGap: number
+  columnGap: number
+  order: 'row' | 'serpentine'
+}
 export const emptyCollection = (): Collection => ({
   type: 'FeatureCollection',
   crs: 'EPSG:3857',
@@ -22,6 +40,8 @@ export const collectionOnly = (data: Collection): Collection => ({
   features: data.features,
   revision: data.revision,
 })
+export const dataValue = <T = string>(record: RecordView | null | undefined, key: string) =>
+  record?.data[key] as T | undefined
 
 export const useWorkbench = defineStore('workbench', () => {
   const workspace = ref<components['schemas']['WorkspaceView']>({ path: null, project: null })
@@ -29,7 +49,8 @@ export const useWorkbench = defineStore('workbench', () => {
     observations = ref<RecordView[]>([]),
     sensors = ref<RecordView[]>([]),
     datasets = ref<RecordView[]>([]),
-    fields = ref<RecordView[]>([])
+    fields = ref<RecordView[]>([]),
+    stats = ref<Record<string, ObservationStats>>({})
   const experimentId = ref(''),
     observationId = ref(''),
     fieldId = ref(''),
@@ -37,9 +58,10 @@ export const useWorkbench = defineStore('workbench', () => {
   const jobs = ref<Job[]>([]),
     connected = ref(false),
     gpu = ref('CPU'),
-    busy = ref(false)
+    gpuAvailable = ref(false)
   const collection = shallowRef<Collection>(emptyCollection()),
-    pending = shallowRef<Collection | null>(null)
+    pending = shallowRef<Collection | null>(null),
+    pendingThreshold = ref(0)
   const selectedIds = ref<string[]>([]),
     dirty = ref(false),
     historyVersion = ref(0)
@@ -50,21 +72,46 @@ export const useWorkbench = defineStore('workbench', () => {
   const theme = ref<'light' | 'dark'>('light'),
     recent = ref<string[]>([])
   const layout = ref<Record<string, unknown> | null>(null)
+  const preferences = ref<Record<string, any>>({})
+  const panels = reactive({
+    explorer: true,
+    inspector: true,
+    explorerWidth: 264,
+    inspectorWidth: 312,
+  })
   const dialog = ref<string | null>(null)
+  const overlays = reactive({ plots: true, pending: true, labels: true })
+  const inspectorFocus = ref<'auto' | 'layer' | 'plotLayer'>('auto')
   const mapAction = shallowRef<(name: string, params?: unknown) => void>(() => {})
-  const openDocument = shallowRef<(type: string) => void>(() => {})
+  const openDocument = shallowRef<(type: DocumentType) => void>(() => {})
   const resetLayout = shallowRef<() => void>(() => {})
-  const coordinate = ref('—'),
-    scale = ref('—'),
-    tool = ref('pan'),
+  const coordinate = ref(''),
+    scale = ref(''),
+    tool = ref('select'),
     snapping = ref(true)
+  const grid = reactive({
+    active: false,
+    corners: null as number[][] | null,
+    clicks: 0,
+    count: 0,
+    plotLength: 0,
+    plotWidth: 0,
+    settings: {
+      rows: 4,
+      columns: 8,
+      rowGap: 0.5,
+      columnGap: 0.3,
+      order: 'row',
+    } as GridSettings,
+  })
   const vectorStyle = ref({
     mode: 'single',
     field: 'variety',
-    color: '#20866a',
-    label: 'plot_code',
+    color: '#f2b705',
+    label: 'name',
   })
   const mapView = ref<Record<string, any>>({})
+
   const activeDataset = computed(() => datasets.value.find((item) => item.id === datasetId.value))
   const activeObservation = computed(() =>
     observations.value.find((item) => item.id === observationId.value),
@@ -72,9 +119,17 @@ export const useWorkbench = defineStore('workbench', () => {
   const activeExperiment = computed(() =>
     experiments.value.find((item) => item.id === experimentId.value),
   )
-  const running = computed(
-    () => jobs.value.filter((job) => ['queued', 'running'].includes(job.state)).length,
+  const experimentObservations = computed(() =>
+    observations.value
+      .filter((item) => item.parent_id === experimentId.value)
+      .sort((a, b) =>
+        String(dataValue(a, 'observed_at')).localeCompare(String(dataValue(b, 'observed_at'))),
+      ),
   )
+  const running = computed(() =>
+    jobs.value.filter((job) => ['queued', 'running'].includes(job.state)),
+  )
+  const models = computed<ModelEntry[]>(() => preferences.value.models || [])
   const canUndo = computed(() => {
       void historyVersion.value
       return history.canUndo
@@ -83,6 +138,16 @@ export const useWorkbench = defineStore('workbench', () => {
       void historyVersion.value
       return history.canRedo
     })
+  const inspectorView = computed<InspectorView>(() => {
+    if (grid.active) return 'grid'
+    if (pending.value) return 'pending'
+    if (selectedIds.value.length) return 'plots'
+    if (inspectorFocus.value === 'layer' && activeDataset.value) return 'layer'
+    if (inspectorFocus.value === 'plotLayer' && observationId.value) return 'plotLayer'
+    if (observationId.value) return 'observation'
+    if (experimentId.value) return 'experiment'
+    return 'project'
+  })
 
   async function perform<T>(action: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -95,26 +160,19 @@ export const useWorkbench = defineStore('workbench', () => {
     await connect()
     const health = unwrap(await api().GET('/health'))
     connected.value = true
-    gpu.value = String(health.gpu.device)
+    const device = String(health.gpu.device || 'CPU')
+    gpu.value = device
+    gpuAvailable.value = Boolean(health.gpu.available ?? !/^cpu$/i.test(device))
     const settings = unwrap(await api().GET('/api/v1/settings'))
     theme.value = settings.theme || 'light'
+    await window.yzpt?.app.theme(theme.value)
     recent.value = settings.recent || []
     layout.value = settings.layout || null
+    preferences.value = settings.preferences || {}
+    Object.assign(panels, preferences.value.panels || {})
+    if (preferences.value.grid) Object.assign(grid.settings, preferences.value.grid)
     workspace.value = unwrap(await api().GET('/api/v1/workspace'))
-    if (workspace.value.path) {
-      await refresh()
-      const state = unwrap(await api().GET('/api/v1/view-state'))
-      mapView.value = state.map_view || {}
-      if (state.vector_style && Object.keys(state.vector_style).length)
-        Object.assign(vectorStyle.value, state.vector_style)
-      if (
-        state.observation_id &&
-        observations.value.some((item) => item.id === state.observation_id)
-      )
-        await switchObservation(state.observation_id)
-      if (datasets.value.some((item) => item.id === state.dataset_id))
-        datasetId.value = state.dataset_id || ''
-    }
+    if (workspace.value.path) await restoreWorkspace()
     streamController?.abort()
     streamController = new AbortController()
     void eventStream((event) => {
@@ -124,17 +182,45 @@ export const useWorkbench = defineStore('workbench', () => {
       const freshFinish = index < 0 || jobs.value[index].state !== job.state
       if (index >= 0) jobs.value[index] = job
       else jobs.value.push(job)
-      if (freshFinish && event.event === 'job.finished' && job.state === 'succeeded')
-        void perform(async () => {
-          if (job.result?.dataset) {
-            await refreshData()
-            if (job.params.observation_id === observationId.value && job.result.dataset_id)
-              datasetId.value = job.result.dataset_id
-          }
-          if (job.result?.pending && job.params.observation_id === observationId.value)
-            pending.value = job.result.pending as Collection
-        })
+      if (freshFinish && event.event === 'job.finished') void finished(job)
     }, streamController.signal)
+  }
+  async function finished(job: Job) {
+    if (job.state === 'failed') {
+      ElMessage.error(`${job.title} · ${job.message}`)
+      return
+    }
+    if (job.state !== 'succeeded') return
+    await perform(async () => {
+      const ownObservation = job.params.observation_id === observationId.value
+      if (job.result?.dataset) {
+        await refreshData()
+        await refreshStats()
+        if (ownObservation && job.result.dataset_id) {
+          datasetId.value = job.result.dataset_id
+          mapAction.value('extent')
+        }
+      }
+      if (job.result?.pending && ownObservation) {
+        pending.value = job.result.pending as Collection
+        pendingThreshold.value = 0
+      }
+      if (job.type === 'vector_export') ElMessage.success(t('exported'))
+    })
+  }
+  async function restoreWorkspace() {
+    await refresh()
+    const state = unwrap(await api().GET('/api/v1/view-state'))
+    mapView.value = state.map_view || {}
+    if (state.vector_style && Object.keys(state.vector_style).length)
+      Object.assign(vectorStyle.value, state.vector_style)
+    // 0.1 default (dark green) is barely visible over vegetation.
+    if (vectorStyle.value.color === '#20866a') vectorStyle.value.color = '#f2b705'
+    if (state.observation_id && observations.value.some((item) => item.id === state.observation_id))
+      await switchObservation(state.observation_id)
+    else if (experiments.value.length === 1) experimentId.value = experiments.value[0].id
+    if (datasets.value.some((item) => item.id === state.dataset_id))
+      datasetId.value = state.dataset_id || ''
   }
   async function refresh() {
     const [exps, obs, profiles] = await Promise.all([
@@ -146,7 +232,13 @@ export const useWorkbench = defineStore('workbench', () => {
     observations.value = unwrap(obs)
     sensors.value = unwrap(profiles)
     jobs.value = unwrap(await api().GET('/api/v1/jobs'))
+    await refreshStats()
     await refreshData()
+  }
+  async function refreshStats() {
+    if (!workspace.value.path) return
+    const items = unwrap(await api().GET('/api/v1/observation-stats'))
+    stats.value = Object.fromEntries(items.map((item) => [item.observation_id, item]))
   }
   async function persistView() {
     if (!workspace.value.path || !connected.value) return
@@ -161,6 +253,14 @@ export const useWorkbench = defineStore('workbench', () => {
       }),
     )
   }
+  async function savePreferences(patch: Record<string, unknown>) {
+    preferences.value = { ...preferences.value, ...patch }
+    if (connected.value)
+      unwrap(await api().PUT('/api/v1/settings', { body: { preferences: preferences.value } }))
+  }
+  function persistPanels() {
+    void perform(() => savePreferences({ panels: { ...panels } }))
+  }
   async function refreshData() {
     if (!observationId.value) {
       datasets.value = []
@@ -172,8 +272,7 @@ export const useWorkbench = defineStore('workbench', () => {
       await api().GET('/api/v1/datasets', { params: { query: { observation_id: id } } }),
     )
     if (generation !== lifecycle || id !== observationId.value) return
-    datasets.value = result
-    datasets.value.sort((a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0))
+    datasets.value = result.sort((a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0))
   }
   async function allowLeave() {
     if (!dirty.value && !pending.value) return true
@@ -183,35 +282,45 @@ export const useWorkbench = defineStore('workbench', () => {
         cancelButtonText: t('cancel'),
         type: 'warning',
       })
-      if (observationId.value) {
-        collection.value = collectionOnly(
-          unwrap(
-            await api().GET('/api/v1/plots', {
-              params: { query: { observation_id: observationId.value } },
-            }),
-          ),
-        )
-        unwrap(
-          await api().PUT('/api/v1/drafts/{observation_id}', {
-            params: { path: { observation_id: observationId.value } },
-            body: { collection: collection.value },
-          }),
-        )
-        dirty.value = false
-        history = new History(collection.value)
-        historyVersion.value++
-      }
-      pending.value = null
-      return true
     } catch {
       return false
     }
+    if (observationId.value && dirty.value) {
+      collection.value = collectionOnly(
+        unwrap(
+          await api().GET('/api/v1/plots', {
+            params: { query: { observation_id: observationId.value } },
+          }),
+        ),
+      )
+      unwrap(
+        await api().PUT('/api/v1/drafts/{observation_id}', {
+          params: { path: { observation_id: observationId.value } },
+          body: { collection: collection.value },
+        }),
+      )
+      dirty.value = false
+      resetHistory()
+    }
+    pending.value = null
+    return true
   }
-  function resetProject() {
+  function resetHistory() {
+    history = new History(collection.value)
+    historyVersion.value++
+  }
+  function stopTools() {
+    grid.active = false
+    grid.corners = null
+    grid.clicks = 0
+    grid.count = 0
+    tool.value = 'select'
+  }
+  function resetObservationState() {
     lifecycle++
     clearTimeout(draftTimer)
+    stopTools()
     observationId.value = ''
-    experimentId.value = ''
     fieldId.value = ''
     datasetId.value = ''
     fields.value = []
@@ -220,33 +329,26 @@ export const useWorkbench = defineStore('workbench', () => {
     pending.value = null
     selectedIds.value = []
     dirty.value = false
+    inspectorFocus.value = 'auto'
     collection.value = emptyCollection()
-    history = new History(collection.value)
-    historyVersion.value++
+    resetHistory()
+  }
+  function resetProject() {
+    resetObservationState()
+    experimentId.value = ''
   }
   async function switchObservation(id: string) {
-    if (id === observationId.value || !(await allowLeave())) return
-    lifecycle++
-    clearTimeout(draftTimer)
+    if (id === observationId.value) return true
+    if (!(await allowLeave())) return false
+    resetObservationState()
     const generation = lifecycle
     observationId.value = id
     experimentId.value = observations.value.find((item) => item.id === id)?.parent_id || ''
-    pending.value = null
-    selectedIds.value = []
-    dirty.value = false
-    datasetId.value = ''
-    datasets.value = []
-    fields.value = []
-    fieldId.value = ''
-    collection.value = emptyCollection()
-    history = new History(collection.value)
-    historyVersion.value++
-    mapView.value = {}
     const [plotResult, fieldResult] = await Promise.all([
       api().GET('/api/v1/plots', { params: { query: { observation_id: id } } }),
       api().GET('/api/v1/fields', { params: { query: { observation_id: id } } }),
     ])
-    if (generation !== lifecycle) return
+    if (generation !== lifecycle) return false
     collection.value = collectionOnly(unwrap(plotResult))
     fields.value = unwrap(fieldResult)
     fieldId.value = fields.value[0]?.id || ''
@@ -272,20 +374,22 @@ export const useWorkbench = defineStore('workbench', () => {
         )
       }
     }
-    history = new History(collection.value)
-    historyVersion.value++
+    resetHistory()
     await refreshData()
     datasetId.value = datasets.value.find((item) => item.data.kind === 'raster')?.id || ''
     await persistView()
+    return true
+  }
+  async function openObservation(id: string) {
+    if (await switchObservation(id)) openDocument.value('map')
   }
   async function selectExperiment(id: string) {
     if (experimentId.value === id && !observationId.value) return
     if (!(await allowLeave())) return
     resetProject()
     experimentId.value = id
-    datasets.value = []
-    mapView.value = {}
     await persistView()
+    openDocument.value('overview')
   }
   async function ensureField(crs = collection.value.crs) {
     if (fieldId.value) return
@@ -297,22 +401,32 @@ export const useWorkbench = defineStore('workbench', () => {
     fields.value.push(record)
     fieldId.value = record.id
   }
+  function rememberRecent(path: string) {
+    recent.value = [path, ...recent.value.filter((item) => item !== path)].slice(0, 10)
+  }
   async function newWorkspace(body: components['schemas']['WorkspaceCreate']) {
     if (!(await allowLeave())) return
     const result = unwrap(await api().POST('/api/v1/workspace/create', { body }))
     resetProject()
     workspace.value = result
     await refresh()
-    recent.value = [body.path, ...recent.value.filter((path) => path !== body.path)].slice(0, 10)
+    rememberRecent(body.path)
+  }
+  async function openWorkspacePath(path: string) {
+    const result = unwrap(await api().POST('/api/v1/workspace/open', { body: { path } }))
+    resetProject()
+    workspace.value = result
+    rememberRecent(path)
+    await restoreWorkspace()
   }
   async function openWorkspace() {
     if (!(await allowLeave())) return
     const paths = await window.yzpt.dialogs.open('directory')
-    if (!paths[0]) return
-    const result = unwrap(await api().POST('/api/v1/workspace/open', { body: { path: paths[0] } }))
-    resetProject()
-    workspace.value = result
-    await refresh()
+    if (paths[0]) await openWorkspacePath(paths[0])
+  }
+  async function openRecentWorkspace(path: string) {
+    if (!(await allowLeave())) return
+    await openWorkspacePath(await window.yzpt.dialogs.recent(path))
   }
   async function closeWorkspace() {
     if (!(await allowLeave())) return
@@ -322,15 +436,8 @@ export const useWorkbench = defineStore('workbench', () => {
     experiments.value = []
     observations.value = []
     datasets.value = []
+    stats.value = {}
     jobs.value = []
-  }
-  async function openRecentWorkspace(path: string) {
-    if (!(await allowLeave())) return
-    const granted = await window.yzpt.dialogs.recent(path)
-    const result = unwrap(await api().POST('/api/v1/workspace/open', { body: { path: granted } }))
-    resetProject()
-    workspace.value = result
-    await refresh()
   }
   function edited(next: Collection) {
     collection.value = history.push(structuredClone(collectionOnly(next)))
@@ -366,7 +473,7 @@ export const useWorkbench = defineStore('workbench', () => {
     dirty.value = true
     scheduleDraft()
   }
-  async function savePlots(ignoreOverlaps = false) {
+  async function savePlots(ignoreOverlaps = false): Promise<void> {
     await ensureField()
     const result = await api().POST('/api/v1/plots:batch', {
       body: {
@@ -380,22 +487,20 @@ export const useWorkbench = defineStore('workbench', () => {
       const error = result.error as Partial<components['schemas']['Problem']>
       if (error.code === 'overlapping_plots') {
         try {
-          await ElMessageBox.confirm(t('overlapConfirm'), t('confirm'), {
+          await ElMessageBox.confirm(error.title || t('overlapConfirm'), t('overlapConfirm'), {
             type: 'warning',
             confirmButtonText: t('save'),
             cancelButtonText: t('cancel'),
           })
-          return savePlots(true)
         } catch {
           return
         }
+        return savePlots(true)
       }
     }
     collection.value = collectionOnly(unwrap(result))
-    history = new History(collection.value)
-    historyVersion.value++
+    resetHistory()
     dirty.value = false
-    selectedIds.value = []
     clearTimeout(draftTimer)
     unwrap(
       await api().PUT('/api/v1/drafts/{observation_id}', {
@@ -403,16 +508,24 @@ export const useWorkbench = defineStore('workbench', () => {
         body: { collection: collection.value },
       }),
     )
-    ElMessage.success(t('saveSuccess'))
+    await refreshStats()
+    ElMessage.success(format('savedPlots', collection.value.features.length))
   }
-  async function importData(kind: 'raster' | 'table' | 'pointcloud') {
-    const paths = await window.yzpt.dialogs.open(kind, true)
+  async function importPaths(
+    paths: string[],
+    kind: 'raster' | 'table' | 'pointcloud',
+    target = observationId.value,
+  ) {
     for (const path of paths)
       unwrap(
         await api().POST('/api/v1/datasets:import', {
-          body: { path, kind, observation_id: observationId.value },
+          body: { path, kind, observation_id: target },
         }),
       )
+  }
+  async function importData(kind: 'raster' | 'table' | 'pointcloud') {
+    const paths = await window.yzpt.dialogs.open(kind, true)
+    await importPaths(paths, kind)
   }
   async function importPlots() {
     const paths = await window.yzpt.dialogs.open('vector')
@@ -423,10 +536,112 @@ export const useWorkbench = defineStore('workbench', () => {
         }),
       )
   }
+  async function applyPlots(sourceId: string, targetId = observationId.value) {
+    const result = unwrap(
+      await api().POST('/api/v1/plots:apply', {
+        body: { source_observation_id: sourceId, target_observation_id: targetId },
+      }),
+    )
+    if (targetId === observationId.value) {
+      collection.value = collectionOnly(result)
+      fields.value = unwrap(
+        await api().GET('/api/v1/fields', { params: { query: { observation_id: targetId } } }),
+      )
+      fieldId.value = fields.value[0]?.id || ''
+      dirty.value = false
+      resetHistory()
+    }
+    await refreshStats()
+  }
+  /** Latest earlier observation of the same experiment that already has plots. */
+  function layoutSource(experiment = experimentId.value, except = '') {
+    return observations.value
+      .filter(
+        (item) =>
+          item.parent_id === experiment &&
+          item.id !== except &&
+          (stats.value[item.id]?.plots || 0) > 0,
+      )
+      .sort((a, b) =>
+        String(dataValue(b, 'observed_at')).localeCompare(String(dataValue(a, 'observed_at'))),
+      )[0]
+  }
+  async function confirmDelete(kind: 'experiment' | 'observation', record: RecordView) {
+    const preview = unwrap(
+      kind === 'experiment'
+        ? await api().GET('/api/v1/experiments/{identifier}/delete-preview', {
+            params: { path: { identifier: record.id } },
+          })
+        : await api().GET('/api/v1/observations/{identifier}/delete-preview', {
+            params: { path: { identifier: record.id } },
+          }),
+    )
+    const parts = [
+      kind === 'experiment' && preview.observations
+        ? format('countObservations', preview.observations)
+        : '',
+      preview.plots ? format('countPlots', preview.plots) : '',
+      preview.datasets ? format('countDatasets', preview.datasets) : '',
+    ].filter(Boolean)
+    try {
+      await ElMessageBox.confirm(
+        parts.length ? `${t('includes')} ${parts.join(' · ')}` : record.name,
+        `${t('remove')}「${record.name}」`,
+        {
+          type: 'warning',
+          confirmButtonText: t('remove'),
+          cancelButtonText: t('cancel'),
+          confirmButtonClass: 'el-button--danger',
+        },
+      )
+    } catch {
+      return
+    }
+    if (
+      (kind === 'experiment' && record.id === experimentId.value) ||
+      record.id === observationId.value
+    ) {
+      dirty.value = false
+      pending.value = null
+      resetProject()
+      if (kind === 'observation') experimentId.value = record.parent_id || ''
+    }
+    unwrap(
+      kind === 'experiment'
+        ? await api().DELETE('/api/v1/experiments/{identifier}', {
+            params: { path: { identifier: record.id }, query: { cascade: true } },
+          })
+        : await api().DELETE('/api/v1/observations/{identifier}', {
+            params: { path: { identifier: record.id }, query: { cascade: true } },
+          }),
+    )
+    await refresh()
+    await persistView()
+    ElMessage.success(`${t('removed')}「${record.name}」`)
+  }
+  async function updateDataset(
+    record: RecordView,
+    change: { name?: string; style?: Record<string, unknown> },
+  ) {
+    unwrap(
+      await api().PUT('/api/v1/datasets/{identifier}', {
+        params: { path: { identifier: record.id } },
+        body: {
+          name: change.name ?? record.name,
+          style: { ...record.data.style, ...(change.style || {}) },
+        },
+      }),
+    )
+    await refreshData()
+  }
   async function toggleTheme() {
     theme.value = theme.value === 'light' ? 'dark' : 'light'
     await window.yzpt.app.theme(theme.value)
     unwrap(await api().PUT('/api/v1/settings', { body: { theme: theme.value } }))
+  }
+  function togglePanel(name: 'explorer' | 'inspector') {
+    panels[name] = !panels[name]
+    persistPanels()
   }
   function dispose() {
     streamController?.abort()
@@ -439,6 +654,7 @@ export const useWorkbench = defineStore('workbench', () => {
     sensors,
     datasets,
     fields,
+    stats,
     experimentId,
     observationId,
     fieldId,
@@ -446,17 +662,24 @@ export const useWorkbench = defineStore('workbench', () => {
     jobs,
     connected,
     gpu,
-    busy,
+    gpuAvailable,
     collection,
     pending,
+    pendingThreshold,
     selectedIds,
     dirty,
     theme,
     recent,
     layout,
+    preferences,
+    panels,
     dialog,
+    overlays,
+    inspectorFocus,
+    inspectorView,
     tool,
     snapping,
+    grid,
     vectorStyle,
     mapAction,
     openDocument,
@@ -466,30 +689,43 @@ export const useWorkbench = defineStore('workbench', () => {
     activeDataset,
     activeObservation,
     activeExperiment,
+    experimentObservations,
     running,
+    models,
     canUndo,
     canRedo,
     perform,
     initialize,
     refresh,
     refreshData,
+    refreshStats,
     switchObservation,
+    openObservation,
     selectExperiment,
     ensureField,
     newWorkspace,
     openWorkspace,
     closeWorkspace,
+    openRecentWorkspace,
     edited,
     undo,
     redo,
     savePlots,
+    importPaths,
     importData,
     importPlots,
+    applyPlots,
+    layoutSource,
+    confirmDelete,
+    updateDataset,
     toggleTheme,
+    togglePanel,
+    persistPanels,
+    savePreferences,
+    stopTools,
     dispose,
     allowLeave,
     mapView,
     persistView,
-    openRecentWorkspace,
   }
 })

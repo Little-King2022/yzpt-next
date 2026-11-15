@@ -9,7 +9,7 @@ from typing import Any, Iterator
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import JSON, Integer, String, create_engine, event, select
+from sqlalchemy import JSON, Integer, String, create_engine, delete, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import NullPool
 
@@ -280,25 +280,65 @@ class Workspace:
             self.audit(session, "update", identifier, {"kind": kind})
             return self.serialize(row)
 
-    def delete(self, kind: str, identifier: str) -> None:
-        with self.session() as session:
-            self.get(kind, identifier)
-            if session.scalar(
+    def _cascade(self, session: Session, identifier: str, stamp: str | None) -> dict:
+        from sqlalchemy import func
+
+        summary = {"deleted": stamp is not None, "observations": 0, "datasets": 0, "plots": 0}
+        stack = [identifier]
+        while stack:
+            current = stack.pop()
+            summary["plots"] += (
+                session.scalar(
+                    select(func.count()).select_from(Plot).where(Plot.observation_id == current)
+                )
+                or 0
+            )
+            if stamp:
+                session.execute(delete(Plot).where(Plot.observation_id == current))
+            for child in session.scalars(
                 select(Entity).where(
-                    Entity.parent_id == identifier,
-                    Entity.kind.not_in(["audit", "draft"]),
+                    Entity.parent_id == current,
+                    Entity.kind != "audit",
                     Entity.deleted_at.is_(None),
                 )
             ):
-                raise UserError("该记录仍包含子项，无法删除", "has_children", 409)
-            if kind == "observation" and session.scalar(
-                select(Plot).where(Plot.observation_id == identifier)
-            ):
-                raise UserError("观测仍包含数字小区，无法删除", "has_plots", 409)
+                if stamp:
+                    child.deleted_at = stamp
+                if child.kind == "observation":
+                    summary["observations"] += 1
+                if child.kind == "dataset":
+                    summary["datasets"] += 1
+                stack.append(child.id)
+        return summary
+
+    def preview_delete(self, kind: str, identifier: str) -> dict:
+        with self.session() as session:
+            self.get(kind, identifier)
+            return self._cascade(session, identifier, None)
+
+    def delete(self, kind: str, identifier: str, cascade: bool = False) -> dict:
+        with self.session() as session:
+            self.get(kind, identifier)
+            if not cascade:
+                if session.scalar(
+                    select(Entity).where(
+                        Entity.parent_id == identifier,
+                        Entity.kind.not_in(["audit", "draft"]),
+                        Entity.deleted_at.is_(None),
+                    )
+                ):
+                    raise UserError("该记录仍包含子项，无法删除", "has_children", 409)
+                if kind == "observation" and session.scalar(
+                    select(Plot).where(Plot.observation_id == identifier)
+                ):
+                    raise UserError("观测仍包含数字小区，无法删除", "has_plots", 409)
+            stamp = now()
+            summary = self._cascade(session, identifier, stamp)
             row = session.get(Entity, identifier)
             assert row is not None
-            row.deleted_at = now()
-            self.audit(session, "delete", identifier, {"kind": kind})
+            row.deleted_at = stamp
+            self.audit(session, "delete", identifier, {"kind": kind, "cascade": cascade} | summary)
+            return summary
 
     @staticmethod
     def audit(session: Session, action: str, target: str, detail: dict) -> None:

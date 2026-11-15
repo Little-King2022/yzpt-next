@@ -1,0 +1,50 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<script setup lang="ts">
+import { useWorkbench } from '../stores/workbench'
+import { useCommands } from '../app/commands'
+import { t } from '../app/i18n'
+import Icon from '../app/Icon.vue'
+import BrandMark from './BrandMark.vue'
+
+const store = useWorkbench(),
+  commands = useCommands()
+const quick = ['plot.save', 'plot.undo', 'plot.redo']
+</script>
+<template>
+  <header class="titlebar">
+    <BrandMark :size="18" />
+    <div v-if="store.workspace.path" class="quick-access">
+      <button
+        v-for="id in quick"
+        :key="id"
+        :title="`${t(commands.byId[id].title)}  ${commands.byId[id].shortcut || ''}`"
+        :aria-label="t(commands.byId[id].title)"
+        :disabled="!commands.enabled(commands.byId[id])"
+        @click="commands.execute(id)"
+      >
+        <Icon :name="commands.byId[id].icon" :size="16" />
+      </button>
+    </div>
+    <div class="title">
+      <template v-if="store.workspace.project">
+        <strong>{{ store.workspace.project.name }}</strong>
+        <span v-if="store.activeObservation" class="title-context"
+          >{{ store.activeExperiment?.name }} · {{ store.activeObservation.name }}</span
+        ><span v-else-if="store.activeExperiment" class="title-context">{{
+          store.activeExperiment.name
+        }}</span>
+        <span v-if="store.dirty" class="title-dirty" :title="t('unsaved')">●</span>
+        <span class="title-separator">—</span>
+      </template>
+      <span>{{ t('app') }}</span>
+    </div>
+    <button
+      class="titlebar-button"
+      :title="t('theme')"
+      :aria-label="t('theme')"
+      @click="commands.execute('system.theme')"
+    >
+      <Icon :name="store.theme === 'dark' ? 'weather_sunny' : 'weather_moon'" :size="16" />
+    </button>
+  </header>
+</template>

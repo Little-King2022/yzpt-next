@@ -59,7 +59,7 @@ def create_app(
 
     api = FastAPI(
         title="YZPT Desktop API",
-        version="0.1.0",
+        version="0.2.0",
         lifespan=lifespan,
         dependencies=[Depends(authorize)],
         responses={status: {"model": s.Problem} for status in [400, 401, 403, 404, 409, 422, 500]},
@@ -129,7 +129,7 @@ def create_app(
     @api.get("/health", response_model=s.Health)
     def health() -> dict:
         return {
-            "version": "0.1.0",
+            "version": "0.2.0",
             "status": "ready",
             "workspace": str(ws.path) if ws.path else None,
             "gpu": gpu_info(),
@@ -184,11 +184,14 @@ def create_app(
     def update_experiment(identifier: str, body: s.ExperimentInput) -> dict:
         return ws.update("experiment", identifier, body.model_dump())
 
-    @api.delete(PREFIX + "/experiments/{identifier}")
-    def delete_experiment(identifier: str) -> dict:
+    @api.delete(PREFIX + "/experiments/{identifier}", response_model=s.DeleteSummary)
+    def delete_experiment(identifier: str, cascade: bool = False) -> dict:
         jobs.require_idle()
-        ws.delete("experiment", identifier)
-        return {"deleted": True}
+        return ws.delete("experiment", identifier, cascade)
+
+    @api.get(PREFIX + "/experiments/{identifier}/delete-preview", response_model=s.DeleteSummary)
+    def preview_experiment_delete(identifier: str) -> dict:
+        return ws.preview_delete("experiment", identifier)
 
     @api.get(PREFIX + "/observations", response_model=list[s.Record])
     def observations(experiment_id: str | None = None) -> list:
@@ -208,11 +211,18 @@ def create_app(
         ws.get("sensor", body.sensor_profile_id)
         return ws.update("observation", identifier, body.model_dump())
 
-    @api.delete(PREFIX + "/observations/{identifier}")
-    def delete_observation(identifier: str) -> dict:
+    @api.delete(PREFIX + "/observations/{identifier}", response_model=s.DeleteSummary)
+    def delete_observation(identifier: str, cascade: bool = False) -> dict:
         jobs.require_idle()
-        ws.delete("observation", identifier)
-        return {"deleted": True}
+        return ws.delete("observation", identifier, cascade)
+
+    @api.get(PREFIX + "/observations/{identifier}/delete-preview", response_model=s.DeleteSummary)
+    def preview_observation_delete(identifier: str) -> dict:
+        return ws.preview_delete("observation", identifier)
+
+    @api.get(PREFIX + "/observation-stats", response_model=list[s.ObservationStats])
+    def observation_stats() -> list:
+        return plots.stats()
 
     @api.get(PREFIX + "/effective-params/{kind}/{identifier}", response_model=s.EffectiveParams)
     def effective_params(kind: str, identifier: str) -> dict:
@@ -494,7 +504,7 @@ def create_app(
     def about() -> dict:
         path = Path(__file__).parents[2] / "resources/third-party.json"
         return {
-            "version": "0.1.0",
+            "version": "0.2.0",
             "license": "AGPL-3.0-only",
             "dependencies": json.loads(path.read_text("utf-8")) if path.exists() else [],
         }

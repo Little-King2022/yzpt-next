@@ -3,94 +3,184 @@
 import icon0 from '@fluentui/svg-icons/icons/document_24_regular.svg?raw'
 import icon1 from '@fluentui/svg-icons/icons/folder_add_24_regular.svg?raw'
 import icon2 from '@fluentui/svg-icons/icons/folder_open_24_regular.svg?raw'
-import icon3 from '@fluentui/svg-icons/icons/dismiss_24_regular.svg?raw'
-import icon4 from '@fluentui/svg-icons/icons/settings_24_regular.svg?raw'
-import icon5 from '@fluentui/svg-icons/icons/beaker_24_regular.svg?raw'
-import icon6 from '@fluentui/svg-icons/icons/table_24_regular.svg?raw'
-import icon7 from '@fluentui/svg-icons/icons/camera_add_24_regular.svg?raw'
-import icon8 from '@fluentui/svg-icons/icons/document_add_24_regular.svg?raw'
-import icon9 from '@fluentui/svg-icons/icons/folder_24_regular.svg?raw'
-import icon10 from '@fluentui/svg-icons/icons/info_24_regular.svg?raw'
-import icon11 from '@fluentui/svg-icons/icons/grid_24_regular.svg?raw'
-import icon12 from '@fluentui/svg-icons/icons/copy_24_regular.svg?raw'
-import icon13 from '@fluentui/svg-icons/icons/wand_24_regular.svg?raw'
-import icon14 from '@fluentui/svg-icons/icons/add_24_regular.svg?raw'
-import icon15 from '@fluentui/svg-icons/icons/draw_shape_24_regular.svg?raw'
-import icon16 from '@fluentui/svg-icons/icons/square_24_regular.svg?raw'
-import icon17 from '@fluentui/svg-icons/icons/edit_24_regular.svg?raw'
-import icon18 from '@fluentui/svg-icons/icons/arrow_move_24_regular.svg?raw'
-import icon19 from '@fluentui/svg-icons/icons/cursor_24_regular.svg?raw'
-import icon20 from '@fluentui/svg-icons/icons/select_object_24_regular.svg?raw'
-import icon21 from '@fluentui/svg-icons/icons/delete_24_regular.svg?raw'
-import icon22 from '@fluentui/svg-icons/icons/arrow_undo_24_regular.svg?raw'
-import icon23 from '@fluentui/svg-icons/icons/arrow_redo_24_regular.svg?raw'
-import icon24 from '@fluentui/svg-icons/icons/save_24_regular.svg?raw'
-import icon25 from '@fluentui/svg-icons/icons/document_arrow_up_24_regular.svg?raw'
-import icon26 from '@fluentui/svg-icons/icons/document_arrow_down_24_regular.svg?raw'
-import icon27 from '@fluentui/svg-icons/icons/hand_draw_24_regular.svg?raw'
-import icon28 from '@fluentui/svg-icons/icons/zoom_in_24_regular.svg?raw'
-import icon29 from '@fluentui/svg-icons/icons/zoom_out_24_regular.svg?raw'
-import icon30 from '@fluentui/svg-icons/icons/globe_24_regular.svg?raw'
-import icon31 from '@fluentui/svg-icons/icons/arrow_left_24_regular.svg?raw'
-import icon32 from '@fluentui/svg-icons/icons/arrow_right_24_regular.svg?raw'
-import icon33 from '@fluentui/svg-icons/icons/image_24_regular.svg?raw'
-import icon34 from '@fluentui/svg-icons/icons/ruler_24_regular.svg?raw'
-import icon35 from '@fluentui/svg-icons/icons/location_24_regular.svg?raw'
-import icon36 from '@fluentui/svg-icons/icons/color_24_regular.svg?raw'
-import icon37 from '@fluentui/svg-icons/icons/weather_moon_24_regular.svg?raw'
-import icon38 from '@fluentui/svg-icons/icons/panel_left_24_regular.svg?raw'
-import icon39 from '@fluentui/svg-icons/icons/task_list_square_ltr_24_regular.svg?raw'
-import icon40 from '@fluentui/svg-icons/icons/chevron_up_24_regular.svg?raw'
-import icon41 from '@fluentui/svg-icons/icons/chevron_down_24_regular.svg?raw'
-import icon42 from '@fluentui/svg-icons/icons/apps_24_regular.svg?raw'
-import icon43 from '@fluentui/svg-icons/icons/map_24_regular.svg?raw'
-import icon44 from '@fluentui/svg-icons/icons/database_24_regular.svg?raw'
-import icon45 from '@fluentui/svg-icons/icons/camera_24_regular.svg?raw'
+import icon3 from '@fluentui/svg-icons/icons/folder_24_regular.svg?raw'
+import icon4 from '@fluentui/svg-icons/icons/dismiss_24_regular.svg?raw'
+import icon5 from '@fluentui/svg-icons/icons/settings_24_regular.svg?raw'
+import icon6 from '@fluentui/svg-icons/icons/beaker_24_regular.svg?raw'
+import icon7 from '@fluentui/svg-icons/icons/table_24_regular.svg?raw'
+import icon8 from '@fluentui/svg-icons/icons/camera_24_regular.svg?raw'
+import icon9 from '@fluentui/svg-icons/icons/camera_add_24_regular.svg?raw'
+import icon10 from '@fluentui/svg-icons/icons/document_add_24_regular.svg?raw'
+import icon11 from '@fluentui/svg-icons/icons/info_24_regular.svg?raw'
+import icon12 from '@fluentui/svg-icons/icons/grid_24_regular.svg?raw'
+import icon13 from '@fluentui/svg-icons/icons/grid_dots_24_regular.svg?raw'
+import icon14 from '@fluentui/svg-icons/icons/copy_24_regular.svg?raw'
+import icon15 from '@fluentui/svg-icons/icons/wand_24_regular.svg?raw'
+import icon16 from '@fluentui/svg-icons/icons/sparkle_24_regular.svg?raw'
+import icon17 from '@fluentui/svg-icons/icons/add_24_regular.svg?raw'
+import icon18 from '@fluentui/svg-icons/icons/add_circle_24_regular.svg?raw'
+import icon19 from '@fluentui/svg-icons/icons/draw_shape_24_regular.svg?raw'
+import icon20 from '@fluentui/svg-icons/icons/square_24_regular.svg?raw'
+import icon21 from '@fluentui/svg-icons/icons/rectangle_landscape_24_regular.svg?raw'
+import icon22 from '@fluentui/svg-icons/icons/edit_24_regular.svg?raw'
+import icon23 from '@fluentui/svg-icons/icons/arrow_move_24_regular.svg?raw'
+import icon24 from '@fluentui/svg-icons/icons/cursor_24_regular.svg?raw'
+import icon25 from '@fluentui/svg-icons/icons/select_object_24_regular.svg?raw'
+import icon26 from '@fluentui/svg-icons/icons/delete_24_regular.svg?raw'
+import icon27 from '@fluentui/svg-icons/icons/arrow_undo_24_regular.svg?raw'
+import icon28 from '@fluentui/svg-icons/icons/arrow_redo_24_regular.svg?raw'
+import icon29 from '@fluentui/svg-icons/icons/save_24_regular.svg?raw'
+import icon30 from '@fluentui/svg-icons/icons/document_arrow_up_24_regular.svg?raw'
+import icon31 from '@fluentui/svg-icons/icons/document_arrow_down_24_regular.svg?raw'
+import icon32 from '@fluentui/svg-icons/icons/hand_left_24_regular.svg?raw'
+import icon33 from '@fluentui/svg-icons/icons/zoom_in_24_regular.svg?raw'
+import icon34 from '@fluentui/svg-icons/icons/zoom_out_24_regular.svg?raw'
+import icon35 from '@fluentui/svg-icons/icons/zoom_fit_24_regular.svg?raw'
+import icon36 from '@fluentui/svg-icons/icons/globe_24_regular.svg?raw'
+import icon37 from '@fluentui/svg-icons/icons/arrow_left_24_regular.svg?raw'
+import icon38 from '@fluentui/svg-icons/icons/arrow_right_24_regular.svg?raw'
+import icon39 from '@fluentui/svg-icons/icons/image_24_regular.svg?raw'
+import icon40 from '@fluentui/svg-icons/icons/image_multiple_24_regular.svg?raw'
+import icon41 from '@fluentui/svg-icons/icons/image_add_24_regular.svg?raw'
+import icon42 from '@fluentui/svg-icons/icons/ruler_24_regular.svg?raw'
+import icon43 from '@fluentui/svg-icons/icons/shape_union_24_regular.svg?raw'
+import icon44 from '@fluentui/svg-icons/icons/location_24_regular.svg?raw'
+import icon45 from '@fluentui/svg-icons/icons/color_24_regular.svg?raw'
+import icon46 from '@fluentui/svg-icons/icons/weather_moon_24_regular.svg?raw'
+import icon47 from '@fluentui/svg-icons/icons/weather_sunny_24_regular.svg?raw'
+import icon48 from '@fluentui/svg-icons/icons/panel_left_24_regular.svg?raw'
+import icon49 from '@fluentui/svg-icons/icons/panel_right_24_regular.svg?raw'
+import icon50 from '@fluentui/svg-icons/icons/task_list_square_ltr_24_regular.svg?raw'
+import icon51 from '@fluentui/svg-icons/icons/chevron_up_24_regular.svg?raw'
+import icon52 from '@fluentui/svg-icons/icons/chevron_down_24_regular.svg?raw'
+import icon53 from '@fluentui/svg-icons/icons/chevron_right_24_regular.svg?raw'
+import icon54 from '@fluentui/svg-icons/icons/chevron_left_24_regular.svg?raw'
+import icon55 from '@fluentui/svg-icons/icons/apps_24_regular.svg?raw'
+import icon56 from '@fluentui/svg-icons/icons/map_24_regular.svg?raw'
+import icon57 from '@fluentui/svg-icons/icons/database_24_regular.svg?raw'
+import icon58 from '@fluentui/svg-icons/icons/home_24_regular.svg?raw'
+import icon59 from '@fluentui/svg-icons/icons/leaf_two_24_regular.svg?raw'
+import icon60 from '@fluentui/svg-icons/icons/plant_grass_24_regular.svg?raw'
+import icon61 from '@fluentui/svg-icons/icons/calendar_ltr_24_regular.svg?raw'
+import icon62 from '@fluentui/svg-icons/icons/layer_24_regular.svg?raw'
+import icon63 from '@fluentui/svg-icons/icons/eye_24_regular.svg?raw'
+import icon64 from '@fluentui/svg-icons/icons/eye_off_24_regular.svg?raw'
+import icon65 from '@fluentui/svg-icons/icons/more_horizontal_24_regular.svg?raw'
+import icon66 from '@fluentui/svg-icons/icons/checkmark_24_regular.svg?raw'
+import icon67 from '@fluentui/svg-icons/icons/checkmark_circle_24_regular.svg?raw'
+import icon68 from '@fluentui/svg-icons/icons/error_circle_24_regular.svg?raw'
+import icon69 from '@fluentui/svg-icons/icons/warning_24_regular.svg?raw'
+import icon70 from '@fluentui/svg-icons/icons/arrow_sync_24_regular.svg?raw'
+import icon71 from '@fluentui/svg-icons/icons/search_24_regular.svg?raw'
+import icon72 from '@fluentui/svg-icons/icons/cube_24_regular.svg?raw'
+import icon73 from '@fluentui/svg-icons/icons/document_table_24_regular.svg?raw'
+import icon74 from '@fluentui/svg-icons/icons/table_edit_24_regular.svg?raw'
+import icon75 from '@fluentui/svg-icons/icons/tag_24_regular.svg?raw'
+import icon76 from '@fluentui/svg-icons/icons/arrow_reset_24_regular.svg?raw'
+import icon77 from '@fluentui/svg-icons/icons/target_24_regular.svg?raw'
+import icon78 from '@fluentui/svg-icons/icons/history_24_regular.svg?raw'
+import icon79 from '@fluentui/svg-icons/icons/dismiss_circle_24_regular.svg?raw'
+import icon80 from '@fluentui/svg-icons/icons/board_24_regular.svg?raw'
+import icon81 from '@fluentui/svg-icons/icons/slide_grid_24_regular.svg?raw'
+import icon82 from '@fluentui/svg-icons/icons/arrow_swap_24_regular.svg?raw'
+import icon83 from '@fluentui/svg-icons/icons/open_24_regular.svg?raw'
+import icon84 from '@fluentui/svg-icons/icons/rename_24_regular.svg?raw'
+import icon85 from '@fluentui/svg-icons/icons/paint_brush_24_regular.svg?raw'
+import icon86 from '@fluentui/svg-icons/icons/data_area_24_regular.svg?raw'
+import icon87 from '@fluentui/svg-icons/icons/frame_24_regular.svg?raw'
+import icon88 from '@fluentui/svg-icons/icons/shapes_24_regular.svg?raw'
+import icon89 from '@fluentui/svg-icons/icons/arrow_upload_24_regular.svg?raw'
+import icon90 from '@fluentui/svg-icons/icons/flash_24_regular.svg?raw'
 export const icons: Record<string, string> = {
-  'document': icon0,
-  'folder_add': icon1,
-  'folder_open': icon2,
-  'dismiss': icon3,
-  'settings': icon4,
-  'beaker': icon5,
-  'table': icon6,
-  'camera_add': icon7,
-  'document_add': icon8,
-  'folder': icon9,
-  'info': icon10,
-  'grid': icon11,
-  'copy': icon12,
-  'wand': icon13,
-  'add': icon14,
-  'draw_shape': icon15,
-  'square': icon16,
-  'edit': icon17,
-  'arrow_move': icon18,
-  'cursor': icon19,
-  'select_object': icon20,
-  'delete': icon21,
-  'arrow_undo': icon22,
-  'arrow_redo': icon23,
-  'save': icon24,
-  'document_arrow_up': icon25,
-  'document_arrow_down': icon26,
-  'hand_draw': icon27,
-  'zoom_in': icon28,
-  'zoom_out': icon29,
-  'globe': icon30,
-  'arrow_left': icon31,
-  'arrow_right': icon32,
-  'image': icon33,
-  'ruler': icon34,
-  'location': icon35,
-  'color': icon36,
-  'weather_moon': icon37,
-  'panel_left': icon38,
-  'task_list_square_ltr': icon39,
-  'chevron_up': icon40,
-  'chevron_down': icon41,
-  'apps': icon42,
-  'map': icon43,
-  'database': icon44,
-  'camera': icon45,
+  document: icon0,
+  folder_add: icon1,
+  folder_open: icon2,
+  folder: icon3,
+  dismiss: icon4,
+  settings: icon5,
+  beaker: icon6,
+  table: icon7,
+  camera: icon8,
+  camera_add: icon9,
+  document_add: icon10,
+  info: icon11,
+  grid: icon12,
+  grid_dots: icon13,
+  copy: icon14,
+  wand: icon15,
+  sparkle: icon16,
+  add: icon17,
+  add_circle: icon18,
+  draw_shape: icon19,
+  square: icon20,
+  rectangle_landscape: icon21,
+  edit: icon22,
+  arrow_move: icon23,
+  cursor: icon24,
+  select_object: icon25,
+  delete: icon26,
+  arrow_undo: icon27,
+  arrow_redo: icon28,
+  save: icon29,
+  document_arrow_up: icon30,
+  document_arrow_down: icon31,
+  hand_left: icon32,
+  zoom_in: icon33,
+  zoom_out: icon34,
+  zoom_fit: icon35,
+  globe: icon36,
+  arrow_left: icon37,
+  arrow_right: icon38,
+  image: icon39,
+  image_multiple: icon40,
+  image_add: icon41,
+  ruler: icon42,
+  shape_union: icon43,
+  location: icon44,
+  color: icon45,
+  weather_moon: icon46,
+  weather_sunny: icon47,
+  panel_left: icon48,
+  panel_right: icon49,
+  task_list_square_ltr: icon50,
+  chevron_up: icon51,
+  chevron_down: icon52,
+  chevron_right: icon53,
+  chevron_left: icon54,
+  apps: icon55,
+  map: icon56,
+  database: icon57,
+  home: icon58,
+  leaf_two: icon59,
+  plant_grass: icon60,
+  calendar_ltr: icon61,
+  layer: icon62,
+  eye: icon63,
+  eye_off: icon64,
+  more_horizontal: icon65,
+  checkmark: icon66,
+  checkmark_circle: icon67,
+  error_circle: icon68,
+  warning: icon69,
+  arrow_sync: icon70,
+  search: icon71,
+  cube: icon72,
+  document_table: icon73,
+  table_edit: icon74,
+  tag: icon75,
+  arrow_reset: icon76,
+  target: icon77,
+  history: icon78,
+  dismiss_circle: icon79,
+  board: icon80,
+  slide_grid: icon81,
+  arrow_swap: icon82,
+  open: icon83,
+  rename: icon84,
+  paint_brush: icon85,
+  data_area: icon86,
+  frame: icon87,
+  shapes: icon88,
+  arrow_upload: icon89,
+  flash: icon90,
 }

@@ -17,6 +17,8 @@ from .db import Workspace
 
 
 def worker(kind: str, root: str, params: dict, messages) -> None:
+    if os.environ.get("GDAL_CACHEMAX") == os.environ.pop("YZPT_API_GDAL_CACHE", None):
+        os.environ.pop("GDAL_CACHEMAX", None)
     parent = mp.parent_process()
     if parent is not None:
 

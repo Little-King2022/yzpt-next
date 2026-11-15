@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import type { TextKey } from './i18n'
+import { bandPresets } from '../map/raster'
+import { removePlots } from './plotActions'
 
 export type Context = Record<string, string | number | boolean | undefined>
 export interface Command {
@@ -13,6 +15,7 @@ export interface Command {
   shortcut?: string
   flag?: 'wip' | 'stub' | 'hidden'
   when?: string
+  checked?: () => boolean
   run(): void | Promise<unknown>
 }
 
@@ -76,359 +79,421 @@ export function when(expression: string | undefined, context: Context): boolean 
   }
 }
 
+type Store = ReturnType<typeof useWorkbench>
+const registries = new WeakMap<Store, ReturnType<typeof createRegistry>>()
+
 export function useCommands() {
   const store = useWorkbench()
-  const definitions: Command[] = []
-  function add(
-    id: string,
-    title: TextKey,
-    icon: string,
-    featureId: string,
-    run: Command['run'],
-    enabled?: string,
-    shortcut?: string,
-    flag?: Command['flag'],
-  ) {
-    definitions.push({ id, title, icon, featureId, run, when: enabled, shortcut, flag })
+  let registry = registries.get(store)
+  if (!registry) {
+    registry = createRegistry(store)
+    registries.set(store, registry)
   }
-  add(
-    'project.new',
-    'newProject',
-    'folder_add',
-    'F-PRJ-01',
-    () => {
-      store.dialog = 'project'
-    },
-    undefined,
-    'Ctrl+N',
-  )
-  add(
-    'project.open',
-    'openProject',
-    'folder_open',
-    'F-PRJ-01',
-    store.openWorkspace,
-    undefined,
-    'Ctrl+O',
-  )
-  add(
-    'project.close',
-    'closeProject',
-    'dismiss',
-    'F-PRJ-01',
-    store.closeWorkspace,
-    'workspace.open',
-  )
-  add(
-    'project.properties',
-    'projectProperties',
-    'settings',
-    'F-PRJ-04',
-    () => {
-      store.dialog = 'projectProperties'
-    },
-    'workspace.open',
-  )
-  add(
-    'experiment.new',
-    'newExperiment',
-    'beaker',
-    'F-PRJ-02',
-    () => {
-      store.dialog = 'experiment'
-    },
-    'workspace.open',
-  )
-  add(
-    'experiment.edit',
-    'editExperiment',
-    'settings',
-    'F-PRJ-02',
-    () => {
-      store.dialog = 'editExperiment'
-    },
-    'experiment.open',
-  )
-  add(
-    'experiment.list',
-    'experiments',
-    'table',
-    'F-PRJ-06',
-    () => store.openDocument('experiments'),
-    'workspace.open',
-  )
-  add(
-    'observation.new',
-    'newObservation',
-    'camera_add',
-    'F-PRJ-03',
-    () => {
-      store.dialog = 'observation'
-    },
-    'experiment.open',
-  )
-  add(
-    'observation.edit',
-    'editObservation',
-    'settings',
-    'F-PRJ-03',
-    () => {
-      store.dialog = 'editObservation'
-    },
-    'observation.open',
-  )
-  add(
-    'observation.list',
-    'observations',
-    'table',
-    'F-PRJ-06',
-    () => store.openDocument('observations'),
-    'workspace.open',
-  )
-  for (const [kind, title] of [
-    ['raster', 'importRaster'],
-    ['table', 'importTable'],
-    ['pointcloud', 'importCloud'],
+  return registry
+}
+
+function createRegistry(store: Store) {
+  const definitions: Command[] = []
+  function add(command: Omit<Command, 'featureId'> & { featureId?: string }) {
+    definitions.push({ featureId: 'F-APP-03', ...command })
+  }
+  const dialog = (name: string) => () => {
+    store.dialog = name
+  }
+  const tool = (name: string) => () => {
+    store.stopTools()
+    store.tool = name
+    store.mapAction(name)
+    store.openDocument('map')
+  }
+  // Project and trial structure
+  add({
+    id: 'project.new',
+    title: 'newProject',
+    icon: 'folder_add',
+    featureId: 'F-PRJ-01',
+    shortcut: 'Ctrl+N',
+    run: dialog('project'),
+  })
+  add({
+    id: 'project.open',
+    title: 'openProject',
+    icon: 'folder_open',
+    featureId: 'F-PRJ-01',
+    shortcut: 'Ctrl+O',
+    run: store.openWorkspace,
+  })
+  add({
+    id: 'project.close',
+    title: 'closeProject',
+    icon: 'dismiss',
+    featureId: 'F-PRJ-01',
+    when: 'workspace.open',
+    run: store.closeWorkspace,
+  })
+  add({
+    id: 'project.properties',
+    title: 'projectProperties',
+    icon: 'settings',
+    featureId: 'F-PRJ-04',
+    when: 'workspace.open',
+    run: dialog('projectProperties'),
+  })
+  add({
+    id: 'experiment.new',
+    title: 'newExperiment',
+    icon: 'beaker',
+    featureId: 'F-PRJ-02',
+    when: 'workspace.open',
+    run: dialog('experiment'),
+  })
+  add({
+    id: 'experiment.delete',
+    title: 'deleteExperiment',
+    icon: 'delete',
+    featureId: 'F-PRJ-02',
+    when: 'experiment.open && !job.running',
+    run: () => store.confirmDelete('experiment', store.activeExperiment!),
+  })
+  add({
+    id: 'observation.new',
+    title: 'newObservation',
+    icon: 'camera_add',
+    featureId: 'F-PRJ-03',
+    when: 'experiment.open',
+    shortcut: 'Ctrl+Shift+N',
+    run: dialog('observation'),
+  })
+  add({
+    id: 'observation.delete',
+    title: 'deleteObservation',
+    icon: 'delete',
+    featureId: 'F-PRJ-03',
+    when: 'observation.open && !job.running',
+    run: () => store.confirmDelete('observation', store.activeObservation!),
+  })
+  for (const [kind, title, icon] of [
+    ['raster', 'importRaster', 'image_add'],
+    ['table', 'importTable', 'document_table'],
+    ['pointcloud', 'importCloud', 'cube'],
   ] as const)
-    add(
-      `data.${kind}`,
-      title,
-      'document_add',
-      'F-PRJ-05',
-      () => store.importData(kind),
-      'observation.open',
-    )
-  add(
-    'data.catalog',
-    'catalog',
-    'folder',
-    'F-DAT-01',
-    () => store.openDocument('catalog'),
-    'workspace.open',
-  )
-  add(
-    'data.metadata',
-    'metadata',
-    'info',
-    'F-DAT-01',
-    () => store.openDocument('metadata'),
-    'layer.selected',
-  )
-  add(
-    'plot.template',
-    'template',
-    'grid',
-    'F-PLT-01',
-    () => {
-      store.dialog = 'template'
-    },
-    'observation.open',
-  )
-  add(
-    'plot.apply',
-    'applyPlots',
-    'copy',
-    'F-PLT-02',
-    () => {
-      store.dialog = 'apply'
-    },
-    'observation.open',
-  )
-  add(
-    'plot.autoLabel',
-    'autoLabel',
-    'wand',
-    'F-PLT-03',
-    () => {
-      store.dialog = 'autoLabel'
-    },
-    'layer.raster',
-  )
-  add(
-    'plot.field',
-    'field',
-    'add',
-    'F-PLT-01',
-    () => {
-      store.dialog = 'field'
-    },
-    'observation.open',
-  )
-  for (const [id, title, icon] of [
-    ['draw', 'manual', 'draw_shape'],
-    ['rectangle', 'rectangle', 'square'],
-    ['rotatedRectangle', 'rotatedRectangle', 'square'],
-    ['modify', 'modify', 'edit'],
-    ['translate', 'translate', 'arrow_move'],
-    ['select', 'select', 'cursor'],
-  ] as const)
-    add(
-      `plot.${id}`,
+    add({
+      id: `data.${kind}`,
       title,
       icon,
-      'F-PLT-04',
-      () => {
-        store.tool = id
-        store.mapAction(id)
-      },
-      'observation.open',
-    )
-  add(
-    'plot.snap',
-    'snap',
-    'select_object',
-    'F-PLT-04',
-    () => {
-      store.snapping = !store.snapping
-    },
-    'observation.open',
-  )
-  add(
-    'plot.remove',
-    'remove',
-    'delete',
-    'F-PLT-04',
-    () => store.mapAction('remove'),
-    'selection.any',
-    'Delete',
-  )
-  add('plot.undo', 'undo', 'arrow_undo', 'F-PLT-04', store.undo, 'editing.undo', 'Ctrl+Z')
-  add('plot.redo', 'redo', 'arrow_redo', 'F-PLT-04', store.redo, 'editing.redo', 'Ctrl+Y')
-  add(
-    'plot.save',
-    'savePlots',
-    'save',
-    'F-PLT-07',
-    () => store.savePlots(),
-    'observation.open',
-    'Ctrl+S',
-  )
-  add(
-    'plot.attributes',
-    'attributes',
-    'table',
-    'F-PLT-05',
-    () => store.openDocument('attributes'),
-    'observation.open',
-  )
-  add(
-    'plot.fields',
-    'plotFields',
-    'table',
-    'F-PLT-05',
-    () => {
-      store.dialog = 'plotFields'
-    },
-    'observation.open',
-  )
-  add(
-    'plot.batchEdit',
-    'batchEdit',
-    'edit',
-    'F-PLT-05',
-    () => {
-      store.dialog = 'batchEdit'
-    },
-    'selection.any',
-  )
-  add(
-    'plot.import',
-    'importPlots',
-    'document_arrow_up',
-    'F-PLT-08',
-    store.importPlots,
-    'observation.open',
-  )
-  add(
-    'plot.export',
-    'exportPlots',
-    'document_arrow_down',
-    'F-PLT-08',
-    () => {
-      store.dialog = 'export'
-    },
-    'observation.open',
-  )
-  for (const [id, title, icon] of [
-    ['pan', 'pan', 'hand_draw'],
-    ['zoomIn', 'zoomIn', 'zoom_in'],
-    ['zoomOut', 'zoomOut', 'zoom_out'],
-    ['extent', 'extent', 'globe'],
-    ['previous', 'previous', 'arrow_left'],
-    ['next', 'next', 'arrow_right'],
-    ['actualSize', 'actualSize', 'image'],
-    ['identify', 'identify', 'info'],
-    ['distance', 'distance', 'ruler'],
-    ['area', 'area', 'ruler'],
+      featureId: 'F-PRJ-05',
+      when: 'observation.open',
+      run: () => store.importData(kind),
+    })
+  // Documents and panels
+  add({
+    id: 'view.overview',
+    title: 'overview',
+    icon: 'board',
+    featureId: 'F-PRJ-06',
+    when: 'workspace.open',
+    run: () => store.openDocument('overview'),
+  })
+  add({
+    id: 'view.map',
+    title: 'map',
+    icon: 'map',
+    featureId: 'F-GEO-01',
+    when: 'workspace.open',
+    run: () => store.openDocument('map'),
+  })
+  add({
+    id: 'view.attributes',
+    title: 'attributes',
+    icon: 'table',
+    featureId: 'F-PLT-05',
+    when: 'observation.open',
+    run: () => store.openDocument('attributes'),
+  })
+  add({
+    id: 'view.tasks',
+    title: 'tasks',
+    icon: 'task_list_square_ltr',
+    featureId: 'F-APP-05',
+    when: 'workspace.open',
+    run: () => store.openDocument('tasks'),
+  })
+  add({
+    id: 'view.catalog',
+    title: 'catalog',
+    icon: 'database',
+    featureId: 'F-DAT-01',
+    when: 'workspace.open',
+    run: () => store.openDocument('catalog'),
+  })
+  add({
+    id: 'view.explorer',
+    title: 'explorer',
+    icon: 'panel_left',
+    featureId: 'F-APP-01',
+    checked: () => store.panels.explorer,
+    run: () => store.togglePanel('explorer'),
+  })
+  add({
+    id: 'view.inspector',
+    title: 'inspector',
+    icon: 'panel_right',
+    featureId: 'F-APP-01',
+    checked: () => store.panels.inspector,
+    run: () => store.togglePanel('inspector'),
+  })
+  add({
+    id: 'system.theme',
+    title: 'theme',
+    icon: 'weather_moon',
+    featureId: 'F-APP-02',
+    checked: () => store.theme === 'dark',
+    run: store.toggleTheme,
+  })
+  add({
+    id: 'system.layout',
+    title: 'resetLayout',
+    icon: 'arrow_reset',
+    featureId: 'F-APP-01',
+    run: () => store.resetLayout(),
+  })
+  add({
+    id: 'system.about',
+    title: 'about',
+    icon: 'info',
+    featureId: 'F-SYS-02',
+    run: dialog('about'),
+  })
+  add({
+    id: 'system.licenses',
+    title: 'licenses',
+    icon: 'document',
+    featureId: 'F-SYS-11',
+    run: dialog('licenses'),
+  })
+  // Map navigation and query
+  for (const [id, title, icon, featureId, toggle] of [
+    ['pan', 'pan', 'hand_left', 'F-GEO-01', true],
+    ['zoomIn', 'zoomIn', 'zoom_in', 'F-GEO-01', false],
+    ['zoomOut', 'zoomOut', 'zoom_out', 'F-GEO-01', false],
+    ['extent', 'extent', 'zoom_fit', 'F-GEO-01', false],
+    ['previous', 'previous', 'arrow_left', 'F-GEO-01', false],
+    ['next', 'next', 'arrow_right', 'F-GEO-01', false],
+    ['actualSize', 'actualSize', 'frame', 'F-GEO-01', false],
+    ['identify', 'identify', 'info', 'F-GEO-03', true],
+    ['distance', 'distance', 'ruler', 'F-GEO-04', true],
+    ['area', 'area', 'shape_union', 'F-GEO-04', true],
   ] as const)
-    add(
-      `map.${id}`,
+    add({
+      id: `map.${id}`,
       title,
       icon,
-      id === 'distance' || id === 'area' ? 'F-GEO-04' : 'F-GEO-01',
-      () => store.mapAction(id),
-      'workspace.open',
-    )
-  add(
-    'map.goto',
-    'goto',
-    'location',
-    'F-GEO-01',
-    () => {
-      store.dialog = 'goto'
-    },
-    'workspace.open',
-  )
-  add(
-    'map.clear',
-    'clearSelection',
-    'dismiss',
-    'F-GEO-03',
-    () => {
+      featureId,
+      when: 'observation.open',
+      checked: toggle ? () => store.tool === id : undefined,
+      run: toggle ? tool(id) : () => store.mapAction(id),
+    })
+  add({
+    id: 'map.goto',
+    title: 'goto',
+    icon: 'location',
+    featureId: 'F-GEO-01',
+    when: 'observation.open',
+    run: dialog('goto'),
+  })
+  add({
+    id: 'map.clear',
+    title: 'clearSelection',
+    icon: 'dismiss_circle',
+    featureId: 'F-GEO-03',
+    when: 'selection.any',
+    run: () => {
       store.selectedIds = []
     },
-    'selection.any',
-  )
-  add(
-    'map.render',
-    'render',
-    'color',
-    'F-GEO-05',
-    () => {
-      store.dialog = 'render'
-    },
-    'layer.raster',
-  )
-  add(
-    'map.vectorStyle',
-    'vectorStyle',
-    'color',
-    'F-GEO-06',
-    () => {
-      store.dialog = 'vectorStyle'
-    },
-    'observation.open',
-  )
-  add('system.theme', 'theme', 'weather_moon', 'F-APP-02', store.toggleTheme)
-  add('system.layout', 'resetLayout', 'panel_left', 'F-APP-01', () => store.resetLayout())
-  add('system.tasks', 'tasks', 'task_list_square_ltr', 'F-APP-05', () =>
-    store.openDocument('tasks'),
-  )
-  add('system.about', 'about', 'info', 'F-SYS-02', () => {
-    store.dialog = 'about'
   })
-  add('system.licenses', 'licenses', 'document', 'F-SYS-11', () => {
-    store.dialog = 'licenses'
+  // Raster layer (contextual)
+  add({
+    id: 'layer.trueColor',
+    title: 'trueColor',
+    icon: 'image',
+    featureId: 'F-GEO-05',
+    when: 'layer.raster',
+    run: () => store.mapAction('preset', 'true'),
   })
+  add({
+    id: 'layer.falseColor',
+    title: 'falseColor',
+    icon: 'leaf_two',
+    featureId: 'F-GEO-05',
+    when: 'layer.multiband',
+    run: () => store.mapAction('preset', 'false'),
+  })
+  add({
+    id: 'layer.zoom',
+    title: 'zoomToLayer',
+    icon: 'zoom_fit',
+    featureId: 'F-GEO-02',
+    when: 'layer.raster',
+    run: () => store.mapAction('extent'),
+  })
+  add({
+    id: 'layer.properties',
+    title: 'layerProperties',
+    icon: 'paint_brush',
+    featureId: 'F-GEO-05',
+    when: 'layer.selected',
+    run: () => {
+      store.selectedIds = []
+      store.inspectorFocus = 'layer'
+      if (!store.panels.inspector) store.togglePanel('inspector')
+    },
+  })
+  // Digital plots
+  add({
+    id: 'plot.grid',
+    title: 'gridPlots',
+    icon: 'grid_dots',
+    featureId: 'F-PLT-01',
+    when: 'observation.open',
+    checked: () => store.grid.active,
+    run: () => {
+      if (store.grid.active) return store.stopTools()
+      store.stopTools()
+      store.selectedIds = []
+      store.grid.active = true
+      store.tool = 'grid'
+      store.mapAction('grid')
+      store.openDocument('map')
+      if (!store.panels.inspector) store.togglePanel('inspector')
+    },
+  })
+  add({
+    id: 'plot.autoLabel',
+    title: 'autoLabel',
+    icon: 'sparkle',
+    featureId: 'F-PLT-03',
+    when: 'layer.raster',
+    run: dialog('autoLabel'),
+  })
+  add({
+    id: 'plot.apply',
+    title: 'applyPlots',
+    icon: 'copy',
+    featureId: 'F-PLT-02',
+    when: 'observation.open && plots.empty',
+    run: dialog('apply'),
+  })
+  add({
+    id: 'plot.import',
+    title: 'importPlots',
+    icon: 'document_arrow_up',
+    featureId: 'F-PLT-08',
+    when: 'observation.open',
+    run: store.importPlots,
+  })
+  for (const [id, title, icon] of [
+    ['draw', 'polygon', 'draw_shape'],
+    ['rectangle', 'rectangle', 'rectangle_landscape'],
+    ['rotatedRectangle', 'rotatedRectangle', 'shapes'],
+    ['select', 'select', 'cursor'],
+    ['modify', 'modify', 'edit'],
+    ['translate', 'translate', 'arrow_move'],
+  ] as const)
+    add({
+      id: `plot.${id}`,
+      title,
+      icon,
+      featureId: 'F-PLT-04',
+      when: 'observation.open',
+      checked: () => store.tool === id,
+      run: tool(id),
+    })
+  add({
+    id: 'plot.snap',
+    title: 'snap',
+    icon: 'select_object',
+    featureId: 'F-PLT-04',
+    when: 'observation.open',
+    checked: () => store.snapping,
+    run: () => {
+      store.snapping = !store.snapping
+    },
+  })
+  add({
+    id: 'plot.remove',
+    title: 'remove',
+    icon: 'delete',
+    featureId: 'F-PLT-04',
+    when: 'selection.any',
+    shortcut: 'Delete',
+    run: () => removePlots(store.selectedIds),
+  })
+  add({
+    id: 'plot.undo',
+    title: 'undo',
+    icon: 'arrow_undo',
+    featureId: 'F-PLT-04',
+    when: 'editing.undo',
+    shortcut: 'Ctrl+Z',
+    run: store.undo,
+  })
+  add({
+    id: 'plot.redo',
+    title: 'redo',
+    icon: 'arrow_redo',
+    featureId: 'F-PLT-04',
+    when: 'editing.redo',
+    shortcut: 'Ctrl+Y',
+    run: store.redo,
+  })
+  add({
+    id: 'plot.save',
+    title: 'savePlots',
+    icon: 'save',
+    featureId: 'F-PLT-07',
+    when: 'observation.open && plots.dirty',
+    shortcut: 'Ctrl+S',
+    run: () => store.savePlots(),
+  })
+  add({
+    id: 'plot.fields',
+    title: 'plotFields',
+    icon: 'tag',
+    featureId: 'F-PLT-05',
+    when: 'workspace.open',
+    run: dialog('plotFields'),
+  })
+  add({
+    id: 'plot.batchEdit',
+    title: 'batchEdit',
+    icon: 'table_edit',
+    featureId: 'F-PLT-05',
+    when: 'selection.any',
+    run: dialog('batchEdit'),
+  })
+  add({
+    id: 'plot.export',
+    title: 'exportPlots',
+    icon: 'document_arrow_down',
+    featureId: 'F-PLT-08',
+    when: 'observation.open && !plots.empty',
+    run: dialog('export'),
+  })
+
   const context = computed<Context>(() => ({
     'workspace.open': !!store.workspace.path,
     'experiment.open': !!store.experimentId,
     'observation.open': !!store.observationId,
     'layer.selected': !!store.datasetId,
     'layer.raster': store.activeDataset?.data.kind === 'raster',
+    'layer.multiband':
+      store.activeDataset?.data.kind === 'raster' && !!bandPresets(store.activeDataset).falseColor,
     'selection.any': store.selectedIds.length > 0,
+    'plots.empty': store.collection.features.length === 0,
+    'plots.dirty': store.dirty,
     'editing.undo': store.canUndo,
     'editing.redo': store.canRedo,
+    'job.running': store.running.length > 0,
   }))
   const byId = Object.fromEntries(definitions.map((command) => [command.id, command]))
   byId['data.raster'].menu = ['data.raster', 'data.table', 'data.pointcloud']
@@ -441,7 +506,9 @@ export function useCommands() {
       await store.perform(async () => command.run())
   }
   function keydown(event: KeyboardEvent) {
-    if ((event.target as HTMLElement)?.closest('input,textarea,[contenteditable=true]')) return
+    if ((event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]'))
+      return
+    if (document.querySelector('.el-overlay:not([style*="display: none"])')) return
     const key = `${event.ctrlKey ? 'Ctrl+' : ''}${event.shiftKey ? 'Shift+' : ''}${event.key.length === 1 ? event.key.toUpperCase() : event.key}`
     const command = definitions.find((item) => item.shortcut === key)
     if (command && enabled(command)) {

@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect, _electron as electron, type Page } from '@playwright/test'
 import { mkdtemp, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 
-test('workspace → observation → template → edit → save → reopen', async () => {
+const shot = (page: Page, name: string) => page.screenshot({ path: `../../artifacts/${name}.png` })
+
+test('start → project → experiment → observation with imagery → grid plots → edit → save → reopen', async () => {
+  test.setTimeout(240000)
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-e2e-'))
   const workspace = join(directory, '中文 项目')
   await mkdir(workspace)
+  const image = join(directory, '中文 测试影像.tif')
+  execFileSync(
+    resolve('../../backend/.venv/Scripts/python.exe'),
+    [resolve('../../backend/tests/create_fixture.py'), image],
+    { env: { ...process.env, PYTHONUTF8: '1' } },
+  )
   const launch = () =>
     electron.launch({
       args: [resolve('.')],
@@ -20,72 +29,143 @@ test('workspace → observation → template → edit → save → reopen', asyn
     })
   let app = await launch()
   const page = await app.firstWindow()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 960))
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('response', async (response) => {
     if (response.status() >= 400 && response.url().includes('/api/'))
       console.log(response.status(), response.url(), await response.text())
   })
+  const ribbonLabels = () =>
+    page
+      .locator('.ribbon-body .ribbon-button')
+      .evaluateAll((items) => items.map((item) => item.textContent?.trim() || ''))
+  const choose = (path: string) =>
+    app.evaluate(({ dialog }, value) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [value] })
+    }, path)
   try {
-    await expect(page.getByText('后端未连接', { exact: true })).toHaveCount(0)
-    await expect(page.locator('.project-root')).toHaveCount(0)
-    await app.evaluate(({ dialog }, path) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
-    }, workspace)
-    await page
-      .locator('.ribbon-content')
-      .getByRole('button', { name: '新建项目', exact: true })
-      .click()
+    // Start page instead of an empty workbench.
+    await expect(page.locator('.start-page')).toBeVisible()
+    await expect(page.locator('.ribbon')).toHaveCount(0)
+    await shot(page, 'desktop-start')
+
+    // New project: folder → name is derived → region code.
+    await choose(workspace)
+    await page.locator('.launcher-tile.primary').click()
     const modal = page.getByRole('dialog')
     await modal.getByRole('button', { name: '选择', exact: true }).click()
+    await expect(modal.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('中文 项目')
     await modal.getByRole('textbox', { name: '名称', exact: true }).fill('育种验证项目')
-    await modal.getByRole('textbox', { name: '区划码', exact: true }).fill('320682')
-    await modal.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(modal).not.toBeVisible()
-    await page
-      .locator('.ribbon-content')
-      .getByRole('button', { name: '新建实验', exact: true })
-      .click()
+    await modal.getByRole('textbox', { name: '行政区划', exact: true }).fill('320682')
+    await modal.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(page.locator('.ribbon')).toBeVisible()
+    await expect(page.locator('.overview h1')).toHaveText('育种验证项目')
+
+    // Experiment from the overview empty state.
+    await page.locator('.overview .empty-card').getByRole('button', { name: '新建实验' }).click()
     await modal.getByRole('textbox', { name: '名称', exact: true }).fill('验证实验')
-    await modal.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(modal).not.toBeVisible()
-    await page
-      .locator('.ribbon-content')
-      .getByRole('button', { name: '新建观测', exact: true })
-      .click()
-    await modal.getByRole('textbox', { name: '名称', exact: true }).fill('验证观测')
-    await modal.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(modal).not.toBeVisible()
-    const image = join(directory, '中文 测试影像.tif')
-    execFileSync(
-      resolve('../../backend/.venv/Scripts/python.exe'),
-      [resolve('../../backend/tests/create_fixture.py'), image],
-      { env: { ...process.env, PYTHONUTF8: '1' } },
-    )
-    await app.evaluate(({ dialog }, path) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
-    }, image)
+    await modal.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(page.locator('.overview h1')).toHaveText('验证实验')
+    await expect(page.locator('.explorer .experiment-row')).toContainText('T01')
+
+    // Ribbon buttons always carry a label; split menus float above the documents.
+    expect((await ribbonLabels()).every(Boolean)).toBe(true)
+    await page.locator('.split-menu summary').first().click()
+    const dropdown = page.locator('.split-menu[open] .ribbon-dropdown')
+    await expect(dropdown).toBeVisible()
+    await expect(dropdown).toContainText('导入点云')
+    expect(
+      await dropdown.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 8)
+        return (
+          rect.bottom > element.closest('.ribbon')!.getBoundingClientRect().bottom &&
+          !!hit &&
+          element.contains(hit)
+        )
+      }),
+    ).toBe(true)
+    await shot(page, 'desktop-ribbon-menu')
+    await page.keyboard.press('Escape')
+    await expect(dropdown).toHaveCount(0)
+
+    // Right-click menus on explorer rows.
+    await page.locator('.explorer .experiment-row').click({ button: 'right' })
+    const menu = page.locator('.context-menu')
+    await expect(menu.getByRole('menuitem', { name: '新建观测' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+
+    // Observation with imagery in a single step.
+    await page.locator('.doc-actions').getByRole('button', { name: '新建观测' }).click()
+    await expect(modal.getByRole('textbox', { name: '名称', exact: true })).not.toHaveValue('')
+    await choose(image)
+    await modal.getByRole('button', { name: /添加影像/ }).click()
+    await expect(modal.locator('.file-item')).toContainText('中文 测试影像.tif')
     const tiles: number[] = []
     page.on('response', (response) => {
       if (response.url().includes('/tiles/')) tiles.push(response.status())
     })
-    await page
-      .locator('.ribbon-content')
-      .getByRole('button', { name: '导入影像', exact: true })
-      .click()
-    await expect(page.locator('.task-table .succeeded')).toBeVisible()
-    await page.getByRole('button', { name: '图层', exact: true }).click()
-    await page.locator('.layer-name').getByText('中文 测试影像', { exact: true }).click()
+    await modal.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(page.locator('.layer-row .layer-name', { hasText: '中文 测试影像' })).toBeVisible({
+      timeout: 60000,
+    })
     await expect.poll(() => tiles.filter((status) => status === 200).length).toBeGreaterThan(0)
-    await page.getByRole('tab', { name: '数字小区', exact: true }).click()
-    await page.getByRole('button', { name: '新建数字小区', exact: true }).click()
-    await modal.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(page.locator('.pending-bar')).toBeVisible()
-    await page.getByRole('button', { name: '并入小区', exact: true }).click()
-    await expect(page.locator('.pending-bar')).not.toBeVisible()
+    await expect(page.locator('.ribbon-tabs [role=tab][aria-selected=true]')).toHaveText('数字小区')
+    await expect(page.locator('.ribbon-tabs .contextual')).toHaveText('影像')
+    await page.waitForTimeout(800)
+    await shot(page, 'desktop-imagery')
+
+    // Grid plots: three clicks frame the trial block, the inspector sets rows × columns.
+    await page
+      .locator('.ribbon-body')
+      .getByRole('button', { name: '网格小区', exact: true })
+      .click()
+    await expect(page.locator('.steps li.current')).toContainText('起点')
+    const box = (await page.locator('.map-canvas').boundingBox())!
+    const at = (x: number, y: number) =>
+      page.mouse.click(box.x + box.width * x, box.y + box.height * y)
+    await at(0.35, 0.3)
+    await at(0.65, 0.3)
+    await expect(page.locator('.steps li.current')).toContainText('范围宽度')
+    await at(0.6, 0.62)
+    await expect(page.locator('.grid-result')).toBeVisible()
+    await page.getByRole('spinbutton', { name: '行数', exact: true }).fill('3')
+    await page.getByRole('spinbutton', { name: '行数', exact: true }).press('Enter')
+    await page.getByRole('spinbutton', { name: '列数', exact: true }).fill('4')
+    await page.getByRole('spinbutton', { name: '列数', exact: true }).press('Enter')
+    await expect(page.locator('.grid-result')).toContainText('12')
+    await shot(page, 'desktop-grid')
+    await page.locator('.inspector-section.actions').getByRole('button', { name: '生成' }).click()
+    await expect(page.locator('.map-save')).toBeVisible()
     await page.keyboard.press('Control+s')
-    await expect(page.getByText('已保存', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: '属性表', exact: true }).click()
+    await expect(page.getByText('已保存 12 个小区', { exact: true })).toBeVisible()
+    await expect(page.locator('.map-save')).toHaveCount(0)
+
+    // Right-click a plot on the map: delete through the menu, then undo.
+    await page.mouse.click(box.x + box.width * 0.4625, box.y + box.height * 0.46, {
+      button: 'right',
+    })
+    await expect(menu.getByRole('menuitem', { name: '缩放至所选' })).toBeVisible()
+    await shot(page, 'desktop-context-plot')
+    await menu.getByRole('menuitem', { name: /删除/ }).click()
+    await page.locator('.el-message-box').getByRole('button', { name: '删除', exact: true }).click()
+    const plotBadge = page.locator('.layer-row', { hasText: '数字小区' }).locator('.tree-badge')
+    await expect(plotBadge).toHaveText('11')
+    await expect(page.locator('.el-message-box')).toBeHidden()
+    await page.keyboard.press('Control+z')
+    await expect(plotBadge).toHaveText('12')
+    await page.locator('.layer-row', { hasText: '中文 测试影像' }).click({ button: 'right' })
+    await expect(menu.getByRole('menuitem', { name: '缩放至图层' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.mouse.click(box.x + box.width * 0.05, box.y + box.height * 0.9, { button: 'right' })
+    await expect(menu.getByRole('menuitem', { name: '复制坐标' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+
+    // Attribute table edits flow through the undo history.
+    await page.locator('.ribbon-body').getByRole('button', { name: '属性表', exact: true }).click()
     await expect(page.getByText('320682T01F01P001', { exact: true })).toBeVisible()
     await page.getByRole('gridcell', { name: '1-1', exact: true }).dblclick()
     const editor = page.locator('.ag-cell-inline-editing input')
@@ -101,10 +181,30 @@ test('workspace → observation → template → edit → save → reopen', asyn
     )
     await page.keyboard.press('Control+s')
     await saved
+    await page.getByRole('gridcell', { name: '修订小区', exact: true }).click({ button: 'right' })
+    await expect(menu.getByRole('menuitem', { name: '复制编码' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await page.locator('.ag-header-select-all input').check()
-    await expect(page.locator('.context-actions')).toContainText('12 已选择')
+    await expect(page.locator('.statusbar')).toContainText('已选 12')
+    await expect(page.locator('.inspector-panel .selection-summary')).toContainText('已选 12')
     await page.locator('.ag-header-select-all input').uncheck()
-    await expect(page.locator('.el-message')).toHaveCount(0)
+
+    // Overview reflects the observation with plots and imagery.
+    await page.locator('.ribbon-tabs').getByRole('tab', { name: '视图' }).click()
+    await page.locator('.ribbon-body').getByRole('button', { name: '概览', exact: true }).click()
+    await expect(page.locator('.observation-card').first()).toContainText('12')
+    await shot(page, 'desktop-overview')
+
+    // Second observation inherits the plot layout.
+    await page.locator('.doc-actions').getByRole('button', { name: '新建观测' }).click()
+    await expect(modal.locator('.check-card')).toContainText('12 个小区')
+    await modal.getByRole('textbox', { name: '名称', exact: true }).fill('第二次飞行')
+    await modal.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(page.locator('.explorer .observation-row.active')).toContainText('第二次飞行')
+    await expect(
+      page.locator('.layer-row', { hasText: '数字小区' }).locator('.tree-badge'),
+    ).toHaveText('12')
+
     for (const [width, height] of [
       [1366, 768],
       [1920, 1080],
@@ -115,16 +215,20 @@ test('workspace → observation → template → edit → save → reopen', asyn
         },
         [width, height],
       )
-      await page.screenshot({ path: `../../artifacts/desktop-${width}-light.png` })
+      await page.waitForTimeout(400)
+      expect((await ribbonLabels()).every(Boolean)).toBe(true)
+      await shot(page, `desktop-${width}-light`)
     }
-    await page
-      .locator('.quick-access')
-      .getByRole('button', { name: '切换主题', exact: true })
-      .click()
+    await page.locator('.titlebar-button').click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-    await page.screenshot({ path: '../../artifacts/desktop-dark.png' })
+    await page.waitForTimeout(300)
+    await shot(page, 'desktop-dark')
+    await page.locator('.titlebar-button').click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+
+    // Backend crash recovery keeps the session.
     await page.reload()
-    await expect(page.getByText('320682T01F01P001', { exact: true })).toBeVisible()
+    await expect(page.locator('.explorer .observation-row.active')).toContainText('第二次飞行')
     const before = await page.evaluate(() => window.yzpt.backend())
     const backendPort = Number(new URL(before.baseUrl).port)
     const backendPid = Number(
@@ -147,14 +251,16 @@ test('workspace → observation → template → edit → save → reopen', asyn
       )
       .toBe(true)
     await expect(page.getByText('后端未连接', { exact: true })).toHaveCount(0)
-    await expect(page.getByText('320682T01F01P001', { exact: true })).toBeVisible()
+    await expect(page.locator('.explorer .observation-row.active')).toContainText('第二次飞行')
     expect(errors).toEqual([])
     await app.close()
     app = await launch()
     const reopened = await app.firstWindow()
-    await expect(reopened.getByText('320682T01F01P001', { exact: true })).toBeVisible()
+    await expect(reopened.locator('.explorer .observation-row.active')).toContainText('第二次飞行')
+    await expect(
+      reopened.locator('.layer-row', { hasText: '数字小区' }).locator('.tree-badge'),
+    ).toHaveText('12')
   } finally {
     await app.close()
   }
 })
-

@@ -45,38 +45,41 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
         layers: store.datasets.length,
         dirty: store.dirty,
         mapView: JSON.parse(JSON.stringify(store.mapView)),
+        visible: Object.fromEntries(
+          store.datasets.map((item: any) => [item.name, item.data.style?.visible !== false]),
+        ),
       }
     })
   try {
-    await expect(
-      page.locator('.ribbon-content').getByRole('button', { name: '打开项目', exact: true }),
-    ).toBeEnabled()
+    await expect(page.locator('.launcher-tile').nth(1)).toBeVisible()
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, report.workspace)
-    await page
-      .locator('.ribbon-content')
-      .getByRole('button', { name: '打开项目', exact: true })
-      .click()
-    await expect(page.locator('.observation-node').filter({ hasText: '真实航拍' })).toBeVisible()
-    await page.locator('.observation-node').filter({ hasText: '真实航拍' }).click()
+    await page.locator('.launcher-tile').nth(1).click()
+    await expect(page.locator('.observation-row').filter({ hasText: '真实航拍' })).toBeVisible()
     const draftDialog = page.getByRole('dialog', { name: '草稿', exact: true })
+    // Reopening restores the last observation, which may offer an earlier unsaved draft.
+    await page.waitForTimeout(1500)
+    if (await draftDialog.isVisible())
+      await draftDialog.getByRole('button', { name: '放弃', exact: true }).click()
+    await page.locator('.observation-row').filter({ hasText: '真实航拍' }).click()
     await expect
       .poll(async () => (await draftDialog.isVisible()) || (await state()).layers === 2)
       .toBe(true)
     if (await draftDialog.isVisible())
       await draftDialog.getByRole('button', { name: '放弃', exact: true }).click()
     await expect.poll(async () => (await state()).layers).toBe(2)
-    await page.getByRole('button', { name: '图层', exact: true }).click()
-    const rgb = page.locator('.layer-row').filter({ hasText: 'wyl0716rbg' })
-    await rgb.locator('input[type=checkbox]').uncheck()
-    const gbRow = page.locator('.layer-row').filter({ hasText: '20220307_DGB_RG_30' })
-    await gbRow.locator('input[type=checkbox]').uncheck()
+    const setVisible = async (name: string, visible: boolean) => {
+      if ((await state()).visible[name] !== visible)
+        await page.locator('.layer-row').filter({ hasText: name }).locator('.layer-eye').click()
+      await expect.poll(async () => (await state()).visible[name]).toBe(visible)
+    }
+    await setVisible('wyl0716rbg', false)
+    await setVisible('20220307_DGB_RG_30', false)
     await page.locator('.layer-name').filter({ hasText: '20220307_DGB_RG_30' }).click()
     await page.waitForTimeout(500)
     await page.reload()
     await expect.poll(async () => (await state()).layers).toBe(2)
-    await page.getByRole('button', { name: '图层', exact: true }).click()
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Network.enable')
     await cdp.send('Network.clearBrowserCache')
@@ -93,7 +96,7 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
       )
         firstTile = performance.now() - started
     })
-    await gbRow.locator('input[type=checkbox]').check()
+    await setVisible('20220307_DGB_RG_30', true)
     await expect.poll(() => firstTile).toBeGreaterThan(0)
     const ready = () =>
       page.evaluate(
@@ -147,8 +150,10 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     )
     const original = (await state()).features.length
     const originalIds = new Set((await state()).features.map((feature: any) => feature.id))
+    const ribbonButton = (name: string) =>
+      page.locator('.ribbon-body').getByRole('button', { name, exact: true }).first()
     await page.getByRole('tab', { name: '数字小区', exact: true }).click()
-    await page.getByRole('button', { name: '旋转矩形', exact: true }).click()
+    await ribbonButton('旋转矩形').click()
     const click = async (x: number, y: number) => {
       await page.mouse.click(bounds.x + x, bounds.y + y)
       await page.waitForTimeout(280)
@@ -159,7 +164,7 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
       steps: 10,
     })
     await page.waitForTimeout(180)
-    await expect(page.locator('.map-result')).toContainText('宽度')
+    await expect(page.locator('.map-pill.accent')).toContainText('宽度')
     await page.screenshot({ path: '../../artifacts/real-acceptance/rotated-preview.png' })
     await click(bounds.width * 0.42, bounds.height * 0.6)
     await expect.poll(async () => (await state()).features.length).toBe(original + 1)
@@ -174,7 +179,7 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     await page.keyboard.press('Control+y')
     await expect.poll(async () => (await state()).features.length).toBe(original + 1)
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: '选择要素', exact: true }).click()
+    await ribbonButton('选择').click()
     const pixelOf = async (point: number[]) => {
       const view = (await state()).mapView
       const x = (point[0] * Math.PI * 6378137) / 180
@@ -184,9 +189,9 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
         bounds.y + bounds.height / 2 - (y - view.center[1]) / view.resolution,
       ]
     }
-    await expect(page.locator('.context-actions')).toContainText('1 已选择')
-    await page.getByRole('button', { name: '捕捉', exact: true }).click()
-    await page.getByRole('button', { name: '修改顶点', exact: true }).click()
+    await expect(page.locator('.statusbar')).toContainText('已选 1')
+    await ribbonButton('捕捉').click()
+    await ribbonButton('修改顶点').click()
     const vertex = await pixelOf(ring[0])
     await page.mouse.move(vertex[0], vertex[1])
     await page.mouse.down()
@@ -200,12 +205,12 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
         ),
       )
       .not.toBe(JSON.stringify([ring]))
-    await page.getByRole('button', { name: '选择要素', exact: true }).click()
+    await ribbonButton('选择').click()
     const saved = page.waitForResponse(
       (response) => response.url().includes('/plots:batch') && response.status() === 200,
     )
     await page.keyboard.press('Control+s')
-    const confirm = page.getByRole('dialog', { name: '确认', exact: true })
+    const confirm = page.locator('.el-message-box')
     await expect.poll(async () => (await confirm.isVisible()) || !(await state()).dirty).toBe(true)
     if (await confirm.isVisible())
       await confirm.getByRole('button', { name: '保存', exact: true }).click()
@@ -215,42 +220,34 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     await expect.poll(async () => (await state()).features.length).toBe(original + 1)
     expect((await state()).features).toEqual(persisted.features)
     await page.screenshot({ path: '../../artifacts/real-acceptance/desktop-real.png' })
-    await page.getByRole('button', { name: '项目树', exact: true }).click()
-    await page.locator('.experiment-node > button').first().click()
+    await page.locator('.experiment-row').first().click()
     await expect.poll(async () => (await state()).observation).toBe('')
     expect((await state()).layers).toBe(0)
     expect((await state()).features).toHaveLength(0)
-    await page.locator('.observation-node').filter({ hasText: '真实航拍' }).click()
+    await page.locator('.observation-row').filter({ hasText: '真实航拍' }).click()
     await expect.poll(async () => (await state()).features.length).toBe(original + 1)
-    await page.getByRole('button', { name: '图层', exact: true }).click()
-    await page
-      .locator('.layer-row')
-      .filter({ hasText: 'wyl0716rbg' })
-      .locator('input[type=checkbox]')
-      .check()
-    await page
-      .locator('.layer-row')
-      .filter({ hasText: '20220307_DGB_RG_30' })
-      .locator('input[type=checkbox]')
-      .uncheck()
+    await setVisible('wyl0716rbg', true)
+    await setVisible('20220307_DGB_RG_30', false)
     await page.locator('.layer-name').filter({ hasText: 'wyl0716rbg' }).click()
     await page.getByRole('tab', { name: '数字小区', exact: true }).click()
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, report.inputs.model)
-    await page.getByRole('button', { name: '自动标注', exact: true }).click()
-    const modelDialog = page.getByRole('dialog', { name: '自动标注', exact: true })
-    await modelDialog.getByRole('button', { name: '选择', exact: true }).click()
-    await expect(modelDialog.getByRole('textbox', { name: 'SHA-256', exact: true })).toHaveValue(
-      /^[a-f0-9]{64}$/,
-    )
-    await modelDialog.getByRole('combobox', { name: '模型许可', exact: true }).press('ArrowDown')
-    await page.getByRole('option', { name: '本地私有验证', exact: true }).click()
+    await ribbonButton('自动标注').click()
+    const modelDialog = page.getByRole('dialog')
+    await modelDialog.getByRole('button', { name: /添加模型/ }).click()
+    await expect(modelDialog.locator('.model-card')).toContainText(/[a-f0-9]{64}/)
+    await expect(modelDialog.locator('.model-card')).toContainText('本地私有验证')
     await modelDialog.getByRole('button', { name: '运行', exact: true }).click()
-    await expect(page.locator('.pending-bar')).toContainText('28')
+    await expect(page.locator('.map-pill.warning')).toContainText('28', { timeout: 120000 })
+    await expect(page.locator('.inspector-panel .histogram')).toBeVisible()
+    await page.waitForTimeout(1200)
     await page.screenshot({ path: '../../artifacts/real-acceptance/auto-review.png' })
-    await page.locator('.pending-bar').getByRole('button', { name: '放弃', exact: true }).click()
-    await expect(page.locator('.pending-bar')).not.toBeVisible()
+    await page
+      .locator('.inspector-section.actions')
+      .getByRole('button', { name: '放弃', exact: true })
+      .click()
+    await expect(page.locator('.map-pill.warning')).not.toBeVisible()
     const memoryAfter = await app.evaluate(({ app }) =>
       app
         .getAppMetrics()

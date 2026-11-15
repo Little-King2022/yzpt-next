@@ -271,6 +271,7 @@ class JobView(BaseModel):
 class SettingsUpdate(StrictModel):
     theme: Literal["light", "dark"] | None = None
     layout: Json | None = None
+    preferences: Json | None = None
 
 
 class DraftInput(StrictModel):
@@ -286,6 +287,23 @@ class SettingsView(BaseModel):
     theme: Literal["light", "dark"] = "light"
     recent: list[str] = Field(default_factory=list)
     layout: Json | None = None
+    preferences: Json = Field(default_factory=dict)
+
+
+class ObservationStats(BaseModel):
+    observation_id: str
+    plots: int
+    rasters: int
+    tables: int
+    pointclouds: int
+    thumbnail_dataset_id: str | None = None
+
+
+class DeleteSummary(BaseModel):
+    deleted: bool
+    observations: int = 0
+    datasets: int = 0
+    plots: int = 0
 
 
 class ViewState(StrictModel):

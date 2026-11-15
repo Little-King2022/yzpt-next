@@ -1,124 +1,179 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { TextKey } from '../app/i18n'
+import { t, type TextKey } from '../app/i18n'
+
+export type Size = 'large' | 'medium' | 'small'
+export interface Item {
+  cmd: string
+  size: Size
+}
 export interface Group {
   id: string
   title: TextKey
-  commands: string[]
+  items: Item[]
+  /** Higher priority groups shrink first. */
   priority: number
 }
 export interface Tab {
   id: string
   title: TextKey
   groups: Group[]
+  contextual?: 'raster'
 }
-const group = (id: string, title: TextKey, commands: string[], priority = 1): Group => ({
+export type Column = { kind: 'large'; item: Item } | { kind: 'stack'; size: Size; items: Item[] }
+
+const L = (cmd: string): Item => ({ cmd, size: 'large' })
+const M = (cmd: string): Item => ({ cmd, size: 'medium' })
+const S = (cmd: string): Item => ({ cmd, size: 'small' })
+const group = (id: string, title: TextKey, items: Item[], priority = 1): Group => ({
   id,
   title,
-  commands,
+  items,
   priority,
 })
+
 export const ribbon: Tab[] = [
   {
     id: 'home',
     title: 'home',
     groups: [
+      group('trial', 'trial', [L('observation.new'), M('experiment.new'), M('data.raster')], 0),
       group(
         'navigation',
         'navigation',
         [
-          'map.pan',
-          'map.zoomIn',
-          'map.zoomOut',
-          'map.extent',
-          'map.previous',
-          'map.next',
-          'map.actualSize',
-          'map.goto',
+          L('map.pan'),
+          L('map.extent'),
+          M('map.zoomIn'),
+          M('map.zoomOut'),
+          M('map.goto'),
+          S('map.previous'),
+          S('map.next'),
+          S('map.actualSize'),
         ],
         3,
       ),
-      group('query', 'query', ['map.identify', 'plot.select', 'map.clear']),
-      group('measure', 'measurement', ['map.distance', 'map.area'], 2),
-      group('display', 'display', ['map.render', 'map.vectorStyle', 'plot.attributes']),
-    ],
-  },
-  {
-    id: 'project',
-    title: 'project',
-    groups: [
-      group('workspace', 'workspace', ['project.new', 'project.open', 'project.properties']),
-      group('experiment', 'experiment', ['experiment.new', 'experiment.edit', 'experiment.list']),
-      group('observation', 'observation', [
-        'observation.new',
-        'observation.edit',
-        'observation.list',
-      ]),
-      group('input', 'input', ['data.raster', 'data.table', 'data.pointcloud'], 2),
+      group('query', 'query', [L('plot.select'), M('map.identify'), M('map.clear')], 2),
+      group('measure', 'measurement', [M('map.distance'), M('map.area')], 2),
     ],
   },
   {
     id: 'plot',
     title: 'plot',
     groups: [
-      group('create', 'creation', ['plot.template', 'plot.apply', 'plot.field']),
-      group('label', 'annotation', [
-        'plot.autoLabel',
-        'plot.draw',
-        'plot.rectangle',
-        'plot.rotatedRectangle',
-      ]),
+      group(
+        'generate',
+        'generate',
+        [L('plot.grid'), L('plot.autoLabel'), M('plot.apply'), M('plot.import')],
+        0,
+      ),
+      group(
+        'draw',
+        'drawing',
+        [M('plot.draw'), M('plot.rectangle'), M('plot.rotatedRectangle')],
+        2,
+      ),
       group(
         'edit',
         'editing',
         [
-          'plot.select',
-          'plot.modify',
-          'plot.translate',
-          'plot.snap',
-          'plot.remove',
-          'plot.undo',
-          'plot.redo',
-          'plot.save',
-          'plot.attributes',
-          'plot.fields',
-          'plot.batchEdit',
+          L('plot.select'),
+          M('plot.modify'),
+          M('plot.translate'),
+          M('plot.remove'),
+          S('plot.snap'),
+          S('plot.undo'),
+          S('plot.redo'),
         ],
+        2,
+      ),
+      group(
+        'attributes',
+        'attributesGroup',
+        [L('view.attributes'), M('plot.batchEdit'), M('plot.fields')],
         3,
       ),
-      group('exchange', 'exchange', ['plot.import', 'plot.export'], 2),
+      group('save', 'saveGroup', [L('plot.save'), M('plot.export')], 1),
     ],
   },
   {
-    id: 'data',
-    title: 'data',
+    id: 'view',
+    title: 'view',
     groups: [
-      group('input', 'input', ['data.raster', 'data.table', 'data.pointcloud', 'plot.import']),
-      group('catalog', 'catalog', ['data.catalog', 'data.metadata']),
+      group(
+        'documents',
+        'documents',
+        [
+          L('view.overview'),
+          L('view.map'),
+          M('view.attributes'),
+          M('view.tasks'),
+          M('view.catalog'),
+        ],
+        1,
+      ),
+      group('panels', 'panels', [M('view.explorer'), M('view.inspector')], 2),
+      group('appearance', 'appearance', [M('system.theme'), M('system.layout')], 2),
     ],
   },
   {
-    id: 'system',
-    title: 'system',
+    id: 'image',
+    title: 'imageTab',
+    contextual: 'raster',
     groups: [
-      group('appearance', 'appearance', ['system.theme', 'system.layout']),
-      group('tasks', 'tasks', ['system.tasks']),
-      group('about', 'about', ['system.about', 'system.licenses']),
+      group(
+        'display',
+        'display',
+        [L('layer.trueColor'), L('layer.falseColor'), M('layer.properties')],
+        1,
+      ),
+      group('layer', 'layerGroup', [M('layer.zoom'), M('map.identify')], 2),
     ],
   },
 ]
+
+// Buttons always keep their label: groups shrink from large to labelled rows, then fold into a menu.
+const shrink: Record<Size, Size[]> = {
+  large: ['large', 'medium', 'medium'],
+  medium: ['medium', 'medium', 'medium'],
+  small: ['medium', 'medium', 'medium'],
+}
+
+/** Arrange a group's items into columns: large buttons alone, labelled rows in stacks of three. */
+export function columns(items: Item[], level: number): Column[] {
+  const result: Column[] = []
+  for (const item of items) {
+    const size = shrink[item.size][Math.min(level, 2)]
+    const last = result.at(-1)
+    if (size === 'large') result.push({ kind: 'large', item: { ...item, size } })
+    else if (last?.kind === 'stack' && last.size === size && last.items.length < 3)
+      last.items.push({ ...item, size })
+    else result.push({ kind: 'stack', size, items: [{ ...item, size }] })
+  }
+  return result
+}
+
+export function groupWidth(group: Group, level: number) {
+  if (level >= 3) return 62
+  const content = columns(group.items, level).reduce(
+    (sum, column) => sum + (column.kind === 'large' ? 60 : 104) + 2,
+    12,
+  )
+  return Math.max(content, t(group.title).length * 13 + 24) + 1
+}
+
+/** Shrink groups (large → labelled rows → dropdown) until the tab fits. */
 export function groupLevels(groups: Group[], width: number): number[] {
   const levels = groups.map(() => 0)
-  const size = (group: Group, level: number) =>
-    level === 0
-      ? Math.max(100, group.commands.length * 64)
-      : level === 1
-        ? Math.max(100, Math.ceil(group.commands.length / 2) * 110)
-        : level === 2
-          ? group.commands.length * 32
-          : 88
-  const total = () => groups.reduce((sum, group, i) => sum + size(group, levels[i]) + 12, 0)
-  const order = groups.map((_, i) => i).sort((a, b) => groups[b].priority - groups[a].priority)
+  const total = () => groups.reduce((sum, item, index) => sum + groupWidth(item, levels[index]), 0)
+  const order = groups
+    .map((_, index) => index)
+    .sort((a, b) => groups[b].priority - groups[a].priority)
   for (let pass = 1; pass <= 3; pass++)
-    for (const index of order) if (total() > width) levels[index] = pass
+    for (const index of order)
+      if (
+        total() > width &&
+        groupWidth(groups[index], pass) < groupWidth(groups[index], levels[index])
+      )
+        levels[index] = pass
   return levels
 }

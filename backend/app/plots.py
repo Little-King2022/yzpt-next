@@ -73,6 +73,40 @@ class Plots:
     def __init__(self, workspace: Workspace):
         self.ws = workspace
 
+    def stats(self) -> list[dict]:
+        from sqlalchemy import func
+
+        with self.ws.session() as session:
+            counts = dict(
+                session.execute(
+                    select(Plot.observation_id, func.count()).group_by(Plot.observation_id)
+                ).all()
+            )
+        datasets = self.ws.list("dataset")
+        result = []
+        for observation in self.ws.list("observation"):
+            items = [item for item in datasets if item["parent_id"] == observation["id"]]
+            kinds = [item["data"].get("kind") for item in items]
+            thumbnail = next(
+                (
+                    item["id"]
+                    for item in items
+                    if item["data"].get("kind") == "raster" and item["data"].get("thumbnail_rel")
+                ),
+                None,
+            )
+            result.append(
+                {
+                    "observation_id": observation["id"],
+                    "plots": counts.get(observation["id"], 0),
+                    "rasters": kinds.count("raster"),
+                    "tables": kinds.count("table"),
+                    "pointclouds": kinds.count("pointcloud"),
+                    "thumbnail_dataset_id": thumbnail,
+                }
+            )
+        return result
+
     def revision(self, observation_id: str) -> int:
         return int(self.ws.get("observation", observation_id)["data"].get("plot_revision", 0))
 

@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
 import { when } from '../../src/app/commands'
-import { groupLevels, ribbon } from '../../src/ribbon/manifest'
+import { columns, groupLevels, ribbon } from '../../src/ribbon/manifest'
 import { History } from '../../src/app/history'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCommands } from '../../src/app/commands'
 import { useWorkbench } from '../../src/stores/workbench'
 
 describe('command conditions', () => {
+  it('registers every ribbon command', () => {
+    setActivePinia(createPinia())
+    const registry = useCommands()
+    for (const tab of ribbon)
+      for (const group of tab.groups)
+        for (const item of group.items) expect(registry.byId[item.cmd], item.cmd).toBeDefined()
+  })
   it('honors wip, stub and hidden flags', async () => {
     setActivePinia(createPinia())
     const store = useWorkbench(),
@@ -41,10 +48,33 @@ describe('command conditions', () => {
 })
 describe('ribbon adaptation', () => {
   it('collapses by priority within small widths', () => {
-    const groups = ribbon[0].groups
-    expect(groupLevels(groups, 400).some((level) => level === 3)).toBe(true)
-    expect(groupLevels(groups, 400)[0]).toBeGreaterThanOrEqual(groupLevels(groups, 400)[1])
-    expect(groupLevels(groups, 3000).every((level) => level === 0)).toBe(true)
+    for (const tab of ribbon) {
+      const groups = tab.groups
+      const narrow = groupLevels(groups, 60)
+      expect(narrow.every((level) => level >= 2)).toBe(true)
+      const first = groups.findIndex(
+        (group) => group.priority === Math.max(...groups.map((g) => g.priority)),
+      )
+      const last = groups.findIndex(
+        (group) => group.priority === Math.min(...groups.map((g) => g.priority)),
+      )
+      expect(groupLevels(groups, 700)[first]).toBeGreaterThanOrEqual(groupLevels(groups, 700)[last])
+      expect(groupLevels(groups, 3000).every((level) => level === 0)).toBe(true)
+    }
+  })
+  it('stacks labelled buttons in columns of three', () => {
+    const items = ['a', 'b', 'c', 'd'].map((cmd) => ({ cmd, size: 'medium' as const }))
+    expect(
+      columns(items, 0).map((column) => (column.kind === 'stack' ? column.items.length : 1)),
+    ).toEqual([3, 1])
+    expect(columns([{ cmd: 'x', size: 'large' }], 1)[0]).toMatchObject({
+      kind: 'stack',
+      size: 'medium',
+    })
+    for (const size of ['large', 'medium', 'small'] as const)
+      for (const level of [0, 1, 2])
+        for (const column of columns([{ cmd: 'x', size }], level))
+          expect(column.kind === 'large' || column.size === 'medium').toBe(true)
   })
 })
 describe('edit history', () => {

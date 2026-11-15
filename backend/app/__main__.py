@@ -11,6 +11,10 @@ from .api import create_app
 
 
 def main() -> None:
+    # Bound GDAL's block cache in the long-lived API process; tile reads otherwise keep
+    # up to 5% of physical memory resident. Job workers restore the GDAL default.
+    os.environ.setdefault("GDAL_CACHEMAX", "384")
+    os.environ["YZPT_API_GDAL_CACHE"] = os.environ["GDAL_CACHEMAX"]
     config_dir = Path(os.getenv("YZPT_CONFIG", Path.home() / ".yzpt"))
     (config_dir / "logs").mkdir(parents=True, exist_ok=True)
     logger.add(

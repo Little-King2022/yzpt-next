@@ -1,0 +1,96 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useWorkbench, type Job, type Collection } from '../stores/workbench'
+import { api, unwrap } from '../api/client'
+import { t, type TextKey } from '../app/i18n'
+import Icon from '../app/Icon.vue'
+
+const store = useWorkbench()
+const tab = ref<'tasks' | 'logs'>('tasks'),
+  logs = ref<string[]>([])
+const items = computed(() => [...store.jobs].reverse())
+const observationName = (id: unknown) =>
+  store.observations.find((item) => item.id === id)?.name || '—'
+async function showLogs() {
+  tab.value = 'logs'
+  logs.value = unwrap(await api().GET('/api/v1/logs')).lines
+}
+async function cancel(job: Job) {
+  unwrap(
+    await api().POST('/api/v1/jobs/{identifier}:cancel', {
+      params: { path: { identifier: job.id } },
+    }),
+  )
+}
+async function review(job: Job) {
+  if (job.params.observation_id !== store.observationId)
+    await store.switchObservation(String(job.params.observation_id))
+  if (job.params.observation_id === store.observationId) {
+    store.pending = job.result!.pending as Collection
+    store.openDocument('map')
+  }
+}
+const time = (value: string | null | undefined) =>
+  value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'
+</script>
+<template>
+  <div class="document task-center">
+    <div class="segmented">
+      <button :class="{ active: tab === 'tasks' }" @click="tab = 'tasks'">{{ t('tasks') }}</button>
+      <button :class="{ active: tab === 'logs' }" @click="store.perform(showLogs)">
+        {{ t('logs') }}
+      </button>
+    </div>
+    <pre v-if="tab === 'logs'" class="log-view">{{ logs.join('') }}</pre>
+    <div v-else-if="!items.length" class="empty-card">
+      <Icon name="task_list_square_ltr" :size="32" /><strong>{{ t('emptyTasks') }}</strong>
+    </div>
+    <table v-else class="data-table">
+      <thead>
+        <tr>
+          <th>{{ t('name') }}</th>
+          <th>{{ t('observation') }}</th>
+          <th>{{ t('state') }}</th>
+          <th class="progress-col">{{ t('progress') }}</th>
+          <th>{{ t('details') }}</th>
+          <th>{{ t('createdAt') }}</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="job in items" :key="job.id">
+          <td>{{ job.title }}</td>
+          <td>{{ observationName(job.params.observation_id) }}</td>
+          <td>
+            <span class="status-tag" :class="job.state">{{ t(job.state as TextKey) }}</span>
+          </td>
+          <td class="progress-col">
+            <div class="progress-bar">
+              <i :style="{ width: `${Math.round(job.progress * 100)}%` }" />
+            </div>
+            <small class="mono">{{ Math.round(job.progress * 100) }}%</small>
+          </td>
+          <td class="muted">{{ job.message }}</td>
+          <td class="mono muted">{{ time(job.created_at) }}</td>
+          <td class="actions">
+            <button
+              v-if="['queued', 'running'].includes(job.state)"
+              class="button small"
+              @click="store.perform(() => cancel(job))"
+            >
+              {{ t('cancel') }}
+            </button>
+            <button
+              v-if="job.result?.pending && job.state === 'succeeded'"
+              class="button small"
+              @click="store.perform(() => review(job))"
+            >
+              {{ t('preview') }}
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</template>
