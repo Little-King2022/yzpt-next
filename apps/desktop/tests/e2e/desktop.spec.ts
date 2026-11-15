@@ -226,11 +226,35 @@ test('start → project → experiment → observation with imagery → grid plo
     await at(0.5, 0.55)
     await expect(tool.getByRole('button', { name: '运行', exact: true })).toBeEnabled()
     await tool.getByRole('button', { name: '取消', exact: true }).last().click()
+    // A slow draft load must finish before edits can create undo/redo history.
+    const draftUrl = '**/api/v1/tool-drafts/*/geometric'
+    let releaseDraft!: () => void
+    let draftRequested!: () => void
+    const draftGate = new Promise<void>((resolve) => {
+      releaseDraft = resolve
+    })
+    const draftRequest = new Promise<void>((resolve) => {
+      draftRequested = resolve
+    })
+    await page.route(draftUrl, async (route) => {
+      if (route.request().method() === 'GET') {
+        draftRequested()
+        await draftGate
+      }
+      await route.continue()
+    })
     await page
       .locator('.ribbon-body')
       .getByRole('button', { name: /几何校正/ })
       .click()
+    await draftRequest
+    try {
+      await expect(tool).toHaveCount(0)
+    } finally {
+      releaseDraft()
+    }
     await expect(tool).toHaveAttribute('aria-label', '几何校正')
+    await page.unroute(draftUrl)
     await expect(tool.getByRole('button', { name: '执行', exact: true })).toBeDisabled()
     await tool.getByRole('button', { name: '添加', exact: true }).click()
     await expect(tool.locator('.control-points tbody tr')).toHaveCount(1)

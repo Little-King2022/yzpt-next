@@ -26,6 +26,7 @@ const state = ref<State>(initial()),
   selected = ref(''),
   side = ref<'src' | 'dst'>('src'),
   file = ref<HTMLInputElement>()
+const loading = ref(true)
 const version = ref(0),
   observation = ref(''),
   savedMode = ref('')
@@ -65,6 +66,7 @@ watch(
   mode,
   async (value) => {
     const current = ++generation
+    loading.value = true
     if (!value) return
     observation.value = store.observationId
     savedMode.value = value
@@ -86,6 +88,7 @@ watch(
         }
     history = new History(JSON.parse(JSON.stringify(state.value)) as State)
     version.value++
+    loading.value = false
   },
   { immediate: true },
 )
@@ -212,7 +215,7 @@ function exportCsv() {
 }
 </script>
 <template>
-  <ToolFrame v-if="mode" :title="t(mode as TextKey)" stub @close="close">
+  <ToolFrame v-if="mode && !loading" :title="t(mode as TextKey)" stub @close="close">
     <h3>{{ t('sourceImage') }}</h3>
     <DatasetPicker v-model="state.source" @update:model-value="edited" />
     <template v-if="mode === 'registration'"
