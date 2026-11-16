@@ -1,6 +1,7 @@
 import multiprocessing
 import os
 import socket
+import sys
 from pathlib import Path
 
 import uvicorn
@@ -16,11 +17,14 @@ def main() -> None:
     os.environ["YZPT_API_GDAL_CACHE"] = os.environ["GDAL_CACHEMAX"]
     config_dir = Path(os.getenv("YZPT_CONFIG", Path.home() / ".yzpt"))
     (config_dir / "logs").mkdir(parents=True, exist_ok=True)
+    logger.remove()
+    logger.add(sys.stderr, diagnose=False)
     logger.add(
         config_dir / "logs/backend-{time:YYYY-MM-DD}.log",
         rotation="1 day",
         retention="14 days",
         encoding="utf-8",
+        diagnose=False,
     )
     app = create_app()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))

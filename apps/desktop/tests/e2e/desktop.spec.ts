@@ -21,7 +21,9 @@ test('start → project → experiment → observation with imagery → grid plo
     electron.launch({
       args: [resolve('.')],
       env: {
-        ...process.env,
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([name]) => !name.startsWith('YZPT_AGENT_')),
+        ),
         ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173',
         YZPT_USER_DATA: join(directory, 'app-settings'),
       },
@@ -45,7 +47,7 @@ test('start → project → experiment → observation with imagery → grid plo
     }, path)
   try {
     // Start page instead of an empty workbench.
-    await expect(page.locator('.start-page')).toBeVisible()
+    await expect(page.locator('.start-page')).toBeVisible({ timeout: 30000 })
     await expect(page.locator('.ribbon')).toHaveCount(0)
     await shot(page, 'desktop-start')
 
@@ -58,6 +60,13 @@ test('start → project → experiment → observation with imagery → grid plo
     await modal.getByRole('textbox', { name: '名称', exact: true }).fill('育种验证项目')
     await modal.getByRole('textbox', { name: '行政区划', exact: true }).fill('320682')
     await modal.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(page.locator('.agent-workspace')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Agent', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(page.getByRole('textbox', { name: '任务目标', exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: 'Classic', exact: true }).click()
     await expect(page.locator('.ribbon')).toBeVisible()
     await expect(page.locator('.overview h1')).toHaveText('育种验证项目')
 
@@ -164,6 +173,99 @@ test('start → project → experiment → observation with imagery → grid plo
     await shot(page, 'desktop-grid')
     await page.locator('.inspector-section.actions').getByRole('button', { name: '生成' }).click()
     await expect(page.locator('.map-save')).toBeVisible()
+    await page.waitForTimeout(800)
+    const beforeCandidate = await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      const workbench = useWorkbench()
+      const snapshot = {
+        camera: JSON.parse(JSON.stringify(workbench.mapView)),
+        collection: JSON.parse(JSON.stringify(workbench.collection)),
+        selected: [...workbench.selectedIds],
+        dirty: workbench.dirty,
+        undo: workbench.canUndo,
+        redo: workbench.canRedo,
+      }
+      // A controlled candidate arrival uses actual generated geometry, not model inference evidence.
+      const pending = JSON.parse(JSON.stringify(workbench.collection))
+      pending.features = pending.features.slice(0, 1)
+      pending.features[0].id = 'candidate-' + pending.features[0].id
+      workbench.pending = pending
+      return JSON.stringify(snapshot)
+    })
+    await expect(page.locator('.map-pill.warning')).toContainText('1')
+    await page.waitForTimeout(900)
+    expect(
+      await page.evaluate(async () => {
+        const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+        const workbench = useWorkbench()
+        return JSON.stringify({
+          camera: JSON.parse(JSON.stringify(workbench.mapView)),
+          collection: JSON.parse(JSON.stringify(workbench.collection)),
+          selected: [...workbench.selectedIds],
+          dirty: workbench.dirty,
+          undo: workbench.canUndo,
+          redo: workbench.canRedo,
+        })
+      }),
+    ).toBe(beforeCandidate)
+    await page
+      .locator('.map-pill.warning')
+      .getByRole('button', { name: '查看结果', exact: true })
+      .click()
+    await expect
+      .poll(async () =>
+        page.evaluate(async () => {
+          const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+          return JSON.stringify(useWorkbench().mapView)
+        }),
+      )
+      .not.toBe(JSON.stringify(JSON.parse(beforeCandidate).camera))
+    await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      const workbench = useWorkbench()
+      workbench.pending = null
+      workbench.mapAction('previous')
+    })
+    await expect
+      .poll(async () =>
+        page.evaluate(async () => {
+          const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+          return JSON.stringify(useWorkbench().mapView)
+        }),
+      )
+      .toBe(JSON.stringify(JSON.parse(beforeCandidate).camera))
+    const beforeMode = await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      const workbench = useWorkbench()
+      document.querySelector('.map-canvas')!.setAttribute('data-preserved-map', 'yes')
+      return JSON.stringify({
+        collection: workbench.collection,
+        selected: workbench.selectedIds,
+        observation: workbench.observationId,
+        dirty: workbench.dirty,
+        undo: workbench.canUndo,
+        redo: workbench.canRedo,
+      })
+    })
+    await page.getByRole('button', { name: 'Agent', exact: true }).click()
+    await expect(page.locator('.conversation')).toBeVisible()
+    await expect(page.locator('.el-message-box')).toBeHidden()
+    await page.getByRole('button', { name: 'Classic', exact: true }).click()
+    await expect(page.locator('.map-canvas')).toHaveAttribute('data-preserved-map', 'yes')
+    expect(
+      await page.evaluate(async () => {
+        const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+        const workbench = useWorkbench()
+        return JSON.stringify({
+          collection: workbench.collection,
+          selected: workbench.selectedIds,
+          observation: workbench.observationId,
+          dirty: workbench.dirty,
+          undo: workbench.canUndo,
+          redo: workbench.canRedo,
+        })
+      }),
+    ).toBe(beforeMode)
     await page.keyboard.press('Control+s')
     await expect(page.getByText('已保存 12 个小区', { exact: true })).toBeVisible()
     await expect(page.locator('.map-save')).toHaveCount(0)
@@ -185,6 +287,7 @@ test('start → project → experiment → observation with imagery → grid plo
       timeout: 60000,
     })
     await expect(page.locator('.crop-row .tree-badge')).toHaveText('12')
+    await page.locator('.crop-row').click()
     await expect(page.locator('.crop-item')).toHaveCount(12)
     await expect(page.locator('.layer-row', { hasText: '小区影像' })).toHaveCount(0)
     await page
@@ -197,7 +300,54 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(tool.locator('.unit')).toHaveText('m')
     await tool.getByRole('textbox', { name: '名称', exact: true }).fill('重采样产物')
     await tool.getByRole('spinbutton', { name: '分辨率', exact: true }).fill('0.1')
+    const selectionBeforeJob = await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      return useWorkbench().datasetId
+    })
+    const submissionKeys: string[] = []
+    let acceptedJob = ''
+    await page.route('**/api/v1/jobs', async (route) => {
+      if (route.request().method() !== 'POST') {
+        await route.continue()
+        return
+      }
+      submissionKeys.push(route.request().headers()['idempotency-key'])
+      if (submissionKeys.length === 1) {
+        const accepted = await route.fetch()
+        expect(accepted.ok()).toBe(true)
+        acceptedJob = (await accepted.json()).id
+        await route.abort('failed')
+      } else await route.continue()
+    })
     await tool.getByRole('button', { name: '运行', exact: true }).click()
+    await expect.poll(() => acceptedJob).not.toBe('')
+    await expect(tool.getByRole('button', { name: '运行', exact: true })).toBeEnabled()
+    await tool.getByRole('button', { name: '运行', exact: true }).click()
+    await expect(tool).toHaveCount(0)
+    await page.unroute('**/api/v1/jobs')
+    expect(submissionKeys).toHaveLength(2)
+    expect(submissionKeys[0]).toBeTruthy()
+    expect(submissionKeys[1]).toBe(submissionKeys[0])
+    expect(
+      await page.evaluate(async () => {
+        const connection = await window.yzpt.backend()
+        const response = await fetch(connection.baseUrl + '/api/v1/jobs', { headers: { Authorization: `Bearer ${connection.token}` } })
+        if (!response.ok) throw new Error(`Job query failed: ${response.status}`)
+        return (await response.json())
+          .filter((job: any) => job.params.name === '重采样产物')
+          .map((job: any) => job.id)
+      }),
+    ).toEqual([acceptedJob])
+    await expect(page.locator('.layer-row', { hasText: '重采样产物' })).toBeVisible({
+      timeout: 60000,
+    })
+    expect(
+      await page.evaluate(async () => {
+        const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+        return useWorkbench().datasetId
+      }),
+    ).toBe(selectionBeforeJob)
+    await page.locator('.layer-row', { hasText: '重采样产物' }).click()
     await expect(page.locator('.layer-row.active')).toContainText('重采样产物', { timeout: 60000 })
     await page
       .locator('.ribbon-body')
@@ -338,6 +488,9 @@ test('start → project → experiment → observation with imagery → grid plo
       page.locator('.layer-row', { hasText: '数字小区' }).locator('.tree-badge'),
     ).toHaveText('12')
 
+    await page.locator('.explorer .observation-row').first().click()
+    await page.locator('.dv-tab', { hasText: '地图' }).click()
+    await expect(page.locator('.map-canvas')).toBeVisible()
     for (const [width, height] of [
       [1366, 768],
       [1920, 1080],
@@ -351,7 +504,22 @@ test('start → project → experiment → observation with imagery → grid plo
       await page.waitForTimeout(400)
       expect((await ribbonLabels()).every(Boolean)).toBe(true)
       await shot(page, `desktop-${width}-light`)
+      await page.getByRole('button', { name: 'Agent', exact: true }).click()
+      await expect(page.locator('.conversation')).toBeVisible()
+      await page.locator('.shared-evidence .dv-tab', { hasText: '地图' }).click()
+      await expect(page.locator('.shared-evidence .map-canvas')).toBeAttached()
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true)
+      await shot(page, `agent-${width}-light`)
+      await page.locator('.titlebar-button').click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await page.waitForTimeout(200)
+      await shot(page, `agent-${width}-dark`)
+      await page.locator('.titlebar-button').click()
+      await page.getByRole('button', { name: 'Classic', exact: true }).click()
     }
+    await page.locator('.explorer .observation-row', { hasText: '第二次飞行' }).click()
     await page.locator('.titlebar-button').click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await page.waitForTimeout(300)
@@ -394,6 +562,10 @@ test('start → project → experiment → observation with imagery → grid plo
       reopened.locator('.layer-row', { hasText: '数字小区' }).locator('.tree-badge'),
     ).toHaveText('12')
   } finally {
+    if (!page.isClosed()) {
+      await shot(page, 'desktop-last-state').catch(() => undefined)
+      console.log('renderer-errors', errors)
+    }
     await app.close()
   }
 })

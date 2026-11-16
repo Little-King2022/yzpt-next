@@ -1,10 +1,11 @@
 import { test, expect, _electron as electron } from '@playwright/test'
-import { readFile, mkdir } from 'node:fs/promises'
+import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 
 test('private real imagery: map performance, rotated rectangle, scope switching', async () => {
   test.setTimeout(180000)
+  const runId = new Date().toISOString().replace(/[:.]/g, '-')
   const reportFile = resolve('../../artifacts/real-acceptance/report.json')
   let report: {
     workspace: string
@@ -23,7 +24,9 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
   const app = await electron.launch({
     args: [resolve('.')],
     env: {
-      ...process.env,
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !name.startsWith('YZPT_AGENT_')),
+      ),
       ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173',
       YZPT_USER_DATA: directory,
     },
@@ -43,6 +46,7 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
         features: JSON.parse(JSON.stringify(store.collection.features)),
         layers: store.datasets.length,
         dirty: store.dirty,
+        pending: store.pending?.features.length || 0,
         mapView: JSON.parse(JSON.stringify(store.mapView)),
         visible: Object.fromEntries(
           store.datasets.map((item: any) => [item.name, item.data.style?.visible !== false]),
@@ -55,6 +59,7 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, report.workspace)
     await page.locator('.launcher-tile').nth(1).click()
+    await page.getByRole('button', { name: 'Classic', exact: true }).click()
     await expect(page.locator('.observation-row').filter({ hasText: '真实航拍' })).toBeVisible()
     const draftDialog = page.getByRole('dialog', { name: '草稿', exact: true })
     // Reopening restores the last observation, which may offer an earlier unsaved draft.
@@ -80,11 +85,100 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     await page.reload()
     await expect.poll(async () => (await state()).layers).toBe(2)
     const cdp = await page.context().newCDPSession(page)
+    const gb = report.imports.find((row) => row.name === '20220307_DGB_RG_30')!
+    const cameraAtStart = (await state()).mapView
+    const canvasAtStart = await page.locator('.map-canvas').boundingBox()
+    const clock = await page.evaluate(() => {
+      const capture: {
+        marks: number[]
+        inputs: { type: string; at: number; target: string }[]
+        busy: { at: number; value: string | null }[]
+        resources: object[]
+      } = { marks: [], inputs: [], busy: [], resources: [] }
+      ;(window as any).__realPerf = capture
+      const relevant = (name: string) => /\/api\/v1\/(tiles|datasets|agent\/snapshot)/.test(name)
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          if (entry.name === 'yzpt:map-ready') capture.marks.push(entry.startTime)
+          else if (entry.entryType === 'resource' && relevant(entry.name))
+            capture.resources.push(entry.toJSON())
+        }
+      })
+      observer.observe({ entryTypes: ['mark', 'resource'] })
+      capture.resources.push(
+        ...performance
+          .getEntriesByType('resource')
+          .filter((entry) => relevant(entry.name))
+          .map((entry) => entry.toJSON()),
+      )
+      for (const type of ['pointerdown', 'click'])
+        document.addEventListener(
+          type,
+          (event) => {
+            const target = event.target as HTMLElement
+            if (target.closest('.layer-eye'))
+              capture.inputs.push({
+                type,
+                at: performance.now(),
+                target: target.closest('.layer-row')?.textContent?.trim().slice(0, 100) || '',
+              })
+          },
+          true,
+        )
+      const canvas = document.querySelector('.map-canvas')!
+      new MutationObserver(() =>
+        capture.busy.push({ at: performance.now(), value: canvas.getAttribute('aria-busy') }),
+      ).observe(canvas, { attributes: true, attributeFilter: ['aria-busy'] })
+      return { time_origin: performance.timeOrigin, dpr: devicePixelRatio }
+    })
+    const networkTimeline: {
+      kind: string
+      url: string
+      request_id: string
+      at: number
+      status?: number
+    }[] = []
+    const networkRequests = new Map<string, { url: string; offset: number }>()
+    cdp.on('Network.requestWillBeSent', (event) => {
+      if (!(
+        event.request.url.includes(`/tiles/${gb.dataset_id}/`) ||
+        /\/api\/v1\/(datasets|agent\/snapshot)/.test(event.request.url)
+      ))
+        return
+      const offset = event.wallTime * 1000 - event.timestamp * 1000 - clock.time_origin
+      networkRequests.set(event.requestId, { url: event.request.url, offset })
+      networkTimeline.push({
+        kind: 'request',
+        url: event.request.url,
+        request_id: event.requestId,
+        at: event.timestamp * 1000 + offset,
+      })
+    })
+    cdp.on('Network.responseReceived', (event) => {
+      const request = networkRequests.get(event.requestId)
+      if (request)
+        networkTimeline.push({
+          kind: 'response',
+          url: request.url,
+          request_id: event.requestId,
+          at: event.timestamp * 1000 + request.offset,
+          status: event.response.status,
+        })
+    })
+    cdp.on('Network.loadingFinished', (event) => {
+      const request = networkRequests.get(event.requestId)
+      if (request)
+        networkTimeline.push({
+          kind: 'finished',
+          url: request.url,
+          request_id: event.requestId,
+          at: event.timestamp * 1000 + request.offset,
+        })
+    })
     await cdp.send('Network.enable')
     await cdp.send('Network.clearBrowserCache')
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
     let firstTile = 0
-    const gb = report.imports.find((row) => row.name === '20220307_DGB_RG_30')!
     const started = performance.now()
     const browserStarted = await page.evaluate(() => performance.now())
     page.on('response', (response) => {
@@ -111,6 +205,28 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     const viewportMs = (await ready()) - browserStarted
     // Allow the complete viewport to settle before measuring interactive frames.
     await page.waitForTimeout(1000)
+    const browserPerformance = await page.evaluate(() => ({
+      ...(window as any).__realPerf,
+      captured_at: performance.now(),
+    }))
+    await writeFile(
+      resolve('../../artifacts/real-acceptance/desktop-render-diagnostics.json'),
+      JSON.stringify(
+        {
+          run_id: runId,
+          browser_started: browserStarted,
+          viewport_ms: viewportMs,
+          threshold_ms: 1500,
+          camera_at_start: cameraAtStart,
+          canvas_at_start: canvasAtStart,
+          clock,
+          browser: browserPerformance,
+          network: networkTimeline,
+        },
+        null,
+        2,
+      ),
+    )
     await cdp.send('Performance.enable')
     const before = await cdp.send('Performance.getMetrics')
     const canvas = page.locator('.map-canvas')
@@ -217,6 +333,9 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     await expect.poll(async () => (await state()).dirty).toBe(false)
     await page.reload()
     await expect.poll(async () => (await state()).features.length).toBe(original + 1)
+    // Historical terminal Job events must not recreate a discarded candidate review.
+    await page.waitForTimeout(750)
+    expect((await state()).pending).toBe(0)
     expect((await state()).features).toEqual(persisted.features)
     await page.screenshot({ path: '../../artifacts/real-acceptance/desktop-real.png' })
     await page.locator('.experiment-row').first().click()
@@ -285,14 +404,11 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
         backend: Math.round(backendMemory.WorkingSet64 / 1048576),
       }),
     )
-    expect(viewportMs).toBeLessThanOrEqual(1500)
-    expect(1000 / (frames.reduce((a, b) => a + b, 0) / frames.length)).toBeGreaterThanOrEqual(30)
-    expect(errors).toEqual([])
-    const { writeFile } = await import('node:fs/promises')
     await writeFile(
       resolve('../../artifacts/real-acceptance/process-memory.json'),
       JSON.stringify(
         {
+          run_id: runId,
           before: memoryBefore,
           after: memoryAfter,
           backend: backendMemory,
@@ -310,6 +426,8 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
       resolve('../../artifacts/real-acceptance/desktop-metrics.json'),
       JSON.stringify(
         {
+          run_id: runId,
+          measured_at: new Date().toISOString(),
           first_tile_ms: firstTile,
           viewport_ms: viewportMs,
           vertex_modified: true,
@@ -328,6 +446,9 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
         2,
       ),
     )
+    expect(viewportMs).toBeLessThanOrEqual(1500)
+    expect(1000 / (frames.reduce((a, b) => a + b, 0) / frames.length)).toBeGreaterThanOrEqual(30)
+    expect(errors).toEqual([])
   } finally {
     await app.close()
   }

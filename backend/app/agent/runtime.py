@@ -1,0 +1,599 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from collections.abc import AsyncIterator, Callable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from loguru import logger
+from pydantic_ai import Agent, CancellationToken
+from pydantic_ai.capabilities import Hooks, Toolset
+from pydantic_ai.exceptions import ModelHTTPError, RunCancelled, RunTimedOut, UsageLimitExceeded
+from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.models import Model
+from pydantic_ai.ui.vercel_ai import VercelAIAdapter
+from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
+from pydantic_ai_harness.compaction import SlidingWindowCompaction
+from pydantic_ai_harness.planning import (
+    PlanCompletedEvent,
+    PlanCreatedEvent,
+    PlanDeletedEvent,
+    Planning,
+    PlanStatusChangedEvent,
+    PlanUpdatedEvent,
+)
+from pydantic_ai_harness.step_persistence import StepPersistence
+from pydantic_ai_harness.subagents import SubAgent, SubAgents
+from pydantic_ai_harness.tool_output_limits import LocalFileStore, ToolOutputLimits
+
+from ..capabilities.compute import compute_tools
+from ..capabilities.context import AgentDependencies, context_tools
+from ..capabilities.files import file_tools
+from ..core import Settings, UserError, now
+from ..db import Workspace
+from ..services.observations import observation_summary
+from .config import ModelConfiguration
+from .models import AgentModelConfig, AgentRunCreate
+from .persistence import ApplicationStepStore, public_history, reconcile_history
+from .protocol_context import load_protocol_context, save_protocol_context
+from .skills import configured_skills
+from .subagents import SubrunLifecycle
+
+TERMINAL = {
+    "completed", "failed", "cancelled", "interrupted", "budget_exhausted", "paused", "waiting_input",
+}
+
+INSTRUCTIONS = """You are the breeding phenotype workbench agent. Answer in Chinese.
+Choose tools and revise your own plan from actual observations. Read workspace context before
+describing project data. Read the saved observation metadata before selecting an analysis.
+Report evidence IDs and data limitations. Never invent measurements, algorithms, progress or
+successful jobs. RGB does not provide NIR, calibrated height, agricultural accuracy or ground truth.
+Only saved, versioned business data is authoritative. The bound observation stays fixed throughout
+this run. A user changing the interface selection does not rebind your inputs.
+Planning is optional for simple questions. Your public answer and plan can explain conclusions;
+do not expose private chain of thought. Native scripts run in the actual Windows user environment.
+"""
+
+
+@dataclass
+class ActiveRun:
+    task: asyncio.Task
+    cancellation: CancellationToken
+    action: str | None = None
+    control_id: str | None = None
+    context: Any = None
+    enqueued_inputs: set[str] | None = None
+
+
+class AgentRuntimeService:
+    def __init__(self, workspace: Workspace, settings: Settings, jobs=None, access=None, plots=None):
+        from .repository import AgentRepository
+
+        self.ws = workspace
+        self.settings, self.jobs, self.access, self.plots = settings, jobs, access, plots
+        self.config = ModelConfiguration(settings)
+        self.repository = AgentRepository(workspace)
+        self.active: dict[str, ActiveRun] = {}
+        self.model_factory: Callable[[AgentModelConfig], Model] = self.config.model
+
+    def require_idle(self) -> None:
+        if self.active:
+            raise UserError("Agent 正在运行，请先取消或等待完成", "agent_running", 409)
+
+    def _binding(self) -> tuple[str, str, str]:
+        root = str(self.ws.require().resolve())
+        project = self.ws.list("project")[0]
+        return root, project["id"], str(getattr(self.ws, "epoch", root))
+
+    def _check(self, binding: tuple[str, str, str]) -> None:
+        if self._binding() != binding:
+            raise UserError("项目已切换，运行输入已失效", "workspace_epoch_changed", 409)
+
+    def create(self, body: AgentRunCreate) -> dict:
+        with self.ws.lock:
+            binding = self._binding()
+            view = self.config.view()
+            if not view.configured:
+                raise UserError("尚未配置可用模型", view.reason or "model_not_configured", 409)
+            context = {}
+            if body.observation_id:
+                context = observation_summary(self.ws, body.observation_id).model_dump(mode="json")
+            payload = body.model_dump() | {
+                "workspace_id": binding[1], "workspace_epoch": binding[2], "context": context,
+            }
+            run = self.repository.create_run(
+                body.request_id, payload, view.config.model_dump(mode="json")
+            )
+            if "tool_policy" not in run and run["status"] == "queued":
+                read_only = self.settings.read().get("agent_read_only") is True or (
+                    os.getenv("YZPT_AGENT_READ_ONLY") == "1"
+                )
+                run = self.repository.update_run(
+                    run["id"], tool_policy="read_only" if read_only else "standard",
+                )
+            if body.conversation_id and run["status"] == "queued" and "history_run_id" not in run:
+                earlier = [item for item in self.repository.list_runs() if (
+                    item["conversation_id"] == body.conversation_id and item["id"] != run["id"]
+                    and not item.get("parent_run_id")
+                )]
+                if earlier:
+                    previous = max(earlier, key=lambda item: item["created_at"])
+                    run = self.repository.update_run(run["id"], history_run_id=previous["id"])
+            if run["status"] == "queued" and run["id"] not in self.active:
+                self._schedule(run, binding)
+            return run
+
+    def _schedule(self, run: dict, binding: tuple[str, str, str]) -> None:
+        cancellation = CancellationToken()
+        task = asyncio.create_task(
+            self._execute(run, binding, cancellation), name="agent-" + run["id"]
+        )
+        self.active[run["id"]] = ActiveRun(task, cancellation)
+
+    def _emit(self, run_id: str, kind: str, payload: dict) -> dict:
+        return self.repository.append_event(run_id, kind, payload)
+
+    def _ui(self, run_id: str, payload: dict) -> None:
+        self._emit(run_id, "ui.chunk", payload)
+
+    async def _execute(
+        self, run: dict, binding: tuple[str, str, str], cancellation: CancellationToken,
+    ) -> None:
+        run_id = run["id"]
+        try:
+            self._check(binding)
+            self.repository.update_run(run_id, status="running")
+            self._emit(run_id, "agent.started", {"status": "running"})
+            root = Path(binding[0]) / "results" / "agent" / run_id
+            config = AgentModelConfig.model_validate(run["model_snapshot"])
+            step_store = ApplicationStepStore(
+                root / "steps", self.repository, lambda: self._check(binding),
+            )
+            predecessors = []
+            previous = run.get("predecessor_run_id")
+            while previous:
+                predecessors.append(previous)
+                previous = self.repository.get_run(previous).get("predecessor_run_id")
+            deps = AgentDependencies(
+                self.ws, run_id, run.get("observation_id"), lambda: self._check(binding),
+                self.jobs, self.access, self.plots, run.get("context"), step_store,
+                tuple(predecessors) if run.get("reuse_prior_effects", True) else (),
+                run.get("tool_policy") == "read_only",
+            )
+            skills, manifest = await configured_skills(self.settings, Path(binding[0]))
+            self._emit(run_id, "tool.finished", {"toolName": "skill_catalog", "output": manifest})
+            from pydantic_ai.usage import UsageLimits
+
+            from .mcp import MCPConnection, mcp_client_toolsets
+
+            connections = [] if deps.read_only else [MCPConnection.model_validate(item) for item in
+                           self.settings.read().get("agent_mcp_connections", [])]
+            hooks = Hooks()
+
+            @hooks.on.before_model_request
+            async def receive_inputs(ctx, request_context):
+                active = self.active.get(run_id)
+                if active:
+                    active.context = ctx
+                    active.enqueued_inputs = active.enqueued_inputs or set()
+                    for item in self.repository.consume_inputs(run_id):
+                        if item["request_id"] not in active.enqueued_inputs:
+                            ctx.enqueue(f"[input:{item['request_id']}]\n{item['prompt']}")
+                            active.enqueued_inputs.add(item["request_id"])
+                return request_context
+
+            child = Agent(
+                self.model_factory(config), deps_type=AgentDependencies,
+                name="independent_task", description="Perform a self-contained check or analysis when useful",
+                instructions=INSTRUCTIONS, toolsets=[context_tools()], capabilities=[
+                    SubrunLifecycle(self.repository, run, lambda: self._check(binding)),
+                    StepPersistence(store=step_store, capture_frontier=True),
+                    Toolset(toolset=compute_tools(), id="domain_compute", defer_loading=True,
+                            description="Preprocessing Jobs and native code with real evidence"),
+                    Toolset(toolset=file_tools(), id="native_files", defer_loading=True,
+                            description="Bounded native file listing, text reading and versioned task writing"),
+                ],
+            )
+
+            async def child_events(ctx, stream):
+                async for event in stream:
+                    name = event.__class__.__name__
+                    if name == "FunctionToolCallEvent":
+                        self._emit(ctx.run_id, "tool.started", {
+                            "toolName": event.part.tool_name, "toolCallId": event.part.tool_call_id,
+                        })
+                    elif name == "FunctionToolResultEvent":
+                        self._emit(ctx.run_id, "tool.finished", {
+                            "toolName": event.part.tool_name, "toolCallId": event.part.tool_call_id,
+                        })
+
+            optional_capabilities = [] if deps.read_only else [
+                Toolset(toolset=compute_tools(), id="domain_compute", defer_loading=True,
+                        description="Implemented preprocessing, Job inspection and native execution"),
+                Toolset(toolset=file_tools(), id="native_files", defer_loading=True,
+                        description="Bounded workspace text files and versioned task artifacts"),
+                SubAgents(agents=[SubAgent(child, timeout_seconds=config.max_runtime_seconds,
+                                           max_calls=2, on_failure="独立检查未完成，请查看实际状态")],
+                          forward_usage=True, max_depth=2, event_stream_handler=child_events),
+            ]
+            agent = Agent(
+                self.model_factory(config), deps_type=AgentDependencies, instructions=INSTRUCTIONS,
+                toolsets=[context_tools(), *mcp_client_toolsets(connections)], capabilities=[
+                    Planning(tools=["write_plan", "read_plan"]),
+                    ToolOutputLimits(store=LocalFileStore(base_dir=root / "tool-output")),
+                    SlidingWindowCompaction(max_messages=80, keep_messages=40),
+                    StepPersistence(store=step_store, run_id=run_id, capture_frontier=True),
+                    skills,
+                    hooks,
+                    *optional_capabilities,
+                ], name="yzpt",
+            )
+            plan_items = {}
+            plan_version = 0
+
+            async def plan_changed(ctx, event):
+                nonlocal plan_version
+                if isinstance(event, PlanDeletedEvent):
+                    plan_items.pop(event.item.id, None)
+                else:
+                    plan_items[event.item.id] = event.item.model_dump(mode="json")
+                plan_version += 1
+                plan = {"items": list(plan_items.values()), "version": plan_version}
+                self.repository.update_run(run_id, plan=plan)
+                self._emit(run_id, "plan.updated", plan)
+
+            for event_type in (PlanCreatedEvent, PlanUpdatedEvent, PlanStatusChangedEvent,
+                               PlanCompletedEvent, PlanDeletedEvent):
+                agent.on_event(event_type)(plan_changed)
+            adapter = VercelAIAdapter(
+                agent=agent, sdk_version=7, server_message_id="assistant-" + run_id,
+                run_input=SubmitMessage(
+                    id=run["conversation_id"], messages=[UIMessage(
+                        id="user-" + run_id, role="user", parts=[TextUIPart(text=run["prompt"])],
+                    )],
+                ),
+            )
+            history = []
+            predecessor = run.get("predecessor_run_id") or run.get("history_run_id")
+            if predecessor:
+                saved = self.repository.load_messages(predecessor)
+                if saved:
+                    protected_history = load_protocol_context(
+                        self.ws.require(), predecessor, saved, run["model_snapshot"],
+                        required=self.repository.get_run(predecessor).get("provider_context_required", False),
+                    )
+                    history = protected_history or ModelMessagesTypeAdapter.validate_python(saved)
+                    if protected_history is not None:
+                        self.repository.update_run(run_id, protocol_context_restored_from=predecessor)
+                    jobs = getattr(self, "jobs", None)
+                    history = reconcile_history(
+                        history, jobs.list() if jobs else [], set(predecessors) | {predecessor},
+                    )
+                    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+                    transcript = ModelMessagesTypeAdapter.dump_json(history).decode("utf-8")
+                    for input_run, item in self._input_records(set(predecessors) | {predecessor}):
+                        marker = f"[input:{item['request_id']}]"
+                        if marker not in transcript:
+                            history.append(ModelRequest(parts=[UserPromptPart(
+                                content=marker + "\n" + item["payload"]["prompt"],
+                            )]))
+                        if item["status"] == "pending":
+                            self.repository.acknowledge_control(input_run, item["request_id"], "applied")
+
+            result_holder: dict[str, Any] = {}
+
+            async def native_events():
+                try:
+                    async for event in adapter.run_stream_native(
+                        deps=deps, run_id=run_id, conversation_id=run["conversation_id"],
+                        message_history=history, cancellation_token=cancellation,
+                        timeout=config.max_runtime_seconds,
+                        model_settings={"timeout": config.request_timeout},
+                        usage_limits=UsageLimits(
+                            request_limit=config.max_requests, tool_calls_limit=config.max_tool_calls,
+                            total_tokens_limit=config.max_tokens,
+                        ),
+                    ):
+                        if event.__class__.__name__ == "AgentRunResultEvent":
+                            result_holder["result"] = event.result
+                        yield event
+                except RunCancelled as error:
+                    self._persist_history(run_id, error.all_messages())
+                    result_holder["error"] = error
+                    raise
+                except Exception as error:
+                    result_holder["error"] = error
+                    raise
+
+            async for chunk in adapter.transform_stream(native_events()):
+                self._check(binding)
+                data = chunk.model_dump(mode="json", by_alias=True, exclude_none=True)
+                # Provider reasoning is never part of the public transcript or event store.
+                if data.get("type", "").startswith("reasoning"):
+                    continue
+                if data.get("type") == "done":
+                    continue
+                if data.get("type") == "error":
+                    data["errorText"] = "模型请求失败，请检查模型配置与连接"
+                self._ui(run_id, data)
+                self._activity(run_id, data)
+            current = self.repository.get_run(run_id)
+            if current["status"] == "running":
+                action = self.active.get(run_id)
+                if action and action.action:
+                    self._finish_control(run_id, action)
+                elif "result" in result_holder:
+                    self._save_result(run_id, result_holder["result"])
+                else:
+                    # A transformed error stream is not a successful model result.
+                    error = result_holder.get("error")
+                    code, status, message = classify_model_error(error)
+                    self.repository.update_run(
+                        run_id, status=status, error_code=code,
+                        message=message, finished_at=now(),
+                    )
+        except asyncio.CancelledError:
+            active = self.active.get(run_id)
+            if active and active.action:
+                self._finish_control(run_id, active)
+            else:
+                self.repository.update_run(
+                    run_id, status="interrupted", error_code="application_shutdown", finished_at=now(),
+                )
+        except Exception as error:
+            # Do not log provider exception text: it can include endpoint headers or payloads.
+            code, status, message = classify_model_error(error)
+            logger.warning("Agent run {} failed ({})", run_id, type(error).__name__)
+            self.repository.update_run(
+                run_id, status=status, error_code=code,
+                message=message, finished_at=now(),
+            )
+            self._ui(run_id, {"type": "error", "errorText": "Agent 运行未完成"})
+            self._ui(run_id, {"type": "finish", "finishReason": "error"})
+        finally:
+            current = self.repository.get_run(run_id)
+            self._emit(run_id, "agent.finished", {"status": current["status"]})
+            self.active.pop(run_id, None)
+
+    def _save_result(self, run_id: str, result: Any) -> None:
+        self._persist_history(run_id, result.all_messages())
+        usage = asdict(result.usage)
+        # Decimal costs are optional; only persist JSON-safe usage figures.
+        usage = json.loads(json.dumps(usage, default=str))
+        pending_input = any(item["status"] == "pending" for _, item in self._input_records({run_id}))
+        self.repository.update_run(
+            run_id, status="waiting_input" if pending_input else "completed",
+            usage=usage, finished_at=now(),
+        )
+        self._emit(run_id, "budget.updated", usage)
+
+    def _persist_history(self, run_id: str, messages) -> None:
+        public = public_history(messages)
+        protected = save_protocol_context(
+            self.ws.require(), run_id, messages, public,
+            self.repository.get_run(run_id)["model_snapshot"],
+        )
+        if protected:
+            self.repository.update_run(run_id, provider_context_required=True)
+        self.repository.save_messages(
+            run_id, "pydantic-ai/2.68.0", json.loads(ModelMessagesTypeAdapter.dump_json(
+                public,
+            )),
+        )
+
+    def _activity(self, run_id: str, chunk: dict) -> None:
+        kind = chunk.get("type")
+        if kind == "tool-input-available":
+            self._emit(run_id, "tool.started", chunk)
+        elif kind == "tool-output-available":
+            self._emit(run_id, "tool.finished", chunk)
+        elif kind == "tool-output-error":
+            self._emit(run_id, "tool.failed", chunk)
+        elif kind == "text-delta":
+            self._emit(run_id, "text.delta", {"delta": chunk.get("delta", "")})
+
+    def _finish_control(self, run_id: str, active: ActiveRun) -> None:
+        if active.action == "shutdown":
+            self.repository.update_run(
+                run_id, status="interrupted", error_code="application_shutdown",
+                message="运行因应用退出而中断", finished_at=now(),
+            )
+            return
+        status = "paused" if active.action == "pause" else "cancelled"
+        if active.control_id:
+            self.repository.acknowledge_control(
+                run_id, active.control_id, "applied",
+                state_changes={"status": status, "finished_at": now()},
+            )
+
+    def control(self, run_id: str, request_id: str, action: str) -> dict:
+        record = self.repository.request_control(run_id, request_id, action, {})
+        if record["status"] != "pending":
+            return record
+        run = self.repository.get_run(run_id)
+        active = self.active.get(run_id)
+        if run["status"] in TERMINAL:
+            if action == "cancel":
+                count = self._cancel_owned_jobs(run_id)
+                if count:
+                    return self.repository.acknowledge_control(
+                        run_id, request_id, "applied",
+                        state_changes={"status": "cancelled", "finished_at": now()},
+                    )
+            return self.repository.acknowledge_control(run_id, request_id, "noop")
+        if active:
+            # Cancellation takes precedence over pending pause.
+            if active.action == "cancel" and action == "pause":
+                return self.repository.acknowledge_control(run_id, request_id, "superseded")
+            if active.control_id and active.control_id != request_id:
+                self.repository.acknowledge_control(run_id, active.control_id, "superseded")
+            active.action, active.control_id = action, request_id
+            if action == "cancel":
+                self._cancel_owned_jobs(run_id)
+            active.cancellation.cancel()
+        else:
+            return self.repository.acknowledge_control(
+                run_id, request_id, "applied",
+                state_changes={"status": "cancelled", "finished_at": now()},
+            )
+        return record
+
+    def _cancel_owned_jobs(self, run_id: str) -> int:
+        if not self.jobs:
+            return 0
+        runs = self.repository.list_runs()
+        owned = {run_id}
+        current = self.repository.get_run(run_id)
+        while current.get("predecessor_run_id"):
+            owned.add(current["predecessor_run_id"])
+            current = self.repository.get_run(current["predecessor_run_id"])
+        while True:
+            expanded = owned | {run["id"] for run in runs if (
+                run.get("parent_run_id") in owned or run.get("predecessor_run_id") in owned
+            )}
+            if expanded == owned:
+                break
+            owned = expanded
+        count = 0
+        for job in self.jobs.list():
+            if job.get("owner_run_id") in owned and job["state"] in {"queued", "running"}:
+                self.jobs.cancel(job["id"])
+                count += 1
+        return count
+
+    def continue_run(
+        self, run_id: str, request_id: str, prompt: str | None = None, *, new_intent: bool = False,
+    ) -> dict:
+        with self.ws.lock:
+            run = self.repository.get_run(run_id)
+            self.repository.request_control(run_id, request_id, "continue", {"prompt": prompt})
+            if run.get("observation_id"):
+                current = observation_summary(self.ws, run["observation_id"]).model_dump(mode="json")
+                saved = run.get("context") or {}
+                input_fields = ("id", "revision", "plot_revision", "sensor_profile_id", "sensor_revision")
+                current_datasets = {item["id"]: item for item in current["datasets"]}
+                changed = any(current.get(key) != saved.get(key) for key in input_fields)
+                for item in saved.get("datasets", []):
+                    actual = current_datasets.get(item["id"])
+                    if actual is None:
+                        try:
+                            actual_record = self.ws.get("dataset", item["id"])
+                            actual = {"revision": actual_record["updated_at"]}
+                        except UserError:
+                            actual = None
+                    changed = changed or actual is None or actual.get("revision") != item["revision"]
+                if changed:
+                    self.repository.acknowledge_control(run_id, request_id, "rejected")
+                    raise UserError("观测版本已改变，请创建新任务", "revision_conflict", 409)
+            successor = self.repository.create_successor(
+                run_id, request_id, {"prompt": prompt or "继续原任务。先核对已有作业，不要重复已受理操作。"},
+            )
+            if new_intent and successor["status"] == "queued":
+                successor = self.repository.update_run(successor["id"], reuse_prior_effects=False)
+            if successor["status"] == "queued" and successor["id"] not in self.active:
+                self._schedule(successor, self._binding())
+            return successor
+
+    def add_input(self, run_id: str, request_id: str, prompt: str, new_intent: bool = False) -> dict:
+        run = self.repository.get_run(run_id)
+        if run["status"] in {"queued", "running", "waiting_job"}:
+            control = self.repository.queue_input(run_id, request_id, prompt)
+            active = self.active.get(run_id)
+            if active and active.context and control["status"] == "pending":
+                active.enqueued_inputs = active.enqueued_inputs or set()
+                if request_id not in active.enqueued_inputs:
+                    try:
+                        active.context.enqueue(f"[input:{request_id}]\n{prompt}")
+                        active.enqueued_inputs.add(request_id)
+                    except Exception:
+                        # The SDK can already have crossed its final boundary. The durable inbox
+                        # remains pending and is reconciled from the next explicit continuation.
+                        pass
+            return run
+        return self.continue_run(run_id, request_id, prompt, new_intent=new_intent)
+
+    def _input_records(self, run_ids: set[str]) -> list[tuple[str, dict]]:
+        from sqlalchemy import select
+
+        from ..db import ControlRequest
+
+        with self.ws.session() as session:
+            return [(row.run_id, row.data) for row in session.scalars(select(ControlRequest).where(
+                ControlRequest.run_id.in_(run_ids),
+            )) if row.data["action"] == "input" and row.data.get("outcome") != "superseded"]
+
+    def snapshot(self) -> dict:
+        from sqlalchemy import func, select
+
+        from ..db import ControlRequest, RunEvent
+
+        with self.ws.lock:
+            binding = self.ws.binding()
+            with self.ws.session() as session:
+                cursor = session.scalar(select(func.max(RunEvent.event_id))) or 0
+                return binding | {
+                    "cursor": cursor, "runs": self.repository.list_runs(),
+                    "jobs": self.jobs.list() if self.jobs else [],
+                    "controls": [row.data for row in session.scalars(select(ControlRequest))],
+                    "sessions": self.repository.list_sessions(),
+                    "artifacts": self._artifacts(),
+                }
+
+    def _artifacts(self) -> list[dict]:
+        from .artifacts import artifact_view
+        from .private_paths import is_private_artifact_record
+
+        return [artifact_view(self.ws, item["id"]).model_dump(mode="json")
+                for item in self.ws.list("artifact")
+                if not is_private_artifact_record(self.ws.require(), item)]
+
+    async def stream(self, run_id: str, after: int = 0) -> AsyncIterator[str]:
+        self.repository.get_run(run_id)
+        cursor = after
+        while True:
+            events = self.repository.list_events(run_id, after=cursor)
+            for event in events:
+                cursor = max(cursor, event["event_id"])
+                if event["type"] == "ui.chunk":
+                    yield "data: " + json.dumps(event["payload"], ensure_ascii=False) + "\n\n"
+            if self.repository.get_run(run_id)["status"] in TERMINAL:
+                if self.repository.list_events(run_id, after=cursor, limit=1):
+                    continue
+                yield "data: [DONE]\n\n"
+                return
+            await asyncio.sleep(0.05)
+
+    async def shutdown(self) -> None:
+        active = list(self.active.values())
+        for run in active:
+            if run.action is None:
+                run.action = "shutdown"
+            run.cancellation.cancel()
+        if active:
+            await asyncio.gather(*(run.task for run in active), return_exceptions=True)
+
+
+def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
+    import httpx
+
+    if isinstance(error, UsageLimitExceeded):
+        return "budget_exhausted", "budget_exhausted", "推理预算已耗尽"
+    if isinstance(error, RunTimedOut):
+        return "run_timeout", "failed", "Agent 运行已超时"
+    if isinstance(error, ModelHTTPError):
+        if error.status_code in {401, 403}:
+            return "model_credential_rejected", "failed", "模型凭据或访问权限无效"
+        if error.status_code == 429:
+            return "model_rate_limited", "failed", "模型服务限流，请稍后继续"
+        return "model_service_error", "failed", "模型服务请求失败"
+    if isinstance(error, (httpx.TimeoutException, TimeoutError)):
+        return "model_timeout", "failed", "模型请求已超时"
+    if isinstance(error, (httpx.ConnectError, ConnectionError)):
+        return "model_connection_failed", "failed", "无法连接模型服务"
+    if isinstance(error, UserError):
+        return error.code, "failed", error.title
+    return "model_request_failed", "failed", "模型请求失败，请检查模型配置与连接"

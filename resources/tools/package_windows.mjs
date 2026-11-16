@@ -46,7 +46,16 @@ await cp(sourcePython, pythonDir, {
 const requirements = join(stage, 'requirements.txt')
 run('uv', ['export', '--quiet', '--project', 'backend', '--frozen', '--no-dev', '--no-emit-project', '-o', requirements])
 run('uv', ['pip', 'install', '--python', join(pythonDir, 'python.exe'), '--target', join(pythonDir, 'Lib/site-packages'), '--requirement', requirements])
-run(join(pythonDir, 'python.exe'), ['-c', 'import fastapi, uvicorn, rasterio, geopandas, onnxruntime; print("Python runtime OK")'])
+const runtimeSmoke = join(stage, 'runtime_smoke.py')
+await writeFile(runtimeSmoke, [
+  'import fastapi, uvicorn, rasterio, geopandas, onnxruntime',
+  'from pydantic_ai import Agent',
+  'from pydantic_ai.ui.vercel_ai import VercelAIAdapter',
+  'from pydantic_ai_harness import Planning, Skills, StepPersistence',
+  'from mcp.server.mcpserver import MCPServer',
+  'print("Python runtime OK")',
+].join('\n'))
+run(join(pythonDir, 'python.exe'), [runtimeSmoke], { env: { ...process.env, PYTHONUTF8: '1' } })
 run(process.execPath, [join(desktop, 'node_modules/electron-vite/bin/electron-vite.js'), 'build'], { cwd: desktop })
 await mkdir(join(appDir, 'node_modules'), { recursive: true })
 await cp(join(desktop, 'out'), join(appDir, 'out'), { recursive: true })
@@ -71,6 +80,7 @@ const config = {
     { from: join(root, 'backend/app'), to: 'backend/app', filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc'] },
     { from: join(root, 'backend/algorithms'), to: 'backend/algorithms', filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc'] },
     { from: join(root, 'resources/seed'), to: 'resources/seed' },
+    { from: join(root, 'resources/agent-skills'), to: 'resources/agent-skills' },
     { from: models, to: 'resources/models' },
   ],
   win: { target: [{ target: 'nsis', arch: ['x64'] }], signAndEditExecutable: false },

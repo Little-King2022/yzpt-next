@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useWorkbench, type Job, type Collection } from '../stores/workbench'
 import { api, unwrap } from '../api/client'
 import { t, type TextKey } from '../app/i18n'
@@ -23,11 +23,15 @@ async function cancel(job: Job) {
   )
 }
 async function review(job: Job) {
-  if (job.params.observation_id !== store.observationId)
-    await store.switchObservation(String(job.params.observation_id))
-  if (job.params.observation_id === store.observationId) {
-    store.pending = job.result!.pending as Collection
+  const target = String(job.params.target_observation_id || job.params.observation_id || '')
+  if (target && target !== store.observationId && !(await store.switchObservation(target))) return
+  if (target === store.observationId) {
+    if (job.result?.pending) store.pending = job.result.pending as Collection
+    const id = job.result?.dataset_id || job.result?.dataset_ids?.[0]
+    if (id && store.datasets.some((item) => item.id === id)) store.datasetId = id
     store.openDocument('map')
+    await nextTick()
+    store.mapAction(job.result?.pending ? 'pendingExtent' : 'extent')
   }
 }
 const time = (value: string | null | undefined) =>
@@ -93,11 +97,16 @@ const time = (value: string | null | undefined) =>
               {{ t('cancel') }}
             </button>
             <button
-              v-if="job.result?.pending && job.state === 'succeeded'"
+              v-if="
+                (job.result?.pending ||
+                  job.result?.dataset_id ||
+                  job.result?.dataset_ids?.length) &&
+                job.state === 'succeeded'
+              "
               class="button small"
               @click="store.perform(() => review(job))"
             >
-              {{ t('preview') }}
+              {{ t('viewResult') }}
             </button>
           </td>
         </tr>

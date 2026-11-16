@@ -1,6 +1,18 @@
 # 15 · 本地 coding agent 实施指南
 
-日期：2026-11-16。适用于后续功能开发；本文所有任务初始状态均为**待开始**。本次提交只调整开发指导，不代表下列模块、依赖、接口或验收已完成。
+日期：2026-11-16。任务卡仍是实施与验收依据；首轮已从 A0.1 推进到 A1 和 A2/A3，实际状态如下。不能把代码存在、受控模型通过与真实供应商模型验收混为一谈。
+
+| 任务 | 本轮状态 |
+|---|---|
+| A0.1 | 已完成：发布包精确锁定、frozen 安装、Python/GIS/ONNX 导入与协议互通 |
+| A0.2 | **真实链路已通过**：MiniMax-M3.1-Flash 调用真实只读工具、Vue 中文增量、重载/幂等及跨 Run 协议恢复；自由文本语义需独立核对 |
+| A0.3 | 开发环境已验证：中文/空格路径、Python、pwsh/PowerShell 5.1、UTF-8、非零退出、期限、取消和父进程异常退出；安装环境未验 |
+| A1.1–A1.5 | 已实现并检查：共享预处理、版本绑定、幂等、会话/快照/事件、发布中断、0001 升级备份/恢复 |
+| A2.1–A2.8 | 首轮实现已接入；真实模型只读查询、Skill 发现、用量、同会话纠偏及恢复已有证据；自主预处理/原生计算/子任务的真实模型评估未验 |
+| A3 | Agent 主工作区与 Classic 同批接入；会话/计划/工具/子任务/产物、共享地图状态和运行控制已有实现；Proposal 差异应用仍待实现，人工真实输入法验收待补 |
+| A4–A7 | 不在本轮已完成范围；A7 仅更新打包资源与导入检查，未重新构建应用 |
+
+证据、环境和运行方式见 [首轮交付](10-m1-m3-delivery.md#agent-first-delivery) 与 [MiniMax 真实模型补验](10-m1-m3-delivery.md#agent-minimax-acceptance)。**下一任务联合验证 A2 自主预处理与 A3 人工接管/版本冲突，补齐 Proposal；A0.3 安装环境另行补验，不重复安装或重写已完成能力。**
 
 ## 1. 开工依据与执行方式
 
@@ -19,7 +31,7 @@ Pydantic AI Harness、自主任务规划、原生运行环境、Vue 桌面延续
 | `backend/pyproject.toml`、`backend/uv.lock` | Python 3.11、FastAPI/Pydantic 依赖与锁；A0 添加实际需要的兼容组件 |
 | `backend/app/api.py` | 现有业务 API，A1 提取共享入口，A2 接入 Agent 资源和控制接口 |
 | `backend/app/core.py` | 工作区/路径/设置约定；扩展模型配置引用，不将模型密钥传给 renderer |
-| `backend/app/db.py` | 当前 schema `0001`、工作区生命周期；修正迁移备份条件，新增 revision 与持久记录 |
+| `backend/app/db.py` | 当前 schema `0002`；工作区 epoch、迁移备份/恢复、Agent 持久记录已接入 |
 | `backend/app/jobs.py` | 现有五类 Job、CPU 2/GPU 1、暂存发布与取消；增加幂等、归属、事件、原生执行 |
 | `backend/app/runtime.py` | 现有 ONNX/执行环境职责；不要直接覆盖为 AgentRuntime |
 | `backend/app/model_library.py` | 当前仅 `plot_segmentation` ONNX；A6 增量扩展候选/评估/模型选择 |
@@ -28,7 +40,7 @@ Pydantic AI Harness、自主任务规划、原生运行环境、Vue 桌面延续
 | `apps/desktop/src/app/i18n.ts`、现有主题 token | 新中文标签和样式入口；沿用 `--yz-*` |
 | `resources/tools/package_windows.mjs` | 已有独立 Python、依赖装配和 NSIS；增加 Agent/Skills 资源，不从零重写安装流程 |
 
-现有工作区重开会把未完成 Job 标为中断；内存 SSE 并不支持跨后端重启完整回放。当前 `plot_crop` 是按观测/源数据集替换的可清理缓存；当前模型库不等于训练平台。上述差距需通过后续代码补齐，不能只换名字后在界面宣称支持。
+现有工作区重开先对账发布日志，再将未完成 Job 标为中断；事件已持久化并支持快照/游标恢复。当前 `plot_crop` 仍是按观测/源数据集替换的可清理缓存；当前模型库不等于训练平台，不能只换名字后宣称支持训练。
 
 ## 3. A0：兼容版本与最小贯通
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -8,6 +9,8 @@ from typing import Any, Iterator
 
 from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import JSON, Integer, String, create_engine, delete, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import NullPool
@@ -46,12 +49,53 @@ class Plot(Base):
     updated_at: Mapped[str] = mapped_column(String)
 
 
+class AgentRun(Base):
+    __tablename__ = "agent_run"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    request_id: Mapped[str] = mapped_column(String, unique=True)
+    payload_hash: Mapped[str] = mapped_column(String)
+    predecessor_run_id: Mapped[str | None] = mapped_column(String, unique=True)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class RunEvent(Base):
+    __tablename__ = "run_event"
+    __table_args__ = {"sqlite_autoincrement": True}
+    event_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str | None] = mapped_column(String, index=True)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class AgentCheckpoint(Base):
+    __tablename__ = "agent_checkpoint"
+    run_id: Mapped[str] = mapped_column(String, primary_key=True)
+    sdk_version: Mapped[str] = mapped_column(String)
+    data: Mapped[list] = mapped_column(JSON)
+
+
+class ControlRequest(Base):
+    __tablename__ = "control_request"
+    request_id: Mapped[str] = mapped_column(String, primary_key=True)
+    run_id: Mapped[str] = mapped_column(String, index=True)
+    payload_hash: Mapped[str] = mapped_column(String)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class ToolEffect(Base):
+    __tablename__ = "tool_effect"
+    operation_key: Mapped[str] = mapped_column(String, primary_key=True)
+    payload_hash: Mapped[str] = mapped_column(String)
+    job_id: Mapped[str | None] = mapped_column(String, index=True)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
 class Workspace:
     def __init__(self, settings: Settings):
         self.path: Path | None = None
         self.engine: Any = None
         self.lock = threading.RLock()
         self.settings = settings
+        self.epoch = uid()
 
     def require(self) -> Path:
         if self.path is None:
@@ -70,6 +114,7 @@ class Workspace:
         if self.engine is not None:
             self.engine.dispose()
         self.path = path
+        self.epoch = uid()
         self.engine = create_engine("sqlite:///" + str(path / "yzpt.db"), poolclass=NullPool)
 
         @event.listens_for(self.engine, "connect")
@@ -81,22 +126,40 @@ class Workspace:
     def migrate(self, existing: bool = False) -> None:
         config = Config()
         config.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
-        with self.engine.begin() as connection:
-            config.attributes["connection"] = connection
-            if existing:
-                from sqlalchemy import text
+        head = ScriptDirectory.from_config(config).get_current_head()
+        with self.engine.connect() as connection:
+            current = MigrationContext.configure(connection).get_current_revision()
+        if current == head:
+            return
+        backup = None
+        if existing:
+            backup = self.require() / ("yzpt.backup-" + uid() + ".db")
+            with sqlite3.connect(self.require() / "yzpt.db") as source:
+                with sqlite3.connect(backup) as target:
+                    source.backup(target)
+        try:
+            with self.engine.begin() as connection:
+                config.attributes["connection"] = connection
+                command.upgrade(config, "head")
+        except Exception:
+            if backup:
+                self.engine.dispose()
+                with sqlite3.connect(backup) as source:
+                    with sqlite3.connect(self.require() / "yzpt.db") as target:
+                        source.backup(target)
+            raise
 
-                version = connection.execute(
-                    text("SELECT version_num FROM alembic_version")
-                ).scalar()
-                if version != "0001":
-                    import sqlite3
+    def binding(self) -> dict:
+        with self.lock:
+            return {
+                "workspace_id": self.list("project")[0]["id"],
+                "workspace_epoch": self.epoch,
+                "path": str(self.require()),
+            }
 
-                    backup = self.require() / ("yzpt.backup-" + uid() + ".db")
-                    with sqlite3.connect(self.require() / "yzpt.db") as source:
-                        with sqlite3.connect(backup) as target:
-                            source.backup(target)
-            command.upgrade(config, "head")
+    def assert_binding(self, binding: dict) -> None:
+        if self.binding() != binding:
+            raise UserError("项目已切换，运行上下文已失效", "workspace_changed", 409)
 
     def create(self, path: Path, data: dict) -> dict:
         with self.lock:
@@ -127,8 +190,6 @@ class Workspace:
             return self.view()
 
     def open(self, path: Path) -> dict:
-        import sqlite3
-
         if not (path / "yzpt.db").is_file():
             raise UserError("该文件夹不是育种表型项目", "not_workspace")
         try:
@@ -142,22 +203,102 @@ class Workspace:
         except (sqlite3.DatabaseError, ValueError) as error:
             raise UserError("项目数据库无效或版本不兼容", "invalid_workspace") from error
         with self.lock:
+            previous_path = self.path
             self.connect(path)
-            self.migrate(existing=True)
+            try:
+                self.migrate(existing=True)
+            except Exception:
+                if previous_path:
+                    self.connect(previous_path)
+                else:
+                    self.close()
+                raise
+            from .agent.publication import recover_publications
+
+            recover_publications(self)
             with self.session() as session:
+                workspace_id = self.list("project")[0]["id"]
+
+                def recovery_event(event_type: str, payload: dict, run_id: str | None = None):
+                    session.add(
+                        RunEvent(
+                            run_id=run_id,
+                            data={
+                                "schema_version": 1,
+                                "at": now(),
+                                "workspace_id": workspace_id,
+                                "run_id": run_id,
+                                "type": event_type,
+                                "payload": payload,
+                            },
+                        )
+                    )
+
                 for row in session.scalars(select(Entity).where(Entity.kind == "job")):
                     if row.data["state"] in ("queued", "running"):
-                        import shutil
-
-                        staging = inside(path, f"cache/{row.id}")
-                        if staging.exists():
-                            shutil.rmtree(staging)
                         row.data = row.data | {
                             "state": "failed",
                             "error_code": "interrupted",
                             "message": "任务因应用退出而中断",
                             "finished_at": now(),
                         }
+                        if row.data.get("operation_key"):
+                            effect = session.get(ToolEffect, row.data["operation_key"])
+                            if effect:
+                                effect.data = effect.data | {
+                                    "state": "failed",
+                                    "error_code": "interrupted",
+                                }
+                        if row.data.get("type") == "native_exec":
+                            from .agent.publication import write_journal
+
+                            run_directory = inside(
+                                path, "results/agent/" + row.data["params"]["run_id"]
+                            )
+                            for execution_path in run_directory.glob("*/execution.json"):
+                                execution = json.loads(execution_path.read_text("utf-8"))
+                                if (
+                                    execution.get("job_id") == row.id
+                                    and execution.get("state") == "running"
+                                ):
+                                    execution.update(
+                                        state="interrupted",
+                                        finished_at=now(),
+                                        error="应用退出导致执行中断",
+                                    )
+                                    write_journal(execution_path, execution)
+                        recovery_event("job.finished", row.data, row.data.get("owner_run_id"))
+                for run in session.scalars(select(AgentRun)):
+                    if run.data["status"] in {"queued", "running", "waiting_job"}:
+                        run.data = run.data | {
+                            "status": "interrupted",
+                            "error_code": "interrupted",
+                            "message": "运行因应用退出而中断",
+                            "finished_at": now(),
+                        }
+                        recovery_event("agent.state_changed", {"status": "interrupted"}, run.id)
+                for control in session.scalars(select(ControlRequest)):
+                    if control.data["status"] != "pending":
+                        continue
+                    run = session.get(AgentRun, control.run_id)
+                    outcome = "rejected"
+                    successor = run.data.get("continuation_run_id") if run else None
+                    if run and control.data["action"] == "cancel":
+                        if run.data["status"] not in {"completed", "cancelled", "failed"}:
+                            run.data = run.data | {"status": "cancelled", "finished_at": now()}
+                            outcome = "applied"
+                            recovery_event("agent.state_changed", {"status": "cancelled"}, run.id)
+                        else:
+                            outcome = "noop"
+                    elif successor and control.data["action"] == "continue":
+                        outcome = "applied"
+                    control.data = control.data | {
+                        "status": "acknowledged",
+                        "outcome": outcome,
+                        "acknowledged_at": now(),
+                        "successor_run_id": successor,
+                    }
+                    recovery_event("control.acknowledged", control.data, control.run_id)
             self.remember()
             return self.view()
 
@@ -166,6 +307,7 @@ class Workspace:
             if self.engine is not None:
                 self.engine.dispose()
             self.path, self.engine = None, None
+            self.epoch = uid()
 
     def remember(self) -> None:
         recent = self.settings.read().get("recent", [])

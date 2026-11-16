@@ -1,6 +1,6 @@
 # AGENTS.md — yzpt-next
 
-本目录是“育种表型信息筛选平台”的重构工程（Electron + Vue 3 + TS + Python FastAPI），后续演进为 Pydantic AI Harness 驱动的 Agent 主导平台。开发先读 README、00 决策、08 路线图，再读 13 Harness、14 工作台、15 执行指南；当前基线 M1–M4 已实现，新 Agent 能力仍为规划。
+本目录是“育种表型信息筛选平台”的重构工程（Electron + Vue 3 + TS + Python FastAPI），增量演进为 Pydantic AI Harness 驱动的 Agent 主导平台。开发先读 README、00 决策、08 路线图，再读 13 Harness、14 工作台、15 执行指南；M1–M4 已实现，A0–A3 已有首轮开发实现，真实模型只读链路已补验，实际验收与限制以 10 的最新交付记录和 15 的任务状态为准。
 本文件是给所有协作者与 AI 代理的**权威约定**；`CLAUDE.md` 只是对它的引用。
 
 ## 已确定的 Agent 方向（2026-11-16）

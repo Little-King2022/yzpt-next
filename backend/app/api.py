@@ -41,6 +41,15 @@ def create_app(
     events = Events()
     jobs = Jobs(ws, events)
     plots = Plots(ws)
+    from .agent.mcp import create_mcp_server
+    from .agent.runtime import AgentRuntimeService
+    from .agent.ui import BearerProtectedApp, agent_router
+
+    agent_runtime = AgentRuntimeService(ws, settings, jobs, access, plots)
+    mcp_server = create_mcp_server(ws, jobs, access, plots)
+    mcp_app = mcp_server.streamable_http_app(
+        streamable_http_path="/", json_response=True, stateless_http=True,
+    )
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -50,9 +59,13 @@ def create_app(
                 ws.open(Path(last))
             except Exception:
                 logger.exception("Unable to restore the previous workspace")
-        yield
-        await asyncio.to_thread(jobs.shutdown)
-        ws.close()
+        async with mcp_app.router.lifespan_context(mcp_app):
+            try:
+                yield
+            finally:
+                await agent_runtime.shutdown()
+                await asyncio.to_thread(jobs.shutdown)
+                ws.close()
 
     def authorize(authorization: str = Header(default="")) -> None:
         if not secrets.compare_digest(authorization, "Bearer " + token):
@@ -71,6 +84,9 @@ def create_app(
         jobs,
         events,
     )
+    api.state.agent_runtime = agent_runtime
+    api.include_router(agent_router(agent_runtime))
+    api.mount(PREFIX + "/mcp", BearerProtectedApp(mcp_app, token))
     origins = os.environ.get(
         "YZPT_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173,null"
     ).split(",")
@@ -78,7 +94,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=origins,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+        allow_headers=["Authorization", "Content-Type", "Last-Event-ID", "Idempotency-Key"],
     )
 
     @api.exception_handler(UserError)
@@ -91,7 +107,7 @@ def create_app(
 
     @api.exception_handler(RequestValidationError)
     async def validation_error(_request, error):
-        logger.warning("Validation: {}", error.errors())
+        logger.warning("Validation failure at {}", [item["loc"] for item in error.errors()])
         return JSONResponse(
             {
                 "title": "字段格式无效，请检查必填项与数值范围",
@@ -138,6 +154,7 @@ def create_app(
 
     @api.post("/shutdown")
     async def shutdown() -> dict:
+        await agent_runtime.shutdown()
         await asyncio.to_thread(jobs.shutdown)
         if hasattr(api.state, "server"):
             api.state.server.should_exit = True
@@ -150,18 +167,21 @@ def create_app(
     @api.post(PREFIX + "/workspace/create", response_model=s.WorkspaceView)
     def create_workspace(body: s.WorkspaceCreate) -> dict:
         with ws.lock:
+            agent_runtime.require_idle()
             jobs.require_idle()
             return ws.create(access.selected(body.path), body.model_dump(exclude={"path"}))
 
     @api.post(PREFIX + "/workspace/open", response_model=s.WorkspaceView)
     def open_workspace(body: s.PathRequest) -> dict:
         with ws.lock:
+            agent_runtime.require_idle()
             jobs.require_idle()
             return ws.open(access.selected(body.path))
 
     @api.post(PREFIX + "/workspace/close")
     def close_workspace() -> dict:
         with ws.lock:
+            agent_runtime.require_idle()
             jobs.require_idle()
             ws.close()
             settings.write({"last_workspace": None})
@@ -196,7 +216,9 @@ def create_app(
 
     @api.get(PREFIX + "/observations", response_model=list[s.Record])
     def observations(experiment_id: str | None = None) -> list:
-        return ws.list("observation", experiment_id)
+        from .services.observations import list_observations
+
+        return list_observations(ws, experiment_id)
 
     @api.post(PREFIX + "/observations", response_model=s.Record)
     def add_observation(body: s.ObservationInput) -> dict:
@@ -533,58 +555,17 @@ def create_app(
         return body
 
     @api.post(PREFIX + "/jobs", response_model=s.JobView)
-    def preprocess(body: PreprocessRequest):
-        params = body.params.model_dump()
-        observation = ws.get("observation", params["observation_id"])
-        target = ws.get("observation", params.get("target_observation_id") or observation["id"])
-        if target["parent_id"] != observation["parent_id"]:
-            raise UserError("目标观测须属于同一实验", "experiment_mismatch")
-        for item in params["inputs"]:
-            if item.get("dataset_id"):
-                dataset = ws.get("dataset", item["dataset_id"])
-                if (
-                    dataset["data"].get("kind") != "raster"
-                    or dataset["parent_id"] != observation["id"]
-                ):
-                    raise UserError("须选择当前观测的栅格数据集", "invalid_input")
-                item.update(path_rel=dataset["data"]["path_rel"], name=dataset["name"])
-            else:
-                if params["tool"] != "convert":
-                    raise UserError("该工具须选择工作区数据集", "invalid_input")
-                access.selected(item["path"])
-        if params["tool"] == "convert":
-            directory = access.selected(params["output_directory"])
-            if not directory.is_dir() or directory.is_relative_to(ws.require()):
-                raise UserError("输出须为工作区外的文件夹", "invalid_output_directory")
-        if params["tool"] in ("plot_split", "clip"):
-            params["_plots"] = plots.collection(observation["id"])
-            if params.get("mask_path"):
-                access.selected(params["mask_path"])
-            if params.get("vector_dataset_id"):
-                vector = ws.get("dataset", params["vector_dataset_id"])
-                if vector["data"]["kind"] != "vector":
-                    raise UserError("须选择矢量掩膜", "invalid_mask")
-                params["mask_path"] = str(inside(ws.require(), vector["data"]["path_rel"]))
-        if params["tool"] == "standardize":
-            sensor = ws.get("sensor", observation["data"]["sensor_profile_id"])
-            params["_naming"] = {
-                "observation": observation["name"],
-                "date": observation["data"]["observed_at"][:10],
-                "sensor": sensor["name"],
-            }
-        if params.get("sensor_profile_id"):
-            params["_sensor_bands"] = ws.get("sensor", params["sensor_profile_id"])["data"]["bands"]
-        titles = {
-            "convert": "格式转换",
-            "standardize": "标准统一",
-            "mosaic": "田块拼接",
-            "plot_split": "小区分割",
-            "clip": "影像裁剪",
-            "reproject": "投影转换",
-            "resample": "重采样",
-            "stack": "数据合成",
-        }
-        return jobs.submit("preprocess", titles[params["tool"]], params)
+    def preprocess(body: PreprocessRequest, idempotency_key: str | None = Header(default=None)):
+        from .agent.repository import payload_hash
+        from .services.preprocessing import submit_preprocessing
+
+        if idempotency_key and (len(idempotency_key) > 128 or not idempotency_key.strip()):
+            raise UserError("任务请求编号无效", "invalid_operation_key")
+        return submit_preprocessing(
+            ws, jobs, access, plots, body,
+            operation_key="classic:" + idempotency_key if idempotency_key else None,
+            request_hash=payload_hash(body.model_dump()) if idempotency_key else None,
+        )
 
     @api.get(PREFIX + "/jobs", response_model=list[s.JobView])
     def get_jobs() -> list:
@@ -596,12 +577,28 @@ def create_app(
 
     @api.get(PREFIX + "/events")
     async def stream_events(request: Request, last_event_id: str = Header(default="0")):
+        initial_epoch = ws.epoch
+
         async def stream():
             sequence = int(last_event_id) if last_event_id.isdigit() else 0
             while not await request.is_disconnected():
+                if ws.epoch != initial_epoch:
+                    yield 'event: workspace.changed\ndata: {"resnapshot":true}\n\n'
+                    return
                 for item in events.after(sequence):
                     sequence = item["id"]
-                    yield f"id: {sequence}\nevent: {item['event']}\ndata: {json.dumps(item['data'], ensure_ascii=False)}\n\n"
+                    # Legacy Classic consumes the payload directly. Agent additionally needs
+                    # the stable association, projected without changing Classic's shape.
+                    data = item["data"]
+                    if item["event"].startswith(("agent.", "tool.", "plan.", "text.", "subrun.", "control.", "budget.")):
+                        from .db import RunEvent
+
+                        with ws.session() as session:
+                            row = session.get(RunEvent, sequence)
+                            if row:
+                                data = data | {key: value for key, value in row.data.items()
+                                               if key != "payload"}
+                    yield f"id: {sequence}\nevent: {item['event']}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
                 yield ": heartbeat\n\n"
                 await asyncio.sleep(0.5)
 

@@ -1,7 +1,6 @@
 # 14 · Agent 工作台与 Classic 模式
 
-日期：2026-11-16。对应 D-43–D-52、F-AGT-07；本文件是 A3 的设计规格，不代表功能已经实现。
-当前产品仍是 Vue 工作台；本文中的组件、接口、状态与验收项均为后续开发计划。
+日期：2026-11-16。对应 D-43–D-52、F-AGT-07；本文件是 A3 的设计规格。首轮已实现 Vue Agent / Classic 双模式、持久会话和运行活动；实际完成与未完成项见 [交付记录](10-m1-m3-delivery.md#agent-first-delivery)，不将整份规格视为已验收。
 Agent 主控、领域能力和运行恢复由 [13-agent-harness.md](13-agent-harness.md) 定义；本文件规定它们如何进入用户界面。
 与 03、11 冲突的主工作区与自动聚焦行为，以本文件及新决策为准；Classic 的 Ribbon、地图编辑、主题与文案规范继续沿用。
 
@@ -14,8 +13,8 @@ Vercel 的前端库用于消息流和交互组件，不另建 TypeScript Agent�
 
 | 核验对象 | 截至本次核验的事实 | 本项目采用方式 |
 |---|---|---|
-| AI SDK UI | 官方支持 `@ai-sdk/vue`；当前 latest 文档为 v7 [S1] | 使用 Vue 消息流适配，具体版本在 A0 锁定 |
-| Pydantic Vercel adapter | 可从 FastAPI 直接返回 UI 消息流；默认协议目标为 AI SDK v5，v6 特性需 `sdk_version=6` [S2] | Python 直接服务前端；不能据此承诺 v7 全部兼容 |
+| AI SDK UI | 官方支持 `@ai-sdk/vue` [S1]；本轮安装 `ai@7.0.173`、`@ai-sdk/vue@4.0.173` | 使用该发布版本的 Vue `Chat` 与消息流 API，精确版本写入锁文件 |
+| Pydantic Vercel adapter | 实际安装的 2.68.0 源码接受 `sdk_version=5/6/7`；v7 使用 v6 消息格式 | 显式 `sdk_version=7`；通过 Python 流 fixture、真实 HTTP provider 协议及 Vue 消费检查；供应商模型验收单独记录 |
 | AI Elements 原站 | 公告将迁入 shadcn/ui，并于 2026 年 11 月底弃用原项目 [S3] | 不把旧 CLI 或原站组件集合设为长期依赖底座 |
 | shadcn/ui AI Elements | 当前是可复制的交互 patterns；官方 Subagent 示例仍使用 React [S4][S5] | 借鉴交互结构，在已有 Vue 组件内实现等价原语 |
 | AI Elements Vue | `vuepont/ai-elements-vue` 自述为 Vue 移植，依赖 shadcn-vue、Tailwind CSS 4 [S6] | 社区参考，不称为 Vercel 官方 Vue 组件，不默认引入第二套样式体系 |
@@ -26,7 +25,7 @@ A0 必须验证一组实际已发布且可安装的 `ai`、`@ai-sdk/vue`、Pydan
 官方 Nuxt 示例只作为 Vue 集成参考，不构成采用 Nuxt、Vercel 部署或 AI Gateway 的要求。
 模型提供商、凭据与联网策略由 Python 主控和项目设置管理，渲染进程不保存模型密钥。
 
-## 2. 现有代码与改造切入点
+## 2. 实施前代码与改造切入点
 
 基线见 `apps/desktop/src/App.vue`、`apps/desktop/src/stores/workbench.ts` 和 `apps/desktop/package.json`。
 现有应用已经具有真实的项目、观测、小区草稿、地图、检查器、后台 Job 和 SSE 更新能力。
@@ -41,7 +40,7 @@ A0 必须验证一组实际已发布且可安装的 `ai`、`@ai-sdk/vue`、Pydan
 | `collection/pending/dirty/history` 与 750 ms 草稿保存 | 两种模式共享；增加草稿 revision 与 Agent 提议的冲突检查 |
 | `dispose()` 释放订阅与定时器 | 保留为应用生命周期操作，不能在切换模式时调用 |
 
-这些是代码审阅得到的改造位置，不表示当前已实现持久 Run、Agent 会话或草稿并发协调。
+这些是实施前代码审阅得到的改造位置。首轮已提取 Classic、增加 Agent 外壳和 v3 布局迁移，并接入快照/游标、显式查看结果；Proposal 与完整草稿并发交互仍须按交付记录核对。
 
 ## 3. 两种模式与共同对象
 
@@ -88,6 +87,10 @@ Classic 的全部 Ribbon 不常驻 Agent 模式；任务中需要的地图选择
 新任务空状态采用图标、短标题和主操作；可提供少量来自已实现能力的任务入口。
 尚未实现的算法继续遵循 `wip/stub` 规则，不用固定聊天、假进度或伪结果填充界面。
 
+### 4.1 当前 Agent 视觉实现
+
+Agent 采用安静的任务侧栏、居中会话正文、圆角输入区与可收起证据面板；借鉴 Codex/Claude Code 的任务与工具层次，Classic 延续现有 Office 密度。Markdown 支持表格和代码高亮，供应商 HTML 经禁用及净化处理；不自动加载远端图片。内容进入与活动动效尊重减少动态效果设置。工具参数与原始输出按需展开，公开计划与真实工具状态可见，不展示私有推理。实际截图与检查见 [视觉补验](10-m1-m3-delivery.md#agent-ui-refinement)。
+
 ## 5. 计划、活动、子任务与产物
 
 计划展示目标、输入、拟执行步骤、当前步骤和待解决问题；这是可更新的公开计划，不是固定业务 DAG。
@@ -104,7 +107,7 @@ Agent 调整方案时追加计划版本及简短原因，已执行记录不被�
 | Proposal | 差异预览、应用结果、冲突状态；需要人工处理时提供相应动作 | 目标 revision、变更内容与验证结果 |
 
 界面只呈现公开回答、模型提供的简短说明、结构化计划和工具事实。
-不采集、不承诺展示模型私有思维链；也不把原始 reasoning 流伪装成解释或审计证据。
+界面不采集或展示模型私有思维链，也不把原始 reasoning 流伪装成解释或审计证据。供应商协议若要求回传续跑状态，由后端单独加密保存；该状态不进入公开会话、事件、日志或产物接口。
 “活动”可以借鉴 Trace/Tool/Subagent 的折叠结构，其内容由业务事件驱动。
 工具参数默认显示对象名与关键参数；完整参数、日志、退出码、异常堆栈放可展开详情。
 原生命令可显示工作目录、解释器、脚本、进程状态和输出；凭据与敏感配置不进入展示日志。

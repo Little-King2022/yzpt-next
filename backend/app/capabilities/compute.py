@@ -1,0 +1,231 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from typing import Literal
+
+from pydantic import BaseModel, Field
+from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai_harness.step_persistence import annotate_tool_effect
+
+from ..agent.artifacts import register_file
+from ..agent.native import NativeExecutionRequest, NativeExecutionResult, NativeExecutor
+from ..core import UserError
+from ..preprocess.tools import Request as PreprocessRequest
+from ..schemas import JobView
+from ..services.preprocessing import submit_preprocessing
+from .context import AgentDependencies
+
+
+class CapabilitySummary(BaseModel):
+    capability_id: str
+    version: str = "1"
+    effect: Literal["read", "compute"]
+    execution: Literal["metadata", "job", "short_exec"]
+    requirements: list[str]
+    availability: Literal["available", "unavailable"] = "available"
+    input_schema: dict = Field(default_factory=dict)
+    output_schema: dict = Field(default_factory=dict)
+
+
+class NativeToolResult(BaseModel):
+    execution: NativeExecutionResult
+    artifact_ids: list[str]
+
+
+def capability_catalog() -> list[CapabilitySummary]:
+    return [
+        CapabilitySummary(capability_id="read_observation", effect="read", execution="metadata",
+                          requirements=["saved_observation"]),
+        CapabilitySummary(capability_id="submit_preprocessing", effect="compute", execution="job",
+                          requirements=["saved_raster", "saved_observation", "matching_crs_and_bands"],
+                          input_schema=PreprocessRequest.model_json_schema(),
+                          output_schema=JobView.model_json_schema()),
+        CapabilitySummary(capability_id="execute_native", effect="compute", execution="short_exec",
+                          requirements=["native_python_or_powershell", "max_30_seconds"],
+                          input_schema=NativeExecutionRequest.model_json_schema(),
+                          output_schema=NativeExecutionResult.model_json_schema()),
+        CapabilitySummary(capability_id="submit_native_job", effect="compute", execution="job",
+                          requirements=["explicit_runtime_limit", "native_environment"],
+                          input_schema=NativeExecutionRequest.model_json_schema(),
+                          output_schema=JobView.model_json_schema()),
+    ]
+
+
+def operation_key(ctx: RunContext[AgentDependencies]) -> str:
+    if not ctx.tool_call_id:
+        raise UserError("工具调用缺少执行编号", "tool_call_id_missing")
+    return f"agent:{ctx.run_id or ctx.deps.run_id}:{ctx.tool_call_id}"
+
+
+def compute_tools() -> FunctionToolset[AgentDependencies]:
+    tools = FunctionToolset[AgentDependencies]()
+
+    @tools.tool
+    async def submit_preprocess(
+        ctx: RunContext[AgentDependencies], request: PreprocessRequest,
+        input_revisions: dict[str, str] | None = None,
+    ) -> JobView:
+        """Submit an implemented preprocessing operation through the same service as Classic.
+
+        Returns a persistent Job reference. Poll read_job or wait_for_job for actual output.
+        Does not implement radiometric/geometric correction, registration or phenotype measurements.
+        """
+        deps = ctx.deps
+        deps.check_binding()
+        if not deps.observation_id or not deps.context:
+            raise ModelRetry("任务尚未绑定观测，请选择观测后创建新任务")
+        if deps.observation_id and request.params.observation_id != deps.observation_id:
+            raise ModelRetry("该任务绑定其他观测，请使用已绑定观测")
+        digest = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
+        existing = next((job for job in deps.jobs.list() if (
+            job.get("owner_run_id") in deps.predecessor_ids
+            and job.get("params", {}).get("_agent_request_hash") == digest
+        )), None)
+        if existing:
+            return JobView.model_validate(existing)
+        key = operation_key(ctx)
+        await annotate_tool_effect(deps.step_store, ctx, idempotency_key=key)
+        try:
+            with deps.workspace.lock:
+                deps.check_binding()
+                revisions = {}
+                observation_revision = None
+                plot_revision = None
+                if deps.context and deps.observation_id:
+                    observation_revision = deps.context["revision"]
+                    plot_revision = deps.context.get("plot_revision", 0)
+                    allowed_owners = {ctx.run_id or deps.run_id, deps.run_id, *deps.predecessor_ids}
+                    from ..agent.repository import AgentRepository
+
+                    repository = AgentRepository(deps.workspace)
+                    current_run = repository.get_run(ctx.run_id or deps.run_id)
+                    allowed_owners.update(
+                        run["id"] for run in repository.list_runs()
+                        if run["root_run_id"] == current_run["root_run_id"]
+                    )
+                    derived = set()
+                    for job in deps.jobs.list():
+                        if job.get("owner_run_id") in allowed_owners and job["state"] == "succeeded":
+                            result = job.get("result") or {}
+                            derived.update(result.get("dataset_ids", []))
+                            if result.get("dataset_id"):
+                                derived.add(result["dataset_id"])
+                    for item in request.params.inputs:
+                        if item.dataset_id:
+                            saved = next((dataset for dataset in deps.context.get("datasets", [])
+                                          if dataset["id"] == item.dataset_id), None)
+                            if saved:
+                                revisions[item.dataset_id] = saved["revision"]
+                            elif item.dataset_id in derived and (input_revisions or {}).get(item.dataset_id):
+                                revisions[item.dataset_id] = input_revisions[item.dataset_id]
+                            else:
+                                raise UserError("输入未绑定，请读取派生产物版本或创建新任务", "input_not_bound", 409)
+                result = submit_preprocessing(
+                    deps.workspace, deps.jobs, deps.access, deps.plots, request,
+                    operation_key=key, owner_run_id=ctx.run_id or deps.run_id, request_hash=digest,
+                    observation_revision=observation_revision, dataset_revisions=revisions,
+                    plot_revision=plot_revision,
+                )
+            await annotate_tool_effect(
+                deps.step_store, ctx, idempotency_key=key,
+                effect_summary=json.dumps({"job_id": result["id"]}),
+            )
+            return JobView.model_validate(result)
+        except UserError as error:
+            raise ModelRetry(error.title) from error
+
+    @tools.tool
+    def read_job(ctx: RunContext[AgentDependencies], job_id: str) -> JobView:
+        """Read actual persistent Job state and result references."""
+        ctx.deps.check_binding()
+        return JobView.model_validate(ctx.deps.workspace.get("job", job_id)["data"])
+
+    @tools.tool
+    async def wait_for_job(
+        ctx: RunContext[AgentDependencies], job_id: str,
+        seconds: float = Field(default=10, ge=0, le=30),
+    ) -> JobView:
+        """Wait briefly for an accepted Job, without starting or repeating computation."""
+        deadline = asyncio.get_running_loop().time() + seconds
+        while True:
+            ctx.deps.check_binding()
+            job = ctx.deps.workspace.get("job", job_id)["data"]
+            if job["state"] in {"succeeded", "failed", "cancelled"} or (
+                asyncio.get_running_loop().time() >= deadline
+            ):
+                return JobView.model_validate(job)
+            await asyncio.sleep(0.1)
+
+    @tools.tool
+    async def execute_native(
+        ctx: RunContext[AgentDependencies], script: str,
+        language: Literal["python", "powershell"] = "python",
+        timeout_seconds: float = Field(default=30, gt=0, le=30),
+    ) -> NativeToolResult:
+        """Run a short native helper script and retain script/log manifests.
+
+        Runs under the current Windows user. Known long work, raster processing and training
+        must use submit_native_job from the start. A timeout never restarts as a second Job.
+        Model credentials are not included in the process environment.
+        """
+        ctx.deps.check_binding()
+        key = operation_key(ctx)
+        await annotate_tool_effect(ctx.deps.step_store, ctx, idempotency_key=key)
+        executor = NativeExecutor(ctx.deps.workspace.require())
+        result = await executor.execute_async(NativeExecutionRequest(
+            run_id=ctx.run_id or ctx.deps.run_id, language=language, script=script,
+            timeout_seconds=timeout_seconds,
+        ))
+        artifact_ids = []
+        for relative, kind in (
+            (result.script_ref, "script"), (result.manifest_ref, "execution_manifest"),
+            (result.stdout.path if result.stdout else None, "stdout"),
+            (result.stderr.path if result.stderr else None, "stderr"),
+        ):
+            if relative:
+                artifact_ids.append(register_file(
+                    ctx.deps.workspace, ctx.run_id or ctx.deps.run_id,
+                    ctx.deps.workspace.require() / relative, kind,
+                )["id"])
+        await annotate_tool_effect(
+            ctx.deps.step_store, ctx, idempotency_key=key,
+            effect_summary=json.dumps({"execution_id": result.execution_id,
+                                       "manifest_ref": result.manifest_ref}),
+        )
+        return NativeToolResult(execution=result, artifact_ids=artifact_ids)
+
+    @tools.tool
+    async def submit_native_job(
+        ctx: RunContext[AgentDependencies], script: str,
+        language: Literal["python", "powershell"] = "python",
+        max_runtime_seconds: float = Field(default=300, gt=0, le=86400),
+    ) -> JobView:
+        """Submit long native code as a supervised persistent Job; returns before execution."""
+        ctx.deps.check_binding()
+        request_digest = hashlib.sha256(json.dumps({
+            "script": script, "language": language, "max_runtime_seconds": max_runtime_seconds,
+        }, sort_keys=True).encode()).hexdigest()
+        existing = next((job for job in ctx.deps.jobs.list() if (
+            job.get("owner_run_id") in ctx.deps.predecessor_ids and job["type"] == "native_exec"
+            and job.get("params", {}).get("_agent_request_hash") == request_digest
+        )), None)
+        if existing:
+            return JobView.model_validate(existing)
+        key = operation_key(ctx)
+        await annotate_tool_effect(ctx.deps.step_store, ctx, idempotency_key=key)
+        request = NativeExecutionRequest(
+            run_id=ctx.run_id or ctx.deps.run_id, language=language, script=script,
+            timeout_seconds=max_runtime_seconds,
+        )
+        job = ctx.deps.jobs.submit(
+            "native_exec", "原生代码", request.model_dump() | {"_agent_request_hash": request_digest},
+            operation_key=key, owner_run_id=ctx.run_id or ctx.deps.run_id,
+        )
+        await annotate_tool_effect(ctx.deps.step_store, ctx, idempotency_key=key,
+                                   effect_summary=json.dumps({"job_id": job["id"]}))
+        return JobView.model_validate(job)
+
+    return tools

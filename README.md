@@ -6,7 +6,7 @@
 
 ## 下一阶段：Agent 主导平台
 
-2026-11-16 已确定：**Pydantic AI Harness + 原生执行环境 + Agent / Classic 双模式**。LLM 自主理解任务、选择工具、调整计划和按需调用子 Agent；平台提供共享领域能力、可靠 Job、数据与结果记录，不依赖显式 LangGraph 业务编排。新能力目前为规划，未计入上面的 0.3.0 实现状态。
+2026-11-16 已接入首轮 **Pydantic AI Harness + 原生执行环境 + Agent / Classic 双模式** 开发实现。Python 主控可发现领域能力、加载 Skills、按需委派子任务并提交实际 Job；Vue 展示持久会话、公开计划、工具事实、产物和地图证据。Classic 保留原有操作。已使用用户本机 OpenCode 的 MiniMax-M3.1-Flash 完成真实只读领域工具、Vue 流式显示和跨 Run 恢复验收；模型自由文本仍需核对，完整 A2/A3 与安装环境尚未全部通过。实测与限制见 [首轮记录](docs/10-m1-m3-delivery.md#agent-first-delivery) 和 [真实模型补验](docs/10-m1-m3-delivery.md#agent-minimax-acceptance)。
 
 本地 coding agent 从 [执行指南](docs/15-agent-implementation-guide.md) 的第一个未完成任务开始。先读 [最新决策](docs/00-decisions.md)、[A0–A7 路线图](docs/08-roadmap.md)、[Harness 规格](docs/13-agent-harness.md) 和 [Agent 工作台](docs/14-agent-workbench.md)。A2 与 A3 同批交付，首个真实表型闭环为 A4 的覆盖度 / ExG；训练与模型评估进入 A6。
 
@@ -42,7 +42,9 @@ uv run --directory backend python -m app.diagnostics
 
 当前 ONNX Runtime 1.31.1 使用 CUDA 13；本机 RTX 3060 已验证实际 CUDA 节点执行。可选 NVIDIA 运行库独立存放于 `%LOCALAPPDATA%/YZPT/runtime/cuda-13`，保留 NVIDIA 原许可，不随源码分发；未替换系统 CUDA 11.3。首次配置可运行 `uv run --project backend python resources/tools/setup_cuda.py`，随后重启应用；自定义目录用 `YZPT_CUDA_RUNTIME`。CUDA 不可用时明确回退 CPU。模型选择后校验 SHA-256，作业保留模型引用与运行来源；当前私有项目的模型管理规则见 D-32/D-33，训练与候选版本扩展见 A6。
 
-默认流程：起始页新建项目（选空文件夹 + 行政区划）→ 新建实验（名称、作物）→ 新建观测（日期、传感器，同时选影像；同试验已有小区时自动沿用）→ 数字小区：网格小区（影像上三点框定 + 行列）或自动标注（审阅候选后并入）→ Ctrl+S 保存。试验设计在概览页就地编辑；图层渲染、小区属性在右侧检查器编辑。项目/实验/观测/田块编码由后端分配，可在对话框中自定义。
+Classic 操作流程：起始页新建项目（选空文件夹 + 行政区划）→ 新建实验（名称、作物）→ 新建观测（日期、传感器，同时选影像；同试验已有小区时自动沿用）→ 数字小区：网格小区（影像上三点框定 + 行列）或自动标注（审阅候选后并入）→ Ctrl+S 保存。试验设计在概览页就地编辑；图层渲染、小区属性在右侧检查器编辑。项目/实验/观测/田块编码由后端分配，可在对话框中自定义。
+
+新用户默认进入 Agent 模式，已有布局升级保留 Classic，之后记忆最后模式。Agent 的“模型配置”设置 provider、model ID、base URL 和凭据引用；当前接入 OpenAI / OpenAI-compatible Chat Completions。凭据由后端解析 `YZPT_AGENT_API_KEY`、显式 `env:变量名` 或 Windows 保护的 `windows:名称`，不在界面输入或返回 Key。配置与 MCP 接入方式见 [本轮运行说明](docs/10-m1-m3-delivery.md#agent-first-usage)。无模型配置可继续使用 Classic。
 
 ## 产品目标
 

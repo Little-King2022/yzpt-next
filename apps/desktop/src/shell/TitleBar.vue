@@ -4,6 +4,7 @@ import { useCommands } from '../app/commands'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import BrandMark from './BrandMark.vue'
+import WorkbenchModeSwitch from './WorkbenchModeSwitch.vue'
 
 const store = useWorkbench(),
   commands = useCommands()
@@ -12,6 +13,7 @@ const quick = ['plot.save', 'plot.undo', 'plot.redo']
 <template>
   <header class="titlebar">
     <BrandMark :size="18" />
+    <WorkbenchModeSwitch v-if="store.workspace.path" />
     <div v-if="store.workspace.path" class="quick-access">
       <button
         v-for="id in quick"

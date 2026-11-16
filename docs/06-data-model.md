@@ -1,8 +1,8 @@
 # 06 · 数据模型
 
-2026-11-16：Agent 与训练扩展见 §7；均为待实现契约。沿用现有工作区与 `entity/plot`，按 A1、A4、A6 增量迁移，不为 Agent 接入先重建所有历史概念表。运行状态、事件名与控制语义统一引用 [13-agent-harness.md](13-agent-harness.md) §5。
+2026-11-16：物理 schema 已增量升级到 `0002`，加入 Agent 运行、快照、控制、效果和事件表；Session / Artifact 使用现有 `entity`。迁移与恢复实测见 [交付记录](10-m1-m3-delivery.md#agent-first-delivery)。§7 的测量、Recipe、训练等仍为后续契约。沿用现有工作区与 `entity/plot`，不为 Agent 接入重建全部概念表。运行状态与控制语义引用 [13-agent-harness.md](13-agent-harness.md) §5。
 
-> M1–M3 落地说明（2026-11-10）：当前物理 schema 版本 `0001`。项目/实验/观测/传感器/田块/数据集/模板/字段定义/作业/草稿/视图状态/审计以 SQLAlchemy `entity(kind, parent_id, code, name, data JSON, timestamps, deleted_at)` 存储，保留概念模型的分层与结构化字段；小区使用独立 `plot` 表及观测/田块外键、观测内短码唯一约束。实体编码另有作用域唯一索引，业务引用在服务入口校验。下文概念稿用于后续规范化扩展，不代表已建出所有 M5/M6 表。
+> M1–M3 历史落地说明（2026-11-10）：当时物理 schema 版本为 `0001`。项目/实验/观测/传感器/田块/数据集/模板/字段定义/作业/草稿/视图状态/审计以 SQLAlchemy `entity(kind, parent_id, code, name, data JSON, timestamps, deleted_at)` 存储，保留概念模型的分层与结构化字段；小区使用独立 `plot` 表及观测/田块外键、观测内短码唯一约束。实体编码另有作用域唯一索引，业务引用在服务入口校验。下文概念稿用于后续规范化扩展，不代表已建出所有 M5/M6 表。
 
 ## 1. 设计依据与旧库对照
 
@@ -113,7 +113,7 @@ setting(kv) · audit_log · schema_migration
 
 ## 6. 迁移与版本
 
-- Alembic 管理 schema。目标要求是在每次向前迁移前完成一致性备份；当前 `backend/app/db.py` 的备份判断仍以版本是否为 `0001` 为条件，不能保障首次从 `0001` 升级到新 head。A1 必须改为比较工作区 current revision 与实际目标 head；需要升级才备份并迁移。
+- Alembic 管理 schema。`backend/app/db.py` 已改为比较工作区 current revision 与实际目标 head；需要升级才通过 SQLite backup API 创建一致性备份，再迁移。已验证真实 `0001` 样本升级至 `0002`、迁移故障恢复以及移动目录后重开。
 - 使用 SQLite backup API 或等价一致性方式处理 WAL，不在仍有写入时只复制主 `.db` 文件。记录备份路径、源/目标版本；迁移失败保留原库和备份，不继续写半升级工作区。必须用实际 `0001` 样本验证升级、失败恢复、搬移目录后重开。
 - 旧版数据**不兼容**（D-07）；`dic_district`/`dic_district_town`（行政区划字典，约 3 千条）可作为**种子数据**复用——它是行政区划码选择的来源，建议导出为 `resources/seed/district.json` 随包提供。
 - 字典与种子（品种字典、传感器预设如 MS600、色带、分级方法）放 `resources/seed/`，首次建库时灌入。

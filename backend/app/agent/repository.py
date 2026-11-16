@@ -1,0 +1,435 @@
+"""Workspace-scoped durable Agent records; commits precede subscription wakeups."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from importlib.metadata import version
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import UserError, now, uid
+from app.db import AgentCheckpoint, AgentRun, ControlRequest, Entity, RunEvent, Workspace
+
+
+def payload_hash(payload: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
+
+
+class AgentRepository:
+    def __init__(self, workspace: Workspace):
+        self.ws = workspace
+
+    @staticmethod
+    def _run(session: Session, run_id: str) -> AgentRun:
+        run = session.get(AgentRun, run_id)
+        if run is None:
+            raise UserError("运行记录不存在", "agent_run_not_found", 404)
+        return run
+
+    def _mutable(self, row: AgentRun) -> None:
+        if row.data["workspace_epoch"] != self.ws.epoch:
+            raise UserError("运行所属项目上下文已失效", "workspace_changed", 409)
+
+    @staticmethod
+    def _session_record(session: Session, data: dict) -> None:
+        row = session.get(Entity, data["conversation_id"])
+        if row is not None and row.kind != "agent_session":
+            raise UserError("会话编号冲突", "conversation_conflict", 409)
+        stamp = now()
+        if row is None:
+            title = " ".join(data["prompt"].split())[:32]
+            row = Entity(
+                id=data["conversation_id"],
+                kind="agent_session",
+                name=title,
+                data={
+                    "id": data["conversation_id"],
+                    "title": title,
+                    "current_run_id": data["id"],
+                    "created_at": stamp,
+                    "updated_at": stamp,
+                },
+                created_at=stamp,
+                updated_at=stamp,
+            )
+            session.add(row)
+        elif not data.get("parent_run_id"):
+            row.data = row.data | {"current_run_id": data["id"], "updated_at": stamp}
+            row.updated_at = stamp
+
+    def _event(self, session: Session, row: AgentRun, event_type: str, payload: dict) -> dict:
+        data = {
+            "schema_version": 1,
+            "at": now(),
+            "workspace_id": row.data["workspace_id"],
+            "run_id": row.id,
+            "conversation_id": row.data["conversation_id"],
+            "type": event_type,
+            "payload": payload,
+        }
+        event = RunEvent(run_id=row.id, data=data)
+        session.add(event)
+        session.flush()
+        return data | {"event_id": event.event_id}
+
+    def create_run(self, request_id: str, payload: dict, model_snapshot: dict) -> dict:
+        digest = payload_hash(
+            {
+                key: payload.get(key)
+                for key in (
+                    "prompt",
+                    "conversation_id",
+                    "observation_id",
+                    "parent_run_id",
+                    "root_run_id",
+                )
+            }
+        )
+        with self.ws.session() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            existing = session.scalar(select(AgentRun).where(AgentRun.request_id == request_id))
+            if existing:
+                if existing.payload_hash != digest:
+                    raise UserError("请求编号已用于不同任务", "request_conflict", 409)
+                return existing.data
+            identifier = payload.get("id") or uid()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", identifier):
+                raise UserError("运行编号无效", "invalid_run_id")
+            binding = self.ws.binding()
+            data = {
+                "id": identifier,
+                "request_id": request_id,
+                "conversation_id": payload.get("conversation_id") or uid(),
+                "parent_run_id": payload.get("parent_run_id"),
+                "root_run_id": payload.get("root_run_id") or identifier,
+                "prompt": payload["prompt"],
+                "status": "queued",
+                "observation_id": payload.get("observation_id"),
+                "workspace_id": binding["workspace_id"],
+                "workspace_epoch": self.ws.epoch,
+                "context": payload.get("context", {}),
+                "model_snapshot": model_snapshot,
+                "created_at": now(),
+                "finished_at": None,
+                "error_code": None,
+                "message": None,
+                "continuation_run_id": None,
+                "usage": {},
+            }
+            session.add(
+                AgentRun(
+                    id=identifier,
+                    request_id=request_id,
+                    payload_hash=digest,
+                    data=data,
+                )
+            )
+            self._session_record(session, data)
+            self._event(
+                session,
+                self._run(session, identifier),
+                "agent.state_changed",
+                {
+                    "status": "queued",
+                },
+            )
+            return data
+
+    def get_run(self, run_id: str) -> dict:
+        with self.ws.session() as session:
+            return self._run(session, run_id).data
+
+    def list_runs(self) -> list[dict]:
+        with self.ws.session() as session:
+            return [row.data for row in session.scalars(select(AgentRun))]
+
+    def list_sessions(self) -> list[dict]:
+        return [row["data"] for row in self.ws.list("agent_session")]
+
+    def rename_session(self, session_id: str, title: str) -> dict:
+        title = title.strip()
+        if not title or len(title) > 120:
+            raise UserError("会话名称无效", "invalid_session_title")
+        with self.ws.session() as session:
+            row = session.get(Entity, session_id)
+            if row is None or row.kind != "agent_session" or row.deleted_at:
+                raise UserError("会话不存在", "conversation_not_found", 404)
+            row.data = row.data | {"title": title, "updated_at": now()}
+            row.name, row.updated_at = title, now()
+            return row.data
+
+    def update_run(self, run_id: str, **fields) -> dict:
+        with self.ws.session() as session:
+            row = self._run(session, run_id)
+            self._mutable(row)
+            row.data = row.data | fields
+            if "status" in fields:
+                self._event(session, row, "agent.state_changed", fields)
+            return row.data
+
+    def append_event(self, run_id: str, event_type: str, payload: dict) -> dict:
+        with self.ws.session() as session:
+            row = self._run(session, run_id)
+            self._mutable(row)
+            return self._event(session, row, event_type, payload)
+
+    def list_events(self, run_id: str, after: int = 0, limit: int = 1000) -> list[dict]:
+        with self.ws.session() as session:
+            self._run(session, run_id)
+            rows = session.scalars(
+                select(RunEvent)
+                .where(
+                    RunEvent.run_id == run_id,
+                    RunEvent.event_id > after,
+                )
+                .order_by(RunEvent.event_id)
+                .limit(max(1, min(limit, 5000)))
+            )
+            return [row.data | {"event_id": row.event_id} for row in rows]
+
+    def save_messages(self, run_id: str, sdk_version: str, messages_json: str | list) -> None:
+        messages = (
+            json.loads(messages_json) if isinstance(messages_json, (str, bytes)) else messages_json
+        )
+        if not isinstance(messages, list):
+            raise UserError("会话快照格式无效", "invalid_checkpoint")
+        with self.ws.session() as session:
+            self._mutable(self._run(session, run_id))
+            row = session.get(AgentCheckpoint, run_id)
+            if row:
+                row.sdk_version, row.data = sdk_version, messages
+            else:
+                session.add(AgentCheckpoint(run_id=run_id, sdk_version=sdk_version, data=messages))
+
+    def load_messages(self, run_id: str) -> list:
+        with self.ws.session() as session:
+            self._run(session, run_id)
+            row = session.get(AgentCheckpoint, run_id)
+            if row and row.sdk_version != "pydantic-ai/" + version("pydantic-ai-slim"):
+                raise UserError(
+                    "会话快照版本不兼容，历史记录已保留", "checkpoint_incompatible", 409
+                )
+            return row.data if row else []
+
+    def request_control(
+        self, run_id: str, request_id: str, action: str, payload: dict | None = None
+    ) -> dict:
+        digest = payload_hash({"run_id": run_id, "action": action, "payload": payload or {}})
+        with self.ws.session() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            row = self._run(session, run_id)
+            existing = session.get(ControlRequest, request_id)
+            if existing:
+                if existing.payload_hash != digest:
+                    raise UserError("控制请求编号冲突", "request_conflict", 409)
+                return existing.data
+            data = {
+                "request_id": request_id,
+                "run_id": run_id,
+                "action": action,
+                "status": "pending",
+                "received_at": now(),
+                "acknowledged_at": None,
+                "outcome": None,
+                "successor_run_id": None,
+                "payload": payload or {},
+            }
+            session.add(
+                ControlRequest(
+                    request_id=request_id,
+                    run_id=run_id,
+                    payload_hash=digest,
+                    data=data,
+                )
+            )
+            if action == "cancel":
+                for pending in session.scalars(
+                    select(ControlRequest).where(
+                        ControlRequest.run_id == run_id,
+                    )
+                ):
+                    if (
+                        pending.request_id != request_id
+                        and pending.data["status"] == "pending"
+                        and pending.data["action"] in {"pause", "continue", "input"}
+                    ):
+                        pending.data = pending.data | {
+                            "status": "acknowledged",
+                            "acknowledged_at": now(),
+                            "outcome": "superseded",
+                        }
+                        self._event(session, row, "control.acknowledged", pending.data)
+            self._event(session, row, "control.requested", data)
+            return data
+
+    def queue_input(self, run_id: str, request_id: str, prompt: str) -> dict:
+        if not prompt.strip() or len(prompt) > 32000:
+            raise UserError("补充内容无效", "invalid_agent_input")
+        with self.ws.lock:
+            run = self.get_run(run_id)
+            if run["status"] not in {"queued", "running", "waiting_job"}:
+                raise UserError("运行当前无法接收补充内容", "run_not_accepting_input", 409)
+            return self.request_control(run_id, request_id, "input", {"prompt": prompt})
+
+    def consume_inputs(self, run_id: str) -> list[dict]:
+        with self.ws.session() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            run = self._run(session, run_id)
+            self._mutable(run)
+            rows = list(
+                session.scalars(select(ControlRequest).where(ControlRequest.run_id == run_id))
+            )
+            if any(
+                row.data["action"] == "cancel" and row.data["status"] == "pending" for row in rows
+            ):
+                return []
+            inputs = []
+            for row in sorted(rows, key=lambda item: item.data["received_at"]):
+                if row.data["action"] != "input" or row.data["status"] != "pending":
+                    continue
+                item = {"request_id": row.request_id, "prompt": row.data["payload"]["prompt"]}
+                inputs.append(item)
+                row.data = row.data | {
+                    "status": "acknowledged",
+                    "outcome": "applied",
+                    "acknowledged_at": now(),
+                }
+                self._event(session, run, "input.received", item)
+                self._event(session, run, "control.acknowledged", row.data)
+            return inputs
+
+    def acknowledge_control(
+        self,
+        run_id: str,
+        request_id: str,
+        outcome: str = "applied",
+        successor_run_id: str | None = None,
+        state_changes: dict | None = None,
+    ) -> dict:
+        with self.ws.session() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            run = self._run(session, run_id)
+            row = session.get(ControlRequest, request_id)
+            if row is None or row.run_id != run_id:
+                raise UserError("控制请求不存在", "control_not_found", 404)
+            if row.data["status"] == "acknowledged":
+                return row.data
+            if state_changes:
+                self._mutable(run)
+                run.data = run.data | state_changes
+                self._event(session, run, "agent.state_changed", state_changes)
+            row.data = row.data | {
+                "status": "acknowledged",
+                "acknowledged_at": now(),
+                "outcome": outcome,
+                "successor_run_id": successor_run_id,
+            }
+            self._event(session, run, "control.acknowledged", row.data)
+            return row.data
+
+    def create_successor(
+        self,
+        run_id: str,
+        request_id: str,
+        payload: dict | None = None,
+        model_snapshot: dict | None = None,
+    ) -> dict:
+        with self.ws.session() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            predecessor = self._run(session, run_id)
+            control = session.get(ControlRequest, request_id)
+            if control is None or control.run_id != run_id:
+                raise UserError("控制请求不存在", "control_not_found", 404)
+            if control.data["action"] not in {"continue", "input"}:
+                raise UserError("控制请求不是继续运行", "control_conflict", 409)
+            if control.data["outcome"] in {"superseded", "rejected"}:
+                raise UserError("继续请求已被取消或取代", "control_superseded", 409)
+            if control.data["status"] == "acknowledged" and control.data.get("successor_run_id"):
+                return self._run(session, control.data["successor_run_id"]).data
+            cancellation = next(
+                (
+                    item
+                    for item in session.scalars(
+                        select(ControlRequest).where(
+                            ControlRequest.run_id == run_id,
+                        )
+                    )
+                    if item.data["action"] == "cancel" and item.data["status"] == "pending"
+                ),
+                None,
+            )
+            if cancellation:
+                raise UserError("运行正在取消，无法继续", "control_superseded", 409)
+            if predecessor.data.get("continuation_run_id"):
+                successor = self._run(session, predecessor.data["continuation_run_id"])
+            else:
+                if predecessor.data["status"] not in {
+                    "paused",
+                    "waiting_input",
+                    "budget_exhausted",
+                    "interrupted",
+                    "failed",
+                }:
+                    raise UserError("运行当前无法继续", "run_not_resumable", 409)
+                identifier = uid()
+                updates = payload or {}
+                data = predecessor.data | {
+                    "id": identifier,
+                    "request_id": request_id,
+                    "parent_run_id": predecessor.data.get("parent_run_id"),
+                    "prompt": updates.get("prompt", predecessor.data["prompt"]),
+                    "context": updates.get("context", predecessor.data["context"]),
+                    "status": "queued",
+                    "workspace_epoch": self.ws.epoch,
+                    "model_snapshot": model_snapshot or predecessor.data["model_snapshot"],
+                    "created_at": now(),
+                    "finished_at": None,
+                    "error_code": None,
+                    "message": None,
+                    "continuation_run_id": None,
+                    "usage": {},
+                    "predecessor_run_id": run_id,
+                }
+                successor = AgentRun(
+                    id=identifier,
+                    request_id=request_id,
+                    payload_hash=payload_hash(updates),
+                    predecessor_run_id=run_id,
+                    data=data,
+                )
+                session.add(successor)
+                self._session_record(session, data)
+                checkpoint = session.get(AgentCheckpoint, run_id)
+                if checkpoint:
+                    session.add(
+                        AgentCheckpoint(
+                            run_id=identifier,
+                            sdk_version=checkpoint.sdk_version,
+                            data=checkpoint.data,
+                        )
+                    )
+                predecessor.data = predecessor.data | {
+                    "continuation_run_id": identifier,
+                    "continued_at": now(),
+                }
+                self._event(
+                    session,
+                    predecessor,
+                    "agent.continued",
+                    {
+                        "successor_run_id": identifier,
+                    },
+                )
+            control.data = control.data | {
+                "status": "acknowledged",
+                "acknowledged_at": now(),
+                "outcome": "applied",
+                "successor_run_id": successor.id,
+            }
+            self._event(session, predecessor, "control.acknowledged", control.data)
+            return successor.data

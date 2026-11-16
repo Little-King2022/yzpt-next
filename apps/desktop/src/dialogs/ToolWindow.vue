@@ -29,6 +29,7 @@ const scope = ref('all'),
   sensorId = ref('')
 const bbox = ref<number[] | null>(null)
 const sourceObservation = ref('')
+let pendingSubmission: { key: string; signature: string } | undefined
 const firstDataset = computed(() => store.datasets.find((item) => item.id === selected.value[0]))
 const unit = ref(''),
   defaultPending = ref(false),
@@ -68,6 +69,7 @@ function defaultInput() {
 watch(
   id,
   (value) => {
+    pendingSubmission = undefined
     if (!value) return
     sourceObservation.value = store.observationId
     for (const key of Object.keys(values)) delete values[key]
@@ -211,11 +213,17 @@ async function submit() {
         if (clipMode.value === 'vector') params.vector_dataset_id = vectorId.value
       }
       if (id.value === 'stack' && sensorId.value) params.sensor_profile_id = sensorId.value
+      const body = { type: 'preprocess' as const, params: params as Parameters }
+      const signature = JSON.stringify({ workspace: store.workspace.path, body })
+      if (!pendingSubmission || pendingSubmission.signature !== signature)
+        pendingSubmission = { key: crypto.randomUUID(), signature }
       unwrap(
         await api().POST('/api/v1/jobs', {
-          body: { type: 'preprocess', params: params as Parameters },
+          body,
+          headers: { 'Idempotency-Key': pendingSubmission.key },
         }),
       )
+      pendingSubmission = undefined
       close()
     })
   } finally {

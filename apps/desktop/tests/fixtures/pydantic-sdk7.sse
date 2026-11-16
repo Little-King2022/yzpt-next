@@ -1,0 +1,32 @@
+data: {"type": "start", "messageId": "assistant-01M7HA4DH53WXTB3S37JJ9Y2DJ"}
+
+data: {"type": "start-step"}
+
+data: {"type": "tool-input-start", "toolCallId": "read-real-observation", "toolName": "read_observation"}
+
+data: {"type": "tool-input-delta", "toolCallId": "read-real-observation", "inputTextDelta": "{\"observation_id\": \"01M7HA4DFAJV3XQ3ZGXR18NN1K\"}"}
+
+data: {"type": "tool-input-available", "toolCallId": "read-real-observation", "toolName": "read_observation", "input": {"observation_id": "01M7HA4DFAJV3XQ3ZGXR18NN1K"}}
+
+data: {"type": "tool-output-available", "toolCallId": "read-real-observation", "output": {"id": "01M7HA4DFAJV3XQ3ZGXR18NN1K", "name": "测试观测", "experiment_id": "01M7HA4DECJWAN8GC5Z4DRPVQB", "revision": "2026-11-16T04:34:03.882504+00:00", "observed_at": "2026-11-10T00:00:00Z", "datasets": [], "dataset_count": 0, "next_offset": null}}
+
+data: {"type": "finish-step"}
+
+data: {"type": "start-step"}
+
+data: {"type": "text-start", "id": "44d3a0ee-7ad3-48d6-8093-b33b29ca7292"}
+
+data: {"type": "text-delta", "delta": "已读取", "id": "44d3a0ee-7ad3-48d6-8093-b33b29ca7292"}
+
+data: {"type": "text-delta", "delta": "测试观测", "id": "44d3a0ee-7ad3-48d6-8093-b33b29ca7292"}
+
+data: {"type": "text-end", "id": "44d3a0ee-7ad3-48d6-8093-b33b29ca7292"}
+
+data: {"type": "message-metadata", "messageMetadata": {"pydantic_ai": {"timestamp": "2026-11-16T04:34:04.177604Z"}}}
+
+data: {"type": "finish-step"}
+
+data: {"type": "finish"}
+
+data: [DONE]
+

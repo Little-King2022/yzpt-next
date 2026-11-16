@@ -11,7 +11,10 @@ contextBridge.exposeInMainWorld('yzpt', {
     save: (format: string) => ipcRenderer.invoke('dialog:save', format),
     recent: (path: string) => ipcRenderer.invoke('dialog:recent', path),
   },
-  shell: { show: (path: string) => ipcRenderer.invoke('shell:show', path) },
+  shell: {
+    show: (path: string) => ipcRenderer.invoke('shell:show', path),
+    openExternal: (url: string) => ipcRenderer.invoke('shell:external', url),
+  },
   app: {
     theme: (theme: string) => ipcRenderer.invoke('app:theme', theme),
     onBackendChange: (listener: (ready: boolean) => void) => {

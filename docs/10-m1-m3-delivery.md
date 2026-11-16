@@ -302,3 +302,186 @@ E2E 首轮两项失败也保留记录：合成流程在小区选择检查器中�
 本轮文件：新增 `backend/app/resources.py`、`backend/tests/test_resources.py`、`apps/desktop/src/app/settings.ts`、`apps/desktop/src/settings/SettingsPage.vue`、`apps/desktop/tests/unit/settings.test.ts`；修改 `backend/app/{jobs,api,schemas}.py`、`backend/tests/test_worker_environment.py`、`backend/pyproject.toml`/`uv.lock`（psutil 改为运行依赖）、`src/ribbon/Backstage.vue`、`src/app/{commands,i18n}.ts`、`tests/e2e/desktop.spec.ts`、`resources/tools/accept_m4.py`（双模式/动态阈值）、`accept_real.py`（读取作业实际 runtime 以免报告旧固定值）；生成 OpenAPI/schema.d.ts；更新文档 00/01/12/本文及进度日志。
 
 内存判定（D-42，2026-11-16）：真实场景 E2E 空闲内存多次落在 797–804 MiB（M3 约 710 MiB），在 800 MiB 断言附近波动。按用户决定，开发阶段取消内存上限：E2E 输出 Electron 各进程与后端工作集明细，`accept_m4.py` 超出“缓存 + 1 GiB”时只记入 `notes`，均不再判失败。
+
+<a id="agent-first-delivery"></a>
+
+## 2026-11-16 · Agent A0–A3 首轮实现
+
+范围：D-43–D-52、F-AGT-01..08 / F-AGT-10，复用已有 F-PRE/F-GIS 能力。开工时本地 main `09bac42`、工作区干净；`git fetch origin` 后确认仅落后指导文档提交，fast-forward 到 `f43063b`，本地/远端同步后开始实现。本轮未执行提交或推送。Manager 负责架构、审查和集成，三个 coding_engineer 分别负责 Harness/领域工具、Vue 双模式、Windows executor/持久任务/MCP；发现的实现问题交回原负责人修复。
+
+### 依赖与原生平台
+
+| 项目 | 实际版本 / 结果 |
+|---|---|
+| Windows / Python | 本机 Windows x64，Python 3.11.15；受管解释器 `backend/.venv/Scripts/python.exe` |
+| Node / pnpm / uv | 24.15.0 / 10.28.0 / 0.10.9 |
+| Pydantic / FastAPI | 2.14.3 / 0.162.2 |
+| Pydantic AI / Harness | `pydantic-ai-slim[mcp,openai]==2.68.0` / `pydantic-ai-harness[skills]==0.68.0` |
+| Vue / AI SDK UI | Vue 3.5.45、`ai==7.0.173`、`@ai-sdk/vue==4.0.173` |
+| 流协议 | 安装源码接受 `sdk_version=5/6/7`；应用显式指定 7，使用 UI message stream v1；Python→真实 HTTP provider 协议→Vue 消费由测试核查 |
+| MCP | 2.3.0，实际入口 `mcp.server.MCPServer`；不是旧版 FastMCP v1 API |
+| 既有 GIS / ONNX | rasterio 1.4.4、pyproj 3.7.2、geopandas 1.2.0、onnxruntime-gpu 1.31.1；保留已有计算环境 |
+
+`uv sync --directory backend --frozen`、`pnpm install --frozen-lockfile` 均通过，Python 依赖导入和版本探针通过。没有跟踪上游 main，也未引入第二套 TypeScript Agent、Docker 或 WSL。发布包的 `LocalWorkspaceBackend` 在 Windows 实例化抛出 POSIX 限制；应用使用薄的原生工具和 `NativeSkillWorkspace`，主循环仍为官方 Pydantic。环境探针在忽略目录 `artifacts/agent-validation/dependencies.json`。
+
+### 已接入的行为
+
+- `services/observations.py` 查询已保存观测、数据集、波段和 revision，只投影有界元信息；`services/preprocessing.py` 是 Classic、Agent 和 MCP 的共同预处理入口。校正 stub 没有作为可执行算法暴露。
+- `agent/runtime.py` 使用官方 Planning、Skills、SubAgents、ToolOutputLimits、SlidingWindowCompaction、StepPersistence 和延迟加载 Toolset。LLM 决定调用方式，无关键词到固定业务流水线的映射。内置三个 Skills 分别覆盖观测检查、预处理、质量核验；内置/用户/项目覆盖有来源和哈希记录。
+- 模型配置固定到每次 Run，支持 provider/model/base URL/凭据引用及调用、token、时长预算；密钥只在后端解析。Windows DPAPI 测试验证密文文件与同用户读取，API 不返回明文。子任务使用独立 SDK 上下文，记录父/根关系与摘要，纳入预算及取消范围。
+- Session、Run、SDK 消息快照、控制请求、工具效果、Job、Artifact 与事件落 SQLite。继续创建唯一后继 Run，对账已经受理的 Job；传输重连仅回放已存流，不重做工具。运行中补充输入先写入持久 inbox，由官方 SDK 在可用边界消费。
+- `0002` 迁移比较实际 current/head，通过 SQLite backup API 备份；失败恢复先前数据库。工作区 ID 跨搬移保持，epoch 随打开生命周期改变，旧回调不能写入新工作区。
+- 原生命令使用明确解释器与 `shell=False`；Python UTF-8、PowerShell wrapper/BOM、完整脚本/日志/manifest、输出截断、期限与取消。Windows Job Object 在恢复挂起子进程前绑定，父进程退出回收后代；长执行进入 Job，退出应用会回收进程。
+- 发布日志协调文件移动与数据库事务：未登记文件保留为可辨认的未完成结果；已登记结果、artifact、效果和终态事件同事务写入。重复 operation key 返回同一 Job，不把不同意图的相同参数永久去重。
+- MCP server 挂载回环后端 `/api/v1/mcp/`，独立校验 Bearer；MCP client 只连接显式启用的 HTTP/stdio 配置，复用官方工具生命周期。外部客户端调用与内置工具共用领域校验和 Job。
+- Agent 为主工作区，Classic 提取为共享专业视图；布局 v2→v3 迁移，旧用户先保留 Classic、新用户默认 Agent。会话、公开计划、工具、子任务、产物卡片读取后端事实；地图复用原实例，选择、草稿、撤销和任务仍在共享 store。产物文本有界分页预览，大影像只传 dataset 引用并显式打开地图。
+
+### 验收证据与修复
+
+受控模型仅用于自动化测试，产品没有假模型或固定成功结果。Python FunctionModel 检查 Harness 行为；Electron E2E 的本地 OpenAI-compatible HTTP 服务检查真正的 provider 请求/工具往返与 Vue 协议。这两者均不等于真实供应商模型能力验收。
+
+| 检查 | 观察结果 |
+|---|---|
+| 只读真实数据 | 从既有私有验收工作区做 SQLite 一致性备份，在独立中文目录查询：1 个观测、2 个数据集，登记字节数共 1,806,047,385；原库哈希不变。只读元信息，不宣称已重算像元 |
+| 中文路径原生命令 | Python 和 PowerShell 7/5.1；中文 stdout/stderr、退出码 7、日志截断与完整文件、timeout/cancel/async cancel 均有实际进程检查 |
+| owner 异常退出 | 独立 owner 进程启动脚本与孙进程后被结束，两个后代均已消失，remaining_processes 为空；证据在 `artifacts/agent-validation/父进程 中断 */report.json` |
+| 迁移 / 恢复 | 实际 `0001` 测试 schema→`0002`、一致性备份、注入迁移异常恢复、搬移目录重开；不是只断言备份函数被调用 |
+| 发布 / 幂等 | 子进程在文件移动后、DB 提交后分别 `os._exit`；重开恢复旧文件或保留完整新登记。响应丢失重试同一 Job；并发连接只生成一个后继 Run |
+| 真实 MCP | MCP SDK HTTP client 发现/读数/提交/查询；共享 resample 实际产出 512×512 COG，像元值 2000，重复 key 返回同一 Job；中文路径 stdio 关闭且不继承模型 Key |
+| 控制与历史 | active input 不重建 Run；父 Run 取消回收已结束子任务提交的长 Job，独立 Classic Job 不受影响；超过 1,000 条事件的终态流完整回放 |
+| UI 与 Classic | 最终综合回归结果见下表；截图与测试输出在忽略的 `artifacts/`，不将测试影像或供应商密钥纳入源码 |
+
+审查中修复了终态先于末尾流片段、继续时新产物导致错误 revision 冲突、成功发布重复写 `job.finished`、清理未成功就丢弃进程归属等问题。Classic 曾在恢复快照后从游标 0 重放历史事件，重新放回已审阅候选，导致实验切换弹出未保存提示；已改为同锁快照/游标接续及事件去重，不通过 E2E 自动丢弃草稿绕过。未修改原始影像或旧 `../CODE`。
+
+综合回归：
+
+| 命令 | 结果 |
+|---|---|
+| `uv sync --directory backend --frozen` | 通过，130 个包已审计；导入与版本探针通过 |
+| `pnpm install --frozen-lockfile` | 通过，锁文件无需更新；保留原有 electron-winstaller 脚本未批准提示，本轮未改变脚本策略 |
+| `pnpm api:generate` | 通过，OpenAPI 与 TypeScript 同步生成，没有手写 `schema.d.ts` |
+| `pnpm typecheck` | 通过 |
+| `pnpm test` | 97 项 / 9 个文件通过，包含真实 Python fixture 的 Vue SDK 解码与运行中 input 请求分支 |
+| `pnpm backend:test` | 修复旧测试 setup 后全量 146 项通过，173.68 秒，131 条既有/依赖弃用告警；日志 `artifacts/agent-validation/backend-final-verified.log` |
+| 退出生命周期补测（全量之后的小修） | runtime+harness 14 项通过（20.90 秒），显式暂停/取消与 shutdown 竞争 2 项通过（6.21 秒）；正常退出记 `interrupted/application_shutdown`，已有控制确认不被覆盖 |
+| `pnpm lint` | ESLint、ruff、源码守卫通过，0 问题 |
+| Electron Playwright（Vite 开发模式，分场景） | Classic 最终 55.3 秒、Agent HTTP 23.2 秒、真实影像 40.3 秒分别通过；没有将之前整组失败记录改成整组通过 |
+| `git diff --check` / 文档文件链接 | 通过；没有将忽略目录中的影像、日志或模型配置加入源码 |
+
+全量后端首轮为 143 passed / 1 failed（188.93 秒）：旧 `test_cancel_during_external_publication_rolls_back` 手工构造的私有 control 缺少新 `binding` 字段。已将 setup 改为真实持久 Job 与工作区绑定，保留原始取消回滚断言，并增强无 artifact、journal rolled_back、Job 未发布检查；没有弱化生产 epoch 校验。父 Run 消费同根子任务已登记派生 COG 的回归也已加入，原输入快照不变。未绑定观测的 Run 可以只读查询，写入预处理要求先建立固定输入的新任务。
+
+全量通过后的退出专项先复现了活动模型在正常关应用时误记 `failed/model_request_failed`，再做最小修复：未存在显式控制时标记 shutdown，保存中断与可用快照；已经发出的 pause/cancel 继续按其请求确认。官方 `RunCancelled` 与 asyncio 取消均纳入子任务取消分类。此修复使用上述相关测试组验证，没有把此前 146 项全量记录改成新增测试后的全量数量。
+
+候选显示补验修复了旧 `MapView` 在 pending 到达时无条件 fit 的行为：后台到达只更新图层，用户点击“查看结果”才定位。最终 Classic 场景以真实已导入 TIFF、已存在网格几何构造测试候选，在未保存编辑时核查相机、几何、选择、dirty 与撤销/重做均不变；显式查看后相机改变，前一视图可恢复。后续 M4、双模式和重启步骤全部通过，产品没有加入测试候选或固定演示结果。
+
+桌面中间轮的失败包括：本地 HTTP fixture 将 Harness 追加的 user-channel `<plan_reminder>` 当成最新用户目标、截图前未显式激活 Agent 自己保存的地图 tab，以及真实场景视口更新 1,686 ms（与后端全量并行）/ 1,586.3 ms（独立运行）超过既有 1,500 ms 门槛。源码和纯内存复现确认 SDK 保留了新用户目标；fixture 改为统一使用最后一个真实测试目标的索引/内容，并断言该目标确实存在于 provider 请求。期间还修复了 Agent 快照与 Classic 事件同时写共享 Job 列表的竞争，Job 更新改由工作台订阅统一负责。
+
+性能检查保持原门槛，增加有 run ID 的瓦片/快照网络时序、点击、地图 ready、相机/尺寸与忙状态诊断；指标在断言前保存，失败不能遗留上一轮成功指标冒充本轮结果。已知原测试在实际 click 前计时，且最后读取会被后续重绘覆盖的最新 ready mark；这些是需要时间线验证的测量风险，不能仅凭静态分析宣布性能通过。
+
+诊断轮 `2026-11-16T05-20-21-700Z` 未改变原计时算法与 1,500 ms 门槛：首瓦片 350.3 ms、完整视口 1,169.3 ms、98 帧/57.0 FPS、页面错误 0；浏览器实际 click 在计时后 86.7 ms，最后目标瓦片完成 908.3 ms，随后地图完成渲染。视口阶段没有证据证明额外重绘造成先前超限，保留性能波动结论，不承诺每次都低于门槛。本轮总空闲工作集 848.3 MiB，仅记录（D-42）。真实影像旋转矩形、顶点编辑、撤销/重做、保存重开一致、作用域切换、历史候选不复活及实际 ONNX 28 候选审阅均通过。
+
+`artifacts/real-acceptance/desktop-render-diagnostics.json`、`desktop-metrics.json`、`process-memory.json` 记录本轮 run ID；`artifacts/agent-{1366,1920}-{light,dark}.png` 为实际合成 TIFF 与 12 小区的地图视图，四张已目视核查。`agent-http-*` 截图为真实 HTTP 协议和元信息工具/计划，空影像符合该测试工作区本来没有影像的事实。中文输入法采用 composition 自动化，未将其写成人工输入法验收。
+
+### 未验证与后续任务
+
+1. **A0.2 真实供应商模型请求尚未验证。** 用户选择随后提供模型配置；未借用 Codex 登录、无关凭据或默认供应商账号。接到 provider、model ID、base URL 和凭据引用后，先做独立工作区只读 smoke，再验证自主预处理、缺少输入、失败调整、用量与产物事实。
+2. A2/A3 为首轮开发实现，尚未标记完整 Agent 平台交付。Proposal 的差异应用、复杂人工接管/跨 revision 纠偏、真实模型任务评估仍待补齐；会话侧栏宽度目前固定，Run 状态显示在 Agent 导航/会话，尚未纳入全屏状态栏。自动化 IME composition 保护不等于人工真实中文输入法验收。
+3. `package_windows.mjs` 已增加新依赖导入检查和 Skills 资源，但本轮未构建 Vue 或安装包；干净 Windows、无开发工具、安装后解释器/资源发现、升级与完整退出重开验收仍属 A0.3/A7 待验部分。
+4. A4 覆盖度/ExG、TraitMeasurement、Recipe、训练与独立农业准确率评估未实现或未验收。已有真实影像和 ONNX 回归不替代农业真值。
+5. 短原生命令在崩溃且无法确认工具返回时保留 `unknown_after_crash`，不自动重放任意脚本；这不是任意外部副作用的 exactly-once 保证。现有长 Job 可继续独立运行，但完成后自动唤醒已结束 Agent 的策略尚未实现，当前通过显式继续/查询对账。
+
+<a id="agent-first-usage"></a>
+
+### 本轮运行与配置
+
+仍用仓库根目录 `pnpm dev` 启动；无模型配置时使用 Classic。Agent 的模型配置选择 `openai` 或 `openai-compatible`，填写对应 Chat Completions 服务的模型 ID 与 base URL。凭据引用可为 `YZPT_AGENT_API_KEY`、用户明确指定的 `env:变量名`，或 `windows:名称`。环境变量必须在启动 Electron 前设置；`YZPT_AGENT_PROVIDER/MODEL/BASE_URL/CREDENTIAL_REF` 是后端显式覆盖，存在时优先于设置页。
+
+配置受当前 Windows 用户保护的凭据，使用交互隐藏输入，命令不携带 Key：
+
+```powershell
+uv run --directory backend python -m app.agent.credentials windows:my-model --config-directory "$env:APPDATA\YZPT"
+```
+
+应用默认配置目录为 `%APPDATA%\YZPT`；开发时若指定 `YZPT_USER_DATA`，CLI 的 `--config-directory` 应使用同一目录。独立后端默认 `%USERPROFILE%\.yzpt` 或 `YZPT_CONFIG`，不能将独立后端的默认目录误当 Electron 目录。DPAPI 文件在配置目录下 `credentials/`，不放进项目或源码。界面只保存 `windows:my-model` 引用。
+
+MCP client 配置通过已鉴权的 `GET/PUT /api/v1/agent/mcp-connections` 管理，每项显式 `enabled`；HTTP 使用 url 与可选 `YZPT_MCP_*KEY/TOKEN` 环境引用，stdio 使用绝对可执行路径、参数及可选绝对 cwd。MCP server 与现有后端共享回环地址和随机 Bearer 凭据；FastAPI 普通路由鉴权不能替代 mount 鉴权，本轮单独覆盖了无/错 token 拒绝。第三方远程服务需使用用户实际配置另验，不宣称任意服务已兼容。
+
+内置 Skills 位于 `resources/agent-skills`；用户目录由设置 `agent_skills_directory` 指定，项目目录为 `.agent-skills`。同名优先项目→用户→内置，来源与冲突记录保留；缺资源明确失败。原生脚本使用真实 Windows 权限，工作目录和 Job Object 是运行管理机制，不提供 OS 沙箱。
+
+<a id="agent-minimax-acceptance"></a>
+
+## 2026-11-16 · MiniMax 真实模型补验（A0.2）
+
+本节追加后续事实，不覆盖上节当时“未配置真实模型”的记录。用户明确授权使用本机 OpenCode 的 `minimax-m3.1-flash`。再次 fetch 后 HEAD 与 origin/main 均为 `f43063b`，ahead/behind 为 0/0；实施改动仍未提交或推送。
+
+### 模型与配置
+
+- 使用 OpenCode 中已有 `minimax-cn-coding-plan` 凭据，正式模型 ID 为 `MiniMax-M3.1-Flash`。应用使用既有 `openai-compatible` 路径和 `https://api.minimax.cn/v1`；[MiniMax 官方接口说明](https://platform.minimax.cn/docs/api-reference/text-openai-api)确认该模型、工具调用和 `reasoning_content` 回传要求。未更换 Agent 框架或增加第二套编排。
+- 已备份 `%APPDATA%\YZPT\settings.json`，仅合并 `agent_model`；Key 由后端写入 Windows DPAPI，设置中只存 `windows:opencode-minimax-m31-flash`。其他设置逐值保持，OpenCode 原文件未修改。没有把密钥写入源码、命令行、渲染进程或报告。
+- 原有精确依赖版本保持不变：Pydantic AI 2.68.0 / Harness 0.68.0、AI SDK 7 / Vue 4 组合。安装 SDK 的 generic OpenAI provider 已能在同一 Run 回传 `reasoning_content`；新增的是应用存储适配，不是供应商协议补丁。
+
+### 真实联调发现与修复
+
+1. 首次后端和 Vue 联调失败，错误为 `model_request_failed`。模型已经返回完整只读工具调用，公开流与 SDK 快照中的参数也完整，但 SDK 工具效果账本 `tool_effects.jsonl` 出现单独的 `ull}` 残行。真实并行响应和本地复现确认：官方 FileStepStore 将追加操作派发到多个线程，Windows 上无锁追加破坏了 JSONL，读取错误被误认为工具参数错误。
+2. `ApplicationStepStore` 在实际同步 worker IO 入口为事件、工具效果读写和快照写入加锁；另用异步锁保护加密协议状态与公开 checkpoint 配对。保持工具本身可以并行执行，不修改 `.venv` 或硬编码业务顺序。已有损坏记录明确报 `agent_checkpoint_corrupt`，不猜补或删除历史。
+3. 跨 Run 原先只保留公开历史，会丢失供应商需要的续跑状态。现将完整 SDK 协议状态单独 DPAPI 加密，绑定 Run、模型配置、SDK 版本和公开快照哈希。缺失、损坏或不兼容明确失败；公开数据库历史、SSE、事件、普通日志及产物不包含私有思考内容。文件工具、artifact 查询/预览及 MCP 列表排除内部协议文件。
+4. 新增显式只读验收策略，绑定到 Run，继续时继承；仅使用真实元信息、能力发现和只读 Skill/Plan，关闭计算、文件写入、原生命令、MCP client 与子任务。正式用户配置仍保留正常能力；这不是执行沙箱。
+
+### 验收证据
+
+源为既有真实影像验收项目，包含 1 个观测、2 个数据集，记录体积合计 1,806,047,385 字节。验收使用只读 SQLite backup 创建中文路径副本，未复制或处理栅格像元。源数据库/业务元信息指纹前后不变，没有新增计算 Job 或业务产物。
+
+| 检查 | 实际结果 |
+|---|---|
+| 最小真实连接 | Pydantic Agent 单请求收到中文响应；仅证明凭据与 endpoint 可用 |
+| Windows 存储并发 | 64 个并行工具、128 条效果记录与 64 条事件逐行 JSON/唯一 ID 核对通过；损坏账本保留并明确分类 |
+| 修复后真实并行工具 | `20261116T060737-ae0188b3`：同一模型响应两个工具索引 0/1，2 次模型请求、2 次工具调用，13.94 秒完成 |
+| 最终真实领域与跨 Run | `20261116T060833-ef31bd22`：首 Run 14.54 秒、235 个 UI chunks、3 请求/2 工具；同 Session 后续 Run 再用 3 请求/2 工具，共 6 请求，恢复原协议状态并复核真实数据 |
+| 纠偏事实 | 后续 Run 输出的项目 ID、观测 ID、数据集数量与工具值严格相等；流重放一致、相同 request_id 返回原 Run，没有重调 |
+| Electron/Vue 真实模型 | 重试 1 passed，50.8 秒；4 请求/4 工具，74 次文本变化采样，重载后 Run/usage/finished_at 不变，创建 Run 的 POST 仅 1 次，JS 错误 0，公开 reasoning chunks 0 |
+| 后端集成回归 | 47 passed，72.20 秒；含 runtime、Harness、持久化、MCP、provider、私有文件、验收脚本与共享预处理。另存储专项 2 passed，1.35 秒；不将其写成全量后端重新通过 |
+| 前端静态与默认开关 | typecheck、定向 ESLint 通过；未设两个 live 环境变量时实际 1 skipped，不调用供应商 |
+| 最终卫生检查 | `pnpm lint`、`git diff --check` 和文档文件链接通过；91 个变更文件未发现本次模型凭据或超过 20 MB 的文件 |
+
+报告在忽略目录 `artifacts/agent-model/20261116T060833-ef31bd22/report.json` 和 `artifacts/live-agent-ui/1794809292345/report.json`。前者包含工具结构化对拍、用量、源哈希和 `follow_up.answer_facts_match=true`。后者同目录有 `live-{1366,1920}-{light,dark}.png`，四张经目视核查；地图展示元信息副本中的真实小区边界，不代表影像像元验收。回归日志为 `artifacts/agent-validation/minimax-regression-final.log`、`minimax-step-store.log`。首失败 `20261116T055317-fde34f44` 与 UI `1794808373108` 原样保留，不以随后成功覆盖。
+
+### 边界与下一任务
+
+A0.2 的真实模型/领域工具/Vue 协议链路已通过。自由文本不能自动等同于事实：一次串行诊断摘要混淆项目 ID 和观测 ID；UI 回答还自行估算分辨率，出现不可靠的单位换算。纠偏轮三个指定字段已通过工具对拍，但不据此声称模型所有解释正确。报告保留 `answer_semantic_review=required`，科学数值仍须实际工具计算和验证。
+
+真实模型自主预处理、原生辅助脚本、子任务、失败调整、复杂人工接管/跨 revision 冲突和 Proposal 仍需 A2/A3 验收。当前会话文本仍为纯文本显示，Markdown 排版属于后续 A3 完善项。A0.3/A7 干净安装环境、人工真实输入法、A4 表型闭环及农业准确率也未因此通过。本轮没有重建 Vue、打包安装程序、提交或推送 Git。
+
+### 复验命令
+
+使用受管 Python；`--preflight` 只检查本机配置和元信息副本，去掉后会实际调用已配置模型。`--follow-up` 增加一次同会话纠偏与协议恢复验证，每 Run 最多 8 请求、180 秒。
+
+```powershell
+uv run --project backend python resources/tools/accept_agent_model.py --config-directory "$env:APPDATA\YZPT" --workspace "<实际工作区绝对路径>" --preflight
+uv run --project backend python resources/tools/accept_agent_model.py --config-directory "$env:APPDATA\YZPT" --workspace "<实际工作区绝对路径>" --expected-model MiniMax-M3.1-Flash --follow-up
+```
+
+可选真实 UI 用例只在显式设置以下两个变量时启用，自动隔离元信息与 DPAPI 密文副本；普通 E2E 默认跳过。该用例针对本次 MiniMax 配置，并在 Vite 开发模式运行。
+
+```powershell
+$env:YZPT_LIVE_MODEL_CONFIG = "$env:APPDATA\YZPT"
+$env:YZPT_LIVE_WORKSPACE = "<实际工作区绝对路径>"
+pnpm test:e2e agent-live.spec.ts
+```
+
+
+<a id="agent-ui-refinement"></a>
+
+## 2026-11-16 · Agent 工作台视觉与 Markdown 补验
+
+基线 `f43063b`，本节在此前未提交的 Agent 基础上增量实现。用户本轮明确授权提交已验收基础与美化，不推送；后续新增 A2/A3 工作单独保留未提交。
+
+- Agent 会话占主要宽度，任务导航、居中正文和浮起的输入区域形成清晰层级；地图作为可收起的证据区，Classic 保持原布局与编辑功能。两种主题沿用现有 token，Agent 单独调整表面、圆角和留白。
+- 新增 Markdown 标题、列表、引用、表格、代码块与语法高亮。锁定 `markdown-it 15.0.3`、`DOMPurify 3.4.18`、`highlight.js 11.12.0`、`@types/markdown-it 14.2.0`；原始 HTML 不执行，远端图片不自动加载，HTTP(S) 链接仅用户点击后经受限 IPC 打开。参考 [DOMPurify](https://github.com/cure53/DOMPurify) 与 [highlight.js](https://highlightjs.org/#usage) 官方接口。
+- 工具行显示真实开始/完成/失败状态，展开后呈现关键结果和可继续展开的输入/输出；公开计划显示步骤与实际状态，不从结束状态臆造全部步骤成功。加入内容进入、活动呼吸和状态过渡动效，遵守 `prefers-reduced-motion`。供应商私有 reasoning 仍不展示。
+- 模型配置弹窗使用统一圆角与字段间距；消息支持复制；用户向上阅读时保留滚动位置。中文组合键不提交，Shift+Enter 换行。
+- `pnpm typecheck`、前端 101 项单测通过；Markdown 协议测试覆盖未闭合代码块、HTML/危险链接、表格与高亮。Electron 开发模式 E2E 验证真实 HTTP 工具、Markdown DOM、模式切换、续读、取消和中文组合事件；没有运行 Vue build。
+- 真实 MiniMax UI 补验：`artifacts/live-agent-ui/1794813051766/report.json`，Run `01M7HK3TRZ0CRXB96P96AT473T`，4 次模型请求、4 次工具调用，46.2 秒用例通过；来源业务元信息哈希未变，重载未新增请求。1366×768、1920×1080 深浅主题截图在同目录；实际消息包含 Markdown 表格，地图为真实保存小区（元信息副本未复制影像像元）。
+
+限制：自动化组合键事件不是人工中文输入法验收；截图改进不构成科学答案准确率验证。真实自主预处理、原生命令与 Proposal/冲突/接管按下一节补验，不能用本节只读结果替代。
+
+最终回归：后端 `uv run --directory backend pytest -q` 为 **162 passed / 133 warnings / 189.85 s**；前端类型、lint/source guard 通过。最终 Electron Agent / Classic 两用例 **2 passed**（24.0 s / 56.4 s）。中间失败保留说明：热更新期间测试动态导入的 API 实例落到 Vite，改为直接使用桌面提供的后端连接查询；随后格式化将双语句点击事件生成无效 Vue 表达式，改为具名方法后开发服务器及完整回归通过。检查 98 个待提交文件无当前模型密钥、无大于 20 MiB 新文件，`git diff --check` 通过。自动化界面检查均在 Vite 开发模式，未构建 Vue。

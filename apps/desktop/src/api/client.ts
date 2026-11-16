@@ -1,14 +1,24 @@
 import createClient from 'openapi-fetch'
 import type { paths, components } from './schema'
+import { t } from '../app/i18n'
 
 let credentials = { baseUrl: '', token: '' }
 let client = createClient<paths>()
+async function backendFetch(input: RequestInfo | URL, init?: RequestInit) {
+  try {
+    return await fetch(input, init)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new Error(t('offline'))
+  }
+}
 export const api = () => client
 export async function connect() {
   credentials = await window.yzpt.backend()
   client = createClient<paths>({
     baseUrl: credentials.baseUrl,
     headers: { Authorization: `Bearer ${credentials.token}` },
+    fetch: backendFetch,
   })
 }
 export function unwrap<T>(result: { data?: T; error?: unknown }): T {
@@ -29,7 +39,7 @@ export function backendUrl(path: string) {
   return credentials.baseUrl + path
 }
 export function authorizedFetch(path: string, init: RequestInit = {}) {
-  return fetch(backendUrl(path), {
+  return backendFetch(backendUrl(path), {
     ...init,
     headers: { ...init.headers, Authorization: `Bearer ${credentials.token}` },
   })
@@ -37,8 +47,9 @@ export function authorizedFetch(path: string, init: RequestInit = {}) {
 export async function eventStream(
   onEvent: (event: { id: string; event: string; data: unknown }) => void,
   signal: AbortSignal,
+  initialSequence = '0',
 ) {
-  let sequence = '0'
+  let sequence = initialSequence
   while (!signal.aborted) {
     try {
       const response = await authorizedFetch('/api/v1/events', {
@@ -67,7 +78,9 @@ export async function eventStream(
           )
           if (fields.data) {
             sequence = fields.id || sequence
-            onEvent({ id: sequence, event: fields.event, data: JSON.parse(fields.data) })
+            const data = JSON.parse(fields.data)
+            if (fields.event === 'workspace.changed' && data.resnapshot) sequence = '0'
+            onEvent({ id: sequence, event: fields.event, data })
           }
         }
       }

@@ -1,6 +1,6 @@
 # 13 · Agent Harness 与原生执行规范
 
-> 状态：**开发指导，尚未实现**；制定于 2026-11-16。本文把 D-43–D-52 落为工程契约，不表示当前版本已安装 Harness、提供 Agent 界面、持久事件或训练功能。阶段与验收见 [08-roadmap.md](08-roadmap.md)，基础架构见 [02-architecture.md](02-architecture.md)，算法与数据见 [04](04-backend-algorithms.md)、[06](06-data-model.md)。
+> 状态：**A0–A3 首轮开发实现，真实供应商模型验收待配置**（2026-11-16）。已接入 Pydantic AI/Harness、共享领域服务、持久运行与双模式工作台；本文仍包含尚未交付的目标契约，不能据此推断训练、Recipe 或全部交互已经实现。实际范围与检查结果见 [交付记录](10-m1-m3-delivery.md#agent-first-delivery)，阶段见 [08-roadmap.md](08-roadmap.md)，基础架构见 [02](02-architecture.md)，算法与数据见 [04](04-backend-algorithms.md)、[06](06-data-model.md)。
 
 ## 1. 已定方向与实现边界
 
@@ -10,7 +10,7 @@ Agent 理解目标、发现能力、选择工具、执行、观察结果并调�
 Agent 是主要工作入口；Classic 保留地图编辑、参数表单、结果审阅和精细操作。两种界面操作同一批业务对象，不能分别维护数据副本或各自实现一套算法。
 完整 Agent 产品至少同时具备 A2 的运行时能力与 A3 的交互工作台；只有聊天框、function calling 或已有按钮的自然语言别名不算完成。
 
-### 1.1 当前代码基线
+### 1.1 实施前代码基线（09bac42）
 
 | 已核实位置 | 当前事实 | 本路线需要补齐 |
 |---|---|---|
@@ -20,7 +20,7 @@ Agent 是主要工作入口；Classic 保留地图编辑、参数表单、结果
 | `core.py` | `Access.selected`、`inside` 是应用入口路径校验；设置为 JSON 文件 | 复用业务路径检查；不宣称能限制原生脚本；凭据另存 |
 | `model_library.py` | 目录式模型库，当前只接受 `plot_segmentation` / YOLO 分割 ONNX | 增加任务类型、不可变模型版本、训练候选及发布验证 |
 
-本文使用的新增模块、字段、接口均为目标契约。后续实现可调整文件布局，但不得把规划表格当成已存在的数据库表或可调用 API。
+本表保留实施前差距；当前已增加 `agent_run / agent_checkpoint / control_request / tool_effect / run_event`、发布对账和原生 executor。实际物理表见迁移 `0002`，接口见生成的 OpenAPI；本文其余目标契约仍须逐项对照实现与验收。
 
 ## 2. 运行时组织与依赖兼容
 
@@ -47,6 +47,8 @@ A0 必须记录实际安装的 core/Harness 版本、Python 范围、provider ex
 若届时正式版本的 `WindowsWorkspace` 已可用，使用其公开接口；否则实现小型 `NativeWorkspaceAdapter`，桥接正式版本支持的 workspace/capability/toolset 扩展点。适配器负责文件、执行、取消和产物引用，Agent 循环仍由 Pydantic 管理。
 若某个 Harness 文件能力要求上游暂未发布的 workspace 协议，先用同一 Pydantic Agent 上的应用工具提供等价能力，并保留适配边界；不能因此停工、改用另一套框架或引入 WSL。
 兼容验证包括中文/空格路径、Python 3.11、Windows PowerShell / 可用的 PowerShell 7、安装后的受管解释器和 provider 工具调用；本文件不承诺已在用户电脑通过这些验证。
+
+本轮实际锁定 `pydantic-ai-slim[mcp,openai]==2.68.0`、`pydantic-ai-harness[skills]==0.68.0`。安装包中的 `LocalWorkspaceBackend` 在 Windows 实例化会拒绝运行，未包含可直接采用的 Windows workspace；已用应用原生工具及 Skills 文件适配连接官方扩展点，继续复用官方 Agent、Planning、Skills、SubAgents、StepPersistence 和压缩能力。开发机 Python、PowerShell 7/5.1 与中文路径实测见交付记录；安装后的干净机器检查仍未完成。
 
 ## 3. 领域能力：GUI、Agent、MCP 的共同入口
 
@@ -154,7 +156,7 @@ Job继续保留现有终态语义；进程中断不得直接显示成功。`comp
 重要状态、工具副作用和产物发布先在SQLite事务提交，再通知订阅者；模型文本delta可合并成有序小段落盘，降低写入频率。数据库是重连的事实来源，内存队列只做唤醒。
 订阅接受event_id游标；`Last-Event-ID`补发、重复去重、分页历史必须实现。游标已过保留范围时返回重新取快照信号，不能悄悄跳过事件。
 前端协议适配与业务事件分开：Vercel AI SDK / Vue流协议由边缘适配器生成，不把其消息格式写成Job、artifact或审计表的唯一模型。[S8]
-运行状态、工具摘要、产物、用量和错误可观察；不要求存储或展示模型私有思维链。模型最终总结必须区分实际执行结果、推断与待处理事项。
+运行状态、工具摘要、产物、用量和错误可观察；不将模型私有思维链作为产品内容采集或展示。供应商要求回传的协议状态与公开历史分开，由后端加密保存并校验模型、SDK 版本和公开快照的一致性；状态缺失或不可解密时明确失败，不伪造恢复内容。模型最终总结必须区分实际执行结果、推断与待处理事项。
 
 ### 5.3 API 最小契约
 

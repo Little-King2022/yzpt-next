@@ -1,113 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import {
-  DockviewVue,
-  themeLight,
-  themeDark,
-  type DockviewApi,
-  type DockviewReadyEvent,
-} from 'dockview-vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import TitleBar from './shell/TitleBar.vue'
 import StatusBar from './shell/StatusBar.vue'
 import StartPage from './shell/StartPage.vue'
-import Splitter from './shell/Splitter.vue'
 import Ribbon from './ribbon/Ribbon.vue'
-import ExplorerPanel from './explorer/ExplorerPanel.vue'
-import InspectorPanel from './inspector/InspectorPanel.vue'
-import OverviewDocument from './documents/OverviewDocument.vue'
-import TaskCenter from './documents/TaskCenter.vue'
-import MapView from './map/MapView.vue'
-import DataGrid from './documents/DataGrid.vue'
 import Dialogs from './dialogs/Dialogs.vue'
 import ContextMenu from './shell/ContextMenu.vue'
-import { useWorkbench, type DocumentType } from './stores/workbench'
-import { t, type TextKey } from './app/i18n'
-import { api, unwrap } from './api/client'
-
-const LAYOUT_VERSION = 2
+import ClassicWorkbench from './workbench/ClassicWorkbench.vue'
+import AgentWorkbench from './workbench/AgentWorkbench.vue'
+import { useWorkbench } from './stores/workbench'
+import { useWorkbenchMode } from './stores/mode'
+import { t } from './app/i18n'
 const store = useWorkbench(),
+  mode = useWorkbenchMode(),
   initializing = ref(true)
-let dock: DockviewApi | undefined,
-  saveTimer: ReturnType<typeof setTimeout>,
-  unsubscribe: (() => void) | undefined
-const dockTheme = computed(() => (store.theme === 'dark' ? themeDark : themeLight))
-const titles: Record<DocumentType, TextKey> = {
-  overview: 'overview',
-  map: 'map',
-  attributes: 'attributes',
-  tasks: 'tasks',
-  catalog: 'catalog',
-  table: 'table',
-}
-const components: Record<DocumentType, string> = {
-  overview: 'overview',
-  map: 'map',
-  attributes: 'grid',
-  tasks: 'tasks',
-  catalog: 'grid',
-  table: 'grid',
-}
-function addDocument(type: DocumentType) {
-  if (!dock) return
-  const existing = dock.getPanel(type)
-  if (existing) {
-    existing.api.setActive()
-    return
-  }
-  const map = dock.getPanel('map') || dock.getPanel('overview')
-  dock.addPanel({
-    id: type,
-    component: components[type],
-    title: t(titles[type]),
-    params: { type },
-    position: map
-      ? { referencePanel: map.id, direction: type === 'attributes' ? 'below' : 'within' }
-      : undefined,
-    ...(type === 'attributes' ? { initialHeight: 260 } : {}),
-  })
-}
-function saveLayout() {
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    if (dock && store.connected && store.workspace.path)
-      void store.perform(async () => {
-        unwrap(
-          await api().PUT('/api/v1/settings', {
-            body: { layout: { version: LAYOUT_VERSION, dock: dock!.toJSON() } },
-          }),
-        )
-      })
-  }, 800)
-}
-function defaultLayout() {
-  if (!dock) return
-  dock.clear()
-  dock.addPanel({ id: 'overview', component: 'overview', title: t('overview') })
-  dock.addPanel({
-    id: 'map',
-    component: 'map',
-    title: t('map'),
-    position: { referencePanel: 'overview', direction: 'within' },
-  })
-  dock.getPanel(store.observationId ? 'map' : 'overview')?.api.setActive()
-}
-function ready(event: DockviewReadyEvent) {
-  dock = event.api
-  store.openDocument = addDocument
-  store.resetLayout = defaultLayout
-  let restored = false
-  const saved = store.layout as { version?: number; dock?: unknown } | null
-  if (saved?.version === LAYOUT_VERSION && saved.dock) {
-    try {
-      dock.fromJSON(saved.dock as Parameters<DockviewApi['fromJSON']>[0])
-      restored = !!dock.getPanel('map')
-    } catch {
-      restored = false
-    }
-  }
-  if (!restored) defaultLayout()
-  dock.onDidLayoutChange(saveLayout)
-}
+let unsubscribe: (() => void) | undefined
 watch(
   () => store.theme,
   (theme) => {
@@ -116,14 +23,9 @@ watch(
   },
   { immediate: true },
 )
-watch(
-  () => store.workspace.path,
-  (path) => {
-    if (!path) dock = undefined
-  },
-)
 onMounted(async () => {
   await store.perform(store.initialize)
+  mode.initialize(store.layout)
   initializing.value = false
   unsubscribe = window.yzpt?.app.onBackendChange((ready) => {
     store.connected = ready
@@ -132,8 +34,8 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   store.dispose()
+  mode.dispose()
   unsubscribe?.()
-  clearTimeout(saveTimer)
 })
 </script>
 <template>
@@ -145,32 +47,35 @@ onUnmounted(() => {
       <TitleBar />
       <div v-if="initializing" class="startup"><span class="spinner" /></div>
       <template v-else-if="store.workspace.path">
-        <Ribbon />
-        <div class="workbench">
-          <aside
-            v-if="store.panels.explorer"
-            class="sidebar"
-            :style="{ width: `${store.panels.explorerWidth}px` }"
+        <Ribbon v-show="mode.mode === 'classic'" />
+        <nav
+          v-show="mode.mode === 'agent'"
+          class="agent-mobile-tabs segmented"
+          :aria-label="t('workbenchView')"
+        >
+          <button
+            :class="{ active: mode.narrowTab === 'conversation' }"
+            @click="mode.narrowTab = 'conversation'"
           >
-            <ExplorerPanel />
-          </aside>
-          <Splitter v-if="store.panels.explorer" side="left" />
-          <section class="document-area">
-            <DockviewVue class="dock" :theme="dockTheme" @ready="ready"
-              ><template #panel-overview><OverviewDocument /></template
-              ><template #panel-map><MapView /></template
-              ><template #panel-tasks><TaskCenter /></template
-              ><template #panel-grid="{ params }"><DataGrid :type="params.type" /></template
-            ></DockviewVue>
-          </section>
-          <Splitter v-if="store.panels.inspector" side="right" />
-          <aside
-            v-if="store.panels.inspector"
-            class="sidebar inspector"
-            :style="{ width: `${store.panels.inspectorWidth}px` }"
+            {{ t('conversation') }}
+          </button>
+          <button
+            :class="{ active: mode.narrowTab === 'evidence' }"
+            @click="mode.showEvidence()"
           >
-            <InspectorPanel />
-          </aside>
+            {{ t('evidence') }}
+          </button>
+        </nav>
+        <div
+          class="shared-workbench"
+          :class="{
+            'agent-mode': mode.mode === 'agent',
+            'show-evidence': mode.narrowTab === 'evidence',
+            'evidence-closed': !mode.evidenceOpen,
+          }"
+        >
+          <AgentWorkbench v-show="mode.mode === 'agent'" class="agent-workspace" />
+          <ClassicWorkbench class="shared-evidence" :compact="mode.mode === 'agent'" />
         </div>
       </template>
       <StartPage v-else />
@@ -180,3 +85,61 @@ onUnmounted(() => {
     </main>
   </el-config-provider>
 </template>
+<style scoped>
+.shared-workbench {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.shared-evidence {
+  min-width: 0;
+}
+.agent-mode .shared-evidence {
+  flex: 1;
+  border-left: 1px solid var(--yz-border);
+  margin: 10px 10px 10px 0;
+  border: 1px solid var(--yz-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.agent-workspace {
+  width: 65%;
+  flex: none;
+  min-width: 400px;
+}
+.agent-mobile-tabs {
+  display: none;
+}
+.agent-mode.evidence-closed .shared-evidence {
+  display: none;
+}
+.agent-mode.evidence-closed .agent-workspace {
+  width: 100%;
+}
+@media (max-width: 1450px) {
+  .agent-workspace {
+    width: 64%;
+    min-width: 380px;
+  }
+}
+@media (max-width: 1050px) {
+  .agent-mobile-tabs {
+    display: flex;
+    border-radius: 0;
+  }
+  .agent-mode .agent-workspace {
+    width: 100%;
+    min-width: 0;
+  }
+  .agent-mode .shared-evidence {
+    display: none;
+  }
+  .agent-mode.show-evidence .shared-evidence {
+    display: flex;
+  }
+  .agent-mode.show-evidence .agent-workspace {
+    display: none !important;
+  }
+}
+</style>

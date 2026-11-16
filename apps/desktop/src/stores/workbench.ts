@@ -69,6 +69,8 @@ export const useWorkbench = defineStore('workbench', () => {
   let history = new History(collection.value)
   let draftTimer: ReturnType<typeof setTimeout> | undefined
   let streamController: AbortController | undefined
+  let jobSubscriptionGeneration = 0
+  const jobEventVersions = new Map<string, number>()
   let lifecycle = 0
   const theme = ref<'light' | 'dark'>('light'),
     recent = ref<string[]>([])
@@ -184,17 +186,54 @@ export const useWorkbench = defineStore('workbench', () => {
     if (preferences.value.grid) Object.assign(grid.settings, preferences.value.grid)
     workspace.value = unwrap(await api().GET('/api/v1/workspace'))
     if (workspace.value.path) await restoreWorkspace()
+    await subscribeJobs()
+  }
+  async function subscribeJobs() {
+    const generation = ++jobSubscriptionGeneration
     streamController?.abort()
+    let cursor = 0
+    jobEventVersions.clear()
+    if (workspace.value.path) {
+      const snapshot = unwrap(await api().GET('/api/v1/agent/snapshot'))
+      if (generation !== jobSubscriptionGeneration) return
+      jobs.value = snapshot.jobs
+      cursor = snapshot.cursor
+      for (const job of snapshot.jobs) jobEventVersions.set(job.id, cursor)
+    }
     streamController = new AbortController()
-    void eventStream((event) => {
-      const job = event.data as Job
-      if (!job.id) return
-      const index = jobs.value.findIndex((item) => item.id === job.id)
-      const freshFinish = index < 0 || jobs.value[index].state !== job.state
-      if (index >= 0) jobs.value[index] = job
-      else jobs.value.push(job)
-      if (freshFinish && event.event === 'job.finished') void finished(job)
-    }, streamController.signal)
+    void eventStream(
+      (event) => {
+        if (generation !== jobSubscriptionGeneration) return
+        if (event.event === 'workspace.changed') {
+          void perform(subscribeJobs)
+          return
+        }
+        if (!event.event.startsWith('job.')) return
+        const job = event.data as Job
+        const eventId = Number(event.id)
+        if (
+          !job.id ||
+          !Number.isSafeInteger(eventId) ||
+          eventId <= (jobEventVersions.get(job.id) ?? cursor)
+        )
+          return
+        jobEventVersions.set(job.id, eventId)
+        const index = jobs.value.findIndex((item) => item.id === job.id)
+        const current = jobs.value[index]
+        if (
+          current &&
+          ['succeeded', 'failed', 'cancelled'].includes(current.state) &&
+          ['queued', 'running'].includes(job.state)
+        )
+          return
+        const freshFinish = !current || current.state !== job.state
+        if (index >= 0) jobs.value[index] = job
+        else jobs.value.push(job)
+        if (freshFinish && event.event === 'job.finished') void finished(job)
+      },
+      streamController.signal,
+      String(cursor),
+    )
   }
   async function finished(job: Job) {
     if (job.state === 'failed') {
@@ -203,14 +242,18 @@ export const useWorkbench = defineStore('workbench', () => {
     }
     if (job.state !== 'succeeded') return
     await perform(async () => {
+      const generation = lifecycle
       const ownObservation = job.params.observation_id === observationId.value
       if (job.result?.dataset || job.result?.datasets?.length) {
-        const target = String(job.params.target_observation_id || job.params.observation_id)
-        if (ownObservation && target !== observationId.value) await switchObservation(target)
         await refreshData()
         await refreshStats()
+        if (generation !== lifecycle) return
+        // The first image fills an empty observation; later results remain unselected.
         if (
-          (job.params.target_observation_id || job.params.observation_id) === observationId.value &&
+          job.type === 'import' &&
+          ownObservation &&
+          job.params.observation_id === observationId.value &&
+          !datasetId.value &&
           job.result.dataset_id
         ) {
           datasetId.value = job.result.dataset_id
@@ -221,15 +264,14 @@ export const useWorkbench = defineStore('workbench', () => {
           const count = (job.result.datasets?.[0] as { meta?: { count?: number } } | undefined)
             ?.meta?.count
           ElMessage.success(format('plotSplitDone', count ?? 0))
-          if (target === observationId.value && datasets.value.some((item) => item.id === cropId)) {
-            datasetId.value = cropId
-            selectedIds.value = []
-            inspectorFocus.value = 'layer'
-            if (!panels.inspector) togglePanel('inspector')
-          }
         }
       }
-      if (job.result?.pending && ownObservation) {
+      if (
+        job.result?.pending &&
+        ownObservation &&
+        generation === lifecycle &&
+        job.params.observation_id === observationId.value
+      ) {
         pending.value = job.result.pending as Collection
         pendingThreshold.value = 0
       }
@@ -674,6 +716,7 @@ export const useWorkbench = defineStore('workbench', () => {
     persistPanels()
   }
   function dispose() {
+    jobSubscriptionGeneration++
     streamController?.abort()
     clearTimeout(draftTimer)
   }

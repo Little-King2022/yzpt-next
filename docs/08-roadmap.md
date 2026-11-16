@@ -2,7 +2,7 @@
 
 > 2026-11-16：根据用户决定 D-43–D-52 调整后续开发。技术路线已确定为 Pydantic AI Harness、LLM 自主选择工具与调整计划、原生环境执行代码、Agent / Classic 双模式。本文是当前排期；M0–M8 保留为历史功能映射，不再按原 31–41 周串行迁移。
 >
-> 本次基线：main `09bac42c707678aaf098684191817abe95f1e581`（Add Windows installer packaging）。本文件与 13–15 是开发规格，不表示 Agent、表型测量或训练已经实现。实际完成记录继续回写 10；不要用规划替代测试证据。
+> 规划审阅基线为 `09bac42`；首轮实施前已 fetch 并 fast-forward 至远端 main `f43063b`，随后在工作区增量开发，未提交或推送。A0–A3 已有首轮实现，完整实测和未验证项见 [10 的本轮记录](10-m1-m3-delivery.md#agent-first-delivery)。表型测量、Recipe 和训练仍未实现。
 
 ## 1. 已有基础与当前缺口
 
@@ -10,18 +10,26 @@
 |---|---|---|
 | M1–M3 | Electron / Vue 工作台、项目与观测、COG 地图、小区编辑、ONNX 自动标注与候选审阅已有实现 | 作为 Classic 模式和共享领域能力保留，回归已有行为 |
 | M4 | 预处理、批处理、小区裁片、校正草稿界面已有实现 | 先把已实现服务提供给 Agent；stub / wip 不得被 Agent 当作可执行算法 |
-| 任务系统 | Job 记录持久化；CPU / GPU 槽位、取消、暂存发布已有实现；重开工作区会把在途任务标为 interrupted | 增加提交幂等、Run 关联、持久事件与重启对账，不能宣称当前可续跑 |
+| 任务系统 | Job 幂等、Run 归属、SQLite 事件、发布日志和重启对账已接入；在途进程中断保留事实 | 继续任务沿唯一后继 Run 对账既有 Job，不承诺跨重启恢复同一操作系统进程 |
 | 模型库 | 当前专用于 plot_segmentation / YOLO 分割 ONNX | A6 扩展任务类型与模型候选，保持原模型可用 |
 | 表型解析 | 通用算法目录、TraitMeasurement、覆盖度 / ExG 闭环尚待实现 | A4 先交付有真实结果的窄切片，A5 再扩展算法 |
-| 原生代码执行 | 现有算法 worker 不是通用 Agent executor | A2 新增受任务系统管理的原生执行能力，不引入代码沙箱 |
+| 原生代码执行 | 已有原生 Python / PowerShell 短工具与长 Job；中文路径、日志、期限和进程树回收实测通过 | 安装环境仍需 A7；不引入代码沙箱 |
 | 打包 | main 已有 package:win、独立 Python 装配、NSIS 与校验和生成脚本 | 继续复用；干净 Windows 安装、升级和 Agent 依赖覆盖仍需实测 |
-| Agent 产品 | 未接入 Pydantic AI Harness、持久 Agent 会话、双模式工作台 | 依本路线图实施，不能仅增加浮动聊天框就标记完成 |
+| Agent 产品 | 已接入官方 Harness、持久会话和双模式工作台；真实 MiniMax 只读工具、Vue 流及跨 Run 恢复已验 | 继续真实模型自主计算与剩余 A3 交互；自由文本仍需事实核对，尚不标记完整平台交付 |
 
-参考：[实现记录](10-m1-m3-delivery.md)、[M4 规格](12-m4-preprocessing.md)、[Harness 规格](13-agent-harness.md)、[工作台规格](14-agent-workbench.md)、[coding agent 执行指南](15-agent-implementation-guide.md)。
+参考：[实现记录](10-m1-m3-delivery.md)、[真实模型补验](10-m1-m3-delivery.md#agent-minimax-acceptance)、[M4 规格](12-m4-preprocessing.md)、[Harness 规格](13-agent-harness.md)、[工作台规格](14-agent-workbench.md)、[coding agent 执行指南](15-agent-implementation-guide.md)。
 
 ## 2. 当前路线图 A0–A7
 
-表中所有 A 阶段初始状态均为“待实现”。阶段编号表示工程交付顺序，不是给产品内 LLM 的固定执行图。
+阶段编号表示工程交付顺序，不是给产品内 LLM 的固定执行图。2026-11-16 首轮实际状态如下；后面的目标表继续作为验收要求。
+
+| 阶段 | 实际状态 | 剩余验收 |
+|---|---|---|
+| A0 | A0.1 已锁定并安装；A0.2 工具/HTTP 协议/Vue 已联调；A0.3 原生开发环境通过 | **首个未完成项 A0.2：用户提供模型配置后做真实供应商只读 smoke**；A0.3 安装后的干净环境仍待验 |
+| A1 | 共享领域服务、版本绑定、幂等、持久记录和 0001→0002 迁移已实现并做故障检查 | 后续能力继续复用本契约；不将原生进程中断当作可原位续跑 |
+| A2 / A3 | 首轮功能已同批接入，使用受控模型、真实领域服务和 Windows 进程验收 | 真实模型自主完成预处理、缺条件/失败修正评估；Proposal 差异应用与完整人工纠偏交互仍需扩充 |
+| A4–A6 | 未开始 | 覆盖度 / ExG、Recipe、算法扩展、训练与独立评估 |
+| A7 | 打包脚本已补依赖导入检查和 Skills 资源 | 未构建新安装包、未做干净机安装/升级/无开发工具验收 |
 
 | 阶段 | 目标与主要工作 | 可观察的出口标准 |
 |---|---|---|

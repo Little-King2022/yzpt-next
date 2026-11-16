@@ -113,6 +113,12 @@ else {
       ipcMain.handle('shell:show', (_event, path: string) => {
         if (selected.has(path)) shell.showItemInFolder(path)
       })
+      ipcMain.handle('shell:external', async (_event, value: unknown) => {
+        if (typeof value !== 'string' || value.length > 8192) return
+        const url = new URL(value)
+        if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return
+        await shell.openExternal(url.href)
+      })
       ipcMain.handle('app:theme', (_event, theme: string) => {
         if (!['light', 'dark'].includes(theme)) return
         window?.setTitleBarOverlay({

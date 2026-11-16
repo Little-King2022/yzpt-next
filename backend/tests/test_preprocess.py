@@ -437,7 +437,18 @@ def test_cancel_during_external_publication_rolls_back(client, observation, tmp_
     source = stage / "output.tif"
     source.write_bytes(b"bounded test data")
     target = tmp_path / "cancelled.tif"
-    control = {"root": ws.require(), "cancel": threading.Event()}
+    binding = ws.binding()
+    data = {
+        "id": "publish-cancel",
+        "type": "preprocess",
+        "state": "running",
+        "params": {"observation_id": observation["observation"]["id"]},
+        "publication_state": "accepted",
+        "workspace_id": binding["workspace_id"],
+        "workspace_epoch": binding["workspace_epoch"],
+    }
+    ws.add("job", data, identifier=data["id"])
+    control = {"root": ws.require(), "binding": binding, "cancel": threading.Event()}
     original_open = Path.open
 
     def intercept(path, mode="r", *args, **kwargs):
@@ -450,11 +461,15 @@ def test_cancel_during_external_publication_rolls_back(client, observation, tmp_
         client.app.state.jobs._publish(
             "publish-cancel",
             control,
-            {"type": "preprocess", "params": {"observation_id": observation["observation"]["id"]}},
+            data,
             {"exports": {str(source.relative_to(ws.require())): str(target)}},
         )
     assert not target.exists()
     assert not ws.list("dataset")
+    assert not ws.list("artifact")
+    journal = ws.require() / "results/job-publication/publish-cancel/publication.json"
+    assert json.loads(journal.read_text("utf-8"))["phase"] == "rolled_back"
+    assert ws.get("job", data["id"])["data"]["publication_state"] == "accepted"
 
 
 @pytest.mark.parametrize("tool", ["reproject", "standardize", "mosaic"])

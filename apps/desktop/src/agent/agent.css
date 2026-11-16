@@ -1,0 +1,115 @@
+/* Agent-specific surfaces; Classic keeps its established density and tokens. */
+.agent-workbench {
+  --agent-surface: color-mix(in srgb, var(--yz-panel) 96%, #baaa91);
+  --agent-rail: color-mix(in srgb, var(--yz-bg) 94%, #baaa91);
+  background: var(--agent-surface);
+}
+.agent-icon-button {
+  border: 0;
+  background: transparent;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  cursor: pointer;
+  flex: none;
+  color: var(--yz-muted);
+  transition:
+    background 160ms,
+    color 160ms;
+}
+.agent-icon-button:hover {
+  color: var(--yz-text);
+  background: var(--yz-hover);
+}
+.agent-text-action {
+  border: 0;
+  background: transparent;
+  color: var(--yz-muted);
+  cursor: pointer;
+  padding: 5px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.agent-text-action:hover {
+  background: var(--yz-hover);
+  color: var(--yz-text);
+}
+.agent-workbench .status-tag {
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 400;
+}
+.agent-workbench .status-tag.completed {
+  color: var(--yz-accent);
+  background: var(--yz-accent-soft);
+}
+.agent-workbench .status-tag.failed {
+  color: var(--yz-danger);
+  background: var(--yz-danger-soft);
+}
+.agent-workbench .button {
+  border-radius: 8px;
+}
+.agent-dialog {
+  border-radius: 16px !important;
+  padding: 24px !important;
+  box-shadow: var(--yz-shadow-lg);
+}
+.agent-dialog .el-dialog__header {
+  padding-bottom: 22px;
+}
+.agent-dialog .el-dialog__title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.agent-dialog .el-form-item {
+  margin-bottom: 18px;
+}
+.agent-dialog .el-input__wrapper,
+.agent-dialog .el-select__wrapper {
+  min-height: 36px;
+  border-radius: 8px;
+}
+.agent-dialog .el-dialog__footer {
+  padding-top: 22px;
+}
+.agent-dialog .el-dialog__footer .button {
+  border-radius: 8px;
+  padding: 7px 16px;
+  margin-left: 8px;
+}
+@keyframes agent-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes agent-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-workbench *,
+  .agent-workbench *::before,
+  .agent-workbench *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

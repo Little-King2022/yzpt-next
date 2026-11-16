@@ -413,6 +413,10 @@ async function generateGrid() {
   gridSource.clear()
   action('select')
 }
+function reviewPending() {
+  store.inspectorFocus = 'auto'
+  action('pendingExtent')
+}
 function action(name: string, params?: unknown) {
   if (name === 'controlPoint') {
     clearTool()
@@ -426,6 +430,22 @@ function action(name: string, params?: unknown) {
   const view = map.getView()
   if (name === 'zoomIn' || name === 'zoomOut') {
     view.animate({ zoom: (view.getZoom() || 2) + (name === 'zoomIn' ? 1 : -1), duration: 180 })
+    return
+  }
+  if (name === 'pendingExtent') {
+    const pending = store.pending
+    if (!pending?.features.length) return
+    void store.perform(async () => {
+      await ensureProjection(pending.crs)
+      if (store.pending !== pending || !map.getTarget()) return
+      const features = geojson.readFeatures(withoutNullIds(pending), {
+        dataProjection: pending.crs,
+        featureProjection: 'EPSG:3857',
+      })
+      const extent = new VectorSource({ features }).getExtent()
+      if (extent && Number.isFinite(extent[0]))
+        view.fit(extent, { padding: [60, 60, 60, 60], maxZoom: 23, duration: 200 })
+    })
     return
   }
   if (name === 'extent') {
@@ -779,16 +799,13 @@ watch(
     pendingSource.clear()
     if (!pending) return
     await ensureProjection(pending.crs)
+    if (store.pending !== pending || !map.getTarget()) return
     pendingSource.addFeatures(
       geojson.readFeatures(withoutNullIds(pending), {
         dataProjection: pending.crs,
         featureProjection: 'EPSG:3857',
       }),
     )
-    if (pending.features.length)
-      map
-        .getView()
-        .fit(pendingSource.getExtent()!, { padding: [60, 60, 60, 60], maxZoom: 23, duration: 200 })
   },
 )
 watch(
@@ -982,7 +999,7 @@ const stageHint = computed(() => {
       <div v-if="store.pending" class="map-pill warning">
         <Icon name="sparkle" :size="14" />{{ t('candidates') }}
         <b class="mono">{{ store.pending.features.length }}</b>
-        <button class="pill-button" @click="store.inspectorFocus = 'auto'">
+        <button class="pill-button" @click="reviewPending">
           {{ t('preview') }}
         </button>
       </div>

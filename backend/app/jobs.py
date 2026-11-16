@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import multiprocessing as mp
 import os
 import queue
@@ -7,12 +8,17 @@ import shutil
 import threading
 import time
 from collections import deque
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import psutil
 from loguru import logger
+from sqlalchemy import select
 
+from .agent.publication import write_journal
+from .agent.repository import payload_hash
 from .core import UserError, inside, now, uid
-from .db import Workspace
+from .db import Entity, RunEvent, ToolEffect, Workspace
 from .resources import job_cache_budget
 
 IO_KINDS = {"import", "vector_import", "vector_export", "preprocess"}
@@ -63,6 +69,18 @@ def worker(kind: str, root: str, params: dict, messages) -> None:
             from .autolabel import run
 
             result = run(Path(root), params, progress)
+        elif kind == "native_exec":
+            from .agent.native import NativeExecutionRequest, NativeExecutor
+
+            request = NativeExecutionRequest.model_validate(
+                {key: value for key, value in params.items() if not key.startswith("_")}
+                | {"job_id": params["_job_id"]}
+            )
+            execution = NativeExecutor(Path(root)).execute(request)
+            result = {
+                "execution": execution.model_dump(),
+                "all_failed": execution.state != "succeeded",
+            }
         else:
             raise UserError("任务类型无效", "unknown_job")
         messages.put(("result", result))
@@ -80,13 +98,48 @@ class Events:
         self.items: deque = deque(maxlen=2000)
         self.sequence = 0
         self.lock = threading.Lock()
+        self.workspace: Workspace | None = None
 
-    def emit(self, event: str, data: dict) -> None:
+    def attach(self, workspace: Workspace) -> None:
+        self.workspace = workspace
+
+    def emit(self, event: str, data: dict, *, persist: bool = True) -> None:
+        identifier = None
+        if persist and self.workspace and self.workspace.path:
+            with self.workspace.session() as session:
+                row = RunEvent(
+                    run_id=data.get("owner_run_id"),
+                    data={
+                        "schema_version": 1,
+                        "at": now(),
+                        "workspace_id": self.workspace.binding()["workspace_id"],
+                        "run_id": data.get("owner_run_id"),
+                        "type": event,
+                        "payload": data,
+                    },
+                )
+                session.add(row)
+                session.flush()
+                identifier = row.event_id
         with self.lock:
-            self.sequence += 1
+            self.sequence = identifier if identifier is not None else self.sequence + 1
             self.items.append({"id": self.sequence, "event": event, "data": data})
 
     def after(self, sequence: int) -> list:
+        if self.workspace and self.workspace.path:
+            with self.workspace.session() as session:
+                rows = session.scalars(
+                    select(RunEvent)
+                    .where(
+                        RunEvent.event_id > sequence,
+                    )
+                    .order_by(RunEvent.event_id)
+                    .limit(1000)
+                )
+                return [
+                    {"id": row.event_id, "event": row.data["type"], "data": row.data["payload"]}
+                    for row in rows
+                ]
         with self.lock:
             return [item for item in self.items if item["id"] > sequence]
 
@@ -94,12 +147,14 @@ class Events:
 class Jobs:
     def __init__(self, workspace: Workspace, events: Events):
         self.ws, self.events = workspace, events
+        self.events.attach(workspace)
         self.active: dict[str, dict] = {}
         self.lock = threading.RLock()
         self.context = mp.get_context("spawn")
         self.cpu_slots = 2
         self.slots = threading.Semaphore(self.cpu_slots)
         self.gpu_slot = threading.Semaphore(1)
+        self.accepting = True
 
     def list(self) -> list[dict]:
         return [item["data"] for item in self.ws.list("job")]
@@ -109,11 +164,39 @@ class Jobs:
             if self.active:
                 raise UserError("项目仍有任务运行，请先取消或等待完成", "jobs_running", 409)
 
-    def submit(self, kind: str, title: str, params: dict) -> dict:
+    def submit(
+        self,
+        kind: str,
+        title: str,
+        params: dict,
+        *,
+        operation_key: str | None = None,
+        owner_run_id: str | None = None,
+    ) -> dict:
         with self.ws.lock, self.lock:
+            if not self.accepting:
+                raise UserError("任务系统正在关闭", "jobs_stopping", 409)
             root = self.ws.require()
+            binding = self.ws.binding()
+            digest = payload_hash(
+                {
+                    "kind": kind,
+                    "request": params.get("_agent_request_hash")
+                    or {
+                        key: value
+                        for key, value in params.items()
+                        if key not in {"_job_id", "_runtime"}
+                    },
+                }
+            )
             identifier = uid()
+            operation_key = operation_key or "classic:" + identifier
             params = params | {"_job_id": identifier}
+            max_runtime = (
+                float(params.get("timeout_seconds", 3600)) if kind == "native_exec" else 86400
+            )
+            if max_runtime <= 0 or max_runtime > 86400:
+                raise UserError("任务执行期限无效", "invalid_job_runtime")
             data = {
                 "id": identifier,
                 "type": kind,
@@ -126,40 +209,132 @@ class Jobs:
                 "error_code": None,
                 "created_at": now(),
                 "finished_at": None,
+                "operation_key": operation_key,
+                "owner_run_id": owner_run_id,
+                "workspace_id": binding["workspace_id"],
+                "workspace_epoch": self.ws.epoch,
+                "execution_policy": {"max_runtime_seconds": max_runtime},
+                "publication_state": "accepted",
             }
-            self.ws.add("job", data, identifier=identifier)
-            control = {"cancel": threading.Event(), "process": None, "root": root}
+            with self.ws.session() as session:
+                session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+                effect = session.get(ToolEffect, operation_key)
+                if effect:
+                    if effect.payload_hash != digest:
+                        raise UserError("操作编号已用于不同任务参数", "operation_conflict", 409)
+                    return session.get(Entity, effect.job_id).data
+                session.add(
+                    Entity(
+                        id=identifier,
+                        kind="job",
+                        name=title,
+                        data=data,
+                        created_at=now(),
+                        updated_at=now(),
+                    )
+                )
+                session.add(
+                    ToolEffect(
+                        operation_key=operation_key,
+                        payload_hash=digest,
+                        job_id=identifier,
+                        data={
+                            "state": "accepted",
+                            "job_id": identifier,
+                            "owner_run_id": owner_run_id,
+                        },
+                    )
+                )
+                self._persistent_event(session, "job.created", data)
+            control = {
+                "cancel": threading.Event(),
+                "process": None,
+                "root": root,
+                "binding": binding,
+                "cleanup_lock": threading.RLock(),
+            }
             self.active[identifier] = control
-            self.events.emit("job.created", data)
-            threading.Thread(target=self._run, args=(identifier, control), daemon=True).start()
+            self.events.emit("job.created", data, persist=False)
+            thread = threading.Thread(target=self._run, args=(identifier, control), daemon=True)
+            control["thread"] = thread
+            thread.start()
             return data
 
     def update(self, identifier: str, change: dict) -> dict:
-        data = self.ws.update("job", identifier, change)["data"]
-        self.events.emit(
-            "job.finished"
-            if data["state"] in ("succeeded", "failed", "cancelled")
-            else "job.updated",
-            data,
-        )
+        with self.ws.lock:
+            control = self.active.get(identifier)
+            if control:
+                self.ws.assert_binding(control["binding"])
+            with self.ws.session() as session:
+                row = session.get(Entity, identifier)
+                if row is None or row.kind != "job":
+                    raise UserError("任务不存在", "not_found", 404)
+                data = row.data | change
+                row.data, row.updated_at = data, now()
+                terminal = data["state"] in {"succeeded", "failed", "cancelled"}
+                event_type = "job.finished" if terminal else "job.updated"
+                self._persistent_event(session, event_type, data)
+                if terminal and data.get("operation_key"):
+                    effect = session.get(ToolEffect, data["operation_key"])
+                    if effect:
+                        effect.data = effect.data | {
+                            "state": data["state"],
+                            "result": data.get("result"),
+                        }
+            self.events.emit(event_type, data, persist=False)
         return data
+
+    @staticmethod
+    def _persistent_event(session, event_type: str, data: dict) -> None:
+        session.add(
+            RunEvent(
+                run_id=data.get("owner_run_id"),
+                data={
+                    "schema_version": 1,
+                    "at": now(),
+                    "workspace_id": data.get("workspace_id"),
+                    "run_id": data.get("owner_run_id"),
+                    "job_id": data["id"],
+                    "type": event_type,
+                    "payload": data,
+                },
+            )
+        )
 
     def _run(self, identifier: str, control: dict) -> None:
         messages = self.context.Queue()
-        data = self.ws.get("job", identifier)["data"]
+        try:
+            with self.ws.lock:
+                self.ws.assert_binding(control["binding"])
+                data = self.ws.get("job", identifier)["data"]
+        except UserError:
+            messages.close()
+            with self.lock:
+                self.active.pop(identifier, None)
+            return
         gpu = data["params"].get("device") == "cuda:0"
         slot = self.gpu_slot if gpu else self.slots
         acquired = False
+        pending_terminal = None
         try:
             while not control["cancel"].is_set():
                 if slot.acquire(timeout=0.1):
                     acquired = True
+                    control["slot"] = slot
                     break
             if not acquired:
                 return
             if control["cancel"].is_set():
                 return
-            change = {"state": "running", "message": "运行中"}
+            seconds = data.get("execution_policy", {}).get("max_runtime_seconds", 86400)
+            change = {
+                "state": "running",
+                "message": "运行中",
+                "started_at": now(),
+                "deadline_at": (
+                    datetime.now(timezone.utc) + timedelta(seconds=seconds)
+                ).isoformat(),
+            }
             if data["type"] in IO_KINDS:
                 budget = job_cache_budget(self.ws.settings.read(), self.cpu_slots)
                 runtime = {
@@ -179,8 +354,27 @@ class Jobs:
             )
             control["process"] = process
             process.start()
+            self.update(
+                identifier,
+                {
+                    "process_identity": {
+                        "pid": process.pid,
+                        "created_at": psutil.Process(process.pid).create_time(),
+                    }
+                },
+            )
+            deadline = time.monotonic() + seconds
             terminal = False
             while not control["cancel"].is_set():
+                if time.monotonic() >= deadline:
+                    pending_terminal = {
+                        "state": "failed",
+                        "error_code": "deadline_exceeded",
+                        "message": "任务已超过执行期限",
+                        "finished_at": now(),
+                    }
+                    terminal = True
+                    break
                 try:
                     kind, payload = messages.get(timeout=0.15)
                 except queue.Empty:
@@ -189,15 +383,12 @@ class Jobs:
                         try:
                             kind, payload = messages.get(timeout=0.3)
                         except queue.Empty:
-                            self.update(
-                                identifier,
-                                {
-                                    "state": "failed",
-                                    "error_code": "worker_crashed",
-                                    "message": "任务进程异常退出",
-                                    "finished_at": now(),
-                                },
-                            )
+                            pending_terminal = {
+                                "state": "failed",
+                                "error_code": "worker_crashed",
+                                "message": "任务进程异常退出",
+                                "finished_at": now(),
+                            }
                             terminal = True
                             break
                     else:
@@ -212,71 +403,186 @@ class Jobs:
 
                         publish_export(control["root"], data["params"])
                     self._publish(identifier, control, data, payload)
-                    self.update(
-                        identifier,
-                        {
-                            "state": "failed" if payload.get("all_failed") else "succeeded",
-                            "progress": 1,
-                            "message": "全部处理失败" if payload.get("all_failed") else "已完成",
-                            "result": payload,
-                            "finished_at": now(),
-                        },
-                    )
                     terminal = True
                     break
                 elif kind == "error":
-                    self.update(identifier, payload | {"state": "failed", "finished_at": now()})
+                    pending_terminal = payload | {"state": "failed", "finished_at": now()}
                     terminal = True
                     break
             if not terminal:
-                self.update(
-                    identifier, {"state": "cancelled", "message": "已取消", "finished_at": now()}
-                )
+                pending_terminal = {"state": "cancelled", "message": "已取消", "finished_at": now()}
         except UserError as error:
-            self.update(
-                identifier,
-                {
-                    "state": "cancelled" if error.code == "cancelled" else "failed",
-                    "error_code": error.code,
-                    "message": error.title,
-                    "finished_at": now(),
-                },
-            )
+            pending_terminal = {
+                "state": "cancelled" if error.code == "cancelled" else "failed",
+                "error_code": error.code,
+                "message": error.title,
+                "finished_at": now(),
+            }
         except Exception:
             logger.exception("Job supervision failed")
-            self.update(
-                identifier,
-                {
-                    "state": "failed",
-                    "error_code": "supervisor_error",
-                    "message": "任务执行失败，请查看日志",
-                    "finished_at": now(),
+            pending_terminal = {
+                "state": "failed",
+                "error_code": "supervisor_error",
+                "message": "任务执行失败，请查看日志",
+                "finished_at": now(),
+            }
+        finally:
+            control["pending_terminal"] = pending_terminal
+            self._finish_control(identifier, control, data)
+            messages.close()
+
+    def _finish_control(self, identifier: str, control: dict, data: dict) -> None:
+        """Retain ownership and the slot until the entire execution has been reaped."""
+        with control["cleanup_lock"]:
+            if control.get("settled"):
+                return
+            try:
+                process = control.get("process")
+                if process is not None and process.pid:
+                    process.join(timeout=0.3)
+                    if process.is_alive():
+                        process.terminate()
+                        process.join(timeout=3)
+                    if process.is_alive():
+                        process.kill()
+                        process.join(timeout=5)
+                    if process.is_alive():
+                        raise UserError("任务进程尚未退出", "process_cleanup_pending", 409)
+                if data["type"] == "native_exec":
+                    self._reconcile_native(identifier, data, control["root"])
+                if process is not None:
+                    process.close()
+                control["cleanup_confirmed"] = True
+            except Exception:
+                logger.exception("Job {} process cleanup remains pending", identifier)
+                with self.ws.lock:
+                    self.ws.assert_binding(control["binding"])
+                    self.update(
+                        identifier, {"supervisor_state": "cleanup_pending", "message": "进程回收中"}
+                    )
+                return
+            try:
+                with self.ws.lock:
+                    self.ws.assert_binding(control["binding"])
+                    current = self.ws.get("job", identifier)["data"]
+                    if current["state"] in ("running", "queued"):
+                        self.update(
+                            identifier,
+                            (
+                                control.get("pending_terminal")
+                                or {
+                                    "state": "cancelled",
+                                    "message": "已取消",
+                                }
+                            )
+                            | {"finished_at": now(), "supervisor_state": "stopped"},
+                        )
+            except UserError as error:
+                if error.code != "workspace_changed":
+                    logger.exception("Unable to settle job {} after process cleanup", identifier)
+                else:
+                    logger.warning("Discarded callback from old workspace for job {}", identifier)
+            finally:
+                if control.get("slot"):
+                    control.pop("slot").release()
+                staging = inside(control["root"], f"cache/{identifier}")
+                journal_path = (
+                    control["root"] / "results/job-publication" / identifier / "publication.json"
+                )
+                journal = (
+                    json.loads(journal_path.read_text("utf-8")) if journal_path.exists() else None
+                )
+                if staging.exists() and (
+                    not journal or journal["phase"] in {"published", "rolled_back"}
+                ):
+                    shutil.rmtree(staging)
+                with self.lock:
+                    self.active.pop(identifier, None)
+                control["settled"] = True
+
+    def _reconcile_native(self, identifier: str, data: dict, root: Path) -> None:
+        directory = inside(root, "results/agent/" + data["params"]["run_id"])
+        for path in directory.glob("*/execution.json"):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if record.get("job_id") == identifier and record.get("state") == "running":
+                if record.get("pid") and psutil.pid_exists(record["pid"]):
+                    process = psutil.Process(record["pid"])
+                    if process.create_time() == record.get("process_created_at"):
+                        process.wait(timeout=5)
+                record.update(state="interrupted", finished_at=now(), error="所属任务进程已退出")
+                write_journal(path, record)
+
+    def _register_artifact(
+        self,
+        session,
+        identifier: str,
+        data: dict,
+        path: Path,
+        control: dict,
+        dataset: dict | None = None,
+    ) -> str:
+        import hashlib
+
+        root = control["root"]
+        if not path.exists():
+            raise UserError("任务产物文件缺失", "artifact_missing")
+        digest = hashlib.sha256()
+        size = 0
+        files = sorted(path.rglob("*")) if path.is_dir() else [path]
+        for candidate in files:
+            if not candidate.is_file():
+                continue
+            if path.is_dir():
+                digest.update(candidate.relative_to(path).as_posix().encode("utf-8"))
+            with candidate.open("rb") as stream:
+                while chunk := stream.read(8 * 1024 * 1024):
+                    if control["cancel"].is_set():
+                        raise UserError("已取消", "cancelled")
+                    digest.update(chunk)
+                    size += len(chunk)
+        artifact_id = uid()
+        details = {
+            "id": artifact_id,
+            "job_id": identifier,
+            "run_id": data.get("owner_run_id"),
+            "dataset_id": dataset["id"] if dataset else None,
+            "path_rel": path.relative_to(root).as_posix() if path.is_relative_to(root) else None,
+            "external_path": str(path) if not path.is_relative_to(root) else None,
+            "sha256": digest.hexdigest(),
+            "size_bytes": size,
+            "validation_state": "validated",
+            "storage": "replaceable_cache"
+            if dataset and dataset.get("kind") == "plot_crop"
+            else "versioned",
+            "created_at": now(),
+            "inputs": data.get("params", {}),
+        }
+        session.add(
+            Entity(
+                id=artifact_id,
+                kind="artifact",
+                parent_id=identifier,
+                name=path.name,
+                data=details,
+                created_at=now(),
+                updated_at=now(),
+            )
+        )
+        session.add(
+            RunEvent(
+                run_id=data.get("owner_run_id"),
+                data={
+                    "schema_version": 1,
+                    "at": now(),
+                    "workspace_id": data.get("workspace_id"),
+                    "run_id": data.get("owner_run_id"),
+                    "job_id": identifier,
+                    "type": "artifact.created",
+                    "payload": details,
                 },
             )
-        finally:
-            process = control.get("process")
-            if process is not None and process.pid:
-                process.join(timeout=0.3)
-                if process.is_alive():
-                    process.terminate()
-                    process.join(timeout=3)
-                if process.is_alive():
-                    process.kill()
-                    process.join()
-                process.close()
-            current = self.ws.get("job", identifier)["data"]
-            if current["state"] in ("running", "queued"):
-                self.update(
-                    identifier, {"state": "cancelled", "message": "已取消", "finished_at": now()}
-                )
-            if acquired:
-                slot.release()
-            messages.close()
-            staging = inside(control["root"], f"cache/{identifier}")
-            if staging.exists():
-                shutil.rmtree(staging)
-            with self.lock:
-                self.active.pop(identifier, None)
+        )
+        return artifact_id
 
     def _publish(self, identifier: str, control: dict, data: dict, payload: dict) -> None:
         from .db import Entity
@@ -284,6 +590,7 @@ class Jobs:
         root = control["root"]
         promoted, backups = [], []
         with self.ws.lock, self.lock:
+            self.ws.assert_binding(control["binding"])
             if control["cancel"].is_set():
                 raise UserError("任务已取消", "cancelled")
             datasets = payload.get("datasets", [])
@@ -292,6 +599,15 @@ class Jobs:
             existing = self.ws.list("dataset")
             previous = []
             staged = payload.pop("staged", {})
+            journal_path = root / "results" / "job-publication" / identifier / "publication.json"
+            journal = {
+                "job_id": identifier,
+                "phase": "produced",
+                "actions": [],
+                "created_at": now(),
+                "manifest": payload,
+            }
+            write_journal(journal_path, journal)
             for dataset in datasets:
                 parent = dataset.get("observation_id") or data["params"]["observation_id"]
                 old = next(
@@ -322,8 +638,20 @@ class Jobs:
                     for temporary, destination in staged.items():
                         target = inside(root, destination)
                         target.parent.mkdir(parents=True, exist_ok=True)
+                        backup = (
+                            inside(root, f"cache/{identifier}/backup-{uid()}")
+                            if target.exists()
+                            else None
+                        )
+                        journal["actions"].append(
+                            {
+                                "temporary": temporary,
+                                "destination": destination,
+                                "backup": backup.relative_to(root).as_posix() if backup else None,
+                            }
+                        )
+                        write_journal(journal_path, journal)
                         if target.exists():
-                            backup = inside(root, f"cache/{identifier}/backup-{uid()}")
                             target.replace(backup)
                             backups.append((backup, target))
                         inside(root, temporary).replace(target)
@@ -333,6 +661,10 @@ class Jobs:
                         if target.exists():
                             raise UserError(f"输出文件已存在：{target.name}", "output_exists")
                         # Exclusive creation preserves files created after the worker preflight.
+                        journal["actions"].append(
+                            {"temporary": temporary, "destination": destination, "external": True}
+                        )
+                        write_journal(journal_path, journal)
                         with target.open("xb") as destination_stream:
                             promoted.append(target)
                             with inside(root, temporary).open("rb") as source_stream:
@@ -367,13 +699,72 @@ class Jobs:
                             session, "preprocess.output", dataset["id"], {"job_id": identifier}
                         )
                     payload["dataset_ids"] = [item["id"] for item in datasets]
+                    artifact_ids = []
+                    for dataset in datasets:
+                        if dataset.get("path_rel"):
+                            artifact_ids.append(
+                                self._register_artifact(
+                                    session,
+                                    identifier,
+                                    data,
+                                    inside(root, dataset["path_rel"]),
+                                    control,
+                                    dataset,
+                                )
+                            )
+                    if payload.get("execution"):
+                        execution = payload["execution"]
+                        for reference in [
+                            execution.get("manifest_ref"),
+                            execution.get("script_ref"),
+                            (execution.get("stdout") or {}).get("path"),
+                            (execution.get("stderr") or {}).get("path"),
+                        ]:
+                            if reference:
+                                artifact_ids.append(
+                                    self._register_artifact(
+                                        session,
+                                        identifier,
+                                        data,
+                                        inside(root, reference),
+                                        control,
+                                    )
+                                )
+                    payload["artifact_ids"] = artifact_ids
                     raster = next((item for item in datasets if item["kind"] == "raster"), None)
                     if raster:
                         payload["dataset_id"] = raster["id"]
                     if control["cancel"].is_set():
                         raise UserError("已取消", "cancelled")
-                    control["published"] = True
+                    job_row = session.get(Entity, identifier)
+                    job_row.data = job_row.data | {
+                        "publication_state": "published",
+                        "result": payload,
+                        "state": "failed" if payload.get("all_failed") else "succeeded",
+                        "message": "全部处理失败" if payload.get("all_failed") else "已完成",
+                        "finished_at": now(),
+                        "progress": 1,
+                    }
+                    self._persistent_event(session, "job.finished", job_row.data)
+                    effect = (
+                        session.get(ToolEffect, job_row.data.get("operation_key"))
+                        if job_row.data.get("operation_key")
+                        else None
+                    )
+                    if effect:
+                        effect.data = effect.data | {
+                            "state": job_row.data["state"],
+                            "result": payload,
+                        }
+                control["published"] = True
+                journal["phase"] = "published"
+                write_journal(journal_path, journal)
             except Exception:
+                if self.ws.get("job", identifier)["data"].get("publication_state") == "published":
+                    # The DB is authoritative if writing the post-commit journal failed.
+                    control["published"] = True
+                    logger.exception("Publication committed; journal will reconcile on reopen")
+                    return
                 for target in reversed(promoted):
                     if target.is_dir():
                         shutil.rmtree(target)
@@ -381,6 +772,8 @@ class Jobs:
                         target.unlink(missing_ok=True)
                 for backup, target in reversed(backups):
                     backup.replace(target)
+                journal["phase"] = "rolled_back"
+                write_journal(journal_path, journal)
                 raise
 
     def cancel(self, identifier: str) -> dict:
@@ -388,12 +781,36 @@ class Jobs:
         control = self.active.get(identifier)
         if control is not None and not control.get("published"):
             control["cancel"].set()
-        return self.ws.get("job", identifier)["data"]
+        with self.ws.lock:
+            data = self.ws.get("job", identifier)["data"]
+            if (
+                control is not None
+                and not control.get("published")
+                and data["state"] in {"queued", "running"}
+            ):
+                return self.update(identifier, {"cancel_requested_at": now(), "message": "取消中"})
+            return data
 
     def shutdown(self) -> None:
         with self.lock:
-            for control in self.active.values():
+            self.accepting = False
+            controls = list(self.active.values())
+            for control in controls:
                 control["cancel"].set()
         deadline = time.monotonic() + 8
-        while self.active and time.monotonic() < deadline:
-            time.sleep(0.05)
+        for control in controls:
+            thread = control.get("thread")
+            if thread:
+                thread.join(timeout=max(0, deadline - time.monotonic()))
+        with self.lock:
+            pending = list(self.active.items())
+        for identifier, control in pending:
+            data = self.ws.get("job", identifier)["data"]
+            self._finish_control(identifier, control, data)
+            thread = control.get("thread")
+            if thread and thread.is_alive():
+                thread.join(timeout=5)
+        if self.active or any(
+            control.get("thread") and control["thread"].is_alive() for control in controls
+        ):
+            raise UserError("仍在回收任务进程，项目尚未关闭", "jobs_shutdown_pending", 409)

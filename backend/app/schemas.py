@@ -254,6 +254,8 @@ class JobResult(BaseModel):
     output_path: str | None = None
     device: str | None = None
     model: Json | None = None
+    artifact_ids: list[str] = Field(default_factory=list)
+    execution: Json | None = None
 
 
 class JobRuntime(BaseModel):
@@ -276,6 +278,17 @@ class JobView(BaseModel):
     created_at: str
     finished_at: str | None = None
     runtime: JobRuntime | None = None
+    operation_key: str | None = None
+    owner_run_id: str | None = None
+    workspace_id: str | None = None
+    workspace_epoch: str | None = None
+    execution_policy: Json | None = None
+    deadline_at: str | None = None
+    started_at: str | None = None
+    process_identity: Json | None = None
+    publication_state: str | None = None
+    supervisor_state: str | None = None
+    cancel_requested_at: str | None = None
 
 
 class JobSettings(StrictModel):
