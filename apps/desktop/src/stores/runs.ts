@@ -105,6 +105,23 @@ export const useRuns = defineStore('agent-runs', () => {
         const payload = event.data as Record<string, unknown>
         if (payload.workspace_id && payload.workspace_id !== workspaceId.value) return
         const runId = typeof payload.run_id === 'string' ? payload.run_id : ''
+        if (
+          event.event === 'domain.changed' &&
+          payload.operation === 'dataset.order' &&
+          payload.observation_id === useWorkbench().observationId
+        )
+          void useWorkbench().perform(useWorkbench().refreshData)
+        if (
+          event.event === 'domain.changed' &&
+          typeof payload.observation_id === 'string' &&
+          typeof payload.revision === 'number'
+        )
+          void useWorkbench().perform(() =>
+            useWorkbench().syncSavedPlots(
+              payload.observation_id as string,
+              payload.revision as number,
+            ),
+          )
         if (event.event.startsWith('proposal.') && typeof payload.id === 'string') {
           const proposal = payload as unknown as components['schemas']['ProposalView']
           const index = proposals.value.findIndex((item) => item.id === proposal.id)

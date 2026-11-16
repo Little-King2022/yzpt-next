@@ -340,12 +340,10 @@ def create_app(
 
     @api.post(PREFIX + "/datasets:import", response_model=s.JobView)
     def import_dataset(body: s.ImportInput) -> dict:
-        observation = ws.get("observation", body.observation_id)
-        sensor = ws.get("sensor", observation["data"]["sensor_profile_id"])
+        from .services.importing import submit_import
+
         access.selected(body.path)
-        return jobs.submit(
-            "import", "导入数据", body.model_dump() | {"sensor_bands": sensor["data"]["bands"]}
-        )
+        return submit_import(ws, jobs, body)
 
     @api.put(PREFIX + "/datasets/{identifier}", response_model=s.Record)
     def update_dataset(identifier: str, body: s.DatasetUpdate) -> dict:
@@ -475,6 +473,13 @@ def create_app(
     def crs_definition(code: str) -> dict:
         crs = valid_crs(code)
         return {"code": crs.to_string(), "definition": crs.to_proj4(), "name": crs.name}
+
+    @api.post(PREFIX + "/crs:resolve", response_model=s.CrsView)
+    def resolve_crs(body: s.CrsDefinitionInput) -> dict:
+        crs = valid_crs(body.crs)
+        horizontal = next((part for part in crs.sub_crs_list if part.is_projected or part.is_geographic), crs)
+        horizontal = horizontal.to_2d()
+        return {"code": body.crs, "definition": horizontal.to_proj4(), "name": horizontal.name}
 
     @api.post(PREFIX + "/plots:import", response_model=s.JobView)
     def import_plots(body: s.VectorImport) -> dict:

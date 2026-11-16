@@ -63,6 +63,13 @@ const builtinNames: Record<string, TextKey> = {
   read_job: 'agentToolReadJob',
   wait_for_job: 'agentToolWaitJob',
   submit_preprocess: 'agentToolPreprocess',
+  read_import_context: 'agentToolImportContext',
+  ensure_import_experiment: 'agentToolEnsureExperiment',
+  ensure_daily_observation: 'agentToolEnsureObservation',
+  submit_data_import: 'agentToolImportData',
+  submit_plot_mask_import: 'agentToolImportMask',
+  save_imported_plot_mask: 'agentToolSaveMask',
+  arrange_observation_rasters: 'agentToolArrangeRasters',
   list_files: 'agentToolListFiles',
   read_file: 'agentToolReadFile',
   write_file: 'agentToolWriteFile',
@@ -245,7 +252,12 @@ function rowMenu(event: MouseEvent, entry: LibraryEntry) {
   showContextMenu(
     event,
     [
-      { label: t('details'), icon: 'info', shortcut: 'Enter', run: () => rowCommand(entry, 'details') },
+      {
+        label: t('details'),
+        icon: 'info',
+        shortcut: 'Enter',
+        run: () => rowCommand(entry, 'details'),
+      },
       entry.editable && { label: t('edit'), icon: 'edit', run: () => rowCommand(entry, 'edit') },
       entry.kind === 'mcp' && {
         label: t('libraryInspectMCP'),
@@ -284,10 +296,14 @@ function rowKeys(event: KeyboardEvent, entry: LibraryEntry) {
   } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
     event.preventDefault()
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    rowMenu(new MouseEvent('contextmenu', { clientX: rect.right - 200, clientY: rect.bottom }), entry)
+    rowMenu(
+      new MouseEvent('contextmenu', { clientX: rect.right - 200, clientY: rect.bottom }),
+      entry,
+    )
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     const rows = [...document.querySelectorAll<HTMLElement>('.tool-library .library-row')]
-    const next = rows[rows.indexOf(event.currentTarget as HTMLElement) + (event.key === 'ArrowDown' ? 1 : -1)]
+    const next =
+      rows[rows.indexOf(event.currentTarget as HTMLElement) + (event.key === 'ArrowDown' ? 1 : -1)]
     if (next) {
       event.preventDefault()
       next.focus()
@@ -361,7 +377,8 @@ async function rowCommand(entry: LibraryEntry, command: string) {
             <Icon name="arrow_clockwise" :size="19" />
           </button>
           <button class="library-add" @click="addMenu">
-            <Icon name="add" :size="17" />{{ t('libraryAdd') }}<Icon name="chevron_down" :size="13" />
+            <Icon name="add" :size="17" />{{ t('libraryAdd')
+            }}<Icon name="chevron_down" :size="13" />
           </button>
         </div>
       </header>
@@ -410,13 +427,21 @@ async function rowCommand(entry: LibraryEntry, command: string) {
               <YSwitch
                 :model-value="entry.enabled"
                 :disabled="!entry.toggleable"
-                :aria-label="t(entry.enabled ? 'libraryDisable' : 'libraryEnable') + ' ' + label(entry)"
+                :aria-label="
+                  t(entry.enabled ? 'libraryDisable' : 'libraryEnable') + ' ' + label(entry)
+                "
                 @click.stop
                 @update:model-value="toggle(entry)"
               />
             </span>
             <span class="library-row-actions" role="cell" @click.stop>
-              <button class="agent-icon-button small" :aria-label="t('more')" :title="t('more')" tabindex="-1" @click="rowMenu($event, entry)">
+              <button
+                class="agent-icon-button small"
+                :aria-label="t('more')"
+                :title="t('more')"
+                tabindex="-1"
+                @click="rowMenu($event, entry)"
+              >
                 <Icon name="more_horizontal" :size="16" />
               </button>
             </span>
@@ -541,8 +566,7 @@ async function rowCommand(entry: LibraryEntry, command: string) {
                   { value: 'stdio', label: 'stdio' },
                 ]"
                 :aria-label="t('libraryTransport')"
-                width="100%"
-            /></el-form-item
+                width="100%" /></el-form-item
             ><el-form-item :label="t('libraryState')"
               ><YSwitch v-model="connection.enabled" :label="t('libraryEnabled')"
             /></el-form-item>

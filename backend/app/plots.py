@@ -15,6 +15,7 @@ from .core import UserError, now, uid
 from .db import Entity, Plot, RunEvent, Workspace
 from .schemas import PlotSave, TemplateInput
 from .services.observations import saved_plot_counts
+from .services.presentation import preview_dataset
 
 
 def valid_crs(value: str) -> CRS:
@@ -82,14 +83,7 @@ class Plots:
         for observation in self.ws.list("observation"):
             items = [item for item in datasets if item["parent_id"] == observation["id"]]
             kinds = [item["data"].get("kind") for item in items]
-            thumbnail = next(
-                (
-                    item["id"]
-                    for item in items
-                    if item["data"].get("kind") == "raster" and item["data"].get("thumbnail_rel")
-                ),
-                None,
-            )
+            thumbnail = preview_dataset(items)
             result.append(
                 {
                     "observation_id": observation["id"],
@@ -345,6 +339,14 @@ class Plots:
                         "run_id": run_id, "actor": "human", "operation": "plots.save",
                         "observation_id": request.observation_id, "base_revision": request.revision,
                         "revision": request.revision + 1,
+                    },
+                }))
+            else:
+                session.add(RunEvent(run_id=run_id, data={
+                    "schema_version": 1, "at": now(), "workspace_id": project["id"],
+                    "run_id": run_id, "type": "domain.changed", "payload": {
+                        "run_id": run_id, "actor": actor, "operation": "plots.save",
+                        "observation_id": request.observation_id, "revision": request.revision + 1,
                     },
                 }))
             if on_saved:

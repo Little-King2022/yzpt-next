@@ -768,3 +768,102 @@ uv run --directory backend python ../resources/tools/accept_agent_proposal.py --
 限制：在 Element Plus 对话框之上弹出的确认框，键盘焦点可能被其焦点陷阱抢回，鼠标操作不受影响。深色模式未截图验收。
 
 补充（同日）：其余 18 处 `el-select` 全部换成 Reka 版本——`YSelect` 改为泛型（字符串/数字值、空字符串值、禁用项、右侧说明、徽标、色带预览、可清除），新增 `YCombobox`（可输入筛选、远程搜索、允许新建）用于坐标系选择与作物；位于 Element Plus 对话框内时列表挂载到该对话框，避免焦点陷阱关闭列表。按用户要求本次未运行类型检查、单测与 e2e；`desktop.spec.ts` 中坐标系选择的选项名称可能因“推荐”徽标而需调整。
+
+<a id="agent-supervised-import"></a>
+
+### 2026-11-17 · Supervisor 监督三期真实数据导入（A2/A3）
+
+用户明确要求 supervisor 只向应用内 Agent 发送提示词、监督与建议，不代为执行导入；
+缺少能力时允许修改 Harness。实际按此边界执行：电脑 UI 进入 Agentic 后，由主页 Agent
+打开既有 `2025ycxm`；项目 Agent 盘点数据、创建实验/观测、提交 Job、保存小区并只读核验。
+Supervisor 没有调用生产导入接口或运行生产数据写入脚本。
+
+发现缺口：Classic 已有导入，但 Agent 没有实验/观测/导入工具。新增 `data_import` 延迟工具集，
+创建/复用实验和自然日观测，提交 RGB/DSM 与矢量掩膜持久 Job，并通过 `Plots.save` 保存
+导入小区。Classic 栅格导入复用新的共享提交服务；非 RGB 波段不继承 RGB 语义；保存源角色、
+配对组、源路径及大小/mtime 签名；矢量保留源文件族；重复提交/保存复用已有结果，已有小区
+或人工草稿拒绝覆盖。补充工具库与运行活动的中文标签。仅重启空闲后端加载工具，未构建 Vue。
+
+真实环境：既有 `npm run dev`、默认窗口/浅色、MiniMax-M3.1-Flash；数据根目录
+`E:\develop\plot2phenome_dataset_builder\data\04_2025_yandu_wheat`；项目路径
+`C:\Users\14504\Documents\YZPT\2025ycxm`，显示名“2025盐城小麦实验”。
+按本次指定的精确 `plot_mask.shp` 导入，备选 big/small/valid_mask 未导入。
+
+| 观测日期 | observation_id | RGB Job | DSM Job | vector Job | 入库结果 |
+|---|---|---|---|---|---|
+| 2025-03-20 | `01M7JNE4Y0KK8VTF3Z1E1QFQMC` | `01M7JNEJXTDCN1GQ8JMVRY3CWA` | `01M7JNEJS69M29MTM90Z47YM1A` | `01M7JNF0GCY5Q91B0YGS9DCZEE` | 2 栅格 + 1 矢量源；90 小区，revision 1 |
+| 2025-04-02 | `01M7JNE4ZB4GKVZME615Y57YRH` | `01M7JNEJP8HC9RE03RNB6TCX6C` | `01M7JNEJVRSSQ24DAVPASFZVN8` | `01M7JNF0HG2T69WTAZH8ZFEYSE` | 2 栅格 + 1 矢量源；90 小区，revision 1 |
+| 2025-05-10 | `01M7JNE505QXKHW056QYDBHX3W` | `01M7JNEJQD072FQ746G9SW1FJD` | `01M7JNEJN56AHJFN8R0MH8M5C0` | `01M7JNF0FK1JXYGW7SC63V57TW` | 2 栅格 + 1 矢量源；90 小区，revision 1 |
+
+九个 Job 全部 `succeeded`。实验 `01M7JNDXCP5XGDCT7TH213BM9P`（`YC2025WHEAT`、小麦），
+三次观测均使用既有 RGB 主传感器；DSM 数据集独立标记 `role=dsm`。
+Agent 的 `read_observation`、`read_workspace_context` 与原生只读汇总相互核对：
+270 条观测小区记录、90 个去重编码；`320902YC2025WHEATF01P001` 至 `P090` 的原始属性
+`id` 1–90 跨日期映射一致。导入要素无顶层 id，因此原始 ID 保留在属性 `id`，没有伪造
+`source_feature_id`。核验执行 ID 为 `01M7JNJ315H2DD17EKV9F55Y2V`，所属 Run
+`01M7JND4XTT7ND7251PK8W5K1D`；脚本、stdout/stderr 和执行清单留在项目 `results/agent/`。
+六幅源影像与主 shp 的大小/mtime 和提交签名一致；工作区产生 COG 和三份保留的矢量源副本。
+Supervisor 在 UI 查看了真实工具返回（包括 2025-05-10 的 3 数据集、90 小区、revision 1）
+和 Agent 最终验收表。
+
+检查：新增导入回归 3 项、GIS 9 项、工具库 5 项均分轮通过；覆盖中文路径、真实 COG 像元/
+nodata、角色、Job/产物归属、去重、源文件族保留、自然日歧义和草稿防覆盖。
+相关 `ruff`、前端三文件 ESLint、`git diff --check` 通过。
+`pnpm typecheck` 被未修改的 `PlotInspector.vue:121` 回调类型错误阻塞
+（`string` 回调不兼容 `string | number`）；没有为检查 Vue 运行构建，也没有提交/推送。
+
+限制：DSM 垂直基准/单位未确认，未做像素级配准与株高/表型测量验收；
+03-20 与矢量保留源的 CRS 含 unknown vertical 的复合定义，水平为 UTM 50N。
+运行期间界面出现 `Unexpected token '<'` 的 JSON 提示；未发现导入 Job 失败或数据缺失，
+该界面提示未在本次定位修复。`read_observation` 的既有有界元数据投影仍省略角色和字典式
+波段列表，本次角色由 `read_import_context` / 原生只读汇总核对。
+
+<a id="backend-json-transport"></a>
+
+### 2026-11-17 · 反复弹出“后端未连接”的回归修复
+
+用户反馈的是重复错误消息，现场状态栏仍为“就绪”，观测读取正常。真实 Electron
+专项测试复现 JSON PUT 失败：前次端口更新修复用 `new Request(newUrl, request)`
+重建请求，`Request.body` 被作为 ReadableStream 上传；Chromium 对本机 HTTP/1
+服务报 `ERR_ALPN_NEGOTIATION_FAILED`，外层统一转换成“后端未连接”。Node 单测
+未覆盖该浏览器行为，因此此前单测通过不足以验收此修复。
+
+`api/client.ts` 现在先将参数请求体保留为 ArrayBuffer，再显式复制 method、headers、
+signal 等请求选项并更新端口与 token，写请求只发送一次。`authorizedFetch` 不再给
+旧绝对地址重复拼接 origin；取消和请求构造错误不再误报断线，网络错误保留原始 cause。
+大影像继续只传路径，不通过渲染进程上传。
+
+检查：4 项 transport 单测、真实 Electron `connection.spec.ts`、`pnpm typecheck`
+与相关 ESLint 通过。专项测试在独立临时设置目录中实际中断测试后端，验证旧客户端/
+旧绝对地址在端口变化后可用、页面重载后连续 GET/PUT/POST 成功；未操作生产导入。
+修正前专项测试捕获上述 ALPN 错误，修正后同一测试通过。生产窗口最后检查期间电脑
+锁屏，未继续自动化界面操作。未构建 Vue、未提交或推送。
+
+另复跑既有 `presentation.spec.ts`，时间线/RGB 预览与小区读取步骤通过，但点击地图中心
+选中测试小区仍得到 0（预期 1）；该综合选取断言仍待排查，不将其列为本轮通过项。
+
+<a id="import-presentation-fixes"></a>
+
+### 2026-11-17 · 导入显示修复与提交前复验
+
+针对用户反馈补齐实际显示链路：时间线节点与对应观测卡片共享网格列；缩略图按 RGB
+语义优先选择，DSM 默认置于其他栅格下方，不再由 Job 完成先后决定。Agent 新工具
+`arrange_observation_rasters` 校验该观测完整影像 ID 集合后持久化上下顺序，并发送
+`domain.changed`；小区保存也发送版本事件，前端在无人工草稿冲突时刷新已保存小区。
+复合 WKT 通过 JSON `/crs:resolve` 解析水平投影，原始完整坐标系定义保留在数据中。
+状态栏提取 WKT 名称并限制宽度；完整定义保留在详情与悬停提示中。
+
+生产数据由应用内 Agent 调整三次观测的 RGB/DSM 顺序，未重复导入或替换几何；界面
+曾核对 R03 的 90 个小区并选中 P045。后续只读核验执行 `01M7JQBZN8BXJ0TPJ53SQK2GQC`
+（Run `01M7JQAW58MHBYJRQ32ZV3CCK2`）正常完成，记录 270 条观测小区、90 个去重编码、
+空/无效几何与缺失原始 ID 均为 0，跨日期编码对应关系一致。
+
+提交前定位上述综合测试失败：地图在概览标签后方隐藏时消耗了首次定位标志，显示后
+仍停在大范围视图。现在等待非零视口，再在 ResizeObserver 更新尺寸后执行首次定位；
+测试等待定位完成后点击实际小区。`presentation.spec.ts` 已通过时间线对齐、实际 RGB
+预览解码、复合 CRS 小区加载和点击选中，覆盖了前一节保留的失败记录。
+
+本次复验：相关后端 41 项、前端 5 项通过；`pnpm typecheck`、相关 ESLint/Ruff 通过；
+综合显示 E2E 通过，连接专项 E2E 已在 JSON 请求修复后通过。原先的 PlotInspector
+回调类型错误也已修正。没有运行 Vue 构建、深色/窗口尺寸矩阵或生产数据导入脚本。
+DSM 垂直基准、像素配准和农学准确性仍未验收。

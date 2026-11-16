@@ -13,6 +13,13 @@ const names: Record<string, TextKey> = {
   write_plan: 'agentToolWritePlan',
   read_plan: 'agentToolReadPlan',
   submit_preprocess: 'agentToolPreprocess',
+  read_import_context: 'agentToolImportContext',
+  ensure_import_experiment: 'agentToolEnsureExperiment',
+  ensure_daily_observation: 'agentToolEnsureObservation',
+  submit_data_import: 'agentToolImportData',
+  submit_plot_mask_import: 'agentToolImportMask',
+  save_imported_plot_mask: 'agentToolSaveMask',
+  arrange_observation_rasters: 'agentToolArrangeRasters',
   read_job: 'agentToolReadJob',
   wait_for_job: 'agentToolWaitJob',
   execute_native: 'agentToolExecute',
@@ -54,6 +61,13 @@ const icons: Record<string, string> = {
   write_plan: 'task_list_square_ltr',
   read_plan: 'task_list_square_ltr',
   submit_preprocess: 'flash',
+  read_import_context: 'database',
+  ensure_import_experiment: 'folder_add',
+  ensure_daily_observation: 'calendar_ltr',
+  submit_data_import: 'image',
+  submit_plot_mask_import: 'shapes',
+  save_imported_plot_mask: 'draw_shape',
+  arrange_observation_rasters: 'image',
   read_job: 'history',
   wait_for_job: 'history',
   execute_native: 'flash',
@@ -102,7 +116,15 @@ export function toolLabel(name: string) {
 export function argumentHint(args: string) {
   try {
     const value = JSON.parse(args || '{}') as Record<string, unknown>
-    for (const key of ['path', 'query', 'name', 'observation_id', 'attachment_id', 'capability_id', 'content'])
+    for (const key of [
+      'path',
+      'query',
+      'name',
+      'observation_id',
+      'attachment_id',
+      'capability_id',
+      'content',
+    ])
       if (typeof value[key] === 'string' && value[key]) return String(value[key]).slice(0, 60)
   } catch {
     return ''

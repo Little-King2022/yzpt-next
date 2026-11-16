@@ -452,7 +452,10 @@ export const useWorkbench = defineStore('workbench', () => {
     }
     resetHistory()
     await refreshData()
-    datasetId.value = datasets.value.find((item) => item.data.kind === 'raster')?.id || ''
+    datasetId.value =
+      stats.value[id]?.thumbnail_dataset_id ||
+      datasets.value.find((item) => item.data.kind === 'raster')?.id ||
+      ''
     await persistView()
     return true
   }

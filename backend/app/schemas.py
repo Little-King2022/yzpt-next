@@ -360,6 +360,10 @@ class CrsView(BaseModel):
     name: str
 
 
+class CrsDefinitionInput(StrictModel):
+    crs: str = Field(min_length=1, max_length=65536)
+
+
 class CrsOption(BaseModel):
     code: str
     name: str

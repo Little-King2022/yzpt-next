@@ -22,6 +22,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -126,6 +136,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -249,6 +269,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "requestBody": {
@@ -369,6 +399,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -478,6 +518,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -599,6 +649,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -706,6 +766,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -828,6 +898,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -960,6 +1040,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -1083,6 +1173,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -1187,6 +1287,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -1304,6 +1414,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -1427,6 +1547,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -1549,6 +1679,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -1650,6 +1790,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -1750,6 +1900,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -1924,6 +2084,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -2028,6 +2198,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -2151,6 +2331,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -2260,6 +2450,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -2381,6 +2581,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -2490,6 +2700,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -2645,6 +2865,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -2777,6 +3007,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -2886,6 +3126,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -3006,6 +3256,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "requestBody": {
@@ -3119,6 +3379,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -3231,6 +3501,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -3342,6 +3622,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -3456,6 +3746,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "requestBody": {
@@ -3569,6 +3869,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "requestBody": {
@@ -3681,6 +3991,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -3804,6 +4124,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -3921,6 +4251,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -4023,6 +4363,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -4146,6 +4496,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -4257,6 +4617,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -4380,6 +4750,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "requestBody": {
@@ -4501,6 +4881,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -4624,6 +5014,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "requestBody": {
@@ -4737,6 +5137,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -4837,6 +5247,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -4951,6 +5371,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -5053,6 +5483,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -5161,6 +5601,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -5265,6 +5715,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -5395,6 +5855,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -5528,6 +5998,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -5630,6 +6110,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -5741,6 +6231,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -5857,6 +6357,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -5979,6 +6489,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -6106,6 +6626,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "responses": {
@@ -6215,6 +6745,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -6338,6 +6878,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "requestBody": {
@@ -6460,6 +7010,16 @@
               "default": "",
               "title": "Authorization"
             }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
           }
         ],
         "requestBody": {
@@ -6581,6 +7141,16 @@
               "type": "string",
               "default": "",
               "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
             }
           }
         ],
@@ -11294,6 +11864,116 @@
         }
       }
     },
+    "/api/v1/crs:resolve": {
+      "post": {
+        "summary": "Resolve Crs",
+        "operationId": "resolve_crs_api_v1_crs_resolve_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrsDefinitionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/plots:import": {
       "post": {
         "summary": "Import Plots",
@@ -15894,6 +16574,22 @@
           "output_directory"
         ],
         "title": "Convert"
+      },
+      "CrsDefinitionInput": {
+        "properties": {
+          "crs": {
+            "type": "string",
+            "maxLength": 65536,
+            "minLength": 1,
+            "title": "Crs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "crs"
+        ],
+        "title": "CrsDefinitionInput"
       },
       "CrsOption": {
         "properties": {

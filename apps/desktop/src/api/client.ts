@@ -16,13 +16,45 @@ export function scopeHeaders(path: string): Record<string, string> {
   const ids = match[1] === 'runs' ? homeScope.runs : homeScope.sessions
   return ids.has(decodeURIComponent(match[2])) ? { [SCOPE_HEADER]: 'home' } : {}
 }
-let client = createClient<paths>()
+let client = createClient<paths>({ fetch: backendFetch })
 async function backendFetch(input: RequestInfo | URL, init?: RequestInit) {
+  // Keep request construction errors distinct from a failed connection.
+  const current = await window.yzpt.backend()
+  credentials = current
+  const request =
+    input instanceof Request
+      ? new Request(input, init)
+      : new Request(new URL(String(input), current.baseUrl), init)
+  const url = new URL(request.url)
+  // Request.body is a ReadableStream. Passing the Request as RequestInit while changing its
+  // URL turns buffered JSON into a streaming upload, which Chromium refuses over our HTTP/1
+  // loopback server (ERR_ALPN_NEGOTIATION_FAILED). API bodies contain paths/parameters only.
+  const body = request.body === null ? undefined : await request.arrayBuffer()
+  const target = new Request(current.baseUrl + url.pathname + url.search, {
+    method: request.method,
+    headers: request.headers,
+    body,
+    signal: request.signal,
+    cache: request.cache,
+    credentials: request.credentials,
+    mode: request.mode,
+    redirect: request.redirect,
+    referrer: request.referrer,
+    referrerPolicy: request.referrerPolicy,
+    integrity: request.integrity,
+    keepalive: request.keepalive,
+  })
+  target.headers.set('Authorization', `Bearer ${current.token}`)
+  for (const [key, value] of Object.entries(scopeHeaders(url.pathname)))
+    if (!target.headers.has(key)) target.headers.set(key, value)
   try {
-    return await fetch(input, init)
+    // A reloaded module or a surviving map can still hold the previous port/token.
+    // Resolve the current backend BEFORE sending, including for writes: never retry a mutation.
+    return await fetch(target)
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new Error(t('offline'))
+    if (target.signal.aborted) throw error
+    console.error('Backend request failed', target.method, url.pathname, error)
+    throw new Error(t('offline'), { cause: error })
   }
 }
 export const api = () => client
@@ -68,9 +100,13 @@ export function backendUrl(path: string) {
   return credentials.baseUrl + path
 }
 export function authorizedFetch(path: string, init: RequestInit = {}) {
-  return backendFetch(backendUrl(path), {
+  return backendFetch(path, {
     ...init,
-    headers: { ...init.headers, ...scopeHeaders(path), Authorization: `Bearer ${credentials.token}` },
+    headers: {
+      ...init.headers,
+      ...scopeHeaders(path),
+      Authorization: `Bearer ${credentials.token}`,
+    },
   })
 }
 export async function eventStream(

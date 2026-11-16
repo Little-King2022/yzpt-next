@@ -215,6 +215,21 @@ let viewHistory: { center: number[]; resolution: number }[] = [],
   historyNavigation = false
 let observer: ResizeObserver
 let viewSaveTimer: ReturnType<typeof setTimeout>
+let needsInitialFit = true
+
+function fitInitialView() {
+  if (!needsInitialFit || !store.observationId) return
+  // Overview and Agentic tabs can keep this map mounted with a zero-size viewport.
+  // Wait until it is visible before consuming the observation's initial fit.
+  if (!host.value?.clientWidth || !host.value.clientHeight) return
+  if (
+    store.datasets.some((item) => item.data.kind === 'raster' && item.data.bbox?.length) ||
+    source.getFeatures().length
+  ) {
+    needsInitialFit = false
+    action('extent')
+  }
+}
 
 async function loadPlots() {
   const snapshot = store.collection
@@ -233,8 +248,7 @@ async function loadPlots() {
   })
   refreshClasses()
   source.addFeatures(features)
-  if (wasEmpty && features.length && !Object.keys(store.mapView).length && !store.datasets.length)
-    map.getView().fit(source.getExtent()!, { padding: [60, 60, 60, 60], maxZoom: 23 })
+  if (wasEmpty && features.length) fitInitialView()
   syncSelection()
 }
 function capture() {
@@ -738,12 +752,14 @@ function loadRasters() {
       layer.getSource()?.dispose()
       layer.dispose()
     })
+  fitInitialView()
 }
 watch(
   () => store.observationId,
   () => {
     if (!map) return
     clearTimeout(viewSaveTimer)
+    needsInitialFit = !(store.mapView.center && store.mapView.resolution)
     viewHistory = []
     viewIndex = -1
     gridSource.clear()
@@ -830,6 +846,7 @@ watch(
   },
 )
 onMounted(() => {
+  needsInitialFit = !(store.mapView.center && store.mapView.resolution)
   map = new Map({
     target: host.value,
     controls: [new ScaleLine({ target: scaleHost.value, units: 'metric', minWidth: 72 })],
@@ -909,7 +926,10 @@ onMounted(() => {
     }
     historyNavigation = false
     clearTimeout(viewSaveTimer)
+    const observationId = store.observationId
+    if (!observationId || needsInitialFit) return
     viewSaveTimer = setTimeout(() => {
+      if (store.observationId !== observationId || needsInitialFit) return
       store.mapView = { center: view.getCenter(), resolution }
       void store.perform(store.persistView)
     }, 650)
@@ -930,7 +950,10 @@ onMounted(() => {
   })
   action(store.grid.active ? 'grid' : store.tool === 'grid' ? 'select' : store.tool)
   if (!Object.keys(store.mapView).length && store.datasets.length) action('extent')
-  observer = new ResizeObserver(() => map.updateSize())
+  observer = new ResizeObserver(() => {
+    map.updateSize()
+    fitInitialView()
+  })
   observer.observe(host.value!)
   window.addEventListener('keydown', keydown)
   host.value!.addEventListener('contextmenu', contextmenu)

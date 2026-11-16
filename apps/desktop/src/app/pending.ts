@@ -2,7 +2,7 @@ import GeoJSON from 'ol/format/GeoJSON'
 import proj4 from 'proj4'
 import { register } from 'ol/proj/proj4'
 import { ElMessage } from 'element-plus'
-import { api, unwrap } from '../api/client'
+import { api, connect, unwrap } from '../api/client'
 import { useWorkbench, type Collection } from '../stores/workbench'
 import { withoutNullIds } from '../map/geojson'
 import { format } from './i18n'
@@ -14,7 +14,10 @@ export const keepCandidate = (feature: Collection['features'][number], threshold
 
 export async function ensureProjection(code: string) {
   if (['EPSG:4326', 'EPSG:3857'].includes(code) || proj4.defs(code)) return
-  const data = unwrap(await api().GET('/api/v1/crs/{code}', { params: { path: { code } } }))
+  // This module can be reloaded while the map stays mounted in the dev renderer.
+  await connect()
+  // WKT may contain slashes, commas and an unknown vertical CRS. Keep it out of URL paths.
+  const data = unwrap(await api().POST('/api/v1/crs:resolve', { body: { crs: code } }))
   proj4.defs(code, data.definition)
   register(proj4)
 }

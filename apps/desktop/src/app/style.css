@@ -911,6 +911,7 @@ kbd {
 }
 .status-item {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   padding: 0 10px;
@@ -922,6 +923,15 @@ kbd {
 }
 .status-item.accent {
   color: var(--yz-accent);
+}
+.status-crs {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(32vw, 360px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 24px;
 }
 .status-dot {
   width: 7px;
@@ -937,6 +947,7 @@ kbd {
 }
 .status-tasks {
   position: relative;
+  flex-shrink: 0;
   height: 100%;
 }
 .status-button {
@@ -1867,12 +1878,12 @@ kbd {
 .timeline-axis {
   position: relative;
   height: 44px;
-  margin: 0 32px 16px;
+  margin-bottom: 16px;
 }
 .timeline-line {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: -6px;
+  right: -6px;
   top: 12px;
   height: 2px;
   background: var(--yz-border-strong);
@@ -1881,6 +1892,7 @@ kbd {
 .timeline-dot {
   position: absolute;
   top: 4px;
+  left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -1902,6 +1914,25 @@ kbd {
   font-family: var(--yz-mono);
   font-size: 11px;
   color: var(--yz-muted);
+  white-space: nowrap;
+}
+.timeline-axis.first .timeline-line {
+  left: 50%;
+}
+.timeline-axis.last .timeline-line {
+  right: 50%;
+}
+.observation-timeline-entry {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.observation-timeline-entry > .observation-card {
+  flex: 1;
+  width: 100%;
+}
+.observation-timeline.has-axis > .observation-card.add {
+  margin-top: 60px;
 }
 .timeline-dot:hover i,
 .timeline-dot.active i {

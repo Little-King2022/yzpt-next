@@ -20,6 +20,13 @@
 
 工具库、业务脚本命名/旧文件迁移和实时层级事实已增量接入，真实 MiniMax 基础问题验证见 [工具库补验](10-m1-m3-delivery.md#agent-library)。后续不再要求深色模式、窗口尺寸矩阵或响应式断点测试，使用默认窗口、浅色模式验证功能。
 
+2026-11-17 增量：[监督真实数据导入](10-m1-m3-delivery.md#agent-supervised-import) 补齐 `data_import`
+工具集，并由应用内 Agent 在 `2025ycxm` 完成三期 RGB/DSM/plot_mask 导入与跨日期小区核对。
+这是 A2/A3 共享领域工具补齐，不改变上述 A4–A7 与科研有效性待验范围。
+
+同日 [导入显示修复](10-m1-m3-delivery.md#import-presentation-fixes) 补验时间线、RGB 优先
+预览、图层顺序、复合 CRS 小区显示/选取及状态栏；连接修复另有真实 Electron 回归。
+
 先阅读根目录 [AGENTS.md](../AGENTS.md)、[README.md](../README.md)，再读 [00-decisions.md](00-decisions.md) 的 D-43–D-52、[08-roadmap.md](08-roadmap.md)、[13-agent-harness.md](13-agent-harness.md) 和 [14-agent-workbench.md](14-agent-workbench.md)。涉及能力、数据库和打包时分别对照 [04](04-backend-algorithms.md)、[06](06-data-model.md)、[07](07-packaging-licensing.md)。范围 ID 见 [01](01-scope.md)。
 
 Pydantic AI Harness、自主任务规划、原生运行环境、Vue 桌面延续与 Agent/Classic 双模式均已由用户确定。A0 是版本和接口兼容性验证，不是再次比较框架。不要重新加入 LangGraph、固定专家流水线、Docker/WSL 或代码执行沙箱；不迁移到 React/Next.js，不另造 TypeScript Agent 主控。

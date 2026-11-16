@@ -74,6 +74,24 @@ A0 必须记录实际安装的 core/Harness 版本、Python 范围、provider ex
 模型输出的ID、路径、枚举、范围必须由服务验证；不要把自然语言拼进SQL或shell。API、Agent和MCP对相同输入返回相同业务错误。
 读取影像时默认回传元数据、缩略图、窗口预览和统计；GB级像元保持在后端，不能塞入prompt、MCP响应或渲染进程。
 
+### 3.1.1 数据导入（2026-11-17）
+
+2026-11-17 导入补齐：项目 Agent 可按需加载 `data_import`（`read_import_context`、
+`ensure_import_experiment`、`ensure_daily_observation`、`submit_data_import`、
+`submit_plot_mask_import`、`save_imported_plot_mask`、`arrange_observation_rasters`）。同一实验按自然日创建/复用观测，
+同日多影像归属同一观测；冲突或多次既有观测不得悄悄挑选。Classic 栅格导入与 Agent
+复用 `services/importing.py` 的 Job 提交和现有 COG 发布链路。Agent 使用用户明确指定的
+绝对源路径，不要求 supervisor 代选文件；这不改变 Classic 文件对话框的授权规则。
+每个栅格记录 `data_role`、`source_group`、源路径/文件签名，DSM/掩膜不继承 RGB 波段语义。
+矢量掩膜导入保留 Shapefile 文件族并登记 `kind=vector` 的只读源副本；保存数字小区仍调用
+`Plots.save`，仅接受空观测，保留原属性和源要素 ID，标准编码由领域服务分配，同一 Job
+重复保存不重复写入。已有小区和人工草稿一律拒绝覆盖。此增量没有增加外部 MCP 导入工具，
+也不代表像素级配准、DSM 垂直基准或科研有效性已经验收。
+
+影像顺序工具接收该观测全部栅格 ID 的自上而下列表，仅修改显示顺序并发布领域事件。
+缩略图独立优先选择 RGB；DSM 默认置底。Agent 保存小区后前端按版本刷新，人工草稿
+继续保留冲突保护。复验记录见 [导入显示修复](10-m1-m3-delivery.md#import-presentation-fixes)。
+
 ### 3.2 MCP 边界
 
 内置能力先直接调用领域服务；MCP server复用同一契约，供其他智能体或外部客户端访问。MCP client按配置接入用户需要的外部能力，不以“支持MCP”为由默认打开所有远程服务。[S7]

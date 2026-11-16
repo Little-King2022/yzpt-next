@@ -119,7 +119,6 @@ const sensorName = (record: RecordView) =>
   store.sensors.find((item) => item.id === dataValue(record, 'sensor_profile_id'))?.name || '—'
 const firstDate = computed(() => dataValue(observations.value[0], 'observed_at'))
 const lastDate = computed(() => dataValue(observations.value.at(-1), 'observed_at'))
-const span = computed(() => daysBetween(firstDate.value, lastDate.value))
 const plotCount = computed(() =>
   Math.max(0, ...observations.value.map((item) => store.stats[item.id]?.plots || 0)),
 )
@@ -174,10 +173,6 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
     ],
     record.name,
   )
-}
-function timelinePosition(record: RecordView) {
-  if (!span.value) return 50
-  return ((daysBetween(firstDate.value, dataValue(record, 'observed_at')) || 0) / span.value) * 100
 }
 function read(record: RecordView | undefined) {
   Object.keys(design).forEach((key) => delete design[key])
@@ -305,63 +300,71 @@ const experimentSummary = (record: RecordView) => {
           </button>
         </div>
         <template v-else>
-          <div v-if="observations.length > 1" class="timeline-axis">
-            <div class="timeline-line" />
-            <button
-              v-for="record in observations"
+          <div
+            class="card-grid observation-timeline"
+            :class="{ 'has-axis': observations.length > 1 }"
+          >
+            <div
+              v-for="(record, index) in observations"
               :key="record.id"
-              class="timeline-dot"
-              :class="{ active: record.id === store.observationId }"
-              :style="{ left: `${timelinePosition(record)}%` }"
-              :title="`${formatDate(dataValue(record, 'observed_at'))} ${record.name}`"
-              :aria-label="record.name"
-              @click="store.perform(() => store.openObservation(record.id))"
+              class="observation-timeline-entry"
             >
-              <i /><span>{{ shortDate(dataValue(record, 'observed_at')) }}</span>
-            </button>
-          </div>
-          <div class="card-grid">
-            <button
-              v-for="record in observations"
-              :key="record.id"
-              class="observation-card"
-              :class="{ active: record.id === store.observationId }"
-              @click="store.perform(() => store.openObservation(record.id))"
-              @contextmenu="observationMenu($event, record)"
-            >
-              <div class="card-thumb">
-                <img
-                  v-if="thumbnail(store.stats[record.id]?.thumbnail_dataset_id)"
-                  :src="thumbnail(store.stats[record.id]?.thumbnail_dataset_id)"
-                  :alt="record.name"
-                />
-                <Icon v-else name="image" :size="28" />
-                <span class="card-day mono">{{
-                  format(
-                    'daysAfter',
-                    (daysBetween(firstDate, dataValue(record, 'observed_at')) || 0) + 1,
-                  )
-                }}</span>
+              <div
+                v-if="observations.length > 1"
+                class="timeline-axis"
+                :class="{ first: index === 0, last: index === observations.length - 1 }"
+              >
+                <div class="timeline-line" />
+                <button
+                  class="timeline-dot"
+                  :class="{ active: record.id === store.observationId }"
+                  :title="`${formatDate(dataValue(record, 'observed_at'))} ${record.name}`"
+                  :aria-label="record.name"
+                  @click="store.perform(() => store.openObservation(record.id))"
+                >
+                  <i /><span>{{ shortDate(dataValue(record, 'observed_at')) }}</span>
+                </button>
               </div>
-              <div class="card-body">
-                <div class="card-title">
-                  <strong>{{ record.name }}</strong>
-                  <span class="mono muted">{{ record.code }}</span>
+              <button
+                class="observation-card"
+                :class="{ active: record.id === store.observationId }"
+                @click="store.perform(() => store.openObservation(record.id))"
+                @contextmenu="observationMenu($event, record)"
+              >
+                <div class="card-thumb">
+                  <img
+                    v-if="thumbnail(store.stats[record.id]?.thumbnail_dataset_id)"
+                    :src="thumbnail(store.stats[record.id]?.thumbnail_dataset_id)"
+                    :alt="record.name"
+                  />
+                  <Icon v-else name="image" :size="28" />
+                  <span class="card-day mono">{{
+                    format(
+                      'daysAfter',
+                      (daysBetween(firstDate, dataValue(record, 'observed_at')) || 0) + 1,
+                    )
+                  }}</span>
                 </div>
-                <div class="card-meta">
-                  <span>{{ formatDate(dataValue(record, 'observed_at')) }}</span>
-                  <span>{{ sensorName(record) }}</span>
+                <div class="card-body">
+                  <div class="card-title">
+                    <strong>{{ record.name }}</strong>
+                    <span class="mono muted">{{ record.code }}</span>
+                  </div>
+                  <div class="card-meta">
+                    <span>{{ formatDate(dataValue(record, 'observed_at')) }}</span>
+                    <span>{{ sensorName(record) }}</span>
+                  </div>
+                  <div class="card-chips">
+                    <span class="chip" :class="{ off: !store.stats[record.id]?.rasters }">
+                      <Icon name="image" :size="12" />{{ store.stats[record.id]?.rasters || 0 }}
+                    </span>
+                    <span class="chip" :class="{ off: !store.stats[record.id]?.plots }">
+                      <Icon name="grid_dots" :size="12" />{{ store.stats[record.id]?.plots || 0 }}
+                    </span>
+                  </div>
                 </div>
-                <div class="card-chips">
-                  <span class="chip" :class="{ off: !store.stats[record.id]?.rasters }">
-                    <Icon name="image" :size="12" />{{ store.stats[record.id]?.rasters || 0 }}
-                  </span>
-                  <span class="chip" :class="{ off: !store.stats[record.id]?.plots }">
-                    <Icon name="grid_dots" :size="12" />{{ store.stats[record.id]?.plots || 0 }}
-                  </span>
-                </div>
-              </div>
-            </button>
+              </button>
+            </div>
             <button class="observation-card add" @click="commands.execute('observation.new')">
               <Icon name="add" :size="22" /><span>{{ t('newObservation') }}</span>
             </button>

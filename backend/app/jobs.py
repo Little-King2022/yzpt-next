@@ -56,7 +56,7 @@ def worker(kind: str, root: str, params: dict, messages) -> None:
         elif kind == "vector_import":
             from .gis import import_vector
 
-            result = import_vector(params, progress)
+            result = import_vector(params, progress, root=Path(root))
         elif kind == "vector_export":
             from .gis import export_vector
 
@@ -693,7 +693,10 @@ class Jobs:
                             dataset["id"] = old["id"]
                             row.data, row.name, row.updated_at = dataset, dataset["name"], now()
                         else:
-                            dataset["style"] = dataset.get("style", {}) | {"order": len(existing)}
+                            from .services.presentation import initial_layer_order
+
+                            dataset["style"] = dataset.get("style", {}) | {
+                                "order": initial_layer_order(existing, dataset, parent)}
                             session.add(
                                 Entity(
                                     id=dataset["id"],

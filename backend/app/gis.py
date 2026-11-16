@@ -102,6 +102,13 @@ def import_data(root: Path, params: dict, progress: Callable) -> dict:
         }
         if len(params.get("sensor_bands", [])) == src.count:
             meta["bands"] = params["sensor_bands"]
+        if params.get("data_role"):
+            meta.update(data_role=params["data_role"], source_path=str(source.resolve()),
+                        source_group=params.get("source_group"),
+                        source_signature=params.get("source_signature"))
+            if params["data_role"] in {"dsm", "plot_mask"}:
+                meta["bands"] = [{"index": i + 1, "name": params["data_role"],
+                                  "role": params["data_role"]} for i in range(src.count)]
     relative = f"rasters/{identifier}.tif"
     output = staging / (identifier + ".tif")
     progress(0.10, "转换 COG")
@@ -167,7 +174,7 @@ def import_data(root: Path, params: dict, progress: Callable) -> dict:
     }
 
 
-def import_vector(params: dict, progress: Callable) -> dict:
+def import_vector(params: dict, progress: Callable, *, root: Path | None = None) -> dict:
     import geopandas as gpd
     import pyogrio
 
@@ -196,7 +203,29 @@ def import_vector(params: dict, progress: Callable) -> dict:
     )
     collection.update({"crs": frame.crs.to_string(), "revision": 0})
     progress(1, "小区已读取")
-    return {"pending": collection}
+    result = {"pending": collection}
+    if params.get("retain_source") and root is not None:
+        source = Path(params["path"])
+        identifier = uid()
+        staging = inside(root, f"cache/{params['_job_id']}/vector-source")
+        staging.mkdir(parents=True, exist_ok=True)
+        extensions = {".shp", ".shx", ".dbf", ".prj", ".cpg", ".qix", ".sbn", ".sbx"}
+        sources = ([p for p in source.parent.iterdir() if p.stem == source.stem
+                    and p.suffix.lower() in extensions] if source.suffix.lower() == ".shp" else [source])
+        staged = {}
+        for item in sources:
+            destination = staging / item.name
+            shutil.copyfile(item, destination)
+            staged[destination.relative_to(root).as_posix()] = f"vectors/{identifier}/{item.name}"
+        result.update(staged=staged, dataset={
+            "id": identifier, "kind": "vector", "name": source.stem,
+            "path_rel": f"vectors/{identifier}/{source.name}", "format": source.suffix[1:],
+            "crs": frame.crs.to_string(), "role": "source",
+            "size_bytes": sum(p.stat().st_size for p in sources),
+            "meta": {"data_role": "plot_mask", "feature_count": len(frame),
+                     "source_path": str(source.resolve()), "source_signature": params.get("source_signature"),
+                     "files": list(staged.values())}})
+    return result
 
 
 def export_vector(root: Path, params: dict, progress: Callable) -> dict:

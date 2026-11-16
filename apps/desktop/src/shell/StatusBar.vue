@@ -9,6 +9,12 @@ const store = useWorkbench(),
   open = ref(false),
   root = ref<HTMLElement>()
 const recentJobs = computed(() => [...store.jobs].reverse().slice(0, 8))
+const crsName = computed(() => {
+  const definition = store.collection.crs
+  // WKT starts with the CRS type and its quoted name; retain compound/vertical qualifiers.
+  const name = /^\s*[A-Z][A-Z0-9_]*\s*[[\(]\s*"((?:[^"]|"")*)"/i.exec(definition)?.[1]
+  return name?.replace(/""/g, '"') || definition
+})
 const progress = computed(() => {
   const items = store.running
   return items.length ? items.reduce((sum, job) => sum + job.progress, 0) / items.length : 0
@@ -39,7 +45,7 @@ onUnmounted(() => window.removeEventListener('pointerdown', outside))
       }}</span>
       <span class="status-item mono">{{ store.coordinate }}</span>
       <span class="status-item mono">{{ store.scale }}</span>
-      <span class="status-item mono">{{ store.collection.crs }}</span>
+      <span class="status-item status-crs mono" :title="store.collection.crs">{{ crsName }}</span>
     </template>
     <div class="status-spacer" />
     <span class="status-item" :class="{ accent: store.gpuAvailable }" :title="store.gpu">

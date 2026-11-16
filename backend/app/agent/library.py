@@ -75,9 +75,10 @@ def builtin_tools() -> dict:
     from ..capabilities.compute import compute_tools
     from ..capabilities.context import context_tools
     from ..capabilities.files import file_tools
+    from ..capabilities.importing import import_tools
     from ..capabilities.proposals import proposal_tools
     from .script_tools import script_tools
-    return {name: tool for factory in (context_tools, compute_tools, file_tools, proposal_tools, script_tools)
+    return {name: tool for factory in (context_tools, compute_tools, file_tools, import_tools, proposal_tools, script_tools)
             for name, tool in factory().tools.items()}
 
 

@@ -1334,6 +1334,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/crs:resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Crs */
+        post: operations["resolve_crs_api_v1_crs_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plots:import": {
         parameters: {
             query?: never;
@@ -2374,6 +2391,11 @@ export interface components {
              * @default false
              */
             add_to_observation: boolean;
+        };
+        /** CrsDefinitionInput */
+        CrsDefinitionInput: {
+            /** Crs */
+            crs: string;
         };
         /** CrsOption */
         CrsOption: {
@@ -3985,6 +4007,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -4070,6 +4093,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -4159,6 +4183,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 folder_id: string;
@@ -4250,6 +4275,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 folder_id: string;
@@ -4337,6 +4363,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 session_id: string;
@@ -4428,6 +4455,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 session_id: string;
@@ -4515,6 +4543,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 session_id: string;
@@ -4606,6 +4635,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 session_id: string;
@@ -4697,6 +4727,7 @@ export interface operations {
             };
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -4784,6 +4815,7 @@ export interface operations {
             };
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -4869,6 +4901,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -4958,6 +4991,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -5047,6 +5081,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 attachment_id: string;
@@ -5136,6 +5171,7 @@ export interface operations {
             };
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 attachment_id: string;
@@ -5223,6 +5259,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -5308,6 +5345,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -5404,6 +5442,7 @@ export interface operations {
             };
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -5489,6 +5528,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -5578,6 +5618,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 memory_id: string;
@@ -5665,6 +5706,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 memory_id: string;
@@ -5752,6 +5794,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 memory_id: string;
@@ -5843,6 +5886,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -5933,6 +5977,7 @@ export interface operations {
             };
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -6025,6 +6070,7 @@ export interface operations {
             header?: {
                 "last-event-id"?: string;
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -6112,6 +6158,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -6199,6 +6246,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -6291,6 +6339,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -6376,6 +6425,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 entry_id: string;
@@ -6463,6 +6513,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 entry_id: string;
@@ -6554,6 +6605,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -6643,6 +6695,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -6732,6 +6785,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -6821,6 +6875,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 entry_id: string;
@@ -6910,6 +6965,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 observation_id: string;
@@ -6997,6 +7053,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -7086,6 +7143,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 proposal_id: string;
@@ -7173,6 +7231,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 proposal_id: string;
@@ -7264,6 +7323,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 proposal_id: string;
@@ -7355,6 +7415,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 proposal_id: string;
@@ -7446,6 +7507,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -7537,6 +7599,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -7622,6 +7685,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -7711,6 +7775,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -7796,6 +7861,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -7881,6 +7947,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -7966,6 +8033,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -8055,6 +8123,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 artifact_id: string;
@@ -8145,6 +8214,7 @@ export interface operations {
             };
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 artifact_id: string;
@@ -8232,6 +8302,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -8317,6 +8388,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path?: never;
             cookie?: never;
@@ -8406,6 +8478,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -8495,6 +8568,7 @@ export interface operations {
             };
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -8583,6 +8657,7 @@ export interface operations {
             header?: {
                 "last-event-id"?: string;
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -8670,6 +8745,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -8761,6 +8837,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -8852,6 +8929,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -8943,6 +9021,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string;
+                "x-agent-scope"?: string;
             };
             path: {
                 run_id: string;
@@ -12568,6 +12647,95 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrsView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resolve_crs_api_v1_crs_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrsDefinitionInput"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

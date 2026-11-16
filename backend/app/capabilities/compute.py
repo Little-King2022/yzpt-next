@@ -23,7 +23,7 @@ from .context import AgentDependencies
 class CapabilitySummary(BaseModel):
     capability_id: str
     version: str = "1"
-    effect: Literal["read", "compute"]
+    effect: Literal["read", "write", "compute"]
     execution: Literal["metadata", "job", "short_exec"]
     requirements: list[str]
     availability: Literal["available", "unavailable"] = "available"
@@ -38,6 +38,9 @@ class NativeToolResult(BaseModel):
 
 def capability_catalog() -> list[CapabilitySummary]:
     return [
+        CapabilitySummary(capability_id="data_import", effect="write", execution="job",
+                          requirements=["user_authorized_source_path", "saved_project"],
+                          output_schema=JobView.model_json_schema()),
         CapabilitySummary(capability_id="plot_proposals", effect="compute", execution="metadata",
                           requirements=["bound_observation", "saved_plot_revision", "matching_draft_revision"],
                           input_schema=ProposalPatch.model_json_schema(),

@@ -118,7 +118,7 @@ function update(key: string, raw: unknown) {
           :options="(definition.enumeration || []).map((item) => ({ value: item, label: item }))"
           :aria-label="definition.label"
           width="100%"
-          @change="(value: string) => update(definition.key, value)"
+          @change="(value) => update(definition.key, value)"
         />
         <el-date-picker
           v-else-if="definition.type === 'date'"

@@ -32,6 +32,7 @@ from pydantic_ai_harness.tool_output_limits import LocalFileStore, ToolOutputLim
 from ..capabilities.compute import compute_tools
 from ..capabilities.context import AgentDependencies, context_tools
 from ..capabilities.files import file_tools
+from ..capabilities.importing import import_tools
 from ..capabilities.proposals import proposal_tools
 from ..core import Settings, UserError, now
 from ..db import Workspace
@@ -57,6 +58,12 @@ Choose tools and revise your own plan from actual observations. Use fresh applic
 for basic project facts; query missing details. Read saved metadata before selecting an analysis.
 Report evidence IDs and data limitations. Never invent measurements, algorithms, progress or
 successful jobs. RGB does not provide NIR, calibrated height, agricultural accuracy or ground truth.
+For data import, load data_import for existing context, daily observations and persistent import Jobs.
+One observation can hold multiple RGB, DSM and mask inputs. Its RGB sensor profile does not turn
+DSM elevation into RGB: submit_data_import records per-dataset band semantics and source grouping.
+Use existing typed tools for business writes, never native scripts that edit the project database.
+For vector masks, await submit_plot_mask_import then save_imported_plot_mask on an empty observation.
+Standard plot codes are assigned by the shared Plots service; retain source IDs as attributes.
 Only saved, versioned business data is authoritative. The bound observation stays fixed throughout
 this run. A user changing the interface selection does not rebind your inputs.
 Planning is optional for simple questions. Your public answer and plan can explain conclusions;
@@ -318,6 +325,8 @@ class AgentRuntimeService:
                         })
 
             optional_capabilities = [] if deps.read_only else [
+                Toolset(toolset=enabled_tools(import_tools()), id="data_import", defer_loading=True,
+                        description="Read import context; create/reuse experiments and daily observations; import RGB/DSM rasters and vector plot masks through durable Jobs; save imported plots"),
                 Toolset(toolset=enabled_tools(proposal_tools()), id="plot_proposals", defer_loading=True,
                         description="Read saved plots and apply versioned task-authorized geometry or property edits; preserve conflicting manual drafts"),
                 Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
