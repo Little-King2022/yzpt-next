@@ -480,6 +480,40 @@ def test_agentic_home_without_open_project(client, observation):
     client.app.state.access.grant(project_path)
     assert client.post("/api/v1/workspace/open", json={"path": project_path}).status_code == 200
     assert all(item["id"] != run["conversation_id"] for item in client.get("/api/v1/agent/sessions").json())
+    # Global conversations stay reachable from an open project through the scope header.
+    scoped = {"X-Agent-Scope": "home"}
+    assert [item["id"] for item in client.get("/api/v1/agent/sessions", headers=scoped).json()] == [
+        run["conversation_id"]]
+    assert client.get(f"/api/v1/agent/runs/{run['id']}", headers=scoped).json()["status"] == "completed"
+    assert client.get(f"/api/v1/agent/runs/{run['id']}").status_code == 404
+
+
+def test_agent_creates_and_requests_open_project(client, tmp_path):
+    configure(client)
+    assert client.post("/api/v1/workspace/close").status_code == 200
+    folder = tmp_path / "2025ycxm"
+    args = {"name": "2025盐城小麦实验", "region_code": "320900", "folder": str(folder)}
+
+    async def script(messages, info):
+        if not tool_results(messages):
+            yield {0: DeltaToolCall(name="create_project", json_args=json.dumps(args),
+                                    tool_call_id="create")}
+        else:
+            yield "项目将自动打开"
+
+    install_model(client, script)
+    home = client.app.state.home_runtime
+    home.model_factory = client.app.state.agent_runtime.model_factory
+    response = client.post("/api/v1/agent/runs", json={"request_id": "create-1", "prompt": "新建项目"})
+    assert response.status_code == 202, response.text
+    run = wait_run(client, response.json()["id"])
+    assert run["status"] == "completed", (run["error_code"], run["message"])
+    assert (folder / "yzpt.db").is_file()
+    requests = [event for event in agui_events(client, run["id"])[0]
+                if event.get("activityType") == "project_open"]
+    assert requests and requests[0]["content"] == {"path": str(folder.resolve()), "name": args["name"]}
+    # Creating does not switch the workspace or change the restored project.
+    assert client.get("/api/v1/workspace").json()["path"] is None
 
 
 def test_a2ui_accepts_model_envelope_variants_and_chart():

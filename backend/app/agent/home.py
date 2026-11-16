@@ -10,6 +10,7 @@ runtime.
 from __future__ import annotations
 
 import sqlite3
+from contextvars import ContextVar
 from pathlib import Path
 
 from pydantic_ai import RunContext
@@ -19,6 +20,9 @@ from ..core import Settings
 from ..db import Workspace
 
 HOME_NAME = "主页"
+# Set per request from the `X-Agent-Scope: home` header: global conversations stay reachable
+# while a project is open.
+REQUEST_SCOPE: ContextVar[str | None] = ContextVar("agent_request_scope", default=None)
 
 
 class HomeWorkspace(Workspace):
@@ -68,9 +72,13 @@ def recent_projects(settings: Settings, limit: int = 10) -> list[dict]:
 HOME_INSTRUCTIONS = """No project is open. You are on the Agentic home page.
 You can answer general questions, inspect attached files, use memory, and help the user choose a
 project. Project data, plots, imagery Jobs and Proposals are unavailable until a project is open.
-Use list_recent_projects to see recent projects. To let the user open one, call render_ui with
-EntityLink components of entityType "project" whose entityId is the project path; the user opens
-it with one click. Never claim to have opened a project yourself."""
+Use list_recent_projects to see recent projects and get_project to read one project's metadata.
+create_project makes a new empty project (ask the user for the name and 6-digit region code) and
+opens it; open_project opens an existing one; delete_project removes one after the user confirms
+its exact name. The application opens a requested project when your answer finishes, so say it
+"will open", never that it is already open. To let the user choose among several projects, call
+render_ui with EntityLink components of entityType "project" whose entityId is the project path.
+Editing a project's name, owner or description requires the project to be open first."""
 
 
 def home_tools(settings: Settings) -> FunctionToolset:
@@ -93,7 +101,7 @@ class ActiveRuntime:
         object.__setattr__(self, "_home", home)
 
     def current(self):
-        if self._project.ws.path is not None:
+        if REQUEST_SCOPE.get() != "home" and self._project.ws.path is not None:
             return self._project
         self._home.ws.ensure()
         return self._home

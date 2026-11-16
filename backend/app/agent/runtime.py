@@ -37,10 +37,12 @@ from ..core import Settings, UserError, now
 from ..db import Workspace
 from ..services.observations import observation_summary
 from .background import PROJECT_BACKGROUND, live_bindings
+from .clock import clock_instruction, clock_tools
 from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
 from .models import AgentModelConfig, AgentRunCreate
 from .persistence import ApplicationStepStore, public_history, reconcile_history
+from .projects import project_tools
 from .protocol_context import load_protocol_context, save_protocol_context
 from .script_tools import script_tools
 from .skills import configured_skills
@@ -69,6 +71,14 @@ Keep simple count answers to one or two sentences with the count and scope. Omit
 sensor, NIR, calibration and scientific-accuracy caveats that do not affect the requested count.
 For an unspecified current count, lead with the bound observation's count when one is bound.
 Use the project total as the main answer only for a project-wide question or an unbound run.
+Project management: get_project reads a project's metadata, create_project makes a new empty
+project folder (and by default opens it), open_project opens an existing one, update_project edits
+the open project, delete_project permanently removes a project folder only after the user confirms
+its exact name. Projects open when your answer finishes, so say "will open" rather than "opened".
+When the user names a project folder, pass it as folder. Ask for any missing required field
+(such as the 6-digit region code) instead of inventing it.
+The current date and time are given in every request; call get_current_datetime for a fresh or
+other-time-zone reading. Never guess dates or times.
 Use this request's freshly injected project facts for current data, including follow-ups:
 counts from earlier turns can be stale. If supplied counts answer the question, do not additionally
 inspect observation datasets, crop files or geometry. Dataset counts never imply another owner.
@@ -282,7 +292,8 @@ class AgentRuntimeService:
             child = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
                 name="independent_task", description="Perform a self-contained check or analysis when useful",
-                instructions=INSTRUCTIONS + PROJECT_BACKGROUND, toolsets=[enabled_tools(context_tools())], capabilities=[
+                instructions=INSTRUCTIONS + PROJECT_BACKGROUND,
+                toolsets=[enabled_tools(context_tools()), enabled_tools(clock_tools())], capabilities=[
                     SubrunLifecycle(self.repository, run, lambda: self._check(binding)),
                     StepPersistence(store=step_store, capture_frontier=True),
                     Toolset(toolset=enabled_tools(proposal_tools(read_only=True)), id="plot_proposals", defer_loading=True,
@@ -331,6 +342,9 @@ class AgentRuntimeService:
                 toolsets=[*([enabled_tools(home_tools(self.settings))] if self.home else [
                               enabled_tools(context_tools()),
                               *([] if deps.read_only else [enabled_tools(script_tools())])]),
+                          enabled_tools(project_tools(self.settings, home=self.home, read_only=deps.read_only,
+                                         publish=self._agui)),
+                          enabled_tools(clock_tools()),
                           enabled_tools(attachment_tools(vision=config.supports_vision)),
                           enabled_tools(a2ui_tools(SurfaceStore(self.repository), self._agui)),
                           *([enabled_tools(memory_tools(self.memory, read_only=deps.read_only))]
@@ -361,6 +375,10 @@ class AgentRuntimeService:
                         self._emit(run_id, "memory.recalled", {"ids": [item.id for item in recalled]})
                 except Exception as error:  # Memory is advisory; a broken store never blocks a run.
                     logger.warning("Memory recall skipped ({})", type(error).__name__)
+
+            @agent.instructions
+            def clock_context(ctx):
+                return clock_instruction()
 
             @agent.instructions
             def memory_context(ctx):

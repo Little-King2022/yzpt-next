@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Header, Response
+from fastapi import APIRouter, Depends, Header, Response
 from fastapi.responses import StreamingResponse
 
 from .a2ui import A2uiAction, SurfaceStore, action_prompt
@@ -69,7 +69,14 @@ class BearerProtectedApp:
 
 
 def agent_router(runtime: AgentRuntimeService) -> APIRouter:
-    router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
+    async def request_scope(x_agent_scope: str = Header(default="")) -> None:
+        # Async on purpose: the context variable must be set in the request task so that the
+        # endpoint (and its worker thread) sees it.
+        from .home import REQUEST_SCOPE
+
+        REQUEST_SCOPE.set("home" if x_agent_scope == "home" else None)
+
+    router = APIRouter(prefix="/api/v1/agent", tags=["agent"], dependencies=[Depends(request_scope)])
     def proposals():
         return Proposals(runtime.ws, runtime.plots)
     # Resolved per request: the active runtime is the project's, or the home runtime when none.
