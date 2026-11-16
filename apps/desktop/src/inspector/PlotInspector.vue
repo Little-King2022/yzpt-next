@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
 import { computed, onMounted } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { useCommands } from '../app/commands'
@@ -110,18 +111,15 @@ function update(key: string, raw: unknown) {
       </label>
       <label v-for="definition in definitions" :key="definition.key" class="form-row">
         <span>{{ definition.label }}<b v-if="definition.required" class="required">*</b></span>
-        <el-select
+        <YSelect
           v-if="definition.type === 'enum'"
           :model-value="common(definition.key)"
           clearable
+          :options="(definition.enumeration || []).map((item) => ({ value: item, label: item }))"
           :aria-label="definition.label"
+          width="100%"
           @change="(value: string) => update(definition.key, value)"
-          ><el-option
-            v-for="item in definition.enumeration"
-            :key="item"
-            :label="item"
-            :value="item"
-        /></el-select>
+        />
         <el-date-picker
           v-else-if="definition.type === 'date'"
           :model-value="String(common(definition.key) ?? '') || undefined"

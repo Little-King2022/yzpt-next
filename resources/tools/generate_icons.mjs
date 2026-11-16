@@ -3,6 +3,14 @@ import { resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '../..')
 const names = [
   'document',
+  'subtract',
+  'keyboard',
+  'cut',
+  'clipboard_paste',
+  'code',
+  'plug_connected',
+  'book',
+  'arrow_clockwise',
   'folder_add',
   'folder_open',
   'folder',

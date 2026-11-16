@@ -221,7 +221,7 @@ async function action(kind: 'apply' | 'reject' | 'rebase') {
 <style scoped>
 .agent-proposal {
   border: 1px solid var(--yz-border);
-  border-radius: 12px;
+  border-radius: var(--yz-radius-lg);
   margin: 12px 0;
   overflow: hidden;
   background: var(--yz-panel);
@@ -239,7 +239,7 @@ header {
 .proposal-icon {
   padding: 9px;
   background: var(--yz-subtle);
-  border-radius: 9px;
+  border-radius: var(--yz-radius-lg);
   display: flex;
   color: var(--yz-accent);
 }
@@ -331,7 +331,7 @@ header {
 .proposal-geometry {
   border: 1px solid var(--yz-border);
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--yz-radius-lg);
   margin: 12px 0;
 }
 .proposal-geometry svg {

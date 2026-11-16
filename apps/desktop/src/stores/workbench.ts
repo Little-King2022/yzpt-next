@@ -1,10 +1,12 @@
+import { confirmAction } from '../app/confirm'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { api, connect, eventStream, unwrap } from '../api/client'
 import type { components } from '../api/schema'
 import { History } from '../app/history'
 import { t, format } from '../app/i18n'
+import { cachedAppearance, normalizeAppearance, type Appearance } from '../app/appearance'
 
 export type RecordView = components['schemas']['Record']
 export type Collection = components['schemas']['PlotCollection']
@@ -348,7 +350,7 @@ export const useWorkbench = defineStore('workbench', () => {
   async function allowLeave() {
     if (!dirty.value && !pending.value) return true
     try {
-      await ElMessageBox.confirm(t('discardEdits'), t('unsaved'), {
+      await confirmAction(t('discardEdits'), t('unsaved'), {
         confirmButtonText: t('discard'),
         cancelButtonText: t('cancel'),
         type: 'warning',
@@ -433,7 +435,7 @@ export const useWorkbench = defineStore('workbench', () => {
     )
     if (draft && JSON.stringify(draft.features) !== JSON.stringify(collection.value.features)) {
       try {
-        await ElMessageBox.confirm(t('draftFound'), t('draft'), {
+        await confirmAction(t('draftFound'), t('draft'), {
           confirmButtonText: t('restoreDraft'),
           cancelButtonText: t('discard'),
         })
@@ -596,7 +598,7 @@ export const useWorkbench = defineStore('workbench', () => {
       const error = result.error as Partial<components['schemas']['Problem']>
       if (error.code === 'overlapping_plots') {
         try {
-          await ElMessageBox.confirm(error.title || t('overlapConfirm'), t('overlapConfirm'), {
+          await confirmAction(error.title || t('overlapConfirm'), t('overlapConfirm'), {
             type: 'warning',
             confirmButtonText: t('save'),
             cancelButtonText: t('cancel'),
@@ -694,7 +696,7 @@ export const useWorkbench = defineStore('workbench', () => {
       preview.datasets ? format('countDatasets', preview.datasets) : '',
     ].filter(Boolean)
     try {
-      await ElMessageBox.confirm(
+      await confirmAction(
         parts.length ? `${t('includes')} ${parts.join(' · ')}` : record.name,
         `${t('remove')}「${record.name}」`,
         {
@@ -748,6 +750,13 @@ export const useWorkbench = defineStore('workbench', () => {
     theme.value = theme.value === 'light' ? 'dark' : 'light'
     await window.yzpt.app.theme(theme.value)
     unwrap(await api().PUT('/api/v1/settings', { body: { theme: theme.value } }))
+  }
+  async function setAppearance(patch: Partial<Appearance>) {
+    const next = normalizeAppearance({
+      ...normalizeAppearance(preferences.value.appearance ?? cachedAppearance()),
+      ...patch,
+    })
+    await savePreferences({ appearance: next })
   }
   function togglePanel(name: 'explorer' | 'inspector') {
     panels[name] = !panels[name]
@@ -835,6 +844,7 @@ export const useWorkbench = defineStore('workbench', () => {
     confirmDelete,
     updateDataset,
     toggleTheme,
+    setAppearance,
     togglePanel,
     persistPanels,
     savePreferences,

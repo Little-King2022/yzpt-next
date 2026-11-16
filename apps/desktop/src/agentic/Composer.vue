@@ -7,6 +7,7 @@ import { useAgent, type Reference } from '../stores/agent'
 import { useWorkbench } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
+import YSelect from '../ui/YSelect.vue'
 import { submitsPrompt } from '../workbench/mode'
 import { useAgentic } from './workspace'
 
@@ -46,6 +47,7 @@ const refLabels: Record<string, TextKey> = {
   artifact: 'refArtifact',
 }
 const efforts = ['default', 'off', 'low', 'medium', 'high'] as const
+const effortOptions = computed(() => efforts.map((value) => ({ value, label: t(effortLabels[value]) })))
 const effortLabels: Record<(typeof efforts)[number], TextKey> = {
   default: 'effortDefault',
   off: 'effortOff',
@@ -269,9 +271,7 @@ defineExpose({ focus: () => input.value?.focus() })
       <button type="button" class="model-chip" :title="t('modelConfiguration')" @click="panel.openSettings('model')">
         <span class="model-dot" :class="{ ready: configured }" />{{ configured ? model?.model_id : t('modelNotConfigured') }}
       </button>
-      <select v-if="model?.reasoning_effort_supported" v-model="agent.reasoningEffort" class="effort" :aria-label="t('reasoningEffort')" :title="t('reasoningEffort')">
-        <option v-for="value in efforts" :key="value" :value="value">{{ t(effortLabels[value]) }}</option>
-      </select>
+      <YSelect v-if="model?.reasoning_effort_supported" v-model="agent.reasoningEffort" class="effort" variant="ghost" :options="effortOptions" :aria-label="t('reasoningEffort')" :title="t('reasoningEffort')" />
       <span v-if="usage.window_tokens" class="context-ring" role="img" :aria-label="`${t('contextUsage')} ${Math.round(contextRatio * 100)}%`" :title="`${t('contextUsage')} ≈ ${Math.round(contextRatio * 100)}%`" :style="{ '--ratio': contextRatio }" />
       <button v-if="agent.active" type="button" class="stop-button" :aria-label="t('cancelRun')" :title="t('cancelRun')" :disabled="agent.cancelling" @click="workbench.perform(agent.cancel)"><span /></button>
       <button class="send-button" type="submit" :aria-label="t(agent.active ? 'supplementalInput' : 'sendMessage')" :title="t(agent.active ? 'supplementalInput' : 'sendMessage')" :disabled="!canSend"><Icon name="arrow_upload" :size="17" /></button>

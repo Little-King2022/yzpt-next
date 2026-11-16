@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { api, unwrap } from '../api/client'
 import { useWorkbench } from '../stores/workbench'
@@ -249,12 +250,12 @@ async function submit() {
       </section>
       <label class="field"
         ><span>{{ t('sensor') }}</span
-        ><el-select v-model="sensorId" clearable :aria-label="t('sensor')"
-          ><el-option
-            v-for="sensor in store.sensors"
-            :key="sensor.id"
-            :value="sensor.id"
-            :label="sensor.name" /></el-select></label
+        ><YSelect
+          v-model="sensorId"
+          clearable
+          :options="store.sensors.map((sensor) => ({ value: sensor.id, label: sensor.name }))"
+          :aria-label="t('sensor')"
+          width="100%" /></label
     ></template>
     <h3>{{ t('parameters') }}</h3>
     <label v-for="field in definition.fields" :key="field.key" class="field"
@@ -279,16 +280,18 @@ async function submit() {
         v-model="values[field.key]"
         :aria-label="t(field.label)"
       />
-      <el-select
+      <YSelect
         v-else-if="field.type === 'select'"
         v-model="values[field.key]"
+        :options="
+          (field.options || []).map((option) => ({
+            value: option.value,
+            label: t(option.label) || String(option.value),
+          }))
+        "
         :aria-label="t(field.label)"
-        ><el-option
-          v-for="option in field.options"
-          :key="option.value"
-          :value="option.value"
-          :label="t(option.label) || option.value"
-      /></el-select>
+        width="100%"
+      />
       <div v-else-if="field.type === 'directory'" class="inline-control">
         <el-input v-model="values[field.key]" readonly :aria-label="t(field.label)" /><button
           class="button"
@@ -302,12 +305,16 @@ async function submit() {
     <template v-if="id === 'clip'"
       ><label class="field"
         ><span>{{ t('clipMode') }}</span
-        ><el-select v-model="clipMode" :aria-label="t('clipMode')"
-          ><el-option
-            v-for="mode in ['bbox', 'plots', 'field', 'vector', 'external']"
-            :key="mode"
-            :value="mode"
-            :label="t(('clip' + mode) as TextKey)" /></el-select></label
+        ><YSelect
+          v-model="clipMode"
+          :options="
+            ['bbox', 'plots', 'field', 'vector', 'external'].map((mode) => ({
+              value: mode,
+              label: t(('clip' + mode) as TextKey),
+            }))
+          "
+          :aria-label="t('clipMode')"
+          width="100%" /></label
       ><button v-if="clipMode === 'bbox'" class="button" @click="pickBounds">
         {{ t('pickBounds') }}
       </button>
@@ -317,26 +324,34 @@ async function submit() {
       <template v-if="clipMode === 'external'"
         ><button class="button" @click="store.perform(chooseMask)">{{ t('chooseMask') }}</button
         ><span class="mono">{{ maskPath }}</span></template
-      ><el-select v-if="clipMode === 'field'" v-model="fieldId" :aria-label="t('field')"
-        ><el-option
-          v-for="field in store.fields"
-          :key="field.id"
-          :value="field.id"
-          :label="field.name" /></el-select
-      ><el-select v-if="clipMode === 'vector'" v-model="vectorId" :aria-label="t('vector')"
-        ><el-option
-          v-for="vector in store.datasets.filter((item) => item.data.kind === 'vector')"
-          :key="vector.id"
-          :value="vector.id"
-          :label="vector.name" /></el-select
-    ></template>
+      ><YSelect
+        v-if="clipMode === 'field'"
+        v-model="fieldId"
+        :options="store.fields.map((field) => ({ value: field.id, label: field.name }))"
+        :aria-label="t('field')"
+        width="100%"
+      /><YSelect
+        v-if="clipMode === 'vector'"
+        v-model="vectorId"
+        :options="
+          store.datasets
+            .filter((item) => item.data.kind === 'vector')
+            .map((vector) => ({ value: vector.id, label: vector.name }))
+        "
+        :aria-label="t('vector')"
+        width="100%"
+    /></template>
     <label v-if="id === 'plot_split' || (id === 'clip' && clipMode === 'plots')" class="field"
       ><span>{{ t('scope') }}</span
-      ><el-select v-model="scope" :aria-label="t('scope')"
-        ><el-option value="all" :label="t('allPlots')" /><el-option
-          value="selected"
-          :label="t('selectedPlots')" /></el-select
-    ></label>
+      ><YSelect
+        v-model="scope"
+        :options="[
+          { value: 'all', label: t('allPlots') },
+          { value: 'selected', label: t('selectedPlots') },
+        ]"
+        :aria-label="t('scope')"
+        width="100%"
+    /></label>
     <h3>{{ t('output') }}</h3>
     <label class="field"
       ><span>{{ t('name') }}</span
@@ -344,13 +359,17 @@ async function submit() {
     /></label>
     <label class="field"
       ><span>{{ t('targetObservation') }}</span
-      ><el-select v-model="target" :aria-label="t('targetObservation')"
-        ><el-option
-          v-for="observation in store.experimentObservations"
-          :key="observation.id"
-          :value="observation.id"
-          :label="observation.name" /></el-select
-    ></label>
+      ><YSelect
+        v-model="target"
+        :options="
+          store.experimentObservations.map((observation) => ({
+            value: observation.id,
+            label: observation.name,
+          }))
+        "
+        :aria-label="t('targetObservation')"
+        width="100%"
+    /></label>
     <template #footer
       ><button class="button" @click="close">{{ t('cancel') }}</button
       ><button class="button primary" :disabled="!valid || busy" @click="submit">

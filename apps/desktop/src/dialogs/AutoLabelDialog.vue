@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
+import { confirmAction } from '../app/confirm'
 import { computed, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { useWorkbench, type ModelAddin } from '../stores/workbench'
 import { api, ensureOk, unwrap } from '../api/client'
 import { t } from '../app/i18n'
@@ -57,7 +59,7 @@ async function removeModel() {
   const entry = model.value
   if (!entry) return
   try {
-    await ElMessageBox.confirm(entry.name, `${t('remove')}「${entry.name}」`, {
+    await confirmAction(entry.name, `${t('remove')}「${entry.name}」`, {
       type: 'warning',
       confirmButtonText: t('remove'),
       cancelButtonText: t('cancel'),
@@ -121,21 +123,21 @@ async function submit() {
     <div class="field">
       <span>{{ t('model') }}</span>
       <div class="inline-control">
-        <el-select
+        <YSelect
           v-model="form.model"
+          :options="
+            store.models.map((item) => ({
+              value: item.id,
+              label: item.name,
+              hint: item.architecture,
+              disabled: !item.available,
+            }))
+          "
           :placeholder="t('noModel')"
           :aria-label="t('model')"
+          width="100%"
           @change="useDefaults"
-          ><el-option
-            v-for="item in store.models"
-            :key="item.id"
-            :label="item.name"
-            :value="item.id"
-            :disabled="!item.available"
-            ><span class="option-main">{{ item.name }}</span
-            ><span class="option-sub mono">{{ item.architecture }}</span></el-option
-          ></el-select
-        >
+        />
         <button class="button" type="button" :disabled="installing" @click="installModel">
           <span v-if="installing" class="spinner small" /><Icon v-else name="add" :size="14" />{{
             t('addModel')

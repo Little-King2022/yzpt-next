@@ -1,5 +1,6 @@
+import { confirmAction } from './confirm'
 import { nextTick } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { useWorkbench } from '../stores/workbench'
 import { featureKey } from './plotFields'
 import { t, format } from './i18n'
@@ -14,7 +15,7 @@ export async function removePlots(ids: string[]) {
   ).length
   if (!count) return
   try {
-    await ElMessageBox.confirm(
+    await confirmAction(
       format('countPlots', count),
       `${t('remove')} ${format('countPlots', count)}`,
       {

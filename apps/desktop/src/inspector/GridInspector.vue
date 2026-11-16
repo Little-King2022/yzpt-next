@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
 import { computed } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
@@ -92,14 +93,13 @@ function generate() {
     </div>
     <label class="form-row">
       <span>{{ t('field') }}</span>
-      <el-select v-model="store.fieldId" :placeholder="t('newField')" :aria-label="t('field')">
-        <el-option
-          v-for="field in store.fields"
-          :key="field.id"
-          :label="`${field.code} ${field.name}`"
-          :value="field.id"
-        />
-      </el-select>
+      <YSelect
+        v-model="store.fieldId"
+        :options="store.fields.map((field) => ({ value: field.id, label: `${field.code} ${field.name}` }))"
+        :placeholder="t('newField')"
+        :aria-label="t('field')"
+        width="100%"
+      />
       <button
         class="icon-button"
         :title="t('newField')"

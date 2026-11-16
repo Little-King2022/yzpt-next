@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 
-const shot = (page: Page, name: string) => page.screenshot({ path: `../../artifacts/${name}.png` })
+import { applyE2eStyle, artifact } from './style'
+
+const shot = (page: Page, name: string) => page.screenshot({ path: artifact(name) })
 
 test('start → project → experiment → observation with imagery → grid plots → edit → save → reopen', async () => {
   test.setTimeout(240000)
@@ -30,6 +32,7 @@ test('start → project → experiment → observation with imagery → grid plo
     })
   let app = await launch()
   const page = await app.firstWindow()
+  await applyE2eStyle(page)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('response', async (response) => {
@@ -76,13 +79,19 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(page.locator('.ribbon')).toBeVisible()
     await expect(page.locator('.overview h1')).toHaveText('育种验证项目')
 
-    // Runtime cache settings persist across Backstage reopens.
+    // Runtime cache settings persist; Backstage and Ctrl+, open the same settings window.
     await page.locator('.file-tab').click()
     const backstage = page.getByRole('dialog', { name: '文件', exact: true })
-    await backstage.getByRole('button', { name: '设置', exact: true }).click()
-    await expect(backstage.locator('.memory-summary')).toContainText('GB')
-    await backstage.getByRole('button', { name: '手动', exact: true }).click()
-    const cacheInput = backstage.getByRole('spinbutton', { name: '处理缓存', exact: true })
+    await backstage.getByRole('button', { name: /^设置/ }).click()
+    await expect(backstage).toHaveCount(0)
+    const settings = page.locator('.settings-dialog')
+    await expect(settings.getByRole('tab', { name: '通用', exact: true })).toHaveAttribute(
+      'data-state',
+      'active',
+    )
+    await expect(settings.locator('.memory-summary')).toContainText('GB')
+    await settings.getByRole('button', { name: '手动', exact: true }).click()
+    const cacheInput = settings.getByRole('spinbutton', { name: '处理缓存', exact: true })
     await expect(cacheInput).toBeEnabled()
     const cacheSaved = page.waitForResponse(
       (response) =>
@@ -90,17 +99,18 @@ test('start → project → experiment → observation with imagery → grid plo
         response.request().method() === 'PUT' &&
         response.status() === 200,
     )
-    await cacheInput.fill('512')
+    await cacheInput.fill('1000')
     await cacheInput.press('Tab')
     await cacheSaved
-    await backstage.locator('.back-button').click()
-    await page.locator('.file-tab').click()
-    await backstage.getByRole('button', { name: '设置', exact: true }).click()
-    await expect(cacheInput).toHaveValue('512')
+    await page.keyboard.press('Escape')
+    await expect(settings).toHaveCount(0)
+    await page.keyboard.press('Control+,')
+    await expect(cacheInput).toHaveValue('1000')
     await shot(page, 'desktop-settings')
-    await backstage.getByRole('button', { name: '自动', exact: true }).click()
+    await settings.getByRole('button', { name: '自动', exact: true }).click()
     await expect(cacheInput).toHaveCount(0)
-    await backstage.locator('.back-button').click()
+    await page.keyboard.press('Control+,')
+    await expect(settings).toHaveCount(0)
 
     // Experiment from the overview empty state.
     await page.locator('.overview .empty-card').getByRole('button', { name: '新建实验' }).click()
@@ -255,7 +265,7 @@ test('start → project → experiment → observation with imagery → grid plo
     })
     await page.getByRole('button', { name: 'Agentic', exact: true }).click()
     await expect(page.locator('.conversation')).toBeVisible()
-    await expect(page.locator('.el-message-box')).toBeHidden()
+    await expect(page.getByRole('alertdialog')).toBeHidden()
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
     await expect(page.locator('.map-canvas')).toHaveAttribute('data-preserved-map', 'yes')
     expect(
@@ -441,10 +451,10 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(menu.getByRole('menuitem', { name: '缩放至所选' })).toBeVisible()
     await shot(page, 'desktop-context-plot')
     await menu.getByRole('menuitem', { name: /删除/ }).click()
-    await page.locator('.el-message-box').getByRole('button', { name: '删除', exact: true }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click()
     const plotBadge = page.locator('.layer-row', { hasText: '数字小区' }).locator('.tree-badge')
     await expect(plotBadge).toHaveText('11')
-    await expect(page.locator('.el-message-box')).toBeHidden()
+    await expect(page.getByRole('alertdialog')).toBeHidden()
     await page.keyboard.press('Control+z')
     await expect(plotBadge).toHaveText('12')
     await page.locator('.layer-row', { hasText: '中文 测试影像' }).click({ button: 'right' })
@@ -454,6 +464,19 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(menu.getByRole('menuitem', { name: '复制坐标' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
+    // Explorer keyboard: F2 renames a layer, Esc cancels; Delete on an experiment asks first.
+    const imageRow = page.locator('.explorer .layer-row', { hasText: '中文 测试影像' })
+    await imageRow.focus()
+    await page.keyboard.press('F2')
+    await expect(page.locator('.explorer .rename-input')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.explorer .rename-input')).toHaveCount(0)
+    await page.locator('.explorer .experiment-row').first().focus()
+    await page.keyboard.press('Delete')
+    await expect(page.getByRole('alertdialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(page.locator('.explorer .experiment-row')).toHaveCount(1)
 
     // Attribute table edits flow through the undo history.
     await page.locator('.ribbon-body').getByRole('button', { name: '属性表', exact: true }).click()

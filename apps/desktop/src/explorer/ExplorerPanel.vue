@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmAction } from '../app/confirm'
 import { computed, nextTick, ref } from 'vue'
 import { useWorkbench, dataValue, type RecordView } from '../stores/workbench'
 import { useCommands } from '../app/commands'
@@ -73,9 +74,8 @@ async function finishRename(record: RecordView) {
   if (name && name !== record.name) await store.updateDataset(record, { name })
 }
 async function removeLayer(record: RecordView) {
-  const { ElMessageBox } = await import('element-plus')
   try {
-    await ElMessageBox.confirm(record.name, `${t('remove')}「${record.name}」`, {
+    await confirmAction(record.name, `${t('remove')}「${record.name}」`, {
       type: 'warning',
       confirmButtonText: t('remove'),
       cancelButtonText: t('cancel'),
@@ -150,7 +150,7 @@ function layerMenu(event: MouseEvent, record: RecordView) {
         disabled: index < 0 || index >= store.datasets.length - 1,
         run: () => move(record, 1),
       },
-      { label: t('rename'), icon: 'rename', run: () => startRename(record) },
+      { label: t('rename'), icon: 'rename', shortcut: 'F2', run: () => startRename(record) },
       {
         label: t('remove'),
         icon: 'delete',
@@ -225,11 +225,59 @@ function pendingMenu(event: MouseEvent) {
     t('candidates'),
   )
 }
+interface RowKeys {
+  open?: () => unknown
+  rename?: () => unknown
+  remove?: () => unknown
+  menu?: (event: MouseEvent) => unknown
+  expand?: (open: boolean) => unknown
+  toggle?: () => unknown
+}
+/** Shared tree keyboard: Enter open, F2 rename, Delete remove, menu key, arrows move/expand. */
+function rowKeys(event: KeyboardEvent, keys: RowKeys) {
+  if (event.target !== event.currentTarget) return
+  const row = event.currentTarget as HTMLElement
+  const run = (action?: () => unknown) => {
+    if (!action) return
+    event.preventDefault()
+    void store.perform(async () => action())
+  }
+  if (event.key === 'Enter') run(keys.open)
+  else if (event.key === 'F2') run(keys.rename)
+  else if (event.key === 'Delete') run(keys.remove)
+  else if (event.key === ' ') run(keys.toggle)
+  else if (event.key === 'ArrowRight' && keys.expand) run(() => keys.expand!(true))
+  else if (event.key === 'ArrowLeft' && keys.expand) run(() => keys.expand!(false))
+  else if (keys.menu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+    event.preventDefault()
+    const rect = row.getBoundingClientRect()
+    keys.menu(new MouseEvent('contextmenu', { clientX: rect.left + 28, clientY: rect.bottom }))
+  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+    const scope = row.closest('.tree, .layer-list') ?? row.parentElement!
+    const rows = [...scope.querySelectorAll<HTMLElement>('[data-row]')]
+    const index = rows.indexOf(row)
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? rows.length - 1
+          : index + (event.key === 'ArrowDown' ? 1 : -1)
+    if (rows[next]) {
+      event.preventDefault()
+      rows[next].focus()
+    }
+  }
+}
 function observationMenu(event: MouseEvent, record: RecordView) {
   showContextMenu(
     event,
     [
-      { label: t('open'), icon: 'open', run: () => store.openObservation(record.id) },
+      {
+        label: t('open'),
+        icon: 'open',
+        shortcut: 'Enter',
+        run: () => store.openObservation(record.id),
+      },
       {
         label: t('importRaster'),
         icon: 'image_add',
@@ -241,6 +289,7 @@ function observationMenu(event: MouseEvent, record: RecordView) {
       {
         label: t('deleteObservation'),
         icon: 'delete',
+        shortcut: 'Delete',
         danger: true,
         divided: true,
         run: () => store.confirmDelete('observation', record),
@@ -258,6 +307,7 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
       {
         label: t('deleteExperiment'),
         icon: 'delete',
+        shortcut: 'Delete',
         danger: true,
         divided: true,
         run: () => store.confirmDelete('experiment', record),
@@ -268,7 +318,7 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
 }
 </script>
 <template>
-  <div class="explorer">
+  <div class="explorer" data-own-keys>
     <header class="pane-header">
       <span>{{ t('experiments') }}</span>
       <button
@@ -292,8 +342,18 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
         <div
           class="tree-row experiment-row"
           :class="{ active: store.experimentId === experiment.id && !store.observationId }"
+          tabindex="0"
+          data-row
           @click="store.perform(() => store.selectExperiment(experiment.id))"
           @contextmenu="experimentMenu($event, experiment)"
+          @keydown="
+            rowKeys($event, {
+              open: () => store.selectExperiment(experiment.id),
+              remove: () => store.confirmDelete('experiment', experiment),
+              menu: (menu) => experimentMenu(menu, experiment),
+              expand: (open) => open !== expanded(experiment.id) && toggle(experiment.id),
+            })
+          "
         >
           <button
             class="tree-toggle"
@@ -319,8 +379,17 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
               class="tree-row observation-row"
               :class="{ active: store.observationId === observation.id }"
               role="treeitem"
+              tabindex="0"
+              data-row
               @click="store.perform(() => store.openObservation(observation.id))"
               @contextmenu="observationMenu($event, observation)"
+              @keydown="
+                rowKeys($event, {
+                  open: () => store.openObservation(observation.id),
+                  remove: () => store.confirmDelete('observation', observation),
+                  menu: (menu) => observationMenu(menu, observation),
+                })
+              "
             >
               <span class="tree-date mono">{{
                 shortDate(dataValue(observation, 'observed_at'))
@@ -431,9 +500,23 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
           :key="record.id"
           class="layer-row"
           :class="{ active: store.datasetId === record.id }"
+          tabindex="0"
+          data-row
           @click="selectLayer(record)"
           @dblclick="zoomTo(record)"
           @contextmenu="layerMenu($event, record)"
+          @keydown="
+            rowKeys($event, {
+              open: () => selectLayer(record),
+              rename: () => startRename(record),
+              remove: () => removeLayer(record),
+              menu: (menu) => layerMenu(menu, record),
+              toggle:
+                record.data.kind === 'raster'
+                  ? () => setVisible(record, record.data.style?.visible === false)
+                  : undefined,
+            })
+          "
         >
           <button
             v-if="record.data.kind === 'raster'"
@@ -465,7 +548,7 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
             :aria-label="t('rename')"
             @click.stop
             @keydown.enter="store.perform(() => finishRename(record))"
-            @keydown.escape="renaming = ''"
+            @keydown.escape.stop="renaming = ''"
             @blur="store.perform(() => finishRename(record))"
           />
           <span v-else class="layer-name" :title="record.name">{{ record.name }}</span>

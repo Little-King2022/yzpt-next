@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useWorkbench, dataValue } from '../stores/workbench'
@@ -112,13 +113,12 @@ async function submit() {
       <label class="field">
         <span>{{ t('sensor') }}</span>
         <div class="inline-control">
-          <el-select v-model="form.sensor_profile_id" :aria-label="t('sensor')"
-            ><el-option
-              v-for="item in store.sensors"
-              :key="item.id"
-              :label="item.name"
-              :value="item.id"
-          /></el-select>
+          <YSelect
+            v-model="form.sensor_profile_id"
+            :options="store.sensors.map((item) => ({ value: item.id, label: item.name }))"
+            :aria-label="t('sensor')"
+            width="100%"
+          />
           <button
             class="icon-button bordered"
             type="button"

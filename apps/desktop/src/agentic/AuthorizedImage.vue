@@ -38,6 +38,6 @@ onBeforeUnmount(() => current && URL.revokeObjectURL(current))
   width: 100%;
   aspect-ratio: 4 / 3;
   background: var(--yz-subtle);
-  border-radius: 8px;
+  border-radius: var(--yz-radius);
 }
 </style>

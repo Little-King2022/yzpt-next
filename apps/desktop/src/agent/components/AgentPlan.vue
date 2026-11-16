@@ -41,7 +41,7 @@ const statuses: Record<string, TextKey> = {
 <style scoped>
 .agent-plan {
   border: 1px solid var(--yz-border);
-  border-radius: 12px;
+  border-radius: var(--yz-radius-lg);
   padding: 15px 17px;
   margin: 0 0 24px;
   background: color-mix(in srgb, var(--yz-subtle) 60%, transparent);

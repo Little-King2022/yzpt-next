@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { transform } from 'ol/proj'
@@ -235,7 +236,12 @@ function exportCsv() {
     >
     <label v-if="mode === 'radiometric'" class="field"
       ><span>{{ t('correctionMethod') }}</span
-      ><el-select v-model="state.method" :aria-label="t('correctionMethod')" @change="edited"
+      ><YSelect
+        v-model="state.method"
+        :options="[]"
+        :aria-label="t('correctionMethod')"
+        width="100%"
+        @change="edited"
     /></label>
     <template v-else>
       <h3>{{ t('controlPoints') }}</h3>
@@ -249,11 +255,15 @@ function exportCsv() {
       </div>
       <input ref="file" type="file" accept=".csv" hidden @change="importCsv" />
       <div class="button-row">
-        <el-select v-model="side" :aria-label="t('pointSide')"
-          ><el-option value="src" :label="t('sourcePoint')" /><el-option
-            value="dst"
-            :label="t('targetPoint')" /></el-select
-        ><button class="button" :disabled="!selected" @click="store.perform(pick)">
+        <YSelect
+          v-model="side"
+          :options="[
+            { value: 'src', label: t('sourcePoint') },
+            { value: 'dst', label: t('targetPoint') },
+          ]"
+          :aria-label="t('pointSide')"
+          width="140px"
+        /><button class="button" :disabled="!selected" @click="store.perform(pick)">
           {{ t('pickPoint') }}
         </button>
       </div>

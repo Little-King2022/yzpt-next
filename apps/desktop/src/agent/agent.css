@@ -12,7 +12,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--yz-radius);
   cursor: pointer;
   flex: none;
   color: var(--yz-muted);
@@ -30,7 +30,7 @@
   color: var(--yz-muted);
   cursor: pointer;
   padding: 5px 7px;
-  border-radius: 6px;
+  border-radius: var(--yz-radius);
   font-size: 12px;
 }
 .agent-text-action:hover {
@@ -38,7 +38,7 @@
   color: var(--yz-text);
 }
 .agent-workbench .status-tag {
-  border-radius: 5px;
+  border-radius: var(--yz-radius-sm);
   padding: 2px 6px;
   font-size: 10px;
   font-weight: 400;
@@ -52,10 +52,10 @@
   background: var(--yz-danger-soft);
 }
 .agent-workbench .button {
-  border-radius: 8px;
+  border-radius: var(--yz-radius);
 }
 .agent-dialog {
-  border-radius: 16px !important;
+  border-radius: var(--yz-radius-xl) !important;
   padding: 24px !important;
   box-shadow: var(--yz-shadow-lg);
 }
@@ -73,13 +73,13 @@
 .agent-dialog .el-input__wrapper,
 .agent-dialog .el-select__wrapper {
   min-height: 36px;
-  border-radius: 8px;
+  border-radius: var(--yz-radius);
 }
 .agent-dialog .el-dialog__footer {
   padding-top: 22px;
 }
 .agent-dialog .el-dialog__footer .button {
-  border-radius: 8px;
+  border-radius: var(--yz-radius);
   padding: 7px 16px;
   margin-left: 8px;
 }

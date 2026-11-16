@@ -7,28 +7,41 @@ import BrandMark from './BrandMark.vue'
 import WorkbenchModeSwitch from './WorkbenchModeSwitch.vue'
 import { useRuns } from '../stores/runs'
 import { useAgent } from '../stores/agent'
+import { useSettingsDialog } from '../stores/settings'
 
 const store = useWorkbench(),
   commands = useCommands()
 const runs = useRuns(),
   agent = useAgent()
 const quick = ['plot.save', 'plot.undo', 'plot.redo']
+const settings = useSettingsDialog()
 </script>
 <template>
   <header class="titlebar">
     <BrandMark :size="18" />
     <WorkbenchModeSwitch />
-    <div v-if="store.workspace.path" class="quick-access">
+    <div class="quick-access">
       <button
-        v-for="id in quick"
-        :key="id"
-        :title="`${t(commands.byId[id].title)}  ${commands.byId[id].shortcut || ''}`"
-        :aria-label="t(commands.byId[id].title)"
-        :disabled="!commands.enabled(commands.byId[id])"
-        @click="commands.execute(id)"
+        class="settings-button"
+        :class="{ active: settings.open }"
+        :title="`${t('settings')}  Ctrl+,`"
+        :aria-label="t('settings')"
+        @click="settings.show()"
       >
-        <Icon :name="commands.byId[id].icon" :size="16" />
+        <Icon name="settings" :size="16" />
       </button>
+      <template v-if="store.workspace.path">
+        <button
+          v-for="id in quick"
+          :key="id"
+          :title="`${t(commands.byId[id].title)}  ${commands.byId[id].shortcut || ''}`"
+          :aria-label="t(commands.byId[id].title)"
+          :disabled="!commands.enabled(commands.byId[id])"
+          @click="commands.execute(id)"
+        >
+          <Icon :name="commands.byId[id].icon" :size="16" />
+        </button>
+      </template>
     </div>
     <div class="title">
       <template v-if="store.workspace.project">
@@ -65,9 +78,6 @@ const quick = ['plot.save', 'plot.undo', 'plot.redo']
 .handoff-return {
   -webkit-app-region: no-drag;
   margin-right: 10px;
-  border-radius: 7px;
-  border-color: var(--yz-accent);
-  color: var(--yz-accent);
   gap: 6px;
 }
 </style>

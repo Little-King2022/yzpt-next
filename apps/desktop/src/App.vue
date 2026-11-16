@@ -6,24 +6,45 @@ import StartPage from './shell/StartPage.vue'
 import Ribbon from './ribbon/Ribbon.vue'
 import Dialogs from './dialogs/Dialogs.vue'
 import ContextMenu from './shell/ContextMenu.vue'
+import SettingsDialog from './settings/SettingsDialog.vue'
+import ConfirmDialog from './ui/ConfirmDialog.vue'
+import { useSettingsDialog } from './stores/settings'
 import ClassicWorkbench from './workbench/ClassicWorkbench.vue'
 import AgenticWorkspace from './agentic/AgenticWorkspace.vue'
 import { useWorkbench } from './stores/workbench'
 import { useWorkbenchMode } from './stores/mode'
 import { t } from './app/i18n'
+import {
+  applyAppearance,
+  cachedAppearance,
+  chromeColors,
+  normalizeAppearance,
+} from './app/appearance'
 const store = useWorkbench(),
   mode = useWorkbenchMode(),
   initializing = ref(true)
+const settings = useSettingsDialog()
 let unsubscribe: (() => void) | undefined
+/** App-wide shortcuts that work in both modes, with or without a project. */
+function globalKeys(event: KeyboardEvent) {
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key === ',') {
+    event.preventDefault()
+    settings.toggle()
+  }
+}
 watch(
-  () => store.theme,
-  (theme) => {
+  () =>
+    [store.theme, normalizeAppearance(store.preferences.appearance ?? cachedAppearance())] as const,
+  async ([theme, appearance]) => {
     document.documentElement.dataset.theme = theme
     document.documentElement.classList.toggle('dark', theme === 'dark')
+    await applyAppearance(appearance)
+    await window.yzpt?.app.chrome?.(chromeColors())
   },
-  { immediate: true },
+  { immediate: true, deep: true },
 )
 onMounted(async () => {
+  window.addEventListener('keydown', globalKeys)
   await store.perform(store.initialize)
   mode.initialize(store.layout)
   initializing.value = false
@@ -33,6 +54,7 @@ onMounted(async () => {
   })
 })
 onUnmounted(() => {
+  window.removeEventListener('keydown', globalKeys)
   store.dispose()
   mode.dispose()
   unsubscribe?.()
@@ -66,6 +88,8 @@ onUnmounted(() => {
       <StatusBar />
       <Dialogs />
       <ContextMenu />
+      <SettingsDialog />
+      <ConfirmDialog />
     </main>
   </el-config-provider>
 </template>

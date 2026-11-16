@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
 import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useWorkbench, dataValue } from '../stores/workbench'
@@ -7,6 +8,7 @@ import { usePlotFields, featureKey } from '../app/plotFields'
 import { t, format, type TextKey } from '../app/i18n'
 import { formatDate } from '../app/time'
 import Icon from '../app/Icon.vue'
+import YSwitch from '../ui/YSwitch.vue'
 import AppDialog from './AppDialog.vue'
 
 const store = useWorkbench(),
@@ -254,7 +256,7 @@ function submitGoto() {
       </div>
       <label class="field narrow">
         <span>{{ t('required') }}</span>
-        <el-switch v-model="fieldForm.required" :aria-label="t('required')" />
+        <YSwitch v-model="fieldForm.required" :aria-label="t('required')" />
       </label>
     </div>
     <label v-if="fieldForm.type === 'enum'" class="field">
@@ -281,22 +283,22 @@ function submitGoto() {
     </div>
     <label class="field">
       <span>{{ t('attribute') }}</span>
-      <el-select v-model="batch.key" :aria-label="t('attribute')"
-        ><el-option v-for="item in batchKeys" :key="item.key" :label="item.label" :value="item.key"
-      /></el-select>
+      <YSelect
+        v-model="batch.key"
+        :options="batchKeys.map((item) => ({ value: item.key, label: item.label }))"
+        :aria-label="t('attribute')"
+        width="100%"
+      />
     </label>
     <label class="field">
       <span>{{ t('value') }}</span>
-      <el-select
+      <YSelect
         v-if="batchDefinition?.type === 'enum'"
         v-model="batch.value"
+        :options="(batchDefinition.enumeration || []).map((item) => ({ value: item, label: item }))"
         :aria-label="t('value')"
-        ><el-option
-          v-for="item in batchDefinition.enumeration"
-          :key="item"
-          :label="item"
-          :value="item"
-      /></el-select>
+        width="100%"
+      />
       <el-input v-else v-model="batch.value" :aria-label="t('value')" />
     </label>
   </AppDialog>

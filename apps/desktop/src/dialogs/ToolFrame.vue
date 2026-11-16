@@ -48,7 +48,7 @@ function drag(event: PointerEvent) {
   color: var(--yz-text);
   border: 1px solid var(--yz-border);
   box-shadow: 0 6px 24px #0003;
-  border-radius: 4px;
+  border-radius: var(--yz-radius-sm);
 }
 header {
   display: flex;

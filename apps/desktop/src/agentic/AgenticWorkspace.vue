@@ -8,7 +8,6 @@ import { t } from '../app/i18n'
 import AgenticSidebar from './AgenticSidebar.vue'
 import ConversationPane from './ConversationPane.vue'
 import ContextPanel from './ContextPanel.vue'
-import AgenticSettings from './AgenticSettings.vue'
 import ToolLibrary from '../agent/components/ToolLibrary.vue'
 import { useAgentic } from './workspace'
 import '../agent/agent.css'
@@ -40,8 +39,12 @@ function resize(side: 'sidebar' | 'panel', event: PointerEvent) {
   target.setPointerCapture(event.pointerId)
   const move = (next: PointerEvent) => {
     const delta = next.clientX - start
-    if (side === 'sidebar') panel.sidebarWidth = Math.round(Math.min(380, Math.max(200, initial + delta)))
-    else panel.panelWidth = Math.round(Math.min(window.innerWidth * 0.62, Math.max(320, initial - delta)))
+    if (side === 'sidebar')
+      panel.sidebarWidth = Math.round(Math.min(380, Math.max(200, initial + delta)))
+    else
+      panel.panelWidth = Math.round(
+        Math.min(window.innerWidth * 0.62, Math.max(320, initial - delta)),
+      )
   }
   const up = () => {
     target.removeEventListener('pointermove', move)
@@ -55,24 +58,56 @@ function nudge(side: 'sidebar' | 'panel', event: KeyboardEvent) {
   const sign = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
   if (!sign) return
   event.preventDefault()
-  if (side === 'sidebar') panel.sidebarWidth = Math.min(380, Math.max(200, panel.sidebarWidth + sign * step))
-  else panel.panelWidth = Math.min(window.innerWidth * 0.62, Math.max(320, panel.panelWidth - sign * step))
+  if (side === 'sidebar')
+    panel.sidebarWidth = Math.min(380, Math.max(200, panel.sidebarWidth + sign * step))
+  else
+    panel.panelWidth = Math.min(
+      window.innerWidth * 0.62,
+      Math.max(320, panel.panelWidth - sign * step),
+    )
 }
 </script>
 <template>
   <section
     class="agentic-workspace agent-workbench"
-    :class="{ home: !workbench.workspace.path, 'panel-closed': !panel.panelOpen, 'panel-max': panel.panelOpen && panel.panelMaximized, 'sidebar-closed': panel.sidebarCollapsed }"
-    :style="{ '--sidebar-width': `${panel.sidebarWidth}px`, '--panel-width': `${panel.panelWidth}px` }"
+    :class="{
+      home: !workbench.workspace.path,
+      'panel-closed': !panel.panelOpen,
+      'panel-max': panel.panelOpen && panel.panelMaximized,
+      'sidebar-closed': panel.sidebarCollapsed,
+    }"
+    :style="{
+      '--sidebar-width': `${panel.sidebarWidth}px`,
+      '--panel-width': `${panel.panelWidth}px`,
+    }"
   >
     <AgenticSidebar v-show="!panel.sidebarCollapsed" />
-    <div v-show="!panel.sidebarCollapsed" class="column-handle" role="separator" aria-orientation="vertical" :aria-label="t('collapseSidebar')" :aria-valuenow="panel.sidebarWidth" tabindex="0" @pointerdown="resize('sidebar', $event)" @keydown="nudge('sidebar', $event)" />
+    <div
+      v-show="!panel.sidebarCollapsed"
+      class="column-handle"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="t('collapseSidebar')"
+      :aria-valuenow="panel.sidebarWidth"
+      tabindex="0"
+      @pointerdown="resize('sidebar', $event)"
+      @keydown="nudge('sidebar', $event)"
+    />
     <main class="agentic-center">
       <ToolLibrary v-if="mode.libraryOpen" />
       <ConversationPane v-show="!mode.libraryOpen" />
     </main>
-    <div v-show="panel.panelOpen && !panel.panelMaximized && !mode.libraryOpen" class="column-handle" role="separator" aria-orientation="vertical" :aria-label="t('contextPanel')" :aria-valuenow="panel.panelWidth" tabindex="0" @pointerdown="resize('panel', $event)" @keydown="nudge('panel', $event)" />
+    <div
+      v-show="panel.panelOpen && !panel.panelMaximized && !mode.libraryOpen"
+      class="column-handle"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="t('contextPanel')"
+      :aria-valuenow="panel.panelWidth"
+      tabindex="0"
+      @pointerdown="resize('panel', $event)"
+      @keydown="nudge('panel', $event)"
+    />
     <ContextPanel v-show="panel.panelOpen && !mode.libraryOpen" />
-    <AgenticSettings />
   </section>
 </template>

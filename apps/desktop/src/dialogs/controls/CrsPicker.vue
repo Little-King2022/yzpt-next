@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YCombobox from '../../ui/YCombobox.vue'
 import { computed, ref, watch } from 'vue'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
@@ -25,21 +26,25 @@ async function search(q = '') {
   if (current === generation) items.value = result
 }
 watch(near, () => store.perform(() => search()), { immediate: true })
+const options = computed(() => {
+  const list = items.value.map((item) => ({
+    value: item.code,
+    label: `${item.code} · ${item.name}`,
+    badge: item.recommended ? t('recommended') : undefined,
+  }))
+  // Keep the current code labelled even when the latest search did not return it.
+  if (model.value && !list.some((item) => item.value === model.value))
+    list.unshift({ value: model.value, label: model.value, badge: undefined })
+  return list
+})
 </script>
 <template>
-  <el-select
+  <YCombobox
     v-model="model"
-    filterable
     remote
-    :remote-method="(q: string) => store.perform(() => search(q))"
+    :options="options"
     :aria-label="t('crs')"
-    ><el-option
-      v-for="item in items"
-      :key="item.code"
-      :value="item.code"
-      :label="`${item.code} · ${item.name}`"
-      ><span>{{ item.code }} · {{ item.name }}</span
-      ><span v-if="item.recommended" class="chip">{{ t('recommended') }}</span></el-option
-    ></el-select
-  >
+    width="100%"
+    @search="(q) => store.perform(() => search(q))"
+  />
 </template>

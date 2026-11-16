@@ -325,7 +325,7 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
       (response) => response.url().includes('/plots:batch') && response.status() === 200,
     )
     await page.keyboard.press('Control+s')
-    const confirm = page.locator('.el-message-box')
+    const confirm = page.getByRole('alertdialog')
     await expect.poll(async () => (await confirm.isVisible()) || !(await state()).dirty).toBe(true)
     if (await confirm.isVisible())
       await confirm.getByRole('button', { name: '保存', exact: true }).click()

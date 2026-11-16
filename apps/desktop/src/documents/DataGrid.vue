@@ -185,26 +185,27 @@ const columns = computed<ColDef[]>(() => {
     },
   ]
 })
-const theme = computed(() =>
-  themeQuartz.withParams({
-    accentColor: store.theme === 'dark' ? '#4cc79a' : '#187354',
-    fontFamily: '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif',
-    fontSize: 12,
-    rowHeight: 28,
-    headerHeight: 30,
-    spacing: 6,
-    borderRadius: 4,
-    wrapperBorderRadius: 0,
-    wrapperBorder: false,
-    headerFontWeight: 600,
-    backgroundColor: store.theme === 'dark' ? '#1d2322' : '#ffffff',
-    foregroundColor: store.theme === 'dark' ? '#e4ebe8' : '#1c2b26',
-    headerBackgroundColor: store.theme === 'dark' ? '#232a29' : '#f6f8f7',
-    borderColor: store.theme === 'dark' ? '#323b39' : '#e2e8e5',
-    oddRowBackgroundColor: store.theme === 'dark' ? '#1f2625' : '#fbfcfb',
-    selectedRowBackgroundColor: store.theme === 'dark' ? '#1f3a31' : '#e3f1eb',
-  }),
-)
+// Grid colours resolve from the active style tokens, so style and theme switches need no rebuild.
+const theme = themeQuartz.withParams({
+  accentColor: 'var(--yz-accent)',
+  fontFamily: 'var(--yz-font)',
+  fontSize: 12,
+  rowHeight: 30,
+  headerHeight: 32,
+  spacing: 6,
+  borderRadius: 4,
+  wrapperBorderRadius: 0,
+  wrapperBorder: false,
+  headerFontWeight: 600,
+  backgroundColor: 'var(--yz-panel)',
+  foregroundColor: 'var(--yz-text)',
+  headerBackgroundColor: 'var(--yz-subtle)',
+  headerTextColor: 'var(--yz-muted)',
+  borderColor: 'var(--yz-border)',
+  oddRowBackgroundColor: 'color-mix(in srgb, var(--yz-subtle) 55%, var(--yz-panel))',
+  selectedRowBackgroundColor: 'var(--yz-selected)',
+  rowHoverColor: 'var(--yz-hover)',
+})
 function ready(event: GridReadyEvent) {
   grid.value = event.api
   syncSelection()

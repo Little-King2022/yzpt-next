@@ -2,15 +2,10 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { useWorkbenchMode } from '../stores/mode'
+import { useSettingsDialog, type SettingsTab } from '../stores/settings'
 
 export type PanelTab =
-  | 'artifacts'
-  | 'progress'
-  | 'files'
-  | 'subagents'
-  | 'map'
-  | 'preview'
-  | 'projects'
+  'artifacts' | 'progress' | 'files' | 'subagents' | 'map' | 'preview' | 'projects'
 /** Shared Classic documents hosted inside the Agentic panel's workbench view. */
 export type DockDocument = 'map' | 'overview' | 'tasks'
 export type PreviewTarget =
@@ -52,8 +47,6 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     tab = ref<PanelTab>(saved.tab),
     preview = ref<PreviewTarget | null>(null),
     selectedTask = ref<{ runId: string; id: string } | null>(null),
-    settingsOpen = ref(false),
-    settingsTab = ref<'model' | 'memory' | 'general'>('model'),
     document = ref<DockDocument>('map')
   watch([sidebarWidth, panelWidth, sidebarCollapsed, panelOpen, tab], () => {
     try {
@@ -98,8 +91,7 @@ export const useAgentic = defineStore('agentic-workspace', () => {
   function openEntity(type: string, id: string) {
     const workbench = useWorkbench()
     if (type === 'artifact' || type === 'attachment') return openPreview({ kind: type, id })
-    if (type === 'project')
-      return void workbench.perform(() => workbench.openRecentWorkspace(id))
+    if (type === 'project') return void workbench.perform(() => workbench.openRecentWorkspace(id))
     if (type === 'observation')
       return void workbench.perform(async () => {
         if (await workbench.switchObservation(id)) showDocument('map')
@@ -107,9 +99,8 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     if (type === 'dataset' || type === 'plot' || type === 'field') return showDocument('map')
     if (type === 'job') return showDocument('tasks')
   }
-  function openSettings(next: 'model' | 'memory' | 'general' = 'model') {
-    settingsTab.value = next
-    settingsOpen.value = true
+  function openSettings(next: SettingsTab = 'model') {
+    useSettingsDialog().show(next)
   }
   return {
     sidebarWidth,
@@ -120,8 +111,6 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     tab,
     preview,
     selectedTask,
-    settingsOpen,
-    settingsTab,
     document,
     show,
     showDocument,

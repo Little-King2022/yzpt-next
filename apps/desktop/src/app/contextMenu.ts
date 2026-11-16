@@ -8,6 +8,8 @@ export interface MenuEntry {
   shortcut?: string
   disabled?: boolean
   danger?: boolean
+  /** Radio-style state for choice menus such as sort order. */
+  checked?: boolean
   /** Draw a separator above this entry. */
   divided?: boolean
   run: () => unknown

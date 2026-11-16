@@ -1,0 +1,501 @@
+/*
+ * Shared controls built on Reka UI primitives. Every colour, radius and shadow comes from the
+ * style tokens in app/style.css, so the three visual styles and both themes apply unchanged.
+ */
+
+/* ---------- Popover surface (select lists, menus) ---------- */
+.y-popover {
+  z-index: 3300;
+  min-width: var(--reka-select-trigger-width, 160px);
+  max-height: min(360px, var(--reka-select-content-available-height, 360px));
+  padding: 4px;
+  overflow: auto;
+  background: var(--yz-panel);
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius-lg);
+  box-shadow: var(--yz-shadow-lg);
+  color: var(--yz-text);
+  font-size: var(--yz-fs);
+  transform-origin: var(--reka-select-content-transform-origin, top left);
+  animation: y-pop 120ms var(--yz-ease);
+}
+@keyframes y-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.98);
+  }
+}
+.y-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 10px 0 10px;
+  border-radius: var(--yz-radius);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  white-space: nowrap;
+}
+.y-menu-item .icon {
+  color: var(--yz-icon);
+}
+.y-menu-item[data-highlighted] {
+  background: var(--yz-hover);
+}
+.y-menu-item[data-state='checked'] {
+  font-weight: 600;
+}
+.y-menu-item[data-disabled] {
+  color: var(--yz-faint);
+  cursor: default;
+}
+.y-menu-check {
+  margin-left: auto;
+  padding-left: 12px;
+  display: inline-flex;
+  color: var(--yz-accent);
+}
+
+/* ---------- Select ---------- */
+.y-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  min-width: 96px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--yz-border-strong);
+  border-radius: var(--yz-radius);
+  background: var(--yz-panel);
+  color: var(--yz-text);
+  font: inherit;
+  font-size: var(--yz-fs);
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s,
+    background 0.12s;
+}
+.y-select:hover:not([data-disabled]) {
+  border-color: color-mix(in srgb, var(--yz-text) 28%, var(--yz-border-strong));
+}
+.y-select[data-state='open'],
+.y-select:focus-visible {
+  outline: none;
+  border-color: var(--yz-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yz-accent) 14%, transparent);
+}
+.y-select[data-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+.y-select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.y-select-value[data-placeholder] {
+  color: var(--yz-faint);
+}
+.y-select-chevron {
+  display: inline-flex;
+  color: var(--yz-muted);
+  transition: transform 0.15s var(--yz-ease);
+}
+.y-select[data-state='open'] .y-select-chevron {
+  transform: rotate(180deg);
+}
+.y-select.y-select-ghost {
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  gap: 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-sm);
+}
+.y-select.y-select-ghost:hover:not([data-disabled]),
+.y-select.y-select-ghost[data-state='open'] {
+  border-color: transparent;
+  background: var(--yz-hover);
+  color: var(--yz-text);
+  box-shadow: none;
+}
+
+/* Wrapper: carries width and the optional clear button beside the trigger. */
+.y-select-wrap {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  vertical-align: middle;
+}
+.y-select-wrap > .y-select {
+  flex: 1;
+  width: 100%;
+}
+.y-select.clearable {
+  padding-right: 28px;
+}
+.y-select-clear {
+  position: absolute;
+  right: 24px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--yz-hover);
+  color: var(--yz-muted);
+  cursor: pointer;
+}
+.y-select-wrap:hover .y-select-clear,
+.y-select-clear:focus-visible {
+  display: inline-flex;
+}
+.y-select-clear:hover {
+  background: var(--yz-pressed);
+  color: var(--yz-text);
+}
+.y-combobox {
+  cursor: text;
+  padding-right: 2px;
+}
+.y-combobox:focus-within {
+  border-color: var(--yz-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yz-accent) 14%, transparent);
+}
+.y-combobox-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--yz-text);
+  font: inherit;
+  font-size: var(--yz-fs);
+}
+.y-combobox-input::placeholder {
+  color: var(--yz-faint);
+}
+.y-combobox .y-select-chevron {
+  height: 100%;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.y-menu-hint {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--yz-faint);
+  font-size: var(--yz-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.y-menu-hint + .y-menu-check {
+  padding-left: 8px;
+}
+.y-menu-badge {
+  padding: 0 6px;
+  border-radius: var(--yz-radius-sm);
+  background: var(--yz-accent-soft);
+  color: var(--yz-accent);
+  font-size: var(--yz-fs-xs);
+}
+.y-menu-empty {
+  padding: 8px 10px;
+  color: var(--yz-faint);
+}
+.y-select-content[data-side] {
+  min-width: max(var(--reka-select-trigger-width, 0px), var(--reka-combobox-trigger-width, 0px), 140px);
+}
+
+/* ---------- Switch ---------- */
+.y-switch-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--yz-text);
+}
+.y-switch-field.disabled {
+  cursor: default;
+  color: var(--yz-faint);
+}
+.y-switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--yz-border-strong);
+  cursor: inherit;
+  transition: background 0.16s var(--yz-ease);
+}
+.y-switch[data-state='checked'] {
+  background: var(--yz-accent);
+}
+.y-switch[data-disabled] {
+  opacity: 0.5;
+}
+.y-switch-thumb {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.16s var(--yz-ease);
+}
+.y-switch-thumb[data-state='checked'] {
+  transform: translateX(14px);
+}
+
+/* ---------- Segmented ---------- */
+.y-segmented {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: calc(var(--yz-radius) + 2px);
+  background: var(--yz-hover);
+}
+.y-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--yz-radius);
+  background: transparent;
+  color: var(--yz-muted);
+  font: inherit;
+  font-size: var(--yz-fs);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.y-segment:hover:not([data-disabled]) {
+  color: var(--yz-text);
+}
+.y-segment[data-state='on'] {
+  background: var(--yz-panel);
+  color: var(--yz-text);
+  font-weight: 600;
+  box-shadow:
+    var(--yz-shadow-sm),
+    0 0 0 1px color-mix(in srgb, var(--yz-border-strong) 60%, transparent);
+}
+.y-segment[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+.y-segmented.sm .y-segment {
+  height: 22px;
+  padding: 0 9px;
+  font-size: var(--yz-fs-sm);
+}
+
+/* ---------- Number field ---------- */
+.y-number {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  border: 1px solid var(--yz-border-strong);
+  border-radius: var(--yz-radius);
+  background: var(--yz-panel);
+  overflow: hidden;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+.y-number:hover:not([data-disabled]) {
+  border-color: color-mix(in srgb, var(--yz-text) 28%, var(--yz-border-strong));
+}
+.y-number:focus-within {
+  border-color: var(--yz-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yz-accent) 14%, transparent);
+}
+.y-number[data-disabled] {
+  opacity: 0.55;
+}
+.y-number-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--yz-text);
+  font: inherit;
+  font-size: var(--yz-fs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  padding: 0 4px;
+}
+.y-number-unit {
+  flex: none;
+  padding-right: 6px;
+  color: var(--yz-faint);
+  font-size: var(--yz-fs-xs);
+}
+.y-number-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--yz-muted);
+  cursor: pointer;
+}
+.y-number-step:hover:not(:disabled) {
+  background: var(--yz-hover);
+  color: var(--yz-text);
+}
+.y-number-step:disabled {
+  color: var(--yz-faint);
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---------- Dialog ---------- */
+.y-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: color-mix(in srgb, var(--yz-text) 28%, transparent);
+  animation: y-fade 140ms ease-out;
+}
+@keyframes y-fade {
+  from {
+    opacity: 0;
+  }
+}
+.y-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 3001;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+  background: var(--yz-panel);
+  color: var(--yz-text);
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius-xl);
+  box-shadow: var(--yz-shadow-lg);
+  outline: none;
+  animation: y-dialog-in 160ms var(--yz-ease);
+}
+@keyframes y-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 6px)) scale(0.985);
+  }
+}
+.y-dialog.bare {
+  overflow: hidden;
+}
+.y-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 4px 22px;
+}
+.y-dialog-title {
+  margin: 0;
+  font-size: var(--yz-fs-lg);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.y-dialog-body {
+  padding: 12px 22px 8px;
+  overflow: auto;
+}
+.y-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 22px 18px;
+}
+
+/* ---------- Confirm ---------- */
+.confirm-dialog {
+  width: min(420px, calc(100vw - 48px));
+}
+.confirm-body {
+  display: flex;
+  gap: 14px;
+  padding: 22px 22px 4px;
+}
+.confirm-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--yz-warning-soft);
+  color: var(--yz-warning);
+}
+.confirm-dialog.danger .confirm-mark {
+  background: var(--yz-danger-soft);
+  color: var(--yz-danger);
+}
+.confirm-text {
+  min-width: 0;
+  padding-top: 5px;
+  overflow-wrap: anywhere;
+}
+.confirm-message {
+  margin: 6px 0 0;
+  color: var(--yz-muted);
+}
+.button.primary.danger {
+  background: var(--yz-danger);
+  border-color: var(--yz-danger);
+  color: #ffffff;
+}
+.button.primary.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--yz-danger) 86%, #000000);
+  border-color: color-mix(in srgb, var(--yz-danger) 86%, #000000);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .y-popover,
+  .y-overlay,
+  .y-dialog {
+    animation: none;
+  }
+}
+
+/* Colour-ramp preview in select options and the trigger (colormap picker). */
+.y-menu-ramp {
+  flex: none;
+  width: 34px;
+  height: 8px;
+  border-radius: 2px;
+}

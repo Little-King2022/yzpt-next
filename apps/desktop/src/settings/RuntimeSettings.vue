@@ -1,0 +1,172 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { api, unwrap } from '../api/client'
+import { useWorkbench } from '../stores/workbench'
+import { t } from '../app/i18n'
+import {
+  cacheDisplay,
+  validCacheValue,
+  type CacheMode,
+  type SystemResources,
+} from '../app/settings'
+import YSegmented from '../ui/YSegmented.vue'
+import YNumber from '../ui/YNumber.vue'
+
+const store = useWorkbench()
+const resources = ref<SystemResources | null>(null),
+  mode = ref<CacheMode>('auto')
+const manual = ref<number>(),
+  savedManual = ref<number>(),
+  loading = ref(true),
+  saving = ref(false)
+const display = computed(() =>
+  resources.value ? cacheDisplay(mode.value, resources.value, manual.value) : null,
+)
+const disabled = computed(
+  () => loading.value || saving.value || !display.value || display.value.disabled,
+)
+const modes = computed(() => [
+  { value: 'auto', label: t('cacheAuto') },
+  { value: 'manual', label: t('cacheManual') },
+])
+const gb = (mb: number) => (mb / 1024).toFixed(1)
+
+async function load() {
+  try {
+    const [settingsResponse, resourceResponse] = await Promise.all([
+      api().GET('/api/v1/settings'),
+      api().GET('/api/v1/system/resources'),
+    ])
+    const settings = unwrap(settingsResponse)
+    resources.value = unwrap(resourceResponse)
+    mode.value = settings.jobs?.gdal_cache_mode || 'auto'
+    manual.value = savedManual.value = settings.jobs?.gdal_cache_mb ?? resources.value.auto_cache_mb
+  } finally {
+    loading.value = false
+  }
+}
+async function save(nextMode: CacheMode) {
+  if (disabled.value || !resources.value) return
+  saving.value = true
+  try {
+    const saved = await store.perform(async () => {
+      if (nextMode === 'manual' && !validCacheValue(manual.value, resources.value!.total_mb))
+        throw new Error(t('cacheOutOfRange'))
+      return unwrap(
+        await api().PUT('/api/v1/settings', {
+          body: { jobs: { gdal_cache_mode: nextMode, gdal_cache_mb: manual.value ?? null } },
+        }),
+      )
+    })
+    if (saved) {
+      mode.value = saved.jobs?.gdal_cache_mode || 'auto'
+      manual.value = savedManual.value = saved.jobs?.gdal_cache_mb ?? resources.value.auto_cache_mb
+      await store.perform(async () => {
+        resources.value = unwrap(await api().GET('/api/v1/system/resources'))
+      })
+    } else manual.value = savedManual.value
+  } finally {
+    saving.value = false
+  }
+}
+function changeMode(value: string) {
+  mode.value = value as CacheMode
+  void save(mode.value)
+}
+onMounted(() => store.perform(load))
+</script>
+<template>
+  <div class="settings-form runtime-settings">
+    <h3>{{ t('runtimeEnvironment') }}</h3>
+    <div class="settings-group">
+      <div class="settings-row">
+        <span>{{ t('memory') }}</span>
+        <span v-if="resources" class="memory-summary">
+          <span class="meter" role="img" :aria-label="t('availableMemory')">
+            <i
+              :style="{
+                width: `${Math.round((1 - resources.available_mb / resources.total_mb) * 100)}%`,
+              }"
+            />
+          </span>
+          <span class="figures"
+            ><strong>{{ gb(resources.total_mb) }}</strong> {{ t('unitGB') }}
+            <span class="muted"
+              >{{ t('availableMemory') }} {{ gb(resources.available_mb) }} {{ t('unitGB') }}</span
+            ></span
+          >
+        </span>
+        <span v-else>—</span>
+      </div>
+      <div class="settings-row">
+        <span>{{ t('processingCache') }}</span>
+        <span class="cache-settings">
+          <span v-if="display?.environmentTag" class="status-pill">{{
+            t('environmentVariable')
+          }}</span>
+          <span v-if="saving" class="spinner small" />
+          <YSegmented
+            :model-value="mode"
+            :options="modes"
+            :disabled="disabled"
+            :aria-label="t('processingCache')"
+            @change="changeMode"
+          />
+          <YNumber
+            v-if="display?.editable"
+            v-model="manual"
+            :min="display.min"
+            :max="display.max"
+            :step="256"
+            :disabled="disabled"
+            :unit="t('unitMB')"
+            :aria-label="t('processingCache')"
+            width="150px"
+            @change="save('manual')"
+          />
+          <output v-else class="cache-value"
+            >{{ display?.value ?? '—' }} <span class="unit">{{ t('unitMB') }}</span></output
+          >
+        </span>
+      </div>
+    </div>
+  </div>
+</template>
+<style scoped>
+.memory-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.meter {
+  width: 120px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--yz-hover);
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--yz-progress-fill);
+}
+.figures {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.figures .muted {
+  margin-left: 6px;
+}
+.cache-settings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+.cache-value {
+  min-width: 150px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+</style>

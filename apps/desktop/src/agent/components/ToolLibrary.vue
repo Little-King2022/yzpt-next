@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import YSelect from '../../ui/YSelect.vue'
+import { confirmAction } from '../../app/confirm'
 import { computed, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
+
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { t, type TextKey } from '../../app/i18n'
 import Icon from '../../app/Icon.vue'
+import YSwitch from '../../ui/YSwitch.vue'
+import { showContextMenu } from '../../app/contextMenu'
 import { useWorkbench } from '../../stores/workbench'
 import { useWorkbenchMode } from '../../stores/mode'
 import { useToolLibrary, type LibraryEntry } from '../../stores/toolLibrary'
@@ -211,7 +215,7 @@ async function save() {
 }
 async function remove(entry: LibraryEntry) {
   try {
-    await ElMessageBox.confirm(`${t('libraryRemove')}「${label(entry)}」？`, t('confirm'), {
+    await confirmAction(`${t('libraryRemove')}「${label(entry)}」？`, t('confirm'), {
       confirmButtonText: t('libraryRemove'),
       cancelButtonText: t('cancel'),
       type: 'warning',
@@ -229,6 +233,66 @@ async function toggle(entry: LibraryEntry) {
     await library.change(entry, entry.enabled ? 'disable' : 'enable')
     if (selected.value?.id === entry.id) selected.value = await library.detail(entry.id)
   })
+}
+function addMenu(event: MouseEvent) {
+  showContextMenu(event, [
+    { label: t('libraryScripts'), icon: 'code', run: () => add('script') },
+    { label: t('libraryMCP'), icon: 'plug_connected', run: () => add('mcp') },
+    { label: t('librarySkills'), icon: 'book', run: () => add('skill') },
+  ])
+}
+function rowMenu(event: MouseEvent, entry: LibraryEntry) {
+  showContextMenu(
+    event,
+    [
+      { label: t('details'), icon: 'info', shortcut: 'Enter', run: () => rowCommand(entry, 'details') },
+      entry.editable && { label: t('edit'), icon: 'edit', run: () => rowCommand(entry, 'edit') },
+      entry.kind === 'mcp' && {
+        label: t('libraryInspectMCP'),
+        icon: 'arrow_clockwise',
+        run: () => rowCommand(entry, 'inspect'),
+      },
+      entry.toggleable && {
+        label: t(entry.enabled ? 'libraryDisable' : 'libraryEnable'),
+        icon: entry.enabled ? 'dismiss' : 'checkmark',
+        divided: true,
+        run: () => toggle(entry),
+      },
+      entry.removable && {
+        label: t('libraryRemove'),
+        icon: 'delete',
+        shortcut: 'Delete',
+        danger: true,
+        divided: true,
+        run: () => rowCommand(entry, 'remove'),
+      },
+    ],
+    label(entry),
+  )
+}
+function rowKeys(event: KeyboardEvent, entry: LibraryEntry) {
+  if (event.target !== event.currentTarget) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    void inspect(entry)
+  } else if (event.key === 'Delete' && entry.removable) {
+    event.preventDefault()
+    void rowCommand(entry, 'remove')
+  } else if (event.key === ' ' && entry.toggleable) {
+    event.preventDefault()
+    void toggle(entry)
+  } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault()
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    rowMenu(new MouseEvent('contextmenu', { clientX: rect.right - 200, clientY: rect.bottom }), entry)
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const rows = [...document.querySelectorAll<HTMLElement>('.tool-library .library-row')]
+    const next = rows[rows.indexOf(event.currentTarget as HTMLElement) + (event.key === 'ArrowDown' ? 1 : -1)]
+    if (next) {
+      event.preventDefault()
+      next.focus()
+    }
+  }
 }
 async function rowCommand(entry: LibraryEntry, command: string) {
   if (command === 'details') return inspect(entry)
@@ -296,18 +360,9 @@ async function rowCommand(entry: LibraryEntry, command: string) {
           >
             <Icon name="arrow_clockwise" :size="19" />
           </button>
-          <el-dropdown trigger="click" @command="add"
-            ><button class="library-add">
-              <Icon name="add" :size="17" />{{ t('libraryAdd')
-              }}<Icon name="chevron_down" :size="13" /></button
-            ><template #dropdown
-              ><el-dropdown-menu>
-                <el-dropdown-item command="script">{{ t('libraryScripts') }}</el-dropdown-item
-                ><el-dropdown-item command="mcp">{{ t('libraryMCP') }}</el-dropdown-item
-                ><el-dropdown-item command="skill">{{ t('librarySkills') }}</el-dropdown-item>
-              </el-dropdown-menu></template
-            ></el-dropdown
-          >
+          <button class="library-add" @click="addMenu">
+            <Icon name="add" :size="17" />{{ t('libraryAdd') }}<Icon name="chevron_down" :size="13" />
+          </button>
         </div>
       </header>
       <div v-if="library.loading && !library.entries.length" class="library-empty">
@@ -336,8 +391,10 @@ async function rowCommand(entry: LibraryEntry, command: string) {
             :class="{ inactive: !entry.enabled }"
             role="row"
             tabindex="0"
+            data-own-keys
             @click="inspect(entry)"
-            @keydown.enter="inspect(entry)"
+            @keydown="rowKeys($event, entry)"
+            @contextmenu="rowMenu($event, entry)"
           >
             <span class="library-symbol" :class="entry.kind" role="cell"
               ><Icon :name="group.icon" :size="17"
@@ -350,29 +407,18 @@ async function rowCommand(entry: LibraryEntry, command: string) {
               ></span
             >
             <span class="library-row-state" role="cell">
-              <el-switch
+              <YSwitch
                 :model-value="entry.enabled"
                 :disabled="!entry.toggleable"
-                size="small"
                 :aria-label="t(entry.enabled ? 'libraryDisable' : 'libraryEnable') + ' ' + label(entry)"
                 @click.stop
-                @change="toggle(entry)"
+                @update:model-value="toggle(entry)"
               />
             </span>
             <span class="library-row-actions" role="cell" @click.stop>
-              <el-dropdown trigger="click" @command="(command: string) => rowCommand(entry, command)">
-                <button class="agent-icon-button small" :aria-label="t('more')" :title="t('more')">
-                  <Icon name="more_horizontal" :size="16" />
-                </button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="details">{{ t('details') }}</el-dropdown-item>
-                    <el-dropdown-item v-if="entry.editable" command="edit">{{ t('edit') }}</el-dropdown-item>
-                    <el-dropdown-item v-if="entry.kind === 'mcp'" command="inspect">{{ t('libraryInspectMCP') }}</el-dropdown-item>
-                    <el-dropdown-item v-if="entry.removable" command="remove" divided>{{ t('libraryRemove') }}</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
+              <button class="agent-icon-button small" :aria-label="t('more')" :title="t('more')" tabindex="-1" @click="rowMenu($event, entry)">
+                <Icon name="more_horizontal" :size="16" />
+              </button>
             </span>
           </div>
         </div>
@@ -488,12 +534,17 @@ async function rowCommand(entry: LibraryEntry, command: string) {
         <template v-else
           ><div class="library-form-row">
             <el-form-item :label="t('libraryTransport')"
-              ><el-select v-model="connection.transport"
-                ><el-option value="streamable_http" label="HTTP" /><el-option
-                  value="stdio"
-                  label="stdio" /></el-select></el-form-item
+              ><YSelect
+                v-model="connection.transport"
+                :options="[
+                  { value: 'streamable_http', label: 'HTTP' },
+                  { value: 'stdio', label: 'stdio' },
+                ]"
+                :aria-label="t('libraryTransport')"
+                width="100%"
+            /></el-form-item
             ><el-form-item :label="t('libraryState')"
-              ><el-switch v-model="connection.enabled" :active-text="t('libraryEnabled')"
+              ><YSwitch v-model="connection.enabled" :label="t('libraryEnabled')"
             /></el-form-item>
           </div>
           <el-form-item
@@ -589,7 +640,7 @@ async function rowCommand(entry: LibraryEntry, command: string) {
   gap: 11px;
   align-items: center;
   padding: 12px;
-  border-radius: 9px;
+  border-radius: var(--yz-radius-lg);
   cursor: pointer;
   text-align: left;
   font-size: 13px;
@@ -718,13 +769,13 @@ async function rowCommand(entry: LibraryEntry, command: string) {
 .library-row:focus-visible {
   outline: 2px solid var(--yz-accent);
   outline-offset: -2px;
-  border-radius: 6px;
+  border-radius: var(--yz-radius);
 }
 .library-symbol {
   width: 36px;
   height: 36px;
   border: 1px solid var(--yz-border);
-  border-radius: 9px;
+  border-radius: var(--yz-radius-lg);
   display: grid;
   place-items: center;
   color: var(--yz-accent);
@@ -814,7 +865,7 @@ async function rowCommand(entry: LibraryEntry, command: string) {
   background: var(--yz-subtle);
   border: 1px solid var(--yz-border);
   padding: 16px;
-  border-radius: 10px;
+  border-radius: var(--yz-radius-lg);
   max-height: 350px;
   overflow: auto;
   font-size: 12px;

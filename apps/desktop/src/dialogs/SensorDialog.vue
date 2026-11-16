@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { api, unwrap } from '../api/client'
@@ -111,9 +112,12 @@ async function submit() {
             <td class="mono muted">{{ index + 1 }}</td>
             <td><el-input v-model="band.name" :aria-label="t('name')" /></td>
             <td>
-              <el-select v-model="band.role" :aria-label="t('band')"
-                ><el-option v-for="role in roles" :key="role" :label="role" :value="role"
-              /></el-select>
+              <YSelect
+                v-model="band.role"
+                :options="roles.map((role) => ({ value: role, label: role }))"
+                :aria-label="t('band')"
+                width="100%"
+              />
             </td>
             <td>
               <el-input-number

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
 import { computed, onMounted } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { usePlotFields } from '../app/plotFields'
@@ -49,13 +50,12 @@ const swatches = ['#f2b705', '#ffffff', '#2bb3c0', '#e8613c', '#5fbf4f', '#e4569
       </div>
       <label v-if="store.vectorStyle.mode !== 'single'" class="form-row">
         <span>{{ t('attribute') }}</span>
-        <el-select v-model="store.vectorStyle.field" :aria-label="t('attribute')"
-          ><el-option
-            v-for="item in attributes"
-            :key="item.key"
-            :label="item.label"
-            :value="item.key"
-        /></el-select>
+        <YSelect
+          v-model="store.vectorStyle.field"
+          :options="attributes.map((item) => ({ value: item.key, label: item.label }))"
+          :aria-label="t('attribute')"
+          width="100%"
+        />
       </label>
       <div v-else class="form-row">
         <span>{{ t('color') }}</span>
@@ -78,13 +78,15 @@ const swatches = ['#f2b705', '#ffffff', '#2bb3c0', '#e8613c', '#5fbf4f', '#e4569
       </div>
       <label class="form-row">
         <span>{{ t('label') }}</span>
-        <el-select v-model="store.vectorStyle.label" :aria-label="t('label')"
-          ><el-option :label="t('none')" value="" /><el-option
-            v-for="item in attributes"
-            :key="item.key"
-            :label="item.label"
-            :value="item.key"
-        /></el-select>
+        <YSelect
+          v-model="store.vectorStyle.label"
+          :options="[
+            { value: '', label: t('none') },
+            ...attributes.map((item) => ({ value: item.key, label: item.label })),
+          ]"
+          :aria-label="t('label')"
+          width="100%"
+        />
       </label>
     </div>
   </section>

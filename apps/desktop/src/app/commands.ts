@@ -5,6 +5,7 @@ import type { TextKey } from './i18n'
 import { bandPresets } from '../map/raster'
 import { removePlots } from './plotActions'
 import { revealDataset } from './datasetActions'
+import { useSettingsDialog } from '../stores/settings'
 
 export type Context = Record<string, string | number | boolean | undefined>
 export interface Command {
@@ -263,7 +264,7 @@ function createRegistry(store: Store) {
     title: 'about',
     icon: 'info',
     featureId: 'F-SYS-02',
-    run: dialog('about'),
+    run: () => useSettingsDialog().show('about'),
   })
   // Map navigation and query
   for (const [id, title, icon, featureId, toggle] of [
@@ -536,9 +537,17 @@ function createRegistry(store: Store) {
       await store.perform(async () => command.run())
   }
   function keydown(event: KeyboardEvent) {
-    if ((event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]'))
+    const target = event.target as HTMLElement | null
+    if (
+      target?.closest(
+        'input,textarea,select,[contenteditable=true],.context-menu,[role=dialog],[role=alertdialog]',
+      )
+    )
       return
+    // Lists that handle Delete/F2/Enter themselves keep plain keys; Ctrl shortcuts still apply.
+    if (target?.closest('[data-own-keys]') && !event.ctrlKey) return
     if (document.querySelector('.el-overlay:not([style*="display: none"])')) return
+    if (document.querySelector('.y-overlay')) return
     const key = `${event.ctrlKey ? 'Ctrl+' : ''}${event.shiftKey ? 'Shift+' : ''}${event.key.length === 1 ? event.key.toUpperCase() : event.key}`
     const command = definitions.find((item) => item.shortcut === key)
     if (command && enabled(command)) {

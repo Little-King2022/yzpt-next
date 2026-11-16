@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YCombobox from '../ui/YCombobox.vue'
 import { computed, reactive, ref } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { api, unwrap } from '../api/client'
@@ -69,14 +70,13 @@ async function submit() {
     <div class="field-row">
       <label class="field">
         <span>{{ t('crop') }}</span>
-        <el-select
+        <YCombobox
           v-model="form.crop"
-          filterable
           allow-create
-          default-first-option
+          :options="crops.map((crop) => ({ value: crop, label: crop }))"
           :aria-label="t('crop')"
-          ><el-option v-for="crop in crops" :key="crop" :label="crop" :value="crop"
-        /></el-select>
+          width="100%"
+        />
       </label>
       <label class="field">
         <span>{{ t('code') }}</span>

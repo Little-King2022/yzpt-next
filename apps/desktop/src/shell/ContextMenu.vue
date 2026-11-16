@@ -3,6 +3,7 @@ import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { contextMenu, closeContextMenu, type MenuEntry } from '../app/contextMenu'
 import { useWorkbench } from '../stores/workbench'
 import Icon from '../app/Icon.vue'
+import { editContextMenu } from '../app/editMenu'
 
 const store = useWorkbench()
 const menu = ref<HTMLElement>(),
@@ -42,13 +43,27 @@ function keydown(event: KeyboardEvent) {
     closeContextMenu()
     return
   }
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
     event.preventDefault()
     event.stopImmediatePropagation()
     const list = buttons(),
       index = list.indexOf(document.activeElement as HTMLButtonElement),
       step = event.key === 'ArrowDown' ? 1 : -1
-    list[(index + step + list.length) % list.length]?.focus()
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? list.length - 1
+          : (index + step + list.length) % list.length
+    list[next]?.focus()
+    return
+  }
+  // Menu keys never reach the shortcuts underneath (Delete, F2 …).
+  if (menu.value?.contains(document.activeElement) && event.key !== 'Tab')
+    event.stopImmediatePropagation()
+  if (event.key === 'Tab') {
+    event.preventDefault()
+    closeContextMenu()
   }
 }
 function outside(event: Event) {
@@ -56,6 +71,7 @@ function outside(event: Event) {
 }
 onMounted(() => {
   window.addEventListener('keydown', keydown, true)
+  window.addEventListener('contextmenu', editContextMenu)
   window.addEventListener('pointerdown', outside, true)
   window.addEventListener('wheel', outside, true)
   window.addEventListener('resize', closeContextMenu)
@@ -63,6 +79,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', keydown, true)
+  window.removeEventListener('contextmenu', editContextMenu)
   window.removeEventListener('pointerdown', outside, true)
   window.removeEventListener('wheel', outside, true)
   window.removeEventListener('resize', closeContextMenu)
@@ -84,12 +101,14 @@ onUnmounted(() => {
       <template v-for="(item, index) in contextMenu.items" :key="index">
         <hr v-if="item.divided && index > 0" />
         <button
-          role="menuitem"
-          :class="{ danger: item.danger }"
+          :role="item.checked === undefined ? 'menuitem' : 'menuitemradio'"
+          :aria-checked="item.checked"
+          :class="{ danger: item.danger, checked: item.checked }"
           :disabled="item.disabled"
           @click="choose(item)"
         >
           <Icon v-if="item.icon" :name="item.icon" :size="16" />
+          <Icon v-else-if="item.checked" name="checkmark" :size="16" class="context-check" />
           <span v-else class="context-gap" />
           <span>{{ item.label }}</span>
           <kbd v-if="item.shortcut">{{ item.shortcut }}</kbd>

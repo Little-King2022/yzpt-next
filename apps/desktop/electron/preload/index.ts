@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('yzpt', {
   },
   app: {
     theme: (theme: string) => ipcRenderer.invoke('app:theme', theme),
+    chrome: (colors: { overlay: string; symbol: string; background: string }) =>
+      ipcRenderer.invoke('app:chrome', colors),
     onBackendChange: (listener: (ready: boolean) => void) => {
       const callback = (_event: unknown, ready: boolean) => listener(ready)
       ipcRenderer.on('backend:changed', callback)

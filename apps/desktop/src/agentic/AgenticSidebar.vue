@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { confirmAction } from '../app/confirm'
 import { computed, nextTick, ref } from 'vue'
-import { ElMessageBox } from 'element-plus'
+
 import { useAgent, type SortMode } from '../stores/agent'
 import { useRuns } from '../stores/runs'
 import { useWorkbench } from '../stores/workbench'
@@ -9,6 +10,7 @@ import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import { useAgentic } from './workspace'
 import { useCommands } from '../app/commands'
+import { showContextMenu, type MenuEntry } from '../app/contextMenu'
 
 const agent = useAgent(),
   runState = useRuns(),
@@ -63,11 +65,15 @@ async function beginRename(id: string, current: string) {
   renaming.value = id
   draft.value = current
   await nextTick()
-  document.querySelector<HTMLInputElement>('.sidebar-rename')?.select()
+  const input = document.querySelector<HTMLInputElement>('.sidebar-rename')
+  input?.focus()
+  input?.select()
 }
 function commitRename(kind: 'session' | 'folder') {
   const id = renaming.value
+  if (!id) return
   renaming.value = ''
+  focusRow(id)
   const name = draft.value.trim()
   if (!id || !name) return
   void workbench.perform(() => (kind === 'folder' ? agent.renameFolder(id, name) : agent.rename(name, id)))
@@ -78,7 +84,7 @@ async function addFolder() {
 }
 async function confirmDelete(message: string) {
   try {
-    await ElMessageBox.confirm(message, '', {
+    await confirmAction(message, '', {
       confirmButtonText: t('remove'),
       cancelButtonText: t('cancel'),
       type: 'warning',
@@ -104,6 +110,105 @@ async function folderCommand(id: string, name: string, action: string) {
   if (action === 'rename') return beginRename(id, name)
   if (action === 'delete' && (await confirmDelete(format('deleteFolderConfirm', name))))
     return workbench.perform(() => agent.deleteFolder(id))
+}
+type Entry = (typeof agent.conversations)[number]
+/** One menu for right-click, the row's more button and the context-menu key. */
+function sessionMenu(event: MouseEvent, entry: Entry) {
+  const id = entry.session.id,
+    title = entry.session.title,
+    global = isGlobal(entry),
+    folderId = entry.session.folder_id || null
+  const items: (MenuEntry | false)[] = [
+    { label: t('openConversation'), icon: 'chat', shortcut: 'Enter', run: () => open(id) },
+    { label: t('rename'), icon: 'rename', shortcut: 'F2', divided: true, run: () => command(id, title, 'rename') },
+    { label: t('regenerateTitle'), icon: 'sparkle', run: () => command(id, title, 'title') },
+    {
+      label: t(entry.session.pinned ? 'unpin' : 'pin'),
+      icon: 'pin',
+      run: () => command(id, title, entry.session.pinned ? 'unpin' : 'pin'),
+    },
+    !global && !!folderId && { label: t('removeFromFolder'), icon: 'folder', run: () => command(id, title, 'unfile') },
+    ...(global
+      ? []
+      : runState.folders
+          .filter((folder) => folder.id !== folderId)
+          .map((folder, index) => ({
+            label: `${t('moveToFolder')}：${folder.name}`,
+            icon: 'folder_open',
+            divided: index === 0,
+            run: () => command(id, title, 'move:' + folder.id),
+          }))),
+    { label: t('remove'), icon: 'delete', shortcut: 'Delete', danger: true, divided: true, run: () => command(id, title, 'delete') },
+  ]
+  showContextMenu(event, items, title)
+}
+function folderMenu(event: MouseEvent, id: string, name: string) {
+  showContextMenu(
+    event,
+    [
+      { label: t(folderOpen(id) ? 'collapseFolder' : 'expandFolder'), icon: folderOpen(id) ? 'chevron_down' : 'chevron_right', run: () => toggleFolder(id) },
+      { label: t('rename'), icon: 'rename', shortcut: 'F2', divided: true, run: () => folderCommand(id, name, 'rename') },
+      { label: t('remove'), icon: 'delete', shortcut: 'Delete', danger: true, divided: true, run: () => folderCommand(id, name, 'delete') },
+    ],
+    name,
+  )
+}
+function sortMenu(event: MouseEvent) {
+  showContextMenu(
+    event,
+    sorts.map((item) => ({ label: t(item.label), checked: agent.sort === item.value, run: () => agent.setSort(item.value) })),
+    t('sortBy'),
+  )
+}
+/** Opens the row menu from the keyboard, anchored under the focused row. */
+function keyboardMenu(event: KeyboardEvent, show: (event: MouseEvent) => void) {
+  event.preventDefault()
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  show(new MouseEvent('contextmenu', { clientX: rect.left + 24, clientY: rect.bottom }))
+}
+/** Keyboard on a focused row: F2 rename, Delete remove, arrows move between rows. */
+function entryKeys(event: KeyboardEvent, entry: Entry) {
+  if (event.key === 'F2') {
+    event.preventDefault()
+    void command(entry.session.id, entry.session.title, 'rename')
+  } else if (event.key === 'Delete') {
+    event.preventDefault()
+    void command(entry.session.id, entry.session.title, 'delete')
+  } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+    keyboardMenu(event, (menu) => sessionMenu(menu, entry))
+  else rowNavigation(event)
+}
+function folderKeys(event: KeyboardEvent, id: string, name: string) {
+  if (event.key === 'F2') {
+    event.preventDefault()
+    void folderCommand(id, name, 'rename')
+  } else if (event.key === 'Delete') {
+    event.preventDefault()
+    void folderCommand(id, name, 'delete')
+  } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+    keyboardMenu(event, (menu) => folderMenu(menu, id, name))
+  else if (event.key === 'ArrowRight' && !folderOpen(id)) toggleFolder(id)
+  else if (event.key === 'ArrowLeft' && folderOpen(id)) toggleFolder(id)
+  else rowNavigation(event)
+}
+function rowNavigation(event: KeyboardEvent) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const rows = [...document.querySelectorAll<HTMLElement>('.agentic-sidebar .row-focus')]
+  const index = rows.indexOf(event.currentTarget as HTMLElement)
+  const next =
+    event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : index + (event.key === 'ArrowDown' ? 1 : -1)
+  if (rows[next]) {
+    event.preventDefault()
+    rows[next].focus()
+  }
+}
+function focusRow(id: string) {
+  void nextTick(() => document.querySelector<HTMLElement>(`.agentic-sidebar [data-row="${id}"]`)?.focus())
+}
+function cancelRename() {
+  const id = renaming.value
+  renaming.value = ''
+  focusRow(id)
 }
 function drop(folderId: string | null) {
   const id = dragged.value
@@ -145,18 +250,11 @@ const sorts: { value: SortMode; label: TextKey }[] = [
       <Icon :name="workbench.workspace.path ? 'folder_open' : 'globe'" :size="13" />
       <span>{{ t(workbench.workspace.path ? 'projectConversations' : 'globalConversations') }}</span>
       <span class="spacer" />
-      <el-dropdown trigger="click" @command="agent.setSort">
-        <button class="agent-icon-button small" :aria-label="t('sortBy')" :title="t('sortBy')"><Icon name="arrow_sort" :size="14" /></button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item v-for="item in sorts" :key="item.value" :command="item.value" :class="{ checked: agent.sort === item.value }">{{ t(item.label) }}</el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
+      <button class="agent-icon-button small" :aria-label="t('sortBy')" :title="t('sortBy')" @click="sortMenu"><Icon name="arrow_sort" :size="14" /></button>
       <button class="agent-icon-button small" :aria-label="t('newConversation')" :title="t('newConversation')" @click="newConversation"><Icon name="chat_add" :size="15" /></button>
       <button class="agent-icon-button small" :aria-label="t('newFolder')" :title="t('newFolder')" @click="addFolder"><Icon name="folder_add" :size="15" /></button>
     </div>
-    <div class="conversation-list" role="tree">
+    <div class="conversation-list" role="tree" :aria-label="t('conversations')" data-own-keys>
       <div
         v-for="folder in runState.folders"
         :key="folder.id"
@@ -168,97 +266,79 @@ const sorts: { value: SortMode; label: TextKey }[] = [
         @dragleave="dropTarget = null"
         @drop.prevent="drop(folder.id)"
       >
-        <div class="folder-row">
-          <button class="folder-toggle" @click="toggleFolder(folder.id)">
+        <div class="folder-row" @contextmenu="folderMenu($event, folder.id, folder.name)">
+          <input v-if="renaming === folder.id" v-model="draft" class="sidebar-rename" :aria-label="t('folderName')" maxlength="80" @keydown.enter.prevent="commitRename('folder')" @keydown.escape.stop.prevent="cancelRename" @blur="commitRename('folder')" />
+          <button v-else class="folder-toggle row-focus" :data-row="folder.id" @click="toggleFolder(folder.id)" @keydown="folderKeys($event, folder.id, folder.name)">
             <Icon :name="folderOpen(folder.id) ? 'chevron_down' : 'chevron_right'" :size="12" /><Icon :name="folderOpen(folder.id) ? 'folder_open' : 'folder'" :size="15" />
-            <input v-if="renaming === folder.id" v-model="draft" class="sidebar-rename" :aria-label="t('folderName')" maxlength="80" @click.stop @keydown.enter="commitRename('folder')" @keydown.escape="renaming = ''" @blur="commitRename('folder')" />
-            <span v-else class="entry-title">{{ folder.name }}</span>
+            <span class="entry-title">{{ folder.name }}</span>
             <span class="count">{{ grouped.get(folder.id)?.length || '' }}</span>
           </button>
-          <el-dropdown trigger="click" @command="(c: string) => folderCommand(folder.id, folder.name, c)">
-            <button class="agent-icon-button small entry-more" :aria-label="t('more')"><Icon name="more_horizontal" :size="14" /></button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="rename">{{ t('rename') }}</el-dropdown-item>
-                <el-dropdown-item command="delete" divided>{{ t('remove') }}</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <button class="agent-icon-button small entry-more" :aria-label="t('more')" :title="t('more')" tabindex="-1" @click="folderMenu($event, folder.id, folder.name)"><Icon name="more_horizontal" :size="14" /></button>
         </div>
         <div v-show="folderOpen(folder.id)" role="group" class="folder-children">
-          <template v-for="entry in grouped.get(folder.id) || []" :key="entry.session.id">
-            <div class="conversation-entry run-entry" :class="{ selected: entry.session.id === agent.conversationId }" draggable="true" role="treeitem" @dragstart="dragged = entry.session.id">
-              <input v-if="renaming === entry.session.id" v-model="draft" class="sidebar-rename" :aria-label="t('taskName')" maxlength="120" @keydown.enter="commitRename('session')" @keydown.escape="renaming = ''" @blur="commitRename('session')" />
-              <button v-else class="entry-open" @click="open(entry.session.id)">
-                <span class="entry-dot" :class="entry.run.status" :data-active="ACTIVE.includes(entry.run.status)" />
-                <span class="entry-title">{{ entry.session.title }}</span>
-              </button>
-              <el-dropdown trigger="click" @command="(c: string) => command(entry.session.id, entry.session.title, c)">
-                <button class="agent-icon-button small entry-more" :aria-label="t('more')"><Icon name="more_horizontal" :size="14" /></button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="rename">{{ t('rename') }}</el-dropdown-item>
-                    <el-dropdown-item command="title">{{ t('regenerateTitle') }}</el-dropdown-item>
-                    <el-dropdown-item :command="entry.session.pinned ? 'unpin' : 'pin'">{{ t(entry.session.pinned ? 'unpin' : 'pin') }}</el-dropdown-item>
-                    <el-dropdown-item command="unfile">{{ t('removeFromFolder') }}</el-dropdown-item>
-                    <el-dropdown-item v-for="target in runState.folders.filter((f) => f.id !== folder.id)" :key="target.id" :command="'move:' + target.id">{{ t('moveToFolder') }}：{{ target.name }}</el-dropdown-item>
-                    <el-dropdown-item command="delete" divided>{{ t('remove') }}</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-            </div>
-          </template>
+          <div
+            v-for="entry in grouped.get(folder.id) || []"
+            :key="entry.session.id"
+            class="conversation-entry run-entry"
+            :class="{ selected: entry.session.id === agent.conversationId }"
+            draggable="true"
+            role="treeitem"
+            :aria-selected="entry.session.id === agent.conversationId"
+            @dragstart="dragged = entry.session.id"
+            @contextmenu="sessionMenu($event, entry)"
+          >
+            <input v-if="renaming === entry.session.id" v-model="draft" class="sidebar-rename" :aria-label="t('taskName')" maxlength="120" @keydown.enter.prevent="commitRename('session')" @keydown.escape.stop.prevent="cancelRename" @blur="commitRename('session')" />
+            <button v-else class="entry-open row-focus" :data-row="entry.session.id" @click="open(entry.session.id)" @keydown="entryKeys($event, entry)">
+              <span class="entry-dot" :class="entry.run.status" :data-active="ACTIVE.includes(entry.run.status)" />
+              <span class="entry-title">{{ entry.session.title }}</span>
+              <Icon v-if="entry.session.pinned" name="pin" :size="12" class="pin-mark" />
+            </button>
+            <button class="agent-icon-button small entry-more" :aria-label="t('more')" :title="t('more')" tabindex="-1" @click="sessionMenu($event, entry)"><Icon name="more_horizontal" :size="14" /></button>
+          </div>
         </div>
       </div>
       <div class="root-drop" :class="{ 'drop-target': dropTarget === '' }" @dragover.prevent="dropTarget = ''" @dragleave="dropTarget = null" @drop.prevent="drop(null)">
-        <div v-for="entry in grouped.get('') || []" :key="entry.session.id" class="conversation-entry run-entry" :class="{ selected: entry.session.id === agent.conversationId, pinned: entry.session.pinned }" draggable="true" role="treeitem" @dragstart="dragged = entry.session.id">
-          <input v-if="renaming === entry.session.id" v-model="draft" class="sidebar-rename" :aria-label="t('taskName')" maxlength="120" @keydown.enter="commitRename('session')" @keydown.escape="renaming = ''" @blur="commitRename('session')" />
-          <button v-else class="entry-open" @click="open(entry.session.id)">
+        <div
+          v-for="entry in grouped.get('') || []"
+          :key="entry.session.id"
+          class="conversation-entry run-entry"
+          :class="{ selected: entry.session.id === agent.conversationId, pinned: entry.session.pinned }"
+          draggable="true"
+          role="treeitem"
+          :aria-selected="entry.session.id === agent.conversationId"
+          @dragstart="dragged = entry.session.id"
+          @contextmenu="sessionMenu($event, entry)"
+        >
+          <input v-if="renaming === entry.session.id" v-model="draft" class="sidebar-rename" :aria-label="t('taskName')" maxlength="120" @keydown.enter.prevent="commitRename('session')" @keydown.escape.stop.prevent="cancelRename" @blur="commitRename('session')" />
+          <button v-else class="entry-open row-focus" :data-row="entry.session.id" @click="open(entry.session.id)" @keydown="entryKeys($event, entry)">
             <span class="entry-dot" :class="entry.run.status" :data-active="ACTIVE.includes(entry.run.status)" />
             <span class="entry-title">{{ entry.session.title }}</span>
             <Icon v-if="entry.session.pinned" name="pin" :size="12" class="pin-mark" />
           </button>
-          <el-dropdown trigger="click" @command="(c: string) => command(entry.session.id, entry.session.title, c)">
-            <button class="agent-icon-button small entry-more" :aria-label="t('more')"><Icon name="more_horizontal" :size="14" /></button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="rename">{{ t('rename') }}</el-dropdown-item>
-                <el-dropdown-item command="title">{{ t('regenerateTitle') }}</el-dropdown-item>
-                <el-dropdown-item :command="entry.session.pinned ? 'unpin' : 'pin'">{{ t(entry.session.pinned ? 'unpin' : 'pin') }}</el-dropdown-item>
-                <el-dropdown-item v-for="target in runState.folders" :key="target.id" :command="'move:' + target.id">{{ t('moveToFolder') }}：{{ target.name }}</el-dropdown-item>
-                <el-dropdown-item command="delete" divided>{{ t('remove') }}</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <button class="agent-icon-button small entry-more" :aria-label="t('more')" :title="t('more')" tabindex="-1" @click="sessionMenu($event, entry)"><Icon name="more_horizontal" :size="14" /></button>
         </div>
         <div v-if="!agent.conversations.length" class="sidebar-empty"><Icon name="chat" :size="18" />{{ t('emptyConversations') }}</div>
       </div>
       <template v-if="globalEntries.length">
         <div class="history-head global-head"><Icon name="globe" :size="13" /><span>{{ t('globalConversations') }}</span><span class="count">{{ globalEntries.length }}</span></div>
-        <div v-for="entry in globalEntries" :key="entry.session.id" class="conversation-entry run-entry global-entry" :class="{ selected: entry.session.id === agent.conversationId, pinned: entry.session.pinned }" role="treeitem">
-          <input v-if="renaming === entry.session.id" v-model="draft" class="sidebar-rename" :aria-label="t('taskName')" maxlength="120" @keydown.enter="commitRename('session')" @keydown.escape="renaming = ''" @blur="commitRename('session')" />
-          <button v-else class="entry-open" @click="open(entry.session.id)">
+        <div
+          v-for="entry in globalEntries"
+          :key="entry.session.id"
+          class="conversation-entry run-entry global-entry"
+          :class="{ selected: entry.session.id === agent.conversationId, pinned: entry.session.pinned }"
+          role="treeitem"
+          :aria-selected="entry.session.id === agent.conversationId"
+          @contextmenu="sessionMenu($event, entry)"
+        >
+          <input v-if="renaming === entry.session.id" v-model="draft" class="sidebar-rename" :aria-label="t('taskName')" maxlength="120" @keydown.enter.prevent="commitRename('session')" @keydown.escape.stop.prevent="cancelRename" @blur="commitRename('session')" />
+          <button v-else class="entry-open row-focus" :data-row="entry.session.id" @click="open(entry.session.id)" @keydown="entryKeys($event, entry)">
             <span class="entry-dot" :class="entry.run.status" :data-active="ACTIVE.includes(entry.run.status)" />
             <span class="entry-title">{{ entry.session.title }}</span>
             <Icon v-if="entry.session.pinned" name="pin" :size="12" class="pin-mark" />
           </button>
-          <el-dropdown trigger="click" @command="(c: string) => command(entry.session.id, entry.session.title, c)">
-            <button class="agent-icon-button small entry-more" :aria-label="t('more')"><Icon name="more_horizontal" :size="14" /></button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="rename">{{ t('rename') }}</el-dropdown-item>
-                <el-dropdown-item command="title">{{ t('regenerateTitle') }}</el-dropdown-item>
-                <el-dropdown-item :command="entry.session.pinned ? 'unpin' : 'pin'">{{ t(entry.session.pinned ? 'unpin' : 'pin') }}</el-dropdown-item>
-                <el-dropdown-item command="delete" divided>{{ t('remove') }}</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <button class="agent-icon-button small entry-more" :aria-label="t('more')" :title="t('more')" tabindex="-1" @click="sessionMenu($event, entry)"><Icon name="more_horizontal" :size="14" /></button>
         </div>
       </template>
     </div>
-    <button class="settings-entry" :aria-label="t('settings')" @click="panel.openSettings()">
-      <Icon name="settings" :size="17" /><span>{{ t('settings') }}</span><span class="spacer" />
-      <span class="model-dot" :class="{ ready: agent.config?.configured }" :title="agent.config?.config.model_id" />
-    </button>
   </aside>
 </template>

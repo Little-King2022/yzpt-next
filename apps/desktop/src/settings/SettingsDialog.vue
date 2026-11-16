@@ -1,0 +1,90 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import {
+  DialogClose,
+  DialogContent,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+  TabsContent,
+  TabsList,
+  TabsRoot,
+  TabsTrigger,
+} from 'reka-ui'
+import { useSettingsDialog, type SettingsTab } from '../stores/settings'
+import { keepForMenus } from '../ui/layers'
+import { t, type TextKey } from '../app/i18n'
+import Icon from '../app/Icon.vue'
+import ModelSettings from './ModelSettings.vue'
+import MemoryManager from '../agentic/MemoryManager.vue'
+import AppearanceSettings from './AppearanceSettings.vue'
+import RuntimeSettings from './RuntimeSettings.vue'
+import AboutSettings from './AboutSettings.vue'
+
+const dialog = useSettingsDialog()
+const pages: { id: SettingsTab; label: TextKey; icon: string }[] = [
+  { id: 'model', label: 'settingsModel', icon: 'sparkle' },
+  { id: 'memory', label: 'agenticMemory', icon: 'brain_circuit' },
+  { id: 'appearance', label: 'appearance', icon: 'paint_brush' },
+  { id: 'general', label: 'settingsGeneral', icon: 'settings' },
+  { id: 'about', label: 'about', icon: 'info' },
+]
+const current = computed(() => pages.find((page) => page.id === dialog.tab) ?? pages[0])
+function select(value: string | number) {
+  dialog.tab = value as SettingsTab
+}
+</script>
+<template>
+  <DialogRoot v-model:open="dialog.open">
+    <DialogPortal>
+      <DialogOverlay class="y-overlay" />
+      <DialogContent
+        class="y-dialog bare settings-dialog"
+        :aria-describedby="undefined"
+        @interact-outside="keepForMenus"
+      >
+        <TabsRoot
+          class="settings-shell"
+          orientation="vertical"
+          :model-value="dialog.tab"
+          @update:model-value="select"
+        >
+          <nav class="settings-nav">
+            <DialogTitle class="settings-title">{{ t('settings') }}</DialogTitle>
+            <TabsList class="settings-tabs" :aria-label="t('settings')">
+              <TabsTrigger
+                v-for="page in pages"
+                :key="page.id"
+                :value="page.id"
+                class="settings-tab"
+              >
+                <Icon :name="page.icon" :size="16" />{{ t(page.label) }}
+              </TabsTrigger>
+            </TabsList>
+          </nav>
+          <section class="settings-page">
+            <header class="settings-head">
+              <h2>{{ t(current.label) }}</h2>
+              <DialogClose class="agent-icon-button" :aria-label="t('close')" :title="t('close')">
+                <Icon name="dismiss" :size="16" />
+              </DialogClose>
+            </header>
+            <TabsContent
+              v-for="page in pages"
+              :key="page.id"
+              :value="page.id"
+              class="settings-scroll"
+            >
+              <ModelSettings v-if="page.id === 'model'" />
+              <MemoryManager v-else-if="page.id === 'memory'" />
+              <AppearanceSettings v-else-if="page.id === 'appearance'" />
+              <RuntimeSettings v-else-if="page.id === 'general'" />
+              <AboutSettings v-else />
+            </TabsContent>
+          </section>
+        </TabsRoot>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
+</template>

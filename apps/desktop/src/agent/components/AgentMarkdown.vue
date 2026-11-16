@@ -130,7 +130,7 @@ function openLink(event: MouseEvent) {
   font-size: 0.88em;
   background: var(--yz-hover);
   padding: 0.14em 0.4em;
-  border-radius: 4px;
+  border-radius: var(--yz-radius-sm);
 }
 .markdown-body pre {
   position: relative;
@@ -138,7 +138,7 @@ function openLink(event: MouseEvent) {
   padding: 42px 18px 16px;
   margin: 1em 0;
   border: 1px solid var(--yz-border);
-  border-radius: 12px;
+  border-radius: var(--yz-radius-lg);
   overflow: auto;
   max-height: 420px;
   background: var(--yz-subtle);
@@ -213,7 +213,7 @@ function openLink(event: MouseEvent) {
   top: 6px;
   right: 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--yz-radius);
   padding: 2px 8px;
   font: inherit;
   font-size: 11px;

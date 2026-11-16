@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import YSelect from '../ui/YSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { t } from '../app/i18n'
@@ -105,42 +106,35 @@ const number = (value: number | undefined) =>
               class="form-row"
             >
               <span><i class="channel-dot" :class="channel" />{{ t(channel) }}</span>
-              <el-select
+              <YSelect
                 :model-value="style.bands?.[position]"
+                :options="bands.map((band) => ({ value: band.index, label: `${band.index} · ${band.name}` }))"
                 :aria-label="t(channel)"
+                width="100%"
                 @change="(value: number) => setBand(position, value)"
-                ><el-option
-                  v-for="band in bands"
-                  :key="band.index"
-                  :label="`${band.index} · ${band.name}`"
-                  :value="band.index"
-              /></el-select>
+              />
             </label>
           </template>
           <template v-else>
             <label class="form-row">
               <span>{{ t('band') }}</span>
-              <el-select
+              <YSelect
                 :model-value="style.bands?.[0]"
+                :options="bands.map((band) => ({ value: band.index, label: `${band.index} · ${band.name}` }))"
                 :aria-label="t('band')"
+                width="100%"
                 @change="(value: number) => apply({ bands: [value] })"
-                ><el-option
-                  v-for="band in bands"
-                  :key="band.index"
-                  :label="`${band.index} · ${band.name}`"
-                  :value="band.index"
-              /></el-select>
+              />
             </label>
             <label class="form-row">
               <span>{{ t('colormap') }}</span>
-              <el-select
+              <YSelect
                 :model-value="style.colormap || 'viridis'"
+                :options="colormaps.map((name) => ({ value: name, label: name, ramp: name }))"
                 :aria-label="t('colormap')"
+                width="100%"
                 @change="(value: string) => apply({ colormap: value })"
-                ><el-option v-for="name in colormaps" :key="name" :label="name" :value="name">
-                  <span class="ramp-option"><i class="ramp" :class="name" />{{ name }}</span>
-                </el-option></el-select
-              >
+              />
             </label>
           </template>
           <div class="form-row">

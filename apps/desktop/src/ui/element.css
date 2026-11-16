@@ -1,0 +1,268 @@
+/*
+ * Element Plus brought in line with the shared controls (ui.css): same heights, radii, focus
+ * ring, popover surface and switch geometry. Loaded after Element Plus' own stylesheet.
+ */
+:root {
+  --el-component-size-small: 28px;
+  --el-component-size: 30px;
+  --el-border-radius-base: var(--yz-radius);
+  --el-border-radius-small: var(--yz-radius-sm);
+  --el-input-border-radius: var(--yz-radius);
+  --el-input-border-color: var(--yz-border-strong);
+  --el-input-hover-border-color: color-mix(in srgb, var(--yz-text) 28%, var(--yz-border-strong));
+  --el-input-focus-border-color: var(--yz-accent);
+  --el-disabled-bg-color: var(--yz-subtle);
+  --el-disabled-border-color: var(--yz-border);
+  --el-disabled-text-color: var(--yz-faint);
+  --el-overlay-color-lighter: color-mix(in srgb, var(--yz-text) 28%, transparent);
+  --el-popover-border-radius: var(--yz-radius-lg);
+  --el-dialog-border-radius: var(--yz-radius-xl);
+}
+
+/* ---------- Inputs and selects ---------- */
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  border-radius: var(--yz-radius);
+  transition:
+    box-shadow 0.12s,
+    background 0.12s;
+}
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus {
+  box-shadow:
+    0 0 0 1px var(--yz-accent) inset,
+    0 0 0 3px color-mix(in srgb, var(--yz-accent) 14%, transparent) !important;
+}
+.el-input__inner::placeholder,
+.el-textarea__inner::placeholder,
+.el-select__placeholder.is-transparent {
+  color: var(--yz-faint);
+}
+.el-select__caret {
+  color: var(--yz-muted);
+}
+.el-input .el-input__count,
+.el-textarea .el-input__count {
+  background: transparent;
+  color: var(--yz-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Number input: quiet steppers instead of stacked arrows ---------- */
+.el-input-number .el-input__inner {
+  font-variant-numeric: tabular-nums;
+}
+.el-input-number.is-controls-right .el-input-number__increase,
+.el-input-number.is-controls-right .el-input-number__decrease {
+  width: 24px;
+  background: transparent;
+  border-color: var(--yz-border);
+  color: var(--yz-muted);
+}
+.el-input-number.is-controls-right .el-input-number__increase:hover,
+.el-input-number.is-controls-right .el-input-number__decrease:hover {
+  background: var(--yz-hover);
+  color: var(--yz-text);
+}
+.el-input-number.is-controls-right .el-input__wrapper {
+  padding-right: 30px;
+}
+
+/* ---------- Popper surfaces: select lists, dropdowns, date pickers ---------- */
+.el-popper.is-light,
+.el-select__popper.el-popper,
+.el-dropdown__popper.el-popper,
+.el-picker__popper.el-popper,
+.el-autocomplete__popper.el-popper {
+  border: 1px solid var(--yz-border) !important;
+  border-radius: var(--yz-radius-lg);
+  box-shadow: var(--yz-shadow-lg) !important;
+  overflow: hidden;
+}
+.el-popper.is-light .el-popper__arrow,
+.el-select__popper .el-popper__arrow,
+.el-dropdown__popper .el-popper__arrow {
+  display: none;
+}
+.el-select-dropdown__list,
+.el-dropdown-menu {
+  padding: 4px !important;
+}
+.el-select-dropdown__item,
+.el-dropdown-menu__item,
+.el-autocomplete-suggestion li {
+  height: 30px;
+  line-height: 30px;
+  padding: 0 28px 0 10px;
+  border-radius: var(--yz-radius);
+  font-size: var(--yz-fs);
+  color: var(--yz-text);
+}
+.el-dropdown-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 10px;
+}
+.el-select-dropdown__item.is-hovering,
+.el-select-dropdown__item:hover,
+.el-dropdown-menu__item:not(.is-disabled):hover,
+.el-dropdown-menu__item:not(.is-disabled):focus,
+.el-autocomplete-suggestion li:hover,
+.el-autocomplete-suggestion li.highlighted {
+  background: var(--yz-hover) !important;
+  color: var(--yz-text) !important;
+}
+.el-select-dropdown__item.is-selected {
+  color: var(--yz-text);
+  font-weight: 600;
+}
+.el-select-dropdown__item.is-selected::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 5px;
+  height: 9px;
+  margin-top: -6px;
+  border: solid var(--yz-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.el-select-dropdown__item {
+  position: relative;
+}
+.el-dropdown-menu__item--divided {
+  margin-top: 4px;
+  border-top-color: var(--yz-border);
+}
+.el-dropdown-menu__item--divided::before {
+  display: none;
+}
+.el-picker-panel {
+  border-radius: var(--yz-radius-lg);
+  color: var(--yz-text);
+}
+
+/* ---------- Switch: same geometry as the shared switch ---------- */
+.el-switch {
+  --el-switch-on-color: var(--yz-accent);
+  --el-switch-off-color: var(--yz-border-strong);
+  height: 22px;
+}
+.el-switch__core {
+  min-width: 34px !important;
+  height: 20px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+}
+.el-switch__core .el-switch__action {
+  width: 16px !important;
+  height: 16px !important;
+  left: 2px !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.el-switch.is-checked .el-switch__core .el-switch__action {
+  left: calc(100% - 18px) !important;
+}
+.el-switch__label {
+  color: var(--yz-muted);
+  font-weight: 400;
+}
+.el-switch__label.is-active {
+  color: var(--yz-text);
+}
+
+/* ---------- Slider ---------- */
+.el-slider {
+  --el-slider-height: 4px;
+  --el-slider-button-size: 14px;
+  --el-slider-button-wrapper-size: 30px;
+  --el-slider-button-wrapper-offset: -13px;
+  --el-slider-runway-bg-color: var(--yz-hover);
+  --el-slider-main-bg-color: var(--yz-accent);
+}
+.el-slider__button {
+  border-width: 2px;
+  box-shadow: var(--yz-shadow-sm);
+}
+
+/* ---------- Radio and checkbox ---------- */
+.el-radio__label,
+.el-checkbox__label {
+  color: var(--yz-text);
+}
+.el-checkbox__inner,
+.el-radio__inner {
+  border-color: var(--yz-border-strong);
+}
+
+/* ---------- Dialogs ---------- */
+.el-overlay {
+  background: color-mix(in srgb, var(--yz-text) 28%, transparent);
+}
+.el-dialog {
+  --el-dialog-padding-primary: 22px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius-xl);
+  box-shadow: var(--yz-shadow-lg);
+  padding: 18px 22px;
+}
+.el-dialog__header {
+  padding-bottom: 12px;
+}
+.el-dialog__title {
+  font-size: var(--yz-fs-lg);
+  font-weight: 600;
+  color: var(--yz-text);
+}
+.el-dialog__headerbtn {
+  top: 10px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--yz-radius);
+}
+.el-dialog__headerbtn:hover {
+  background: var(--yz-hover);
+}
+.el-dialog__footer {
+  padding-top: 14px;
+}
+.el-form-item__label {
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-sm);
+}
+
+/* ---------- Toasts ---------- */
+.el-message {
+  --el-message-bg-color: var(--yz-panel);
+  --el-message-border-color: var(--yz-border);
+  min-width: 0;
+  padding: 9px 14px;
+  gap: 8px;
+  border-radius: var(--yz-radius-lg);
+  box-shadow: var(--yz-shadow-lg);
+}
+.el-message .el-message__content {
+  color: var(--yz-text);
+  font-size: var(--yz-fs);
+}
+.el-message--success .el-message__icon {
+  color: var(--yz-accent);
+}
+.el-message--error .el-message__icon {
+  color: var(--yz-danger);
+}
+.el-message--warning .el-message__icon {
+  color: var(--yz-warning);
+}
+
+/* ---------- Tooltip ---------- */
+.el-popper.is-dark {
+  border-radius: var(--yz-radius);
+  padding: 5px 9px;
+  font-size: var(--yz-fs-sm);
+}

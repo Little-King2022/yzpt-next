@@ -12,6 +12,7 @@ declare global {
       shell: { show(path: string): Promise<void>; openExternal(url: string): Promise<void> }
       app: {
         theme(theme: string): Promise<void>
+        chrome(colors: { overlay: string; symbol: string; background: string }): Promise<void>
         onBackendChange(listener: (ready: boolean) => void): () => void
       }
     }

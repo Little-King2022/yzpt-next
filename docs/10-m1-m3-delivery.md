@@ -726,3 +726,45 @@ uv run --directory backend python ../resources/tools/accept_agent_proposal.py --
 修复：信封规范化（见 16 §5）；校验失败改为可纠正的工具结果；附件/记忆工具重试额度 3；`UnexpectedModelBehavior` 显示“模型多次给出无效的工具调用”，供应商流内错误（`ModelAPIError`，本次实测出现 MiniMax `internal_error` 500）显示“模型服务返回错误，可稍后继续运行”；新增受信 `BarChart` 与 Button `text`。用户数据库中记录的 11 次 `render_ui` 输入重放：修复前 11 次全部被拒，修复后 9 次通过，余下 2 次（Button 用 `text`）随新增写法通过。
 
 验证：后端新增 4 项回归（真实信封写法、连续 3 次无效后成功完成、错误分类、组件形状变体），`test_agentic_workspace.py` 15 passed，后端全量 **206 passed**；前端 **123 passed**，typecheck/lint 通过；Electron `agent.spec.ts` 1 passed（BarChart 两条比例 100% / 50%）。真实 MiniMax 在隔离配置副本与临时项目中复验：首轮（预算 128）遇到供应商 500 后失败，但未再因 A2UI 中断；限制 6 次请求的复验 **completed**，2 次请求、1 次 `render_ui` 即渲染 BarChart + DataTable + 重新生成按钮。临时副本（含加密凭据文件副本）已删除；用户原项目未被修改。
+
+<a id="appearance-styles"></a>
+
+### 2026-11-16 · 外观：三种风格与字体选择（D-63）
+
+用户要求整体界面更美观、更专业，三种候选风格都保留、可在设置中切换，字体可选衬线/无衬线并可为 Agent 对话单独选择。
+
+| 项 | 实现 |
+|---|---|
+| 风格 token | `style.css` 顶部按 `data-style`（mineral / ink / graphite）× `data-theme` 定义 6 组完整颜色；新增 `primary`、`rail-*`、`titlebar-*`、`info-soft`、`data`、`progress-fill`、`icon` 与四级圆角、类型尺度 token；组件内字面圆角统一改为 token |
+| 墨绿侧栏 | 标题栏与 Agentic 侧栏使用深色 token；侧栏通过局部重定向 `--yz-text/--yz-hover/...` 让内部控件自动适配 |
+| 石墨光谱 | 主按钮、文件选项卡为石墨色；命令图标中性墨色；运行脊线与进度条使用植被指数色阶 |
+| 字体 | `harmonyos-sans-sc-webfont-splitted 1.1.0`、`misans 5.0.0`、`@fontsource-variable/noto-sans-sc 5.3.1`、`@fontsource-variable/noto-serif-sc 5.3.1`、`lxgw-wenkai-screen-webfont 1.7.0`；按选择动态注入 @font-face，字形分片按 unicode-range 加载，约增加 35 MB 安装体积 |
+| 设置 | Agentic 设置新增“外观”页；Classic 后台设置页顶部同一组件：风格、主题、界面字体、对话字体 |
+| 持久化 | `preferences.appearance`（后端设置）；`localStorage` 只作启动防闪烁缓存 |
+| 原生标题栏 | 新 IPC `app:chrome` 接收当前 token 计算的覆盖色与背景色（仅接受 `#rrggbb`） |
+| 结构调整 | 概览指标改为单条分隔指标条；检查器统计改为同一行的分隔条；面板标题去掉大写/字距；属性表颜色改为引用 token |
+
+验证：`pnpm typecheck`、`pnpm lint` 通过；对比度单测扩展为三种浅色风格（含侧栏、标题栏、主按钮文字）全部 ≥ 4.5:1；新增 `tests/e2e/appearance.spec.ts`（切换风格/对话字体/界面字体/主题、侧栏实际颜色、思源宋体实际加载、清除本地缓存后从后端恢复、三种风格下 Agentic 与 Classic 均无页面错误）通过；`agent.spec.ts` 在石墨光谱下通过；`desktop.spec.ts` 在默认风格与墨绿侧栏下通过（墨绿侧栏首轮在后端重启步骤出现一次“后端未连接”页面错误，复跑未复现）。`YZPT_E2E_REVIEW=1` 时该用例另存三种风格截图到 `artifacts/styles/<style>/`；`YZPT_E2E_STYLE=<style>` 可让既有 e2e 在指定风格下截图。
+
+限制：深色模式按测试范围约定未做截图验收；`tests/unit/agent-input.test.ts` 两项失败为既有问题（`homeScope` 未加入 mock，5d5789f 引入），与本次无关。
+
+<a id="settings-controls-keys"></a>
+
+### 2026-11-17 · 统一设置、控件重做与右键/快捷键（D-64）
+
+用户指出推理强度下拉、会话“更多”菜单、模型设置中的开关与分段、记忆页工具栏、处理缓存等控件观感差，并要求合并两套设置、补全右键菜单与 Delete/Esc/Enter 等快捷键。
+
+| 项 | 实现 |
+|---|---|
+| 设置窗口 | `settings/SettingsDialog.vue`（Reka Dialog + 垂直 Tabs）：模型、记忆、外观、通用（运行环境）、关于（版本、GPU、快捷键表）；标题栏左侧齿轮按钮、`Ctrl+,`、Classic 后台“设置/关于”、命令 `system.about` 均进入此窗口；删除 `AgenticSettings.vue`、`AboutDialog.vue`，侧栏底部设置入口移除 |
+| 控件 | 新依赖 `reka-ui 2.11.0`；`ui/YSelect`、`YSwitch`、`YSegmented`、`YNumber`（± 步进、单位后缀、不吸附步长）、`YDialog`、`ConfirmDialog`；推理强度改为无边框选择框；记忆开关改为分组行；处理缓存为分段 + 数字框，内存显示为占用条 |
+| Element Plus | `ui/element.css`：输入框/选择框 30 px 高度与焦点环、弹出层圆角阴影与选中勾、数字框步进、开关几何、滑块、对话框、消息提示统一到 token |
+| 确认框 | `app/confirm.ts` + `ui/ConfirmDialog.vue` 替换全部 10 处 `ElMessageBox.confirm`；默认焦点在确认按钮，Enter 确认、Esc 取消，删除类为红色按钮 |
+| 右键菜单 | 共享菜单增加选中态、Home/End、Tab 关闭，按键不再穿透到下层快捷键；会话、文件夹、排序、工具库行与“添加”改用共享菜单；记忆条目右键停用/删除；文本框与选中文字的剪切/复制/粘贴/全选菜单；Reka 对话框内点击菜单不再被视为外部点击 |
+| 键盘 | 会话与文件夹：Enter、F2、Delete、Esc、方向键、Home/End、菜单键；Classic 资源管理器的实验/观测/图层行：同一套按键，图层 Space 切换可见；工具库行：Enter 详情、Space 启停、Delete 删除；记忆：Delete 删除、Ctrl+Enter/Ctrl+S 保存、Esc 还原 |
+
+验证：`pnpm typecheck`、`pnpm lint` 通过；单测 132 passed，2 项为既有 `homeScope` mock 缺失；`appearance.spec.ts` 新增 Ctrl+, 开关、设置窗口内文本右键菜单（全选生效、Esc 只关菜单）；`agent.spec.ts` 新增会话 F2 重命名后 Esc 取消并恢复焦点、Delete 弹出确认且确认按钮获得焦点、右键菜单键盘导航、文件夹右键菜单；`desktop.spec.ts` 改为经后台进入统一设置、Ctrl+, 重开后缓存值保留（1000 MB 不被步长吸附），新增资源管理器 F2/Esc 与 Delete 确认后取消。
+
+限制：在 Element Plus 对话框之上弹出的确认框，键盘焦点可能被其焦点陷阱抢回，鼠标操作不受影响。深色模式未截图验收。
+
+补充（同日）：其余 18 处 `el-select` 全部换成 Reka 版本——`YSelect` 改为泛型（字符串/数字值、空字符串值、禁用项、右侧说明、徽标、色带预览、可清除），新增 `YCombobox`（可输入筛选、远程搜索、允许新建）用于坐标系选择与作物；位于 Element Plus 对话框内时列表挂载到该对话框，避免焦点陷阱关闭列表。按用户要求本次未运行类型检查、单测与 e2e；`desktop.spec.ts` 中坐标系选择的选项名称可能因“推荐”徽标而需调整。

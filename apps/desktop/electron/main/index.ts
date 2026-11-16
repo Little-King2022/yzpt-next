@@ -59,9 +59,35 @@ else {
           {
             name: 'Attachments',
             extensions: [
-              'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'img', 'pdf', 'geojson',
-              'json', 'shp', 'gpkg', 'kml', 'csv', 'tsv', 'xlsx', 'txt', 'md', 'log', 'xml',
-              'yaml', 'yml', 'wav', 'mp3', 'm4a', 'webm', 'ogg',
+              'png',
+              'jpg',
+              'jpeg',
+              'webp',
+              'gif',
+              'bmp',
+              'tif',
+              'tiff',
+              'img',
+              'pdf',
+              'geojson',
+              'json',
+              'shp',
+              'gpkg',
+              'kml',
+              'csv',
+              'tsv',
+              'xlsx',
+              'txt',
+              'md',
+              'log',
+              'xml',
+              'yaml',
+              'yml',
+              'wav',
+              'mp3',
+              'm4a',
+              'webm',
+              'ogg',
             ],
           },
         ],
@@ -138,6 +164,19 @@ else {
           symbolColor: theme === 'dark' ? '#e4ebe8' : '#1c2b26',
         })
         window?.setBackgroundColor(theme === 'dark' ? '#151a19' : '#f4f6f5')
+      })
+      ipcMain.handle('app:chrome', (_event, colors: unknown) => {
+        const hex = /^#[0-9a-f]{6}$/i
+        if (!colors || typeof colors !== 'object') return
+        const { overlay, symbol, background } = colors as Record<string, unknown>
+        if (
+          ![overlay, symbol, background].every(
+            (value) => typeof value === 'string' && hex.test(value),
+          )
+        )
+          return
+        window?.setTitleBarOverlay({ color: overlay as string, symbolColor: symbol as string })
+        window?.setBackgroundColor(background as string)
       })
       if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)
       else await window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
