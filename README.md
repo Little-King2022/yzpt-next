@@ -18,6 +18,10 @@ pnpm dev
 
 Electron 自动拉起后端、生成随机端口与凭据，并在退出时回收进程。新建项目选择空文件夹；工作区数据与源代码分开存放。首次运行没有内置影像或演示结果。
 
+需要生成桌面应用的构建产物时，在项目根目录运行 `npm run build`（或 `pnpm build`）。产物位于 `apps/desktop/out/`，包含 Electron 主进程、preload 和 Vue 渲染进程；此命令不生成安装包或可搬运的 Python 环境，完整发布流程见 [docs/07-packaging-licensing.md](docs/07-packaging-licensing.md)。
+
+在 Windows x64 上运行 `npm run package:win` 可生成 NSIS 安装包及 SHA-256 文件，路径会在命令结束时输出到终端。打包需要 uv 管理的 Python 3.11、pnpm 依赖和已拉取的 Git LFS 模型；首次运行可能下载依赖和打包工具。安装包包含独立 Python、后端依赖、基础数据和内置模型；CUDA 运行库仍按项目原有方式单独配置，未配置时回退 CPU。
+
 ```powershell
 pnpm typecheck
 pnpm test

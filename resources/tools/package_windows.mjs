@@ -1,0 +1,89 @@
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
+import { basename, dirname, join, resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '../..')
+const desktop = join(root, 'apps/desktop')
+if (process.platform !== 'win32' || process.arch !== 'x64') {
+  throw new Error('Windows x64 is required to create the installer')
+}
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', ...options })
+  if (result.error) throw result.error
+  if (result.status !== 0) throw new Error(`${command} failed with exit code ${result.status}`)
+  return result
+}
+async function sha256(path) {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk)
+  return hash.digest('hex')
+}
+
+const models = join(root, 'resources/models')
+for (const entry of await readdir(models, { withFileTypes: true })) {
+  if (!entry.isDirectory()) continue
+  const folder = join(models, entry.name)
+  const manifest = JSON.parse(await readFile(join(folder, 'model.json'), 'utf8'))
+  if (basename(manifest.file) !== manifest.file || (await sha256(join(folder, manifest.file))) !== manifest.sha256) {
+    throw new Error(`Model checksum mismatch: ${entry.name}`)
+  }
+}
+const artifacts = join(root, 'artifacts')
+await mkdir(artifacts, { recursive: true })
+const stage = await mkdtemp(join(artifacts, 'package-win-'))
+const output = join(stage, 'installer')
+const pythonDir = join(stage, 'python')
+const appDir = join(stage, 'app')
+const found = spawnSync('uv', ['python', 'find', '3.11'], { cwd: root, encoding: 'utf8' })
+if (found.error || found.status !== 0) throw new Error('Python 3.11 not found; install it with uv')
+const sourcePython = dirname(await realpath(found.stdout.trim()))
+await cp(sourcePython, pythonDir, {
+  recursive: true,
+  filter: (source) => !['site-packages', '__pycache__'].includes(basename(source)),
+})
+const requirements = join(stage, 'requirements.txt')
+run('uv', ['export', '--quiet', '--project', 'backend', '--frozen', '--no-dev', '--no-emit-project', '-o', requirements])
+run('uv', ['pip', 'install', '--python', join(pythonDir, 'python.exe'), '--target', join(pythonDir, 'Lib/site-packages'), '--requirement', requirements])
+run(join(pythonDir, 'python.exe'), ['-c', 'import fastapi, uvicorn, rasterio, geopandas, onnxruntime; print("Python runtime OK")'])
+run(process.execPath, [join(desktop, 'node_modules/electron-vite/bin/electron-vite.js'), 'build'], { cwd: desktop })
+await mkdir(join(appDir, 'node_modules'), { recursive: true })
+await cp(join(desktop, 'out'), join(appDir, 'out'), { recursive: true })
+await cp(await realpath(join(desktop, 'node_modules/electron-log')), join(appDir, 'node_modules/electron-log'), { recursive: true })
+const desktopPackage = JSON.parse(await readFile(join(desktop, 'package.json'), 'utf8'))
+await writeFile(join(appDir, 'package.json'), JSON.stringify({
+  name: desktopPackage.name,
+  version: desktopPackage.version,
+  type: 'module',
+  main: desktopPackage.main,
+  dependencies: { 'electron-log': desktopPackage.dependencies['electron-log'] },
+}, null, 2))
+const config = {
+  appId: 'org.yzpt.desktop',
+  productName: '育种表型信息筛选平台',
+  electronVersion: desktopPackage.devDependencies.electron,
+  npmRebuild: false,
+  directories: { output },
+  files: ['out/**/*', 'package.json'],
+  extraResources: [
+    { from: pythonDir, to: 'python' },
+    { from: join(root, 'backend/app'), to: 'backend/app', filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc'] },
+    { from: join(root, 'backend/algorithms'), to: 'backend/algorithms', filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc'] },
+    { from: join(root, 'resources/seed'), to: 'resources/seed' },
+    { from: models, to: 'resources/models' },
+  ],
+  win: { target: [{ target: 'nsis', arch: ['x64'] }], signAndEditExecutable: false },
+  nsis: { oneClick: false, perMachine: false, allowElevation: true, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false },
+}
+const configPath = join(stage, 'builder.json')
+await writeFile(configPath, JSON.stringify(config, null, 2))
+run(process.execPath, [join(desktop, 'node_modules/electron-builder/cli.js'), '--win', 'nsis', '--x64', '--config', configPath], {
+  cwd: appDir,
+  env: { ...process.env, npm_config_user_agent: 'npm' },
+})
+const installers = (await readdir(output)).filter((name) => name.endsWith('.exe'))
+if (installers.length !== 1) throw new Error('Expected exactly one installer')
+const installer = join(output, installers[0])
+await writeFile(join(output, 'SHA256SUMS.txt'), `${await sha256(installer)}  ${installers[0]}\n`)
+console.log(`Installer: ${installer}`)

@@ -5,6 +5,8 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "dev": "pnpm --filter @yzpt/desktop dev",
+    "build": "pnpm --filter @yzpt/desktop build",
+    "package:win": "node resources/tools/package_windows.mjs",
     "typecheck": "pnpm --filter @yzpt/desktop typecheck",
     "test": "pnpm --filter @yzpt/desktop test",
     "test:e2e": "pnpm --filter @yzpt/desktop test:e2e",

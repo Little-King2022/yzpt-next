@@ -6,6 +6,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
+    "build": "electron-vite build",
     "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
@@ -32,6 +33,7 @@
     "@types/node": "26.6.6",
     "@vitejs/plugin-vue": "6.0.10",
     "electron": "45.2.3",
+    "electron-builder": "26.8.1",
     "electron-vite": "6.0.0",
     "eslint": "10.14.0",
     "eslint-plugin-vue": "10.12.0",
