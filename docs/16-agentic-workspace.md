@@ -71,7 +71,7 @@ Vue：agui.ts 校验+归约 → Pinia useAgent → AgentTurn / ContextPanel；�
 ## 7. 语音与主页
 
 - **语音**：`GET /api/v1/asr/status`、`POST /api/v1/asr/transcribe`（16 kHz PCM16 base64，单段 ≤60 s）。前端 `agentic/speech.ts` 以能量门限切句（静音 0.8 s 或 25 s 强制），每 0.65 s 对当前句重解码显示中间结果，解码串行避免乱序；文本插入光标处。安装：`uv run --project backend python resources/tools/setup_asr.py --config-directory "$env:APPDATA\YZPT"`（可加 `--archive` 使用已下载文件）；开发/测试可用 `YZPT_ASR_MODEL_DIR` 指定目录。
-- **主页**：`/api/v1/agent/*` 由 `ActiveRuntime` 路由——项目打开时用项目运行时，否则用主页运行时（`agent/home.py`）；全局事件流同样在两者间切换。主页 Agent 工具：附件、记忆、`render_ui`、`list_recent_projects`；A2UI `EntityLink` 支持 `project` 类型，点击即打开该最近项目。
+- **主页**：`/api/v1/agent/*` 由 `ActiveRuntime` 路由——项目打开时用项目运行时，否则用主页运行时（`agent/home.py`）；全局事件流同样在两者间切换。主页 Agent 工具：附件、记忆、`render_ui`、`list_recent_projects`、项目管理（`get_project`、`create_project`、`open_project`、`delete_project`，D-61/D-62）、`get_current_datetime`；A2UI `EntityLink` 支持 `project` 类型，点击即打开该最近项目。
 
 ## 8. 已知限制
 
