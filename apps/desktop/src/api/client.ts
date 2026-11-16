@@ -3,6 +3,19 @@ import type { paths, components } from './schema'
 import { t } from '../app/i18n'
 
 let credentials = { baseUrl: '', token: '' }
+/**
+ * Global (home) conversations stay usable while a project is open. Requests that touch one carry
+ * `X-Agent-Scope: home`, so the backend routes them to the home runtime instead of the project's.
+ */
+export const homeScope = { sessions: new Set<string>(), runs: new Set<string>() }
+export const SCOPE_HEADER = 'X-Agent-Scope'
+const SCOPED_PATH = /^\/api\/v1\/agent\/(runs|sessions)\/([^/:?]+)/
+export function scopeHeaders(path: string): Record<string, string> {
+  const match = SCOPED_PATH.exec(path.split('?')[0])
+  if (!match) return {}
+  const ids = match[1] === 'runs' ? homeScope.runs : homeScope.sessions
+  return ids.has(decodeURIComponent(match[2])) ? { [SCOPE_HEADER]: 'home' } : {}
+}
 let client = createClient<paths>()
 async function backendFetch(input: RequestInfo | URL, init?: RequestInit) {
   try {
@@ -19,6 +32,22 @@ export async function connect() {
     baseUrl: credentials.baseUrl,
     headers: { Authorization: `Bearer ${credentials.token}` },
     fetch: backendFetch,
+  })
+  client.use({
+    async onRequest({ request }) {
+      const url = new URL(request.url)
+      let scope = scopeHeaders(url.pathname)[SCOPE_HEADER]
+      if (!scope && request.method === 'POST' && url.pathname === '/api/v1/agent/runs') {
+        try {
+          const body = (await request.clone().json()) as { conversation_id?: string | null }
+          if (body.conversation_id && homeScope.sessions.has(body.conversation_id)) scope = 'home'
+        } catch {
+          // Not a JSON body; nothing to scope.
+        }
+      }
+      if (scope) request.headers.set(SCOPE_HEADER, scope)
+      return request
+    },
   })
 }
 export function unwrap<T>(result: { data?: T; error?: unknown }): T {
@@ -41,7 +70,7 @@ export function backendUrl(path: string) {
 export function authorizedFetch(path: string, init: RequestInit = {}) {
   return backendFetch(backendUrl(path), {
     ...init,
-    headers: { ...init.headers, Authorization: `Bearer ${credentials.token}` },
+    headers: { ...init.headers, ...scopeHeaders(path), Authorization: `Bearer ${credentials.token}` },
   })
 }
 export async function eventStream(

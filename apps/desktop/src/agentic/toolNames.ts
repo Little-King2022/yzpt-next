@@ -32,6 +32,65 @@ const names: Record<string, TextKey> = {
   save_memory: 'agentToolSaveMemory',
   update_memory: 'agentToolUpdateMemory',
   invalidate_memory: 'agentToolInvalidateMemory',
+  get_current_datetime: 'agentToolGetDatetime',
+  list_recent_projects: 'agentToolListProjects',
+  get_project: 'agentToolGetProject',
+  create_project: 'agentToolCreateProject',
+  update_project: 'agentToolUpdateProject',
+  delete_project: 'agentToolDeleteProject',
+  open_project: 'agentToolOpenProject',
+}
+
+const icons: Record<string, string> = {
+  read_script_tool_contract: 'document',
+  list_script_tools: 'apps',
+  register_script_tool: 'wand',
+  run_script_tool: 'flash',
+  read_observation: 'eye',
+  read_plot_context: 'eye',
+  propose_plot_changes: 'draw_shape',
+  read_workspace_context: 'database',
+  discover_capabilities: 'apps',
+  write_plan: 'task_list_square_ltr',
+  read_plan: 'task_list_square_ltr',
+  submit_preprocess: 'flash',
+  read_job: 'history',
+  wait_for_job: 'history',
+  execute_native: 'flash',
+  submit_native_job: 'flash',
+  list_files: 'folder',
+  read_file: 'document',
+  write_file: 'edit',
+  load_capability: 'apps',
+  delegate_task: 'branch_fork',
+  render_ui: 'shapes',
+  list_attachments: 'attach',
+  inspect_attachment: 'attach',
+  read_attachment_text: 'attach',
+  read_vector_attributes: 'table',
+  view_attachment_image: 'image',
+  search_memory: 'search',
+  save_memory: 'brain_circuit',
+  update_memory: 'brain_circuit',
+  invalidate_memory: 'brain_circuit',
+  get_current_datetime: 'calendar_ltr',
+  list_recent_projects: 'folder_open',
+  get_project: 'folder_open',
+  create_project: 'folder_add',
+  update_project: 'edit',
+  delete_project: 'delete',
+  open_project: 'folder_open',
+}
+
+/** Icon for a tool row; the identifier decides, with a verb-prefix fallback for MCP and scripts. */
+export function toolIcon(name: string) {
+  if (icons[name]) return icons[name]
+  if (/(^|_)(search|find|query)(_|$)/.test(name)) return 'search'
+  if (/(^|_)(write|save|update|edit|create|add)(_|$)/.test(name)) return 'edit'
+  if (/(^|_)(delete|remove)(_|$)/.test(name)) return 'delete'
+  if (/(^|_)(run|execute|submit)(_|$)/.test(name)) return 'flash'
+  if (/(^|_)(read|get|list|view)(_|$)/.test(name)) return 'document'
+  return 'cube'
 }
 
 /** Localized tool label; unknown tools (MCP, scripts) keep their own identifier. */

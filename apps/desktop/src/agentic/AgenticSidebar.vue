@@ -31,9 +31,12 @@ const renaming = ref(''),
   dropTarget = ref<string | null>(null)
 const ACTIVE = ['queued', 'running', 'waiting_job']
 
+const isGlobal = (entry: (typeof agent.conversations)[number]) => runState.homeSessionIds.includes(entry.session.id)
+const globalEntries = computed(() => agent.conversations.filter(isGlobal))
+const projectEntries = computed(() => agent.conversations.filter((entry) => !isGlobal(entry)))
 const grouped = computed(() => {
   const byFolder = new Map<string, typeof agent.conversations>()
-  for (const entry of agent.conversations) {
+  for (const entry of projectEntries.value) {
     const key = entry.session.folder_id && runState.folders.some((f) => f.id === entry.session.folder_id) ? entry.session.folder_id : ''
     byFolder.set(key, [...(byFolder.get(key) || []), entry])
   }
@@ -139,7 +142,8 @@ const sorts: { value: SortMode; label: TextKey }[] = [
       </nav>
     </div>
     <div class="history-head">
-      <span>{{ t('conversations') }}</span>
+      <Icon :name="workbench.workspace.path ? 'folder_open' : 'globe'" :size="13" />
+      <span>{{ t(workbench.workspace.path ? 'projectConversations' : 'globalConversations') }}</span>
       <span class="spacer" />
       <el-dropdown trigger="click" @command="agent.setSort">
         <button class="agent-icon-button small" :aria-label="t('sortBy')" :title="t('sortBy')"><Icon name="arrow_sort" :size="14" /></button>
@@ -149,6 +153,7 @@ const sorts: { value: SortMode; label: TextKey }[] = [
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      <button class="agent-icon-button small" :aria-label="t('newConversation')" :title="t('newConversation')" @click="newConversation"><Icon name="chat_add" :size="15" /></button>
       <button class="agent-icon-button small" :aria-label="t('newFolder')" :title="t('newFolder')" @click="addFolder"><Icon name="folder_add" :size="15" /></button>
     </div>
     <div class="conversation-list" role="tree">
@@ -228,6 +233,28 @@ const sorts: { value: SortMode; label: TextKey }[] = [
         </div>
         <div v-if="!agent.conversations.length" class="sidebar-empty"><Icon name="chat" :size="18" />{{ t('emptyConversations') }}</div>
       </div>
+      <template v-if="globalEntries.length">
+        <div class="history-head global-head"><Icon name="globe" :size="13" /><span>{{ t('globalConversations') }}</span><span class="count">{{ globalEntries.length }}</span></div>
+        <div v-for="entry in globalEntries" :key="entry.session.id" class="conversation-entry run-entry global-entry" :class="{ selected: entry.session.id === agent.conversationId, pinned: entry.session.pinned }" role="treeitem">
+          <input v-if="renaming === entry.session.id" v-model="draft" class="sidebar-rename" :aria-label="t('taskName')" maxlength="120" @keydown.enter="commitRename('session')" @keydown.escape="renaming = ''" @blur="commitRename('session')" />
+          <button v-else class="entry-open" @click="open(entry.session.id)">
+            <span class="entry-dot" :class="entry.run.status" :data-active="ACTIVE.includes(entry.run.status)" />
+            <span class="entry-title">{{ entry.session.title }}</span>
+            <Icon v-if="entry.session.pinned" name="pin" :size="12" class="pin-mark" />
+          </button>
+          <el-dropdown trigger="click" @command="(c: string) => command(entry.session.id, entry.session.title, c)">
+            <button class="agent-icon-button small entry-more" :aria-label="t('more')"><Icon name="more_horizontal" :size="14" /></button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="rename">{{ t('rename') }}</el-dropdown-item>
+                <el-dropdown-item command="title">{{ t('regenerateTitle') }}</el-dropdown-item>
+                <el-dropdown-item :command="entry.session.pinned ? 'unpin' : 'pin'">{{ t(entry.session.pinned ? 'unpin' : 'pin') }}</el-dropdown-item>
+                <el-dropdown-item command="delete" divided>{{ t('remove') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </template>
     </div>
     <button class="settings-entry" :aria-label="t('settings')" @click="panel.openSettings()">
       <Icon name="settings" :size="17" /><span>{{ t('settings') }}</span><span class="spacer" />

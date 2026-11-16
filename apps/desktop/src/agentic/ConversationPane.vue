@@ -8,6 +8,7 @@ import type { components } from '../api/schema'
 import Icon from '../app/Icon.vue'
 import AgentTurn from './AgentTurn.vue'
 import Composer from './Composer.vue'
+import UserMessageActions from './UserMessageActions.vue'
 import AgentProposal from '../agent/components/AgentProposal.vue'
 import { useAgentic } from './workspace'
 
@@ -133,9 +134,12 @@ const projectName = computed(() => workbench.workspace.project?.name)
         <template v-for="run in agent.turns" :key="run.id">
           <AgentTurn :run="run" :transcript="agent.transcript(run.id)" />
           <article v-for="input in inputsFor(run.id)" :key="input.request_id" class="turn">
-            <div class="user-bubble agent-message user supplemental-input">
-              <span class="status-tag">{{ t(inputState(input)) }}</span>
-              <p class="user-text message-text">{{ input.payload?.prompt }}</p>
+            <div class="user-block">
+              <div class="user-bubble agent-message user supplemental-input">
+                <span class="status-tag">{{ t(inputState(input)) }}</span>
+                <p class="user-text message-text">{{ input.payload?.prompt }}</p>
+              </div>
+              <UserMessageActions :time="input.received_at" :text="String(input.payload?.prompt || '')" />
             </div>
           </article>
           <AgentProposal v-for="proposal in proposalsFor(run.id)" :key="proposal.id" :proposal="proposal" />

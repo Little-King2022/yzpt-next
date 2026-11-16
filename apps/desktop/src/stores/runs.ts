@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { components } from '../api/schema'
-import { api, eventStream, unwrap } from '../api/client'
+import { api, eventStream, homeScope, SCOPE_HEADER, unwrap } from '../api/client'
 import { useWorkbench } from './workbench'
 
 export const useRuns = defineStore('agent-runs', () => {
@@ -18,16 +18,46 @@ export const useRuns = defineStore('agent-runs', () => {
   const cursor = ref(0),
     workspaceId = ref(''),
     workspaceEpoch = ref('')
+  /** Ids of global conversations merged into `runs` / `sessionRecords` while a project is open. */
+  const homeSessionIds = ref<string[]>([])
   let controller: AbortController | undefined
   let lifecycle = 0
+  let homeTimer: ReturnType<typeof setTimeout> | undefined
+  const ACTIVE = ['queued', 'running', 'waiting_job']
   const versions = new Map<string, number>()
   function upsert(run: components['schemas']['AgentRunView']) {
     const index = runs.value.findIndex((item) => item.id === run.id)
     if (index < 0) runs.value.push(run)
     else runs.value[index] = run
   }
+  function dropHome() {
+    runs.value = runs.value.filter((item) => !homeScope.runs.has(item.id))
+    sessionRecords.value = sessionRecords.value.filter((item) => !homeScope.sessions.has(item.id))
+    homeScope.runs.clear()
+    homeScope.sessions.clear()
+    homeSessionIds.value = []
+  }
+  /** Global conversations of the home workspace, kept fresh by polling while one of them runs. */
+  async function syncHome(generation: number) {
+    clearTimeout(homeTimer)
+    if (!useWorkbench().workspace.path) return
+    const snapshot = unwrap(
+      await api().GET('/api/v1/agent/snapshot', { headers: { [SCOPE_HEADER]: 'home' } }),
+    )
+    if (generation !== lifecycle) return
+    dropHome()
+    const incoming = snapshot.runs.filter((item) => !runs.value.some((run) => run.id === item.id))
+    runs.value = [...runs.value, ...incoming]
+    sessionRecords.value = [...sessionRecords.value, ...(snapshot.sessions || [])]
+    for (const item of incoming) homeScope.runs.add(item.id)
+    for (const item of snapshot.sessions || []) homeScope.sessions.add(item.id)
+    homeSessionIds.value = [...homeScope.sessions]
+    if (incoming.some((item) => ACTIVE.includes(item.status)))
+      homeTimer = setTimeout(() => void syncHome(generation).catch(() => undefined), 2000)
+  }
   function stop() {
     lifecycle++
+    clearTimeout(homeTimer)
     controller?.abort()
     controller = undefined
   }
@@ -36,6 +66,7 @@ export const useRuns = defineStore('agent-runs', () => {
     const generation = lifecycle
     const snapshot = unwrap(await api().GET('/api/v1/agent/snapshot'))
     if (generation !== lifecycle) return
+    dropHome()
     runs.value = snapshot.runs
     controls.value = snapshot.controls || []
     artifacts.value = snapshot.artifacts || []
@@ -58,6 +89,8 @@ export const useRuns = defineStore('agent-runs', () => {
     workspaceEpoch.value = snapshot.workspace_epoch
     events.value = []
     versions.clear()
+    await syncHome(generation).catch(() => undefined)
+    if (generation !== lifecycle) return
     controller = new AbortController()
     void eventStream(
       (event) => {
@@ -144,10 +177,17 @@ export const useRuns = defineStore('agent-runs', () => {
     )
   }
   async function reloadSessions() {
-    sessionRecords.value = unwrap(await api().GET('/api/v1/agent/sessions'))
+    const own = unwrap(await api().GET('/api/v1/agent/sessions'))
+    sessionRecords.value = [
+      ...own,
+      ...sessionRecords.value.filter((item) => homeScope.sessions.has(item.id)),
+    ]
   }
   function reset() {
     stop()
+    homeScope.runs.clear()
+    homeScope.sessions.clear()
+    homeSessionIds.value = []
     runs.value = []
     controls.value = []
     events.value = []
@@ -167,6 +207,7 @@ export const useRuns = defineStore('agent-runs', () => {
     handoffs,
     folders,
     reloadSessions,
+    homeSessionIds,
     events,
     cursor,
     workspaceId,

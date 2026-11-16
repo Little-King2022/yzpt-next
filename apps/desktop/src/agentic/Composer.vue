@@ -129,6 +129,7 @@ function openMention() {
   })
 }
 async function track<T>(work: () => Promise<T>) {
+  if (agent.globalConversation) return
   uploading.value++
   try {
     return await workbench.perform(work)
@@ -226,7 +227,7 @@ defineExpose({ focus: () => input.value?.focus() })
       </button>
       <span v-if="!results.length" class="mention-empty">{{ t('noMatches') }}</span>
     </div>
-    <ul v-if="selection || agent.references.length || agent.attachments.length" class="composer-tokens">
+    <ul v-if="!agent.globalConversation && (selection || agent.references.length || agent.attachments.length)" class="composer-tokens">
       <li v-if="selection && agent.useSelection" class="token selection">
         <Icon name="layer" :size="13" /><span>{{ selection.name }}</span>
         <button type="button" :aria-label="t('remove')" @click="agent.useSelection = false"><Icon name="dismiss" :size="12" /></button>
@@ -261,7 +262,7 @@ defineExpose({ focus: () => input.value?.focus() })
       @compositionend="composing = false"
     />
     <div class="composer-bar">
-      <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured" @click="pickFiles"><Icon name="attach" :size="17" /></button>
+      <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured || agent.globalConversation" @click="pickFiles"><Icon name="attach" :size="17" /></button>
       <button type="button" class="agent-icon-button at" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured" @click="openMention">@</button>
       <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="speech?.available === false ? speech.reason || t('voiceInput') : t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="!configured || speech?.available === false || finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else name="mic" :size="16" /><span v-if="dictation" class="voice-level" /></button>
       <span class="spacer" />

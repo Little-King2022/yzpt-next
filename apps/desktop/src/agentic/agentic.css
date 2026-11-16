@@ -138,10 +138,18 @@
 .history-head {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 5px;
   padding: 14px 4px 4px 10px;
   color: var(--yz-faint);
   font-size: 12px;
+}
+.global-head {
+  gap: 5px;
+  padding-top: 16px;
+}
+.global-head .count {
+  margin-left: auto;
+  padding-right: 6px;
 }
 .agent-icon-button.small {
   width: 26px;
@@ -379,6 +387,58 @@
   gap: 14px;
   margin-bottom: 30px;
 }
+.user-block {
+  align-self: flex-end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  max-width: min(78%, 620px);
+  min-width: 0;
+}
+.user-block.editing {
+  width: min(78%, 620px);
+}
+.user-block > .user-bubble {
+  max-width: 100%;
+}
+.user-bubble.editing {
+  width: 100%;
+  background: var(--yz-panel);
+  box-shadow: inset 0 0 0 1px var(--yz-border-strong);
+}
+.user-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.user-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.message-meta {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--yz-faint);
+  font-size: 11.5px;
+}
+.message-meta time {
+  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.message-meta .agent-icon-button {
+  opacity: 0.6;
+}
+.message-meta .agent-icon-button:hover:not(:disabled),
+.message-meta .agent-icon-button:focus-visible {
+  opacity: 1;
+}
+.message-meta .agent-icon-button:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
 .user-bubble {
   align-self: flex-end;
   max-width: min(78%, 620px);
@@ -516,18 +576,39 @@
   padding: 3px 0;
   cursor: pointer;
 }
-.spine-head .spine-node {
-  top: 9px;
-  background: var(--yz-accent);
+.head-icon,
+.step-icon {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ag-canvas);
+  color: var(--yz-accent);
+  border-radius: 50%;
 }
-.spine.live .spine-head .spine-node {
-  background: var(--ag-live);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ag-live) 20%, transparent);
+.head-icon {
+  left: -3px;
+  top: 5px;
+  width: 14px;
+  height: 14px;
+}
+.head-icon.live,
+.step.active .step-icon {
+  color: var(--ag-live);
   animation: agent-breathe 1.4s ease-in-out infinite;
 }
-.spine.failed .spine-head .spine-node {
-  background: var(--yz-danger);
-  box-shadow: none;
+.head-icon.failed,
+.step.error .step-icon {
+  color: var(--yz-danger);
+}
+.spine-hint {
+  color: var(--yz-faint);
+  font-size: 12px;
+  min-width: 0;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .spine-head:hover {
   color: var(--yz-text);
@@ -543,19 +624,15 @@
 .step {
   position: relative;
 }
-.step > .spine-node {
-  left: -18px;
-  top: 9px;
+.step-icon {
+  left: -21px;
+  top: 5px;
+  width: 13px;
+  height: 13px;
+  color: var(--yz-muted);
 }
-.step.done > .spine-node {
-  background: var(--yz-accent);
-}
-.step.running > .spine-node,
-.step.streaming > .spine-node {
-  box-shadow: inset 0 0 0 1.5px var(--ag-live);
-}
-.step.error > .spine-node {
-  box-shadow: inset 0 0 0 1.5px var(--yz-danger);
+.step.done .step-icon {
+  color: var(--yz-accent);
 }
 .step summary,
 .subagent-step {
@@ -661,6 +738,21 @@
   align-items: center;
   gap: 4px;
   margin-left: -6px;
+}
+.turn-elapsed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--yz-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.turn-actions > .turn-elapsed:first-child {
+  margin-left: 6px;
+}
+.turn-elapsed.live .icon {
+  color: var(--ag-live);
+  animation: agent-breathe 1.4s ease-in-out infinite;
 }
 .jump-latest {
   position: absolute;

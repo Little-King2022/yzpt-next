@@ -6,11 +6,18 @@ import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import AgentMarkdown from '../agent/components/AgentMarkdown.vue'
 import A2uiSurface from './A2uiSurface.vue'
-import { argumentHint, formatJson, toolLabel } from './toolNames'
+import UserMessageActions from './UserMessageActions.vue'
+import { argumentHint, formatJson, toolIcon, toolLabel } from './toolNames'
+import { formatDuration, parseTime, useNow } from './time'
+import { useAgent } from '../stores/agent'
+import { useWorkbench } from '../stores/workbench'
 import { useAgentic } from './workspace'
 
 const props = defineProps<{ run: AgentRun; transcript: Transcript }>()
-const panel = useAgentic()
+const panel = useAgentic(),
+  agent = useAgent(),
+  workbench = useWorkbench()
+const clock = useNow()
 
 type Segment = { kind: 'steps'; id: string; blocks: Block[] } | { kind: 'block'; block: Block }
 /** Consecutive reasoning/tool/sub-agent blocks form one step group on the run spine. */
@@ -58,10 +65,43 @@ function summary(blocks: Block[]) {
 }
 function activityLabel(type: string) {
   if (type.includes('compaction')) return t('compaction')
+  if (type.includes('project_open')) return t('activityProjectOpen')
   if (type.includes('enqueued')) return t('activityInput')
   if (type.includes('capability')) return t('activityCapability')
   if (type.includes('file')) return t('activityFile')
   return t('activityOther')
+}
+const activeBlock = (blocks: Block[]) => [...blocks].reverse().find(isActive)
+function stepIcon(block: Block) {
+  if (block.kind === 'tool') return toolIcon(block.name)
+  if (block.kind === 'reasoning') return 'brain_circuit'
+  if (block.kind === 'subagent') return 'branch_fork'
+  return 'sparkle'
+}
+function headIcon(blocks: Block[]) {
+  const current = activeBlock(blocks)
+  if (current) return stepIcon(current)
+  if (failedSteps(blocks)) return 'error_circle'
+  return blocks.length === 1 ? stepIcon(blocks[0]) : 'checkmark_circle'
+}
+/** The group title follows the step in progress; finished groups fall back to the summary. */
+function headTitle(blocks: Block[]) {
+  const current = activeBlock(blocks)
+  if (current?.kind === 'tool') return format('doingStep', toolLabel(current.name))
+  if (current?.kind === 'reasoning') return t('thinkingNow')
+  if (current?.kind === 'subagent') return format('doingStep', t('agentToolDelegate'))
+  return summary(blocks)
+}
+function tail(text: string) {
+  const clean = text.replace(/[*_`#>]/g, ' ').replace(/\s+/g, ' ').trim()
+  return clean.length > 48 ? '…' + clean.slice(-48) : clean
+}
+function headHint(blocks: Block[]) {
+  const current = activeBlock(blocks)
+  if (current?.kind === 'tool') return argumentHint(current.args)
+  if (current?.kind === 'reasoning') return tail(current.text)
+  if (current?.kind === 'subagent') return current.name
+  return ''
 }
 const failedSteps = (blocks: Block[]) => blocks.some((block) => block.kind === 'tool' && block.status === 'error')
 const copied = ref(false)
@@ -84,6 +124,26 @@ const statusTerminal = computed(() =>
   ['failed', 'cancelled', 'interrupted', 'budget_exhausted', 'paused'].includes(props.run.status),
 )
 const userText = computed(() => props.run.prompt)
+const working = computed(() => live.value || ['queued', 'running', 'waiting_job'].includes(props.run.status))
+/** Wall-clock time of this task: ticking while it runs, fixed once it has finished. */
+const duration = computed(() => {
+  const start = parseTime(props.run.created_at)
+  const end = props.run.finished_at ? parseTime(props.run.finished_at) : working.value ? clock.value : null
+  return start === null || end === null ? '' : formatDuration(end - start)
+})
+const canEdit = computed(() => !working.value && !agent.active && !agent.streaming && !agent.submitting)
+const editing = ref(false),
+  draft = ref('')
+function startEdit() {
+  draft.value = userText.value
+  editing.value = true
+}
+async function resend() {
+  const text = draft.value.trim()
+  if (!text || !canEdit.value) return
+  const sent = await workbench.perform(() => agent.submit(text, props.run))
+  if (sent) editing.value = false
+}
 /** A2UI actions arrive as structured prompts; show them as the action the user took. */
 const action = computed(() => {
   if (!userText.value.startsWith('[A2UI action]')) return null
@@ -103,8 +163,16 @@ const action = computed(() => {
 </script>
 <template>
   <article class="turn" :data-run="run.id">
-    <div class="user-bubble agent-message user" :class="{ action: userText.startsWith('[A2UI action]') }">
-      <p v-if="action" class="user-text action-text">
+    <div class="user-block" :class="{ editing }">
+    <div class="user-bubble agent-message user" :class="{ action: userText.startsWith('[A2UI action]'), editing }">
+      <div v-if="editing" class="user-edit">
+        <el-input v-model="draft" type="textarea" :autosize="{ minRows: 2, maxRows: 10 }" :aria-label="t('edit')" @keydown.escape="editing = false" />
+        <div class="user-edit-actions">
+          <button type="button" class="button" @click="editing = false">{{ t('cancel') }}</button>
+          <button type="button" class="button primary" :disabled="!draft.trim() || !canEdit" @click="resend">{{ t('resend') }}</button>
+        </div>
+      </div>
+      <p v-else-if="action" class="user-text action-text">
         <Icon name="checkmark_circle" :size="15" /><span>{{ t('surfaceAction') }}</span><strong>{{ action.name }}</strong>
         <span v-for="item in action.values" :key="item" class="action-value">{{ item }}</span>
       </p>
@@ -122,6 +190,8 @@ const action = computed(() => {
         </li>
       </ul>
     </div>
+    <UserMessageActions v-if="!editing" :time="run.created_at" :text="userText" :editable="!action" :can-edit="canEdit" @edit="startEdit" />
+    </div>
     <div class="agent-block agent-message assistant" :class="{ live }" :aria-busy="live">
       <template v-for="segment in segments" :key="segment.kind === 'steps' ? 's' + segment.id : segment.block.kind + segment.block.id">
         <section
@@ -135,18 +205,19 @@ const action = computed(() => {
             :aria-expanded="expanded(segment.id, segment.blocks)"
             @click="open[segment.id] = !expanded(segment.id, segment.blocks)"
           >
-            <span class="spine-node" /><span class="spine-title">{{ summary(segment.blocks) }}</span>
+            <span class="head-icon" :class="{ live: segment.blocks.some(isActive), failed: failedSteps(segment.blocks) }"><Icon :name="headIcon(segment.blocks)" :size="14" /></span>
+            <span class="spine-title">{{ headTitle(segment.blocks) }}</span>
+            <span v-if="headHint(segment.blocks)" class="spine-hint">{{ headHint(segment.blocks) }}</span>
             <Icon :name="expanded(segment.id, segment.blocks) ? 'chevron_up' : 'chevron_down'" :size="13" />
           </button>
           <ol v-show="expanded(segment.id, segment.blocks)" class="spine-steps">
-            <li v-for="block in segment.blocks" :key="block.kind + block.id" :class="['step', block.kind, 'status' in block ? block.status : '']">
-              <span class="spine-node" />
+            <li v-for="block in segment.blocks" :key="block.kind + block.id" :class="['step', block.kind, 'status' in block ? block.status : '', { active: isActive(block) }]">
+              <span class="step-icon"><Icon :name="stepIcon(block)" :size="13" /></span>
               <details v-if="block.kind === 'tool'" class="tool-activity" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
                 <summary>
                   <span class="step-name">{{ toolLabel(block.name) }}</span>
                   <span class="step-hint">{{ argumentHint(block.args) }}</span>
-                  <span v-if="block.status === 'running' || block.status === 'streaming'" class="spinner small" />
-                  <Icon v-else-if="block.status === 'error'" name="error_circle" :size="14" />
+                  <Icon v-if="block.status === 'error'" name="error_circle" :size="14" />
                   <button type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click.prevent="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
                 </summary>
                 <div class="step-io">
@@ -155,12 +226,11 @@ const action = computed(() => {
                 </div>
               </details>
               <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="block.streaming">
-                <summary><span class="step-name">{{ t('thinking') }}</span><span v-if="block.streaming" class="spinner small" /></summary>
+                <summary><span class="step-name">{{ t('thinking') }}</span></summary>
                 <p>{{ block.text }}</p>
               </details>
               <button v-else-if="block.kind === 'subagent'" type="button" class="subagent-step" @click="panel.show('subagents')">
                 <span class="step-name">{{ t('agentToolDelegate') }}</span><span class="step-hint">{{ block.name }}</span>
-                <span v-if="block.status === 'running'" class="spinner small" />
               </button>
               <span v-else-if="block.kind === 'activity'" class="step-name muted">{{ activityLabel(block.activityType) }}</span>
             </li>
@@ -173,11 +243,12 @@ const action = computed(() => {
       <p v-if="transcript.error || (statusTerminal && run.message)" class="turn-error" role="alert">
         <Icon name="error_circle" :size="14" />{{ transcript.error || run.message }}
       </p>
-      <footer v-if="!live && answer" class="turn-actions">
-        <button type="button" class="agent-icon-button" :aria-label="t(copied ? 'copied' : 'copy')" :title="t(copied ? 'copied' : 'copy')" @click="copyAnswer">
+      <footer v-if="(!live && answer) || duration" class="turn-actions">
+        <button v-if="!live && answer" type="button" class="agent-icon-button" :aria-label="t(copied ? 'copied' : 'copy')" :title="t(copied ? 'copied' : 'copy')" @click="copyAnswer">
           <Icon :name="copied ? 'checkmark' : 'copy'" :size="15" />
         </button>
-        <span v-if="statusTerminal" class="status-tag" :class="run.status">{{ t(run.status as TextKey) }}</span>
+        <span v-if="statusTerminal && !live" class="status-tag" :class="run.status">{{ t(run.status as TextKey) }}</span>
+        <span v-if="duration" class="turn-elapsed" :class="{ live: working }"><Icon name="history" :size="13" />{{ format('elapsedTime', duration) }}</span>
       </footer>
     </div>
   </article>

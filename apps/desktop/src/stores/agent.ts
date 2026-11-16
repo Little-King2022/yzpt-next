@@ -5,7 +5,7 @@ import { api, unwrap } from '../api/client'
 import { useWorkbench } from './workbench'
 import { useRuns } from './runs'
 import { useWorkbenchMode } from './mode'
-import { emptyTranscript, followRun, type Transcript } from '../agentic/agui'
+import { emptyTranscript, followRun, type Block, type Transcript } from '../agentic/agui'
 
 export type AgentRun = components['schemas']['AgentRunView']
 export type AgentConfig = components['schemas']['AgentConfigView']
@@ -80,6 +80,8 @@ export const useAgent = defineStore('agent', () => {
             : b.run.created_at.localeCompare(a.run.created_at)),
     )
   })
+  /** The open conversation belongs to the home workspace, not to the open project. */
+  const globalConversation = computed(() => runState.homeSessionIds.includes(conversationId.value))
   const selected = computed(() => runs.value.find((run) => run.id === selectedId.value))
   const turns = computed(() =>
     runs.value
@@ -120,9 +122,22 @@ export const useAgent = defineStore('agent', () => {
     }
     return value
   }
+  const openedRequests = new Set<string>()
+  /** A finished live run may ask the desktop to open a project (create_project / open_project). */
+  function openRequestedProject(value: Transcript) {
+    const request = value.blocks.find(
+      (block): block is Extract<Block, { kind: 'activity' }> =>
+        block.kind === 'activity' && block.activityType === 'project_open',
+    )
+    const path = typeof request?.content.path === 'string' ? request.content.path : ''
+    if (!request || !path || openedRequests.has(request.id + path)) return
+    openedRequests.add(request.id + path)
+    void workbench.perform(() => workbench.openRecentWorkspace(path))
+  }
   /** Follows a run's AG-UI stream; idempotent and resumable from the durable cursor. */
   function follow(runId: string) {
     if (following.has(runId)) return
+    const live = ACTIVE.includes(runs.value.find((item) => item.id === runId)?.status ?? '')
     const controller = new AbortController()
     following.set(runId, controller)
     const epoch = generation
@@ -131,6 +146,8 @@ export const useAgent = defineStore('agent', () => {
       try {
         await followRun(value, controller.signal)
         streamError.value = null
+        if (live && value.status === 'finished' && !controller.signal.aborted)
+          openRequestedProject(value)
       } catch (error) {
         if (!controller.signal.aborted && epoch === generation)
           streamError.value = error instanceof Error ? error : new Error(String(error))
@@ -188,7 +205,7 @@ export const useAgent = defineStore('agent', () => {
       experiment_id: workbench.experimentId || null,
     }
   }
-  async function submit(prompt: string) {
+  async function submit(prompt: string, replay?: AgentRun) {
     if (!prompt.trim() || submitting.value) return
     submitting.value = true
     try {
@@ -200,10 +217,28 @@ export const useAgent = defineStore('agent', () => {
         pendingSubmission = {
           request_id: crypto.randomUUID(),
           prompt: prompt.trim(),
-          ...contextSelection(),
+          ...(globalConversation.value
+            ? { observation_id: null, experiment_id: null }
+            : replay
+              ? {
+                  observation_id: replay.observation_id ?? null,
+                  experiment_id: replay.experiment_id ?? null,
+                }
+              : contextSelection()),
           conversation_id: conversationId.value || selected.value?.conversation_id || null,
-          references: references.value.map((item) => ({ type: item.type, id: item.id })),
-          attachment_ids: attachments.value.map((item) => item.id),
+          references: globalConversation.value
+            ? []
+            : replay
+              ? (replay.references ?? []).map((item) => ({
+                  type: item.type as Reference['type'],
+                  id: String(item.id),
+                }))
+              : references.value.map((item) => ({ type: item.type, id: item.id })),
+          attachment_ids: globalConversation.value
+            ? []
+            : replay
+              ? (replay.attachments ?? []).map((item) => String(item.id))
+              : attachments.value.map((item) => item.id),
           reasoning_effort: reasoningEffort.value === 'default' ? null : reasoningEffort.value,
         }
         // Local status can lag the event stream (e.g. right after a cancel); confirm before routing.
@@ -217,6 +252,7 @@ export const useAgent = defineStore('agent', () => {
           )
         pendingInputTarget =
           !freshContext &&
+          !replay &&
           inConversation &&
           !references.value.length &&
           !attachments.value.length &&
@@ -240,8 +276,10 @@ export const useAgent = defineStore('agent', () => {
       pendingSubmission = undefined
       pendingInputTarget = undefined
       freshContext = false
-      references.value = []
-      attachments.value = []
+      if (!replay) {
+        references.value = []
+        attachments.value = []
+      }
       runState.upsert(run)
       if (inputTarget && run.id === inputTarget) {
         await refresh()
@@ -266,7 +304,9 @@ export const useAgent = defineStore('agent', () => {
       pending.set(target, requestId)
       unwrap(
         await api().POST(
-          action === 'cancel' ? '/api/v1/agent/runs/{run_id}:cancel' : '/api/v1/agent/runs/{run_id}:pause',
+          action === 'cancel'
+            ? '/api/v1/agent/runs/{run_id}:cancel'
+            : '/api/v1/agent/runs/{run_id}:pause',
           { params: { path: { run_id: target } }, body: { request_id: requestId } },
         ),
       )
@@ -428,7 +468,9 @@ export const useAgent = defineStore('agent', () => {
     attachments.value = [...attachments.value, added]
   }
   async function searchReferences(q: string) {
-    return unwrap(await api().GET('/api/v1/agent/references', { params: { query: { q, limit: 30 } } }))
+    return unwrap(
+      await api().GET('/api/v1/agent/references', { params: { query: { q, limit: 30 } } }),
+    )
   }
   async function handoff(action: 'takeover' | 'release', runId = selectedId.value) {
     const run = runs.value.find((item) => item.id === runId)
@@ -472,6 +514,7 @@ export const useAgent = defineStore('agent', () => {
     pausing,
     canContinue,
     active,
+    globalConversation,
     streaming,
     streamError,
     references,
