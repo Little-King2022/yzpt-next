@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import DOMPurify from 'dompurify'
 import { renderMarkdown } from '../markdown'
 import { t } from '../../app/i18n'
-const props = defineProps<{ text: string }>()
+const props = withDefaults(defineProps<{ text: string; copyable?: boolean }>(), { copyable: true })
 const rendered = ref('')
 let frame = 0
 // Coalesce token bursts; completed messages retain stable DOM while another message streams.
@@ -13,7 +13,7 @@ watch(
     if (!frame)
       frame = requestAnimationFrame(() => {
         rendered.value = DOMPurify.sanitize(renderMarkdown(props.text), {
-          USE_PROFILES: { html: true },
+          USE_PROFILES: { html: true, mathMl: true, svg: true },
           ADD_ATTR: ['target'],
           FORBID_TAGS: ['img', 'style'],
         })
@@ -34,6 +34,15 @@ async function copy() {
   }
 }
 function openLink(event: MouseEvent) {
+  const button = event.target instanceof Element ? event.target.closest('.code-copy') : null
+  if (button) {
+    const code = button.parentElement?.querySelector('code')?.textContent || ''
+    void navigator.clipboard.writeText(code).then(() => {
+      button.textContent = t('copied')
+      setTimeout(() => (button.textContent = t('copy')), 1400)
+    })
+    return
+  }
   const link = event.target instanceof Element ? event.target.closest('a') : null
   if (!link) return
   event.preventDefault()
@@ -44,7 +53,12 @@ function openLink(event: MouseEvent) {
 <template>
   <div class="markdown-response">
     <div class="message-text markdown-body" @click="openLink" v-html="rendered" />
-    <button class="agent-text-action copy-answer" :aria-label="copyLabel" @click="copy">
+    <button
+      v-if="copyable"
+      class="agent-text-action copy-answer"
+      :aria-label="copyLabel"
+      @click="copy"
+    >
       {{ copyLabel }}
     </button>
   </div>
@@ -120,6 +134,7 @@ function openLink(event: MouseEvent) {
 }
 .markdown-body pre {
   position: relative;
+  position: relative;
   padding: 42px 18px 16px;
   margin: 1em 0;
   border: 1px solid var(--yz-border);
@@ -191,6 +206,25 @@ function openLink(event: MouseEvent) {
 }
 .markdown-response:hover .copy-answer,
 .copy-answer:focus-visible {
+  opacity: 1;
+}
+.markdown-body .code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--yz-muted);
+  background: var(--yz-panel);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.markdown-body pre:hover .code-copy,
+.markdown-body .code-copy:focus-visible {
   opacity: 1;
 }
 </style>

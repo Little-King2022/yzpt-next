@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useWorkbench } from '../../stores/workbench'
-import { useWorkbenchMode } from '../../stores/mode'
+import { useAgentic } from '../../agentic/workspace'
 import { t } from '../../app/i18n'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 const props = defineProps<{ artifact: Record<string, unknown> }>()
 const workbench = useWorkbench(),
-  mode = useWorkbenchMode()
+  panel = useAgentic()
 const path = computed(() =>
   String(props.artifact.path_rel || props.artifact.external_path || props.artifact.id),
 )
@@ -36,8 +36,7 @@ async function open() {
   if (!workbench.datasets.some((item) => item.id === datasetId.value)) return
   workbench.datasetId = datasetId.value
   workbench.openDocument('map')
-  mode.narrowTab = 'evidence'
-  mode.evidenceOpen = true
+  panel.show('map')
 }
 </script>
 <template>

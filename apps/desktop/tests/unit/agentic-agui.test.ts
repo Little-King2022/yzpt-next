@@ -1,0 +1,136 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+
+const fetchMock = vi.hoisted(() => vi.fn())
+vi.mock('../../src/api/client', () => ({ authorizedFetch: fetchMock }))
+import {
+  applyEvent,
+  emptyTranscript,
+  followRun,
+  parseEvent,
+  parseFrame,
+  type Block,
+} from '../../src/agentic/agui'
+import { getPointer, mediaUrl, resolveValue, setPointer } from '../../src/agentic/a2ui'
+
+// Emitted by backend/tests/test_agentic_workspace.py through the real Harness and AG-UI encoder.
+const fixture = readFileSync(resolve('tests/fixtures/pydantic-agui.sse'), 'utf8')
+
+function stream(text: string, chunk = 97) {
+  const bytes = new TextEncoder().encode(text)
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        for (let i = 0; i < bytes.length; i += chunk) controller.enqueue(bytes.slice(i, i + chunk))
+        controller.close()
+      },
+    }),
+    { headers: { 'content-type': 'text/event-stream' } },
+  )
+}
+
+describe('AG-UI client', () => {
+  it('validates and reduces the real Harness stream into ordered blocks', () => {
+    const transcript = emptyTranscript('run')
+    for (const frame of fixture.split('\n\n')) {
+      const { data } = parseFrame(frame)
+      if (!data) continue
+      const event = parseEvent(data)
+      expect(event, data).not.toBeNull()
+      applyEvent(transcript, event!)
+    }
+    expect(transcript.status).toBe('finished')
+    const tool = transcript.blocks.find((block) => block.kind === 'tool') as Extract<Block, { kind: 'tool' }>
+    expect(tool.name).toBe('read_observation')
+    expect(tool.status).toBe('done')
+    expect(JSON.parse(tool.args)).toHaveProperty('observation_id')
+    expect(tool.result).toContain('测试观测')
+    const text = transcript.blocks
+      .filter((block) => block.kind === 'text')
+      .map((block) => (block as Extract<Block, { kind: 'text' }>).text)
+      .join('')
+    expect(text).toContain('观测已读取')
+    expect(transcript.blocks.findIndex((b) => b.kind === 'tool')).toBeLessThan(
+      transcript.blocks.map((block) => block.kind).lastIndexOf('text'),
+    )
+  })
+
+  it('follows from a durable cursor without duplicating replayed events', async () => {
+    const transcript = emptyTranscript('run')
+    fetchMock.mockResolvedValue(stream(fixture))
+    await followRun(transcript, new AbortController().signal)
+    const blocks = JSON.stringify(transcript.blocks)
+    const cursor = transcript.cursor
+    expect(cursor).toBeGreaterThan(0)
+    fetchMock.mockResolvedValue(stream(fixture, 13))
+    await followRun(transcript, new AbortController().signal)
+    expect(JSON.stringify(transcript.blocks)).toBe(blocks)
+    expect(fetchMock.mock.calls[1][0]).toContain(`after=${cursor}`)
+  })
+
+  it('skips events that fail the official schema instead of corrupting state', () => {
+    expect(parseEvent('{"type":"TEXT_MESSAGE_CONTENT","messageId":"m"}')).toBeNull()
+    expect(parseEvent('not json')).toBeNull()
+    expect(parseEvent('{"type":"RUN_ERROR","message":"模型服务请求失败"}')).not.toBeNull()
+  })
+
+  it('closes streaming parts and records the classified error on RUN_ERROR', () => {
+    const transcript = emptyTranscript('run')
+    applyEvent(transcript, { type: 'RUN_STARTED', threadId: 't', runId: 'run' })
+    applyEvent(transcript, { type: 'TOOL_CALL_START', toolCallId: 'c', toolCallName: 'execute_native' })
+    applyEvent(transcript, { type: 'RUN_ERROR', message: '模型服务请求失败' })
+    expect(transcript.status).toBe('error')
+    expect(transcript.error).toBe('模型服务请求失败')
+    expect((transcript.blocks[0] as Extract<Block, { kind: 'tool' }>).status).toBe('error')
+  })
+
+  it('marks a tool result carrying an error (rejected A2UI surface) as a failed step', () => {
+    const transcript = emptyTranscript('run')
+    applyEvent(transcript, { type: 'TOOL_CALL_START', toolCallId: 'u', toolCallName: 'render_ui' })
+    applyEvent(transcript, { type: 'TOOL_CALL_END', toolCallId: 'u' })
+    applyEvent(transcript, {
+      type: 'TOOL_CALL_RESULT',
+      messageId: 'm',
+      toolCallId: 'u',
+      content: JSON.stringify({ rendered: [], error: 'Invalid A2UI: version' }),
+    })
+    applyEvent(transcript, { type: 'TOOL_CALL_START', toolCallId: 'v', toolCallName: 'render_ui' })
+    applyEvent(transcript, { type: 'TOOL_CALL_RESULT', messageId: 'n', toolCallId: 'v', content: '{"rendered":[{"surfaceId":"s"}]}' })
+    expect(transcript.blocks.map((block) => 'status' in block && block.status)).toEqual(['error', 'done'])
+  })
+
+  it('upserts A2UI surfaces and tracks sub-agents and plan state', () => {
+    const transcript = emptyTranscript('run')
+    const surface = { surface_id: 's', version: 1, components: {}, data_model: {}, actions: [] }
+    applyEvent(transcript, { type: 'ACTIVITY_SNAPSHOT', messageId: 'a2ui:s', activityType: 'a2ui', content: surface })
+    applyEvent(transcript, { type: 'ACTIVITY_SNAPSHOT', messageId: 'a2ui:s', activityType: 'a2ui', content: { ...surface, version: 2 } })
+    applyEvent(transcript, { type: 'SUBAGENT_STARTED', subagentRunId: 'child', name: '检查' })
+    applyEvent(transcript, { type: 'SUBAGENT_FINISHED', subagentRunId: 'child' })
+    applyEvent(transcript, { type: 'STATE_SNAPSHOT', snapshot: { plan: { version: 3 } } })
+    expect(transcript.blocks.filter((b) => b.kind === 'surface')).toHaveLength(1)
+    expect((transcript.blocks[0] as Extract<Block, { kind: 'surface' }>).content.version).toBe(2)
+    expect(transcript.blocks.find((b) => b.kind === 'subagent')).toMatchObject({ status: 'done' })
+    expect(transcript.state).toEqual({ plan: { version: 3 } })
+  })
+})
+
+describe('A2UI bindings', () => {
+  const model = { rows: [{ name: 'P001', yield: 1.5 }], count: 120 }
+  it('resolves absolute and template-relative paths and allowed functions', () => {
+    expect(resolveValue({ '@path': '/count' }, { model, base: '' })).toBe(120)
+    expect(resolveValue({ '@path': 'name' }, { model, base: '/rows/0', index: 0 })).toBe('P001')
+    expect(resolveValue({ '@call': '@index' }, { model, base: '/rows/0', index: 0 })).toBe(0)
+    expect(resolveValue({ '@call': 'formatNumber', args: { value: 1234.5, decimals: 1 } }, { model, base: '' })).toBe('1,234.5')
+    expect(resolveValue({ '@call': 'openUrl', args: { url: 'https://x' } }, { model, base: '' })).toBeNull()
+  })
+  it('writes two-way bindings by JSON pointer', () => {
+    const next = setPointer(structuredClone(model), '/form/selected', ['a'])
+    expect(getPointer(next, '/form/selected')).toEqual(['a'])
+  })
+  it('loads only application media and inline images', () => {
+    expect(mediaUrl('https://tracker.example/p.png', (p) => p)).toBeNull()
+    expect(mediaUrl('attachment:ABC123', (p) => p)).toContain('/api/v1/agent/attachments/ABC123/preview.png')
+    expect(mediaUrl('data:image/png;base64,AAAA', (p) => p)).toMatch(/^data:image\/png/)
+  })
+})

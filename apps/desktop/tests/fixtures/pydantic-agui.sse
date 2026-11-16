@@ -1,0 +1,32 @@
+id: 5
+data: {"type": "RUN_STARTED", "timestamp": 1794828654432, "threadId": "01M7J1ZNCN4ZPG5WAN7VSPAQB9", "runId": "01M7J1ZNCKB2DR0JY7TNWCBMQJ", "protocolVersion": "1.0"}
+
+id: 8
+data: {"type": "TEXT_MESSAGE_START", "timestamp": 1794828654735, "messageId": "f42ed2fb-9761-4d2a-88d4-6d6e1c8e6776", "role": "assistant"}
+
+id: 9
+data: {"type": "TEXT_MESSAGE_END", "timestamp": 1794828654765, "messageId": "f42ed2fb-9761-4d2a-88d4-6d6e1c8e6776"}
+
+id: 10
+data: {"type": "TOOL_CALL_START", "timestamp": 1794828654795, "toolCallId": "call-observation", "toolCallName": "read_observation", "parentMessageId": "f42ed2fb-9761-4d2a-88d4-6d6e1c8e6776"}
+
+id: 11
+data: {"type": "TOOL_CALL_ARGS", "timestamp": 1794828654825, "toolCallId": "call-observation", "delta": "{\"observation_id\": \"01M7J1ZN9JQSJTT0P7NNRJFCTN\"}"}
+
+id: 15
+data: {"type": "TOOL_CALL_END", "timestamp": 1794828654931, "toolCallId": "call-observation"}
+
+id: 18
+data: {"type": "TOOL_CALL_RESULT", "timestamp": 1794828655111, "messageId": "32f6da22-84ec-4cf1-ba2e-68215562c333", "toolCallId": "call-observation", "content": "{\"id\":\"01M7J1ZN9JQSJTT0P7NNRJFCTN\",\"name\":\"测试观测\",\"experiment_id\":\"01M7J1ZN87QT95FX8PZSZDEEP0\",\"revision\":\"2026-11-16T11:30:53.874733+00:00\",\"observed_at\":\"2026-11-10T00:00:00Z\",\"datasets\":[],\"dataset_count\":0,\"next_offset\":null,\"plot_revision\":0,\"plot_count\":0,\"sensor_profile_id\":\"01M7J1ZN66ZAS2FHQE2F1A13BY\",\"sensor_revision\":\"2026-11-16T11:30:53.766010+00:00\",\"bands\":[{\"index\":1,\"name\":\"Red\",\"role\":\"red\"},{\"index\":2,\"name\":\"Green\",\"role\":\"green\"},{\"index\":3,\"name\":\"Blue\",\"role\":\"blue\"}]}", "role": "tool"}
+
+id: 22
+data: {"type": "TEXT_MESSAGE_START", "timestamp": 1794828655416, "messageId": "7ce9258a-b5e5-47ce-a186-6bbb00b870b6", "role": "assistant"}
+
+id: 23
+data: {"type": "TEXT_MESSAGE_CONTENT", "timestamp": 1794828655447, "messageId": "7ce9258a-b5e5-47ce-a186-6bbb00b870b6", "delta": "观测已读取"}
+
+id: 29
+data: {"type": "TEXT_MESSAGE_END", "timestamp": 1794828655563, "messageId": "7ce9258a-b5e5-47ce-a186-6bbb00b870b6"}
+
+id: 32
+data: {"type": "RUN_FINISHED", "timestamp": 1794828655686, "threadId": "01M7J1ZNCN4ZPG5WAN7VSPAQB9", "runId": "01M7J1ZNCKB2DR0JY7TNWCBMQJ", "outcome": {"type": "success"}, "usage": [{"model": "function:title_function:stream", "inputTokens": 100, "outputTokens": 5, "totalTokens": 105}]}

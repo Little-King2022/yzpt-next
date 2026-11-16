@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import TitleBar from './shell/TitleBar.vue'
-import ToolLibrary from './agent/components/ToolLibrary.vue'
 import StatusBar from './shell/StatusBar.vue'
 import StartPage from './shell/StartPage.vue'
 import Ribbon from './ribbon/Ribbon.vue'
 import Dialogs from './dialogs/Dialogs.vue'
 import ContextMenu from './shell/ContextMenu.vue'
 import ClassicWorkbench from './workbench/ClassicWorkbench.vue'
-import AgentWorkbench from './workbench/AgentWorkbench.vue'
+import AgenticWorkspace from './agentic/AgenticWorkspace.vue'
 import { useWorkbench } from './stores/workbench'
 import { useWorkbenchMode } from './stores/mode'
 import { t } from './app/i18n'
@@ -47,35 +46,20 @@ onUnmounted(() => {
     <main class="app-shell">
       <TitleBar />
       <div v-if="initializing" class="startup"><span class="spinner" /></div>
-      <template v-else-if="store.workspace.path">
-        <Ribbon v-show="mode.mode === 'classic'" />
-        <nav
-          v-show="mode.mode === 'agent' && !mode.libraryOpen"
-          class="agent-mobile-tabs segmented"
-          :aria-label="t('workbenchView')"
-        >
-          <button
-            :class="{ active: mode.narrowTab === 'conversation' }"
-            @click="mode.narrowTab = 'conversation'"
+      <!-- Agentic works with or without an open project; Classic needs one. -->
+      <template v-else-if="store.workspace.path || mode.mode === 'agentic'">
+        <Ribbon v-if="store.workspace.path" v-show="mode.mode === 'classic'" />
+        <div class="shared-workbench" :class="{ 'agentic-mode': mode.mode === 'agentic' }">
+          <AgenticWorkspace v-show="mode.mode === 'agentic'" />
+          <!-- One map/workbench instance: docked in the Agentic map panel, full width in Classic. -->
+          <Teleport
+            v-if="store.workspace.path"
+            defer
+            to="#agentic-map-slot"
+            :disabled="mode.mode !== 'agentic'"
           >
-            {{ t('conversation') }}
-          </button>
-          <button :class="{ active: mode.narrowTab === 'evidence' }" @click="mode.showEvidence()">
-            {{ t('evidence') }}
-          </button>
-        </nav>
-        <ToolLibrary v-if="mode.mode === 'agent' && mode.libraryOpen" />
-        <div
-          v-show="mode.mode !== 'agent' || !mode.libraryOpen"
-          class="shared-workbench"
-          :class="{
-            'agent-mode': mode.mode === 'agent',
-            'show-evidence': mode.narrowTab === 'evidence',
-            'evidence-closed': !mode.evidenceOpen,
-          }"
-        >
-          <AgentWorkbench v-show="mode.mode === 'agent'" class="agent-workspace" />
-          <ClassicWorkbench class="shared-evidence" :compact="mode.mode === 'agent'" />
+            <ClassicWorkbench class="shared-evidence" :compact="mode.mode === 'agentic'" />
+          </Teleport>
         </div>
       </template>
       <StartPage v-else />
@@ -93,53 +77,7 @@ onUnmounted(() => {
   min-width: 0;
 }
 .shared-evidence {
-  min-width: 0;
-}
-.agent-mode .shared-evidence {
   flex: 1;
-  border-left: 1px solid var(--yz-border);
-  margin: 10px 10px 10px 0;
-  border: 1px solid var(--yz-border);
-  border-radius: 12px;
-  overflow: hidden;
-}
-.agent-workspace {
-  width: 65%;
-  flex: none;
-  min-width: 400px;
-}
-.agent-mobile-tabs {
-  display: none;
-}
-.agent-mode.evidence-closed .shared-evidence {
-  display: none;
-}
-.agent-mode.evidence-closed .agent-workspace {
-  width: 100%;
-}
-@media (max-width: 1450px) {
-  .agent-workspace {
-    width: 64%;
-    min-width: 380px;
-  }
-}
-@media (max-width: 1050px) {
-  .agent-mobile-tabs {
-    display: flex;
-    border-radius: 0;
-  }
-  .agent-mode .agent-workspace {
-    width: 100%;
-    min-width: 0;
-  }
-  .agent-mode .shared-evidence {
-    display: none;
-  }
-  .agent-mode.show-evidence .shared-evidence {
-    display: flex;
-  }
-  .agent-mode.show-evidence .agent-workspace {
-    display: none !important;
-  }
+  min-width: 0;
 }
 </style>

@@ -16,8 +16,10 @@
   },
   "dependencies": {
     "@ag-grid-community/locale": "36.3.0",
+    "@ag-ui/core": "1.0.3",
     "@ai-sdk/vue": "4.0.173",
     "@fluentui/svg-icons": "1.1.345",
+    "@vscode/markdown-it-katex": "1.1.2",
     "ag-grid-community": "36.3.0",
     "ag-grid-vue3": "36.3.0",
     "ai": "7.0.173",
@@ -26,12 +28,14 @@
     "electron-log": "5.4.4",
     "element-plus": "2.14.8",
     "highlight.js": "11.12.0",
+    "katex": "0.16.47",
     "markdown-it": "15.0.3",
     "ol": "10.11.0",
     "openapi-fetch": "0.17.0",
     "pinia": "4.1.0",
     "proj4": "2.22.0",
-    "vue": "3.5.45"
+    "vue": "3.5.45",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",

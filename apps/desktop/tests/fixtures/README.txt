@@ -16,3 +16,8 @@ The producer writes artifacts/agent-protocol-fixture.sse; copy that file here af
 reviewing it for test-only values. Opaque IDs and timestamps legitimately change.
 The frontend test checks decoded tool inputs, actual observation output, Chinese
 text, and terminal status through the installed Vue SDK, rather than exact bytes.
+
+pydantic-agui.sse is the AG-UI 1.0 stream of the same kind of controlled run, written
+by backend/tests/test_agentic_workspace.py::test_agui_stream_title_and_tasks to
+artifacts/agentic-agui-fixture.sse (producer: pydantic_ai.ui.ag_ui.AGUIEventStream,
+ag-ui-protocol 1.0.0). Consumer: @ag-ui/core 1.0.3 schemas and src/agentic/agui.ts.

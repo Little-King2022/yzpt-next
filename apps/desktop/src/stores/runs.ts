@@ -11,6 +11,7 @@ export const useRuns = defineStore('agent-runs', () => {
   const sessionRecords = ref<components['schemas']['AgentSessionView'][]>([])
   const proposals = ref<components['schemas']['ProposalView'][]>([])
   const handoffs = ref<components['schemas']['HandoffView'][]>([])
+  const folders = ref<components['schemas']['FolderView'][]>([])
   const events = ref<{ id: number; type: string; run_id: string; data: Record<string, unknown> }[]>(
     [],
   )
@@ -41,6 +42,7 @@ export const useRuns = defineStore('agent-runs', () => {
     sessionRecords.value = snapshot.sessions || []
     proposals.value = snapshot.proposals || []
     handoffs.value = snapshot.handoffs || []
+    folders.value = (snapshot.folders || []) as components['schemas']['FolderView'][]
     // Recover domain changes missed while the renderer was disconnected.
     const workbench = useWorkbench()
     const latestRevision = Math.max(
@@ -92,6 +94,12 @@ export const useRuns = defineStore('agent-runs', () => {
           if (index < 0) artifacts.value.push(payload)
           else artifacts.value[index] = payload
         }
+        if (event.event === 'session.updated' && typeof payload.id === 'string') {
+          const session = payload as unknown as components['schemas']['AgentSessionView']
+          const index = sessionRecords.value.findIndex((item) => item.id === session.id)
+          if (index < 0) sessionRecords.value.push(session)
+          else sessionRecords.value[index] = session
+        }
         if (!runId) return
         if (event.event === 'context.updated') {
           const run = runs.value.find((item) => item.id === runId)
@@ -135,6 +143,9 @@ export const useRuns = defineStore('agent-runs', () => {
       String(snapshot.cursor),
     )
   }
+  async function reloadSessions() {
+    sessionRecords.value = unwrap(await api().GET('/api/v1/agent/sessions'))
+  }
   function reset() {
     stop()
     runs.value = []
@@ -144,6 +155,7 @@ export const useRuns = defineStore('agent-runs', () => {
     sessionRecords.value = []
     proposals.value = []
     handoffs.value = []
+    folders.value = []
     cursor.value = 0
   }
   return {
@@ -153,6 +165,8 @@ export const useRuns = defineStore('agent-runs', () => {
     sessionRecords,
     proposals,
     handoffs,
+    folders,
+    reloadSessions,
     events,
     cursor,
     workspaceId,

@@ -1,0 +1,236 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import type { components } from '../api/schema'
+import { api, unwrap } from '../api/client'
+import { useAgent } from '../stores/agent'
+import { useRuns } from '../stores/runs'
+import { useWorkbench } from '../stores/workbench'
+import { t, type TextKey } from '../app/i18n'
+import Icon from '../app/Icon.vue'
+import AgentPlan from '../agent/components/AgentPlan.vue'
+import AgentArtifact from '../agent/components/AgentArtifact.vue'
+import AuthorizedImage from './AuthorizedImage.vue'
+import TaskDetail from './TaskDetail.vue'
+import ProjectLauncher from '../shell/ProjectLauncher.vue'
+import { toolLabel } from './toolNames'
+import { useAgentic, type PanelTab } from './workspace'
+
+type Task = components['schemas']['TaskView']
+const agent = useAgent(),
+  runState = useRuns(),
+  workbench = useWorkbench(),
+  panel = useAgentic()
+const allTabs: { id: PanelTab; label: TextKey; icon: string }[] = [
+  { id: 'projects', label: 'panelProjects', icon: 'folder_open' },
+  { id: 'progress', label: 'panelProgress', icon: 'task_list_square_ltr' },
+  { id: 'artifacts', label: 'panelArtifacts', icon: 'cube' },
+  { id: 'files', label: 'panelFiles', icon: 'document' },
+  { id: 'subagents', label: 'panelSubagents', icon: 'branch_fork' },
+  { id: 'map', label: 'panelMap', icon: 'map' },
+  { id: 'preview', label: 'panelPreview', icon: 'eye' },
+]
+const HOME_TABS: PanelTab[] = ['projects', 'files', 'preview']
+const home = computed(() => !workbench.workspace.path)
+const tabs = computed(() =>
+  allTabs.filter((item) => (home.value ? HOME_TABS.includes(item.id) : item.id !== 'projects')),
+)
+const documentLabel = computed<TextKey>(() =>
+  panel.document === 'overview' ? 'overview' : panel.document === 'tasks' ? 'navJobs' : 'panelMap',
+)
+const documentIcon = computed(() =>
+  panel.document === 'overview' ? 'beaker' : panel.document === 'tasks' ? 'task_list_square_ltr' : 'map',
+)
+const conversationRuns = computed(() => new Set(agent.turns.map((run) => run.id)))
+const artifacts = computed(() =>
+  runState.artifacts.filter(
+    (artifact) => typeof artifact.run_id === 'string' && conversationRuns.value.has(artifact.run_id),
+  ),
+)
+const children = computed(() =>
+  runState.runs.filter((run) => run.parent_run_id && conversationRuns.value.has(run.parent_run_id)),
+)
+const plan = computed(() => {
+  const run = agent.selected
+  const state = run ? agent.transcripts.get(run.id)?.state : undefined
+  return ((state?.plan as Record<string, unknown>) || run?.plan || {}) as Record<string, unknown>
+})
+
+// Tasks of every run in the conversation, refreshed as the transcripts change.
+const tasks = ref<Task[]>([])
+const taskSignature = computed(() =>
+  agent.turns.map((run) => `${run.id}:${run.status}:${agent.transcripts.get(run.id)?.blocks.length}`).join('|'),
+)
+let timer: ReturnType<typeof setTimeout> | undefined
+async function loadTasks() {
+  const ids = agent.turns.map((run) => run.id)
+  const pages = await Promise.all(
+    ids.map((id) =>
+      api()
+        .GET('/api/v1/agent/runs/{run_id}/tasks', { params: { path: { run_id: id } } })
+        .then(unwrap),
+    ),
+  )
+  tasks.value = pages.flat()
+}
+watch(
+  [taskSignature, () => panel.tab, () => panel.panelOpen],
+  () => {
+    clearTimeout(timer)
+    if (!panel.panelOpen || !['progress', 'subagents'].includes(panel.tab) || !agent.turns.length) {
+      if (!agent.turns.length) tasks.value = []
+      return
+    }
+    timer = setTimeout(() => void workbench.perform(loadTasks), 250)
+  },
+  { immediate: true },
+)
+const topTasks = computed(() => tasks.value.filter((task) => !task.parent_task_id))
+const childTasks = (id: string) => tasks.value.filter((task) => task.parent_task_id === id)
+const selectedTask = computed(() =>
+  panel.selectedTask ? tasks.value.find((task) => task.id === panel.selectedTask!.id) : undefined,
+)
+const elapsed = (task: Task) => {
+  if (!task.started_at) return ''
+  const end = task.finished_at ? Date.parse(task.finished_at) : Date.now()
+  const seconds = (end - Date.parse(task.started_at)) / 1000
+  return seconds < 60 ? `${seconds.toFixed(1)} s` : `${Math.round(seconds / 60)} min`
+}
+
+// Files: user attachments of this conversation plus generated artifact files.
+const files = ref<components['schemas']['AttachmentView'][]>([])
+watch(
+  [() => agent.conversationId, () => panel.tab, () => agent.turns.length],
+  () => {
+    if (panel.tab !== 'files' && panel.tab !== 'preview') return
+    if (!agent.conversationId) return void (files.value = [])
+    void workbench.perform(async () => {
+      files.value = unwrap(
+        await api().GET('/api/v1/agent/attachments', {
+          params: { query: { conversation_id: agent.conversationId } },
+        }),
+      )
+    })
+  },
+  { immediate: true },
+)
+const previewAttachment = ref<components['schemas']['AttachmentView'] | null>(null)
+const previewArtifact = computed(() =>
+  panel.preview?.kind === 'artifact'
+    ? runState.artifacts.find((item) => item.id === panel.preview!.id)
+    : undefined,
+)
+watch(
+  () => panel.preview,
+  (target) => {
+    previewAttachment.value = null
+    if (target?.kind === 'attachment')
+      void workbench.perform(async () => {
+        previewAttachment.value = unwrap(
+          await api().GET('/api/v1/agent/attachments/{attachment_id}', {
+            params: { path: { attachment_id: target.id } },
+          }),
+        )
+      })
+  },
+  { immediate: true },
+)
+const size = (bytes: number) =>
+  bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`
+const statusKey: Record<string, TextKey> = {
+  running: 'running',
+  succeeded: 'completed',
+  failed: 'failed',
+  cancelled: 'cancelled',
+}
+</script>
+<template>
+  <aside class="context-panel" :class="{ maximized: panel.panelMaximized }" :aria-label="t('contextPanel')">
+    <header class="panel-tabs">
+      <div role="tablist" class="tablist">
+        <button v-for="item in tabs" :key="item.id" role="tab" :aria-selected="panel.tab === item.id" :class="{ active: panel.tab === item.id }" :title="t(item.label)" @click="item.id === 'map' ? panel.showDocument(panel.document) : panel.show(item.id)">
+          <Icon :name="item.id === 'map' ? documentIcon : item.icon" :size="15" /><span>{{ t(item.id === 'map' ? documentLabel : item.label) }}</span>
+        </button>
+      </div>
+      <span class="spacer" />
+      <button class="agent-icon-button small" :aria-label="t(panel.panelMaximized ? 'restorePanel' : 'maximizePanel')" :title="t(panel.panelMaximized ? 'restorePanel' : 'maximizePanel')" @click="panel.panelMaximized = !panel.panelMaximized"><Icon :name="panel.panelMaximized ? 'arrow_minimize' : 'arrow_maximize'" :size="14" /></button>
+      <button class="agent-icon-button small" :aria-label="t('closePanel')" :title="t('closePanel')" @click="panel.togglePanel()"><Icon name="dismiss" :size="14" /></button>
+    </header>
+    <div class="panel-body">
+      <section v-if="home" v-show="panel.tab === 'projects'" class="panel-view projects-view">
+        <ProjectLauncher />
+      </section>
+      <section v-show="panel.tab === 'progress'" class="panel-view">
+        <TaskDetail v-if="selectedTask" :task="selectedTask" @close="panel.selectedTask = null" />
+        <template v-else>
+          <AgentPlan v-if="Array.isArray(plan.items) && plan.items.length" :plan="plan" />
+          <ol v-if="topTasks.length" class="task-list">
+            <li v-for="task in topTasks" :key="task.id">
+              <button class="ag-task" :class="task.status" :data-task="task.id" @click="panel.openTask(task.run_id, task.id)">
+                <span class="task-state" :class="task.status"><span v-if="task.status === 'running'" class="spinner small" /><Icon v-else :name="task.status === 'succeeded' ? 'checkmark' : task.status === 'cancelled' ? 'dismiss' : 'error_circle'" :size="12" /></span>
+                <span class="task-name">{{ task.kind === 'subagent' ? task.title || t('agentToolDelegate') : toolLabel(task.tool_name) }}</span>
+                <span class="task-time">{{ elapsed(task) }}</span>
+              </button>
+              <ol v-if="childTasks(task.id).length" class="task-children">
+                <li v-for="child in childTasks(task.id)" :key="child.id">
+                  <button class="ag-task" :class="child.status" @click="panel.openTask(child.run_id, child.id)">
+                    <span class="task-state" :class="child.status"><span v-if="child.status === 'running'" class="spinner small" /><Icon v-else :name="child.status === 'succeeded' ? 'checkmark' : 'error_circle'" :size="12" /></span>
+                    <span class="task-name">{{ child.kind === 'subagent' ? child.title : toolLabel(child.tool_name) }}</span>
+                    <span class="task-time">{{ elapsed(child) }}</span>
+                  </button>
+                </li>
+              </ol>
+            </li>
+          </ol>
+          <div v-else-if="!(Array.isArray(plan.items) && plan.items.length)" class="panel-empty"><Icon name="task_list_square_ltr" :size="22" /><span>{{ t('emptyTaskRecords') }}</span></div>
+        </template>
+      </section>
+      <section v-show="panel.tab === 'artifacts'" class="panel-view">
+        <AgentArtifact v-for="artifact in artifacts" :key="String(artifact.id)" :artifact="artifact" />
+        <div v-if="!artifacts.length" class="panel-empty"><Icon name="cube" :size="22" /><span>{{ t('emptyArtifacts') }}</span></div>
+      </section>
+      <section v-show="panel.tab === 'files'" class="panel-view">
+        <ul v-if="files.length" class="ag-files">
+          <li v-for="file in files" :key="file.id">
+            <button class="file-row" @click="panel.openPreview({ kind: 'attachment', id: file.id })">
+              <Icon :name="file.kind === 'image' || file.kind === 'raster' ? 'image' : file.kind === 'shapefile' || file.kind === 'geojson' || file.kind === 'vector' ? 'shapes' : 'document'" :size="16" />
+              <span class="ag-file-name">{{ file.name }}</span>
+              <span class="file-meta">{{ file.summary || size(file.size_bytes) }}</span>
+            </button>
+          </li>
+        </ul>
+        <div v-else class="panel-empty"><Icon name="document" :size="22" /><span>{{ t('emptyFiles') }}</span></div>
+      </section>
+      <section v-show="panel.tab === 'subagents'" class="panel-view">
+        <ul v-if="children.length" class="subagent-list">
+          <li v-for="run in children" :key="run.id" class="subagent-card">
+            <header><Icon name="branch_fork" :size="14" /><span class="subagent-prompt">{{ run.prompt }}</span><span class="status-tag" :class="run.status">{{ t(run.status as TextKey) }}</span></header>
+            <p v-if="run.message">{{ run.message }}</p>
+            <ol v-if="tasks.some((task) => task.run_id === run.id)" class="task-children">
+              <li v-for="task in tasks.filter((item) => item.run_id === run.id)" :key="task.id">
+                <button class="ag-task" :class="task.status" @click="panel.openTask(task.run_id, task.id)"><span class="task-name">{{ toolLabel(task.tool_name) }}</span><span class="task-time">{{ t(statusKey[task.status]) }}</span></button>
+              </li>
+            </ol>
+          </li>
+        </ul>
+        <div v-else class="panel-empty"><Icon name="branch_fork" :size="22" /><span>{{ t('emptySubagents') }}</span></div>
+      </section>
+      <section v-show="panel.tab === 'map'" class="panel-view map-view">
+        <div id="agentic-map-slot" class="map-slot" />
+      </section>
+      <section v-show="panel.tab === 'preview'" class="panel-view">
+        <template v-if="previewAttachment">
+          <header class="preview-head"><strong>{{ previewAttachment.name }}</strong><span class="muted">{{ size(previewAttachment.size_bytes) }}</span></header>
+          <AuthorizedImage v-if="['image', 'raster'].includes(previewAttachment.kind)" class="preview-image" :src="`/api/v1/agent/attachments/${previewAttachment.id}/preview.png?max_side=1024`" :alt="previewAttachment.name" />
+          <dl class="task-facts">
+            <template v-for="(value, key) in previewAttachment.metadata" :key="key">
+              <dt>{{ key }}</dt><dd>{{ typeof value === 'object' ? JSON.stringify(value) : value }}</dd>
+            </template>
+            <template v-if="(previewAttachment.members?.length || 0) > 1"><dt>files</dt><dd>{{ (previewAttachment.members || []).map((m) => m.name).join(', ') }}</dd></template>
+          </dl>
+        </template>
+        <AgentArtifact v-else-if="previewArtifact" :artifact="previewArtifact" />
+        <div v-else class="panel-empty"><Icon name="eye" :size="22" /><span>{{ t('emptyPreview') }}</span></div>
+      </section>
+    </div>
+  </aside>
+</template>

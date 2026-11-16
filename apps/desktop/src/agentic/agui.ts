@@ -1,0 +1,257 @@
+/**
+ * AG-UI 1.0 client for Agentic runs: a validating, replayable SSE reader and a pure reducer that
+ * turns protocol events into the blocks the conversation and context panel render.
+ */
+import { EventType, type BaseEvent } from '@ag-ui/core'
+import { EventSchemas } from '@ag-ui/core/schemas'
+import { authorizedFetch } from '../api/client'
+
+export type ToolStatus = 'streaming' | 'running' | 'done' | 'error'
+export type Block =
+  | { kind: 'text'; id: string; text: string; streaming: boolean }
+  | { kind: 'reasoning'; id: string; text: string; streaming: boolean }
+  | {
+      kind: 'tool'
+      id: string
+      name: string
+      args: string
+      result?: string
+      status: ToolStatus
+    }
+  | { kind: 'surface'; id: string; content: SurfaceContent }
+  | { kind: 'subagent'; id: string; name: string; status: 'running' | 'done' | 'error' }
+  | { kind: 'activity'; id: string; activityType: string; content: Record<string, unknown> }
+
+export interface SurfaceContent {
+  surface_id: string
+  run_id: string
+  title?: string | null
+  components: Record<string, Record<string, unknown>>
+  data_model: unknown
+  actions: string[]
+  deleted: boolean
+  version: number
+}
+
+export type TranscriptStatus = 'idle' | 'running' | 'finished' | 'error'
+export interface Transcript {
+  runId: string
+  status: TranscriptStatus
+  blocks: Block[]
+  state: Record<string, unknown>
+  error?: string
+  usage?: unknown
+  cursor: number
+  invalidEvents: number
+}
+
+export function emptyTranscript(runId: string): Transcript {
+  return { runId, status: 'idle', blocks: [], state: {}, cursor: 0, invalidEvents: 0 }
+}
+
+type Raw = Record<string, unknown> & { type: string }
+/** Internal Harness bookkeeping that carries no user-facing progress. */
+const HIDDEN_ACTIVITIES = new Set([
+  'pydantic_ai_tool_availability_delta',
+  'pydantic_ai_model_settings_delta',
+])
+const str = (value: unknown) => (typeof value === 'string' ? value : '')
+
+function find<K extends Block['kind']>(t: Transcript, kind: K, id: string) {
+  return t.blocks.find((block) => block.kind === kind && block.id === id) as
+    | Extract<Block, { kind: K }>
+    | undefined
+}
+
+/** Applies one AG-UI event. Mutates `t` in place so Vue reactivity tracks fine-grained edits. */
+export function applyEvent(t: Transcript, event: Raw): void {
+  switch (event.type) {
+    case EventType.RUN_STARTED:
+      t.status = 'running'
+      t.error = undefined
+      break
+    case EventType.RUN_FINISHED:
+      t.status = 'finished'
+      t.usage = event.usage
+      closeStreaming(t)
+      break
+    case EventType.RUN_ERROR:
+      t.status = 'error'
+      t.error = str(event.message)
+      closeStreaming(t, true)
+      break
+    case EventType.TEXT_MESSAGE_START:
+      if (!find(t, 'text', str(event.messageId)))
+        t.blocks.push({ kind: 'text', id: str(event.messageId), text: '', streaming: true })
+      break
+    case EventType.TEXT_MESSAGE_CONTENT: {
+      const block = find(t, 'text', str(event.messageId))
+      if (block) block.text += str(event.delta)
+      else
+        t.blocks.push({
+          kind: 'text',
+          id: str(event.messageId),
+          text: str(event.delta),
+          streaming: true,
+        })
+      break
+    }
+    case EventType.TEXT_MESSAGE_END: {
+      const block = find(t, 'text', str(event.messageId))
+      if (block) block.streaming = false
+      break
+    }
+    case EventType.REASONING_START:
+    case EventType.REASONING_MESSAGE_START:
+      if (!find(t, 'reasoning', str(event.messageId)))
+        t.blocks.push({ kind: 'reasoning', id: str(event.messageId), text: '', streaming: true })
+      break
+    case EventType.REASONING_MESSAGE_CONTENT: {
+      const block = find(t, 'reasoning', str(event.messageId))
+      if (block) block.text += str(event.delta)
+      break
+    }
+    case EventType.REASONING_MESSAGE_END:
+    case EventType.REASONING_END: {
+      const block = find(t, 'reasoning', str(event.messageId))
+      if (block) block.streaming = false
+      break
+    }
+    case EventType.TOOL_CALL_START:
+      if (!find(t, 'tool', str(event.toolCallId)))
+        t.blocks.push({
+          kind: 'tool',
+          id: str(event.toolCallId),
+          name: str(event.toolCallName),
+          args: '',
+          status: 'streaming',
+        })
+      break
+    case EventType.TOOL_CALL_ARGS: {
+      const block = find(t, 'tool', str(event.toolCallId))
+      if (block) block.args += str(event.delta)
+      break
+    }
+    case EventType.TOOL_CALL_END: {
+      const block = find(t, 'tool', str(event.toolCallId))
+      if (block && block.status === 'streaming') block.status = 'running'
+      break
+    }
+    case EventType.TOOL_CALL_RESULT: {
+      const block = find(t, 'tool', str(event.toolCallId))
+      if (block) {
+        block.result = str(event.content)
+        block.status = toolFailed(block.result) ? 'error' : 'done'
+      }
+      break
+    }
+    case EventType.STATE_SNAPSHOT:
+      t.state = { ...((event.snapshot as Record<string, unknown>) || {}) }
+      break
+    case EventType.ACTIVITY_SNAPSHOT: {
+      const id = str(event.messageId)
+      const content = (event.content || {}) as Record<string, unknown>
+      if (event.activityType === 'a2ui') {
+        const existing = find(t, 'surface', id)
+        if (existing) existing.content = content as unknown as SurfaceContent
+        else t.blocks.push({ kind: 'surface', id, content: content as unknown as SurfaceContent })
+      } else if (!HIDDEN_ACTIVITIES.has(str(event.activityType))) {
+        const existing = find(t, 'activity', id)
+        if (existing && event.replace !== false) existing.content = content
+        else if (!existing)
+          t.blocks.push({ kind: 'activity', id, activityType: str(event.activityType), content })
+      }
+      break
+    }
+    case EventType.SUBAGENT_STARTED:
+      t.blocks.push({
+        kind: 'subagent',
+        id: str(event.subagentRunId),
+        name: str(event.name),
+        status: 'running',
+      })
+      break
+    case EventType.SUBAGENT_FINISHED:
+    case EventType.SUBAGENT_ERROR: {
+      const block = find(t, 'subagent', str(event.subagentRunId))
+      if (block) block.status = event.type === EventType.SUBAGENT_FINISHED ? 'done' : 'error'
+      break
+    }
+  }
+}
+
+/** A result object carrying a non-empty `error` (e.g. a rejected A2UI surface) is a failed step. */
+function toolFailed(result: string) {
+  try {
+    const value = JSON.parse(result) as unknown
+    return !!value && typeof value === 'object' && !Array.isArray(value) && !!(value as { error?: unknown }).error
+  } catch {
+    return false
+  }
+}
+
+function closeStreaming(t: Transcript, failed = false) {
+  for (const block of t.blocks) {
+    if ((block.kind === 'text' || block.kind === 'reasoning') && block.streaming)
+      block.streaming = false
+    if (block.kind === 'tool' && (block.status === 'streaming' || block.status === 'running'))
+      block.status = failed ? 'error' : 'done'
+  }
+}
+
+/** Validate with the official AG-UI schemas; invalid events are counted and skipped. */
+export function parseEvent(data: string): Raw | null {
+  try {
+    const value = JSON.parse(data)
+    const parsed = EventSchemas.safeParse(value)
+    return parsed.success ? (value as Raw) : null
+  } catch {
+    return null
+  }
+}
+
+/** Parse one SSE frame (`id:`/`data:` lines). Comments and unknown fields are ignored. */
+export function parseFrame(frame: string): { id?: number; data?: string } {
+  let id: number | undefined
+  const data: string[] = []
+  for (const line of frame.split(/\r?\n/)) {
+    if (line.startsWith('id:')) id = Number(line.slice(3).trim())
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+  }
+  return { id, data: data.length ? data.join('\n') : undefined }
+}
+
+/**
+ * Streams a run from `t.cursor`. Resolves when the server closes the stream (terminal run) or
+ * the signal aborts. Reconnecting later resumes after the durable cursor without duplicates.
+ */
+export async function followRun(t: Transcript, signal: AbortSignal): Promise<void> {
+  const response = await authorizedFetch(
+    `/api/v1/agent/runs/${encodeURIComponent(t.runId)}/agui?after=${t.cursor}`,
+    { signal, headers: { Accept: 'text/event-stream' } },
+  )
+  if (!response.ok || !response.body) throw new Error(`stream ${response.status}`)
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += value
+    let index: number
+    while ((index = buffer.search(/\r?\n\r?\n/)) >= 0) {
+      const frame = buffer.slice(0, index)
+      buffer = buffer.slice(index).replace(/^\r?\n\r?\n/, '')
+      const { id, data } = parseFrame(frame)
+      if (!data) continue
+      if (id != null && Number.isFinite(id)) {
+        if (id <= t.cursor) continue
+        t.cursor = id
+      }
+      const event = parseEvent(data)
+      if (event) applyEvent(t, event)
+      else t.invalidEvents++
+    }
+  }
+}
+
+export type { BaseEvent }

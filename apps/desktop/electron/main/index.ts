@@ -55,6 +55,16 @@ else {
         table: [{ name: 'CSV / TSV', extensions: ['csv', 'tsv', 'xlsx'] }],
         pointcloud: [{ name: 'Point cloud', extensions: ['txt', 'xyz', 'las', 'laz'] }],
         model: [{ name: 'ONNX', extensions: ['onnx'] }],
+        attachment: [
+          {
+            name: 'Attachments',
+            extensions: [
+              'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'img', 'pdf', 'geojson',
+              'json', 'shp', 'gpkg', 'kml', 'csv', 'tsv', 'xlsx', 'txt', 'md', 'log', 'xml',
+              'yaml', 'yml', 'wav', 'mp3', 'm4a', 'webm', 'ogg',
+            ],
+          },
+        ],
       }
       ipcMain.handle('dialog:open', async (_event, kind: string, multiple = false) => {
         if (kind !== 'directory' && !filters[kind]) throw new Error('Unsupported dialog')
@@ -103,7 +113,9 @@ else {
       ipcMain.handle('dialog:dropped', async (_event, path: string) => {
         if (
           typeof path !== 'string' ||
-          !/\.(tiff?|img|png|jpe?g|csv|tsv|xlsx|las|laz|txt|xyz|gpkg|shp|geojson)$/i.test(path)
+          !/\.(tiff?|img|png|jpe?g|webp|gif|bmp|pdf|csv|tsv|xlsx|las|laz|txt|md|log|json|xml|ya?ml|xyz|gpkg|kml|shp|geojson|wav|mp3|m4a|webm|ogg)$/i.test(
+            path,
+          )
         )
           throw new Error('文件格式不受支持')
         await backend.grant(path)

@@ -1,31 +1,59 @@
 import { defineStore, storeToRefs } from 'pinia'
-import { computed, ref } from 'vue'
-import { useChat } from '@ai-sdk/vue'
+import { computed, reactive, ref, watch } from 'vue'
 import type { components } from '../api/schema'
 import { api, unwrap } from '../api/client'
 import { useWorkbench } from './workbench'
-import { runTransport } from '../agent/transport'
 import { useRuns } from './runs'
 import { useWorkbenchMode } from './mode'
+import { emptyTranscript, followRun, type Transcript } from '../agentic/agui'
 
 export type AgentRun = components['schemas']['AgentRunView']
 export type AgentConfig = components['schemas']['AgentConfigView']
+export type AgentSession = components['schemas']['AgentSessionView']
+export type Folder = components['schemas']['FolderView']
+export type Reference = components['schemas']['ReferenceView']
+export type Attachment = components['schemas']['AttachmentView']
+export type ReasoningEffort = 'default' | 'off' | 'low' | 'medium' | 'high'
+export type SortMode = 'updated' | 'created' | 'title'
+
+const ACTIVE = ['queued', 'running', 'waiting_job']
+const SORT_KEY = 'yzpt.agentic.sort'
+function savedSort(): SortMode {
+  try {
+    const value = globalThis.localStorage?.getItem(SORT_KEY)
+    return value === 'created' || value === 'title' ? value : 'updated'
+  } catch {
+    return 'updated'
+  }
+}
+const RESUMABLE = ['paused', 'waiting_input', 'budget_exhausted', 'interrupted', 'failed']
+
+/** Agentic workspace state. Runs, controls and sessions come from the shared run snapshot. */
 export const useAgent = defineStore('agent', () => {
   const workbench = useWorkbench()
   const runState = useRuns()
   const { runs } = storeToRefs(runState)
   const selectedId = ref(''),
+    conversationId = ref(''),
     config = ref<AgentConfig | null>(null)
   const submitting = ref(false),
     sendingControl = ref<'cancel' | 'pause' | null>(null)
+  const transcripts = reactive(new Map<string, Transcript>())
+  const following = new Map<string, AbortController>()
+  const streamError = ref<Error | null>(null)
+  const references = ref<Reference[]>([]),
+    attachments = ref<Attachment[]>([]),
+    reasoningEffort = ref<ReasoningEffort>('default'),
+    useSelection = ref(true),
+    sort = ref<SortMode>(savedSort())
   let pendingSubmission: components['schemas']['AgentRunCreate'] | undefined
   let pendingInputTarget: string | undefined
   let freshContext = false
   const pendingCancels = new Map<string, string>()
   const pendingPauses = new Map<string, string>(),
     pendingContinues = new Map<string, string>()
-  const streamingRunId = ref('')
-  const chat = useChat({ transport: runTransport(() => streamingRunId.value) })
+  let generation = 0
+
   const sessions = computed(() => {
     const latest = new Map<string, AgentRun>()
     for (const run of runs.value) {
@@ -35,58 +63,102 @@ export const useAgent = defineStore('agent', () => {
     }
     return [...latest.values()].sort((a, b) => b.created_at.localeCompare(a.created_at))
   })
+  /** Conversation records with their newest root run, sorted by the chosen criterion. */
+  const conversations = computed(() => {
+    const newest = new Map(sessions.value.map((run) => [run.conversation_id, run]))
+    const list = runState.sessionRecords
+      .filter((session) => newest.has(session.id))
+      .map((session) => ({ session, run: newest.get(session.id)! }))
+    const key = sort.value
+    return list.sort(
+      (a, b) =>
+        Number(!!b.session.pinned) - Number(!!a.session.pinned) ||
+        (key === 'title'
+          ? a.session.title.localeCompare(b.session.title, 'zh-CN')
+          : key === 'created'
+            ? b.session.created_at.localeCompare(a.session.created_at)
+            : b.run.created_at.localeCompare(a.run.created_at)),
+    )
+  })
   const selected = computed(() => runs.value.find((run) => run.id === selectedId.value))
-  const active = computed(
-    () => selected.value && ['queued', 'running', 'waiting_job'].includes(selected.value.status),
+  const turns = computed(() =>
+    runs.value
+      .filter((run) => !run.parent_run_id && run.conversation_id === conversationId.value)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at)),
   )
-  const canContinue = computed(
-    () =>
-      selected.value &&
-      ['paused', 'waiting_input', 'budget_exhausted', 'interrupted', 'failed'].includes(
-        selected.value.status,
-      ),
-  )
+  const active = computed(() => !!selected.value && ACTIVE.includes(selected.value.status))
+  const canContinue = computed(() => !!selected.value && RESUMABLE.includes(selected.value.status))
   const cancelling = computed(
     () =>
       sendingControl.value === 'cancel' ||
       runState.controls.some(
-        (control) =>
-          control.run_id === selectedId.value &&
-          control.action === 'cancel' &&
-          control.status === 'pending',
+        (c) => c.run_id === selectedId.value && c.action === 'cancel' && c.status === 'pending',
       ),
   )
   const pausing = computed(
     () =>
       sendingControl.value === 'pause' ||
       runState.controls.some(
-        (control) =>
-          control.run_id === selectedId.value &&
-          control.action === 'pause' &&
-          control.status === 'pending',
+        (c) => c.run_id === selectedId.value && c.action === 'pause' && c.status === 'pending',
       ),
   )
-  const streaming = computed(() => ['submitted', 'streaming'].includes(chat.status.value))
-  let generation = 0
-  let selectionGeneration = 0
+  const streaming = computed(() =>
+    turns.value.some((run) => transcripts.get(run.id)?.status === 'running'),
+  )
+
   function title(run: AgentRun) {
     return (
       runState.sessionRecords.find((session) => session.id === run.conversation_id)?.title ||
       run.prompt.slice(0, 32)
     )
   }
-  async function rename(name: string) {
-    if (!selected.value || !name.trim()) return
-    const session = unwrap(
-      await api().PUT('/api/v1/agent/sessions/{session_id}', {
-        params: { path: { session_id: selected.value.conversation_id } },
-        body: { title: name.trim().slice(0, 120) },
-      }),
-    )
-    const index = runState.sessionRecords.findIndex((item) => item.id === session.id)
-    if (index < 0) runState.sessionRecords.push(session)
-    else runState.sessionRecords[index] = session
+  function transcript(runId: string) {
+    let value = transcripts.get(runId)
+    if (!value) {
+      transcripts.set(runId, emptyTranscript(runId))
+      value = transcripts.get(runId)!
+    }
+    return value
   }
+  /** Follows a run's AG-UI stream; idempotent and resumable from the durable cursor. */
+  function follow(runId: string) {
+    if (following.has(runId)) return
+    const controller = new AbortController()
+    following.set(runId, controller)
+    const epoch = generation
+    const value = transcript(runId)
+    void (async () => {
+      try {
+        await followRun(value, controller.signal)
+        streamError.value = null
+      } catch (error) {
+        if (!controller.signal.aborted && epoch === generation)
+          streamError.value = error instanceof Error ? error : new Error(String(error))
+      } finally {
+        if (following.get(runId) === controller) following.delete(runId)
+      }
+    })()
+  }
+  function stopFollowing() {
+    for (const controller of following.values()) controller.abort()
+    following.clear()
+  }
+  // New runs in the open conversation (continuations, A2UI actions) start streaming on arrival.
+  watch(
+    () => turns.value.map((run) => run.id + run.status),
+    () => {
+      for (const run of turns.value) {
+        const value = transcripts.get(run.id)
+        if (!value || (ACTIVE.includes(run.status) && !following.has(run.id))) follow(run.id)
+        else if (value.status === 'running' && !following.has(run.id)) follow(run.id)
+      }
+      const newest = turns.value.at(-1)
+      if (newest && selectedId.value !== newest.id && conversationId.value) {
+        if (!selected.value || selected.value.conversation_id === conversationId.value)
+          selectedId.value = newest.id
+      }
+    },
+  )
 
   async function refresh() {
     const epoch = generation
@@ -98,46 +170,59 @@ export const useAgent = defineStore('agent', () => {
     config.value = unwrap(configuration)
     void history
   }
+  async function openConversation(id: string) {
+    conversationId.value = id
+    streamError.value = null
+    const list = turns.value
+    selectedId.value = list.at(-1)?.id || ''
+    for (const run of list) follow(run.id)
+  }
   async function select(run: AgentRun) {
-    const selection = ++selectionGeneration
-    await chat.stop()
+    await openConversation(run.conversation_id)
     selectedId.value = run.id
-    chat.messages.value = []
-    chat.clearError()
-    const history = runs.value
-      .filter(
-        (item) =>
-          !item.parent_run_id &&
-          item.conversation_id === run.conversation_id &&
-          item.created_at <= run.created_at,
-      )
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))
-    for (const item of history) {
-      if (selection !== selectionGeneration) return
-      streamingRunId.value = item.id
-      chat.messages.value = [
-        ...chat.messages.value,
-        { id: `${item.id}-user`, role: 'user', parts: [{ type: 'text', text: item.prompt }] },
-      ]
-      await chat.resumeStream()
+  }
+  function contextSelection() {
+    if (!useSelection.value) return { observation_id: null, experiment_id: null }
+    return {
+      observation_id: workbench.observationId || null,
+      experiment_id: workbench.experimentId || null,
     }
-    await refresh()
   }
   async function submit(prompt: string) {
-    if (!prompt.trim() || submitting.value || (streaming.value && !active.value)) return
+    if (!prompt.trim() || submitting.value) return
     submitting.value = true
     try {
       await workbench.flushDraft()
       if (!pendingSubmission || pendingSubmission.prompt !== prompt.trim()) {
+        const inConversation =
+          !!selected.value &&
+          (!conversationId.value || selected.value.conversation_id === conversationId.value)
         pendingSubmission = {
           request_id: crypto.randomUUID(),
           prompt: prompt.trim(),
-          observation_id: workbench.observationId || null,
-          experiment_id: workbench.experimentId || null,
-          conversation_id: selected.value?.conversation_id || null,
+          ...contextSelection(),
+          conversation_id: conversationId.value || selected.value?.conversation_id || null,
+          references: references.value.map((item) => ({ type: item.type, id: item.id })),
+          attachment_ids: attachments.value.map((item) => item.id),
+          reasoning_effort: reasoningEffort.value === 'default' ? null : reasoningEffort.value,
         }
+        // Local status can lag the event stream (e.g. right after a cancel); confirm before routing.
+        if (inConversation && (active.value || canContinue.value) && selected.value)
+          runState.upsert(
+            unwrap(
+              await api().GET('/api/v1/agent/runs/{run_id}', {
+                params: { path: { run_id: selected.value.id } },
+              }),
+            ),
+          )
         pendingInputTarget =
-          !freshContext && (active.value || canContinue.value) ? selectedId.value : undefined
+          !freshContext &&
+          inConversation &&
+          !references.value.length &&
+          !attachments.value.length &&
+          (active.value || canContinue.value)
+            ? selectedId.value
+            : undefined
       }
       const inputTarget = pendingInputTarget
       const run = inputTarget
@@ -155,60 +240,47 @@ export const useAgent = defineStore('agent', () => {
       pendingSubmission = undefined
       pendingInputTarget = undefined
       freshContext = false
+      references.value = []
+      attachments.value = []
       runState.upsert(run)
       if (inputTarget && run.id === inputTarget) {
         await refresh()
         return true
       }
+      conversationId.value = run.conversation_id
       selectedId.value = run.id
-      streamingRunId.value = run.id
-      runs.value = [run, ...runs.value.filter((item) => item.id !== run.id)]
-      chat.clearError()
-      // The POST is confirmed. Streaming no longer owns the composer or its submission lock.
-      void workbench.perform(async () => {
-        await chat.sendMessage({ text: prompt.trim() })
-        await refresh()
-      })
+      if (!runState.sessionRecords.some((item) => item.id === run.conversation_id))
+        void runState.reloadSessions()
+      follow(run.id)
       return true
     } finally {
       submitting.value = false
     }
   }
-  async function cancel() {
-    if (!selected.value || cancelling.value) return
-    sendingControl.value = 'cancel'
+  async function control(action: 'cancel' | 'pause') {
+    const target = selectedId.value
+    const pending = action === 'cancel' ? pendingCancels : pendingPauses
+    sendingControl.value = action
     try {
-      const requestId = pendingCancels.get(selectedId.value) || crypto.randomUUID()
-      pendingCancels.set(selectedId.value, requestId)
+      const requestId = pending.get(target) || crypto.randomUUID()
+      pending.set(target, requestId)
       unwrap(
-        await api().POST('/api/v1/agent/runs/{run_id}:cancel', {
-          params: { path: { run_id: selectedId.value } },
-          body: { request_id: requestId },
-        }),
+        await api().POST(
+          action === 'cancel' ? '/api/v1/agent/runs/{run_id}:cancel' : '/api/v1/agent/runs/{run_id}:pause',
+          { params: { path: { run_id: target } }, body: { request_id: requestId } },
+        ),
       )
-      pendingCancels.delete(selectedId.value)
+      pending.delete(target)
       await refresh()
     } finally {
       sendingControl.value = null
     }
   }
+  async function cancel() {
+    if (selected.value && !cancelling.value) await control('cancel')
+  }
   async function pause() {
-    if (!selected.value || pausing.value || cancelling.value) return
-    sendingControl.value = 'pause'
-    try {
-      const requestId = pendingPauses.get(selectedId.value) || crypto.randomUUID()
-      pendingPauses.set(selectedId.value, requestId)
-      unwrap(
-        await api().POST('/api/v1/agent/runs/{run_id}:pause', {
-          params: { path: { run_id: selectedId.value } },
-          body: { request_id: requestId },
-        }),
-      )
-      pendingPauses.delete(selectedId.value)
-      await refresh()
-    } finally {
-      sendingControl.value = null
-    }
+    if (selected.value && !pausing.value && !cancelling.value) await control('pause')
   }
   async function continueRun(budget?: components['schemas']['AgentBudget']) {
     if (!selected.value || !canContinue.value || submitting.value) return
@@ -225,28 +297,33 @@ export const useAgent = defineStore('agent', () => {
       )
       pendingContinues.delete(predecessor)
       runState.upsert(run)
-      await select(run)
+      selectedId.value = run.id
+      follow(run.id)
     } finally {
       submitting.value = false
     }
   }
   async function reconnect() {
-    if (!selectedId.value || streaming.value) return
-    if (selected.value) await select(selected.value)
+    for (const run of turns.value) {
+      following.get(run.id)?.abort()
+      following.delete(run.id)
+      follow(run.id)
+    }
   }
   async function newTask() {
-    selectionGeneration++
-    await chat.stop()
     selectedId.value = ''
-    streamingRunId.value = ''
+    conversationId.value = ''
     pendingSubmission = undefined
     pendingInputTarget = undefined
     freshContext = false
-    chat.messages.value = []
-    chat.clearError()
+    streamError.value = null
+    references.value = []
+    attachments.value = []
   }
   async function reset() {
     generation++
+    stopFollowing()
+    transcripts.clear()
     await newTask()
     runs.value = []
     runState.reset()
@@ -254,6 +331,104 @@ export const useAgent = defineStore('agent', () => {
   }
   async function saveConfig(value: components['schemas']['AgentModelConfig']) {
     config.value = unwrap(await api().PUT('/api/v1/agent/config', { body: value }))
+  }
+  function upsertSession(session: AgentSession) {
+    const index = runState.sessionRecords.findIndex((item) => item.id === session.id)
+    if (index < 0) runState.sessionRecords.push(session)
+    else runState.sessionRecords[index] = session
+  }
+  async function patchSession(id: string, body: components['schemas']['SessionPatch']) {
+    upsertSession(
+      unwrap(
+        await api().PATCH('/api/v1/agent/sessions/{session_id}', {
+          params: { path: { session_id: id } },
+          body,
+        }),
+      ),
+    )
+  }
+  async function rename(name: string, id = conversationId.value) {
+    if (id && name.trim()) await patchSession(id, { title: name.trim().slice(0, 120), move: false })
+  }
+  async function deleteConversation(id: string) {
+    unwrap(
+      await api().DELETE('/api/v1/agent/sessions/{session_id}', {
+        params: { path: { session_id: id } },
+      }),
+    )
+    runState.sessionRecords = runState.sessionRecords.filter((item) => item.id !== id)
+    if (conversationId.value === id) await newTask()
+  }
+  async function regenerateTitle(id: string) {
+    unwrap(
+      await api().POST('/api/v1/agent/sessions/{session_id}/title:generate', {
+        params: { path: { session_id: id } },
+      }),
+    )
+  }
+  async function createFolder(name: string) {
+    const folder = unwrap(await api().POST('/api/v1/agent/folders', { body: { name } }))
+    runState.folders.push(folder)
+    return folder
+  }
+  async function renameFolder(id: string, name: string) {
+    const folder = unwrap(
+      await api().PUT('/api/v1/agent/folders/{folder_id}', {
+        params: { path: { folder_id: id } },
+        body: { name },
+      }),
+    )
+    runState.folders = runState.folders.map((item) => (item.id === id ? folder : item))
+  }
+  async function deleteFolder(id: string) {
+    unwrap(
+      await api().DELETE('/api/v1/agent/folders/{folder_id}', {
+        params: { path: { folder_id: id } },
+      }),
+    )
+    runState.folders = runState.folders.filter((item) => item.id !== id)
+    for (const session of runState.sessionRecords)
+      if (session.folder_id === id) session.folder_id = null
+  }
+  async function moveConversation(id: string, folderId: string | null) {
+    await patchSession(id, { folder_id: folderId, move: true })
+  }
+  function setSort(value: SortMode) {
+    sort.value = value
+    try {
+      localStorage.setItem(SORT_KEY, value)
+    } catch {
+      // Preference only; the in-memory choice still applies.
+    }
+  }
+  async function attachPaths(paths: string[]) {
+    if (!paths.length) return
+    const added = unwrap(
+      await api().POST('/api/v1/agent/attachments', {
+        body: { paths, conversation_id: conversationId.value || null },
+      }),
+    )
+    attachments.value = [...attachments.value, ...added]
+  }
+  async function attachBlob(name: string, blob: Blob) {
+    const buffer = new Uint8Array(await blob.arrayBuffer())
+    let binary = ''
+    for (let i = 0; i < buffer.length; i += 0x8000)
+      binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000))
+    const added = unwrap(
+      await api().POST('/api/v1/agent/attachments:upload', {
+        body: {
+          name,
+          media_type: blob.type || 'application/octet-stream',
+          data_base64: btoa(binary),
+          conversation_id: conversationId.value || null,
+        },
+      }),
+    )
+    attachments.value = [...attachments.value, added]
+  }
+  async function searchReferences(q: string) {
+    return unwrap(await api().GET('/api/v1/agent/references', { params: { query: { q, limit: 30 } } }))
   }
   async function handoff(action: 'takeover' | 'release', runId = selectedId.value) {
     const run = runs.value.find((item) => item.id === runId)
@@ -274,17 +449,22 @@ export const useAgent = defineStore('agent', () => {
     await refresh()
     if (action === 'release') {
       freshContext = true
-      if (selectedId.value !== runId) await select(run)
+      if (conversationId.value !== run.conversation_id) await select(run)
     }
-    useWorkbenchMode().change(action === 'takeover' ? 'classic' : 'agent')
+    useWorkbenchMode().change(action === 'takeover' ? 'classic' : 'agentic')
     if (action === 'takeover') workbench.openDocument('map')
   }
   return {
     runs,
     sessions,
+    conversations,
+    turns,
+    transcripts,
+    transcript,
     title,
     rename,
     selectedId,
+    conversationId,
     selected,
     config,
     submitting,
@@ -293,11 +473,15 @@ export const useAgent = defineStore('agent', () => {
     canContinue,
     active,
     streaming,
-    messages: chat.messages,
-    streamStatus: chat.status,
-    streamError: chat.error,
+    streamError,
+    references,
+    attachments,
+    reasoningEffort,
+    useSelection,
+    sort,
     refresh,
     select,
+    openConversation,
     submit,
     cancel,
     pause,
@@ -307,5 +491,16 @@ export const useAgent = defineStore('agent', () => {
     newTask,
     reset,
     saveConfig,
+    patchSession,
+    deleteConversation,
+    regenerateTitle,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    moveConversation,
+    setSort,
+    attachPaths,
+    attachBlob,
+    searchReferences,
   }
 })

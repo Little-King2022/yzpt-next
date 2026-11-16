@@ -37,7 +37,7 @@ const connection = ref<components['schemas']['MCPConnection']>({
 })
 const categories: { id: Kind | 'all'; label: TextKey; icon: string }[] = [
   { id: 'all', label: 'libraryAll', icon: 'apps' },
-  { id: 'builtin', label: 'libraryBuiltin', icon: 'box' },
+  { id: 'builtin', label: 'libraryBuiltin', icon: 'cube' },
   { id: 'script', label: 'libraryScripts', icon: 'code' },
   { id: 'mcp', label: 'libraryMCP', icon: 'plug_connected' },
   { id: 'skill', label: 'librarySkills', icon: 'sparkle' },
@@ -227,8 +227,18 @@ async function remove(entry: LibraryEntry) {
 async function toggle(entry: LibraryEntry) {
   await workbench.perform(async () => {
     await library.change(entry, entry.enabled ? 'disable' : 'enable')
-    selected.value = await library.detail(entry.id)
+    if (selected.value?.id === entry.id) selected.value = await library.detail(entry.id)
   })
+}
+async function rowCommand(entry: LibraryEntry, command: string) {
+  if (command === 'details') return inspect(entry)
+  if (command === 'remove') return remove(entry)
+  const detail = await library.detail(entry.id)
+  if (command === 'edit') return edit(detail)
+  if (command === 'inspect') {
+    await inspect(entry)
+    return inspectMCP(entry)
+  }
 }
 </script>
 
@@ -318,29 +328,53 @@ async function toggle(entry: LibraryEntry) {
         <h2>
           {{ t(group.label) }} <span>{{ group.items.length }}</span>
         </h2>
-        <div class="library-grid">
-          <button
+        <div class="library-table" role="table" :aria-label="t(group.label)">
+          <div
             v-for="entry in group.items"
             :key="entry.id"
-            class="library-card"
+            class="library-row library-card"
             :class="{ inactive: !entry.enabled }"
+            role="row"
+            tabindex="0"
             @click="inspect(entry)"
+            @keydown.enter="inspect(entry)"
           >
-            <span class="library-symbol" :class="entry.kind"
-              ><Icon :name="group.icon" :size="24"
+            <span class="library-symbol" :class="entry.kind" role="cell"
+              ><Icon :name="group.icon" :size="17"
             /></span>
-            <span class="library-card-copy"
+            <span class="library-row-copy" role="cell"
               ><strong>{{ label(entry) }}</strong
-              ><span class="library-description">{{
-                entry.kind === 'builtin' ? entry.name : entry.description || entry.name
-              }}</span
-              ><span class="library-badges"
-                ><span>{{ t(scopes[entry.scope]) }}</span
-                ><span v-if="!entry.enabled">{{ t('libraryDisabled') }}</span></span
+              ><span class="library-description"
+                ><span class="library-scope">{{ t(scopes[entry.scope]) }}</span
+                >{{ entry.kind === 'builtin' ? entry.name : entry.description || entry.name }}</span
               ></span
             >
-            <Icon class="library-chevron" name="chevron_right" :size="15" />
-          </button>
+            <span class="library-row-state" role="cell">
+              <el-switch
+                :model-value="entry.enabled"
+                :disabled="!entry.toggleable"
+                size="small"
+                :aria-label="t(entry.enabled ? 'libraryDisable' : 'libraryEnable') + ' ' + label(entry)"
+                @click.stop
+                @change="toggle(entry)"
+              />
+            </span>
+            <span class="library-row-actions" role="cell" @click.stop>
+              <el-dropdown trigger="click" @command="(command: string) => rowCommand(entry, command)">
+                <button class="agent-icon-button small" :aria-label="t('more')" :title="t('more')">
+                  <Icon name="more_horizontal" :size="16" />
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="details">{{ t('details') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="entry.editable" command="edit">{{ t('edit') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="entry.kind === 'mcp'" command="inspect">{{ t('libraryInspectMCP') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="entry.removable" command="remove" divided>{{ t('libraryRemove') }}</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </span>
+          </div>
         </div>
       </section>
     </main>
@@ -598,8 +632,8 @@ async function toggle(entry: LibraryEntry) {
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  margin: 0 auto 42px;
-  max-width: 1120px;
+  margin: 0 auto 30px;
+  max-width: 1040px;
 }
 .library-header h1 {
   font-size: 28px;
@@ -645,8 +679,8 @@ async function toggle(entry: LibraryEntry) {
   font-size: 13px;
 }
 .library-group {
-  max-width: 1120px;
-  margin: 0 auto 38px;
+  max-width: 1040px;
+  margin: 0 auto 30px;
 }
 .library-group h2 {
   font-size: 15px;
@@ -654,54 +688,45 @@ async function toggle(entry: LibraryEntry) {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 18px;
-  padding-bottom: 15px;
-  border-bottom: 1px solid var(--yz-border);
+  margin: 0 0 6px;
 }
 .library-group h2 span {
   color: var(--yz-muted);
   font-size: 12px;
   font-weight: 400;
 }
-.library-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 28px;
-}
-.library-card {
+.library-table {
   display: flex;
+  flex-direction: column;
+}
+.library-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 15px;
-  text-align: left;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: transparent;
-  color: inherit;
-  padding: 17px 12px;
+  gap: 14px;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--yz-border);
   cursor: pointer;
   min-width: 0;
-  transition:
-    background 160ms,
-    border-color 160ms,
-    transform 160ms;
 }
-.library-card:hover {
-  background: var(--yz-hover);
-  border-color: var(--yz-border);
-  transform: translateY(-1px);
+.library-row:last-child {
+  border-bottom: 0;
 }
-.library-card:focus-visible {
+.library-row:hover {
+  background: color-mix(in srgb, var(--yz-hover) 60%, transparent);
+}
+.library-row:focus-visible {
   outline: 2px solid var(--yz-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
+  border-radius: 6px;
 }
 .library-symbol {
-  width: 46px;
-  height: 46px;
+  width: 36px;
+  height: 36px;
   border: 1px solid var(--yz-border);
-  border-radius: 12px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
-  flex: none;
   color: var(--yz-accent);
   background: color-mix(in srgb, var(--yz-accent) 5%, var(--yz-panel));
 }
@@ -713,15 +738,14 @@ async function toggle(entry: LibraryEntry) {
   color: #9870b6;
   background: color-mix(in srgb, #9870b6 8%, var(--yz-panel));
 }
-.library-card-copy {
+.library-row-copy {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
   min-width: 0;
-  flex: 1;
 }
-.library-card strong {
-  font-size: 14px;
+.library-row-copy strong {
+  font-size: 13.5px;
   font-weight: 550;
   white-space: nowrap;
   overflow: hidden;
@@ -733,30 +757,21 @@ async function toggle(entry: LibraryEntry) {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  line-height: 1.6;
 }
-.library-badges {
+.library-scope {
+  color: var(--yz-faint);
+  margin-right: 8px;
+}
+.library-row-state,
+.library-row-actions {
   display: flex;
-  gap: 8px;
-  font-size: 10px;
-  color: var(--yz-muted);
+  align-items: center;
 }
-.library-badges span {
-  background: var(--yz-subtle);
-  border-radius: 4px;
-  padding: 2px 5px;
-}
-.library-chevron {
-  color: var(--yz-muted);
-  opacity: 0;
-}
-.library-card:hover .library-chevron {
-  opacity: 1;
-}
-.library-card.inactive .library-symbol {
+.library-row.inactive .library-symbol {
   filter: grayscale(1);
+  opacity: 0.7;
 }
-.library-card.inactive strong {
+.library-row.inactive strong {
   color: var(--yz-muted);
 }
 .library-empty {
@@ -824,27 +839,15 @@ async function toggle(entry: LibraryEntry) {
   .library-toolbar {
     gap: 7px;
   }
-  .library-grid {
-    gap: 6px;
-  }
 }
 @media (max-width: 850px) {
   .library-rail {
     width: 160px;
     padding: 16px 8px;
   }
-  .library-grid {
-    grid-template-columns: 1fr;
-  }
   .library-header {
     flex-wrap: wrap;
     gap: 18px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .library-card {
-    transition: none;
-    transform: none;
   }
 }
 </style>

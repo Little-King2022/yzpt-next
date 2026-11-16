@@ -24,7 +24,10 @@ const LAYOUT_VERSION = 3
 const store = useWorkbench(),
   mode = useWorkbenchMode()
 type SavedDock = Parameters<DockviewApi['fromJSON']>[0]
-const layouts: Partial<Record<'agent' | 'classic', SavedDock>> = {}
+// Persisted layout keys predate the Agentic rename; `agent` stays the stored key.
+type LayoutKey = 'agent' | 'classic'
+const layoutKey = (value: string): LayoutKey => (value === 'classic' ? 'classic' : 'agent')
+const layouts: Partial<Record<LayoutKey, SavedDock>> = {}
 let restoring = false
 let dock: DockviewApi | undefined,
   saveTimer: ReturnType<typeof setTimeout>,
@@ -71,7 +74,7 @@ function saveLayout() {
   saveTimer = setTimeout(() => {
     if (dock && store.connected && store.workspace.path)
       void store.perform(async () => {
-        const layout = { version: LAYOUT_VERSION, ...layouts, [mode.mode]: dock!.toJSON() }
+        const layout = { version: LAYOUT_VERSION, ...layouts, [layoutKey(mode.mode)]: dock!.toJSON() }
         store.layout = layout
         unwrap(
           await api().PUT('/api/v1/settings', {
@@ -107,7 +110,7 @@ function ready(event: DockviewReadyEvent) {
   if (saved?.version === 2 && saved.dock) layouts.classic = saved.dock
   if (saved?.version === LAYOUT_VERSION)
     Object.assign(layouts, { classic: saved.classic, agent: saved.agent })
-  const current = layouts[mode.mode] || layouts.classic
+  const current = layouts[layoutKey(mode.mode)] || layouts.classic
   if (current) {
     try {
       dock.fromJSON(current)
@@ -125,8 +128,10 @@ function ready(event: DockviewReadyEvent) {
 }
 watch(
   () => mode.mode,
-  (next, previous) => {
+  (nextMode, previousMode) => {
     if (!dock) return
+    const next = layoutKey(nextMode),
+      previous = layoutKey(previousMode)
     clearTimeout(saveTimer)
     layouts[previous] = dock.toJSON()
     if (layouts[next]) {

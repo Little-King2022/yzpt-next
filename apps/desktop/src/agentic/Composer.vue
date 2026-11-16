@@ -1,0 +1,279 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { api, unwrap } from '../api/client'
+import { Dictation, joinText } from './speech'
+import { useAgent, type Reference } from '../stores/agent'
+import { useWorkbench } from '../stores/workbench'
+import { t, type TextKey } from '../app/i18n'
+import Icon from '../app/Icon.vue'
+import { submitsPrompt } from '../workbench/mode'
+import { useAgentic } from './workspace'
+
+const agent = useAgent(),
+  workbench = useWorkbench(),
+  panel = useAgentic()
+const prompt = ref(''),
+  input = ref<HTMLTextAreaElement>(),
+  composing = ref(false),
+  dragging = ref(false),
+  uploading = ref(0)
+const mention = ref<{ start: number; query: string } | null>(null),
+  results = ref<Reference[]>([]),
+  highlight = ref(0)
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+
+const configured = computed(() => !!agent.config?.configured)
+const model = computed(() => agent.config?.config)
+const selection = computed(() => workbench.activeObservation)
+const canSend = computed(
+  () => configured.value && !!prompt.value.trim() && !agent.submitting && uploading.value === 0,
+)
+const usage = computed(() => agent.selected?.context_usage || {})
+const contextRatio = computed(() => {
+  const used = Number(usage.value.used_tokens_estimate || 0),
+    window = Number(usage.value.window_tokens || 0)
+  return window ? Math.min(1, used / window) : 0
+})
+const refLabels: Record<string, TextKey> = {
+  experiment: 'refExperiment',
+  observation: 'refObservation',
+  dataset: 'refDataset',
+  field: 'refField',
+  plot: 'refPlot',
+  sensor: 'refSensor',
+  attachment: 'refAttachment',
+  artifact: 'refArtifact',
+}
+const efforts = ['default', 'off', 'low', 'medium', 'high'] as const
+const effortLabels: Record<(typeof efforts)[number], TextKey> = {
+  default: 'effortDefault',
+  off: 'effortOff',
+  low: 'effortLow',
+  medium: 'effortMedium',
+  high: 'effortHigh',
+}
+
+async function send() {
+  if (!canSend.value) return
+  const value = prompt.value
+  prompt.value = ''
+  const accepted = await workbench.perform(() => agent.submit(value))
+  if (!accepted && !prompt.value) prompt.value = value
+}
+function keydown(event: KeyboardEvent) {
+  if (mention.value && results.value.length) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      highlight.value = (highlight.value + step + results.value.length) % results.value.length
+      return
+    }
+    if ((event.key === 'Enter' || event.key === 'Tab') && !composing.value) {
+      event.preventDefault()
+      choose(results.value[highlight.value])
+      return
+    }
+  }
+  if (event.key === 'Escape' && mention.value) {
+    mention.value = null
+    return
+  }
+  if (!composing.value && submitsPrompt(event)) {
+    event.preventDefault()
+    void send()
+  }
+}
+/** `@` at a word boundary opens the entity picker; the query runs to the caret. */
+function detectMention() {
+  const element = input.value
+  if (!element) return
+  const before = prompt.value.slice(0, element.selectionStart)
+  const match = /(^|\s)@([^\s@]{0,40})$/.exec(before)
+  mention.value = match ? { start: before.length - match[2].length - 1, query: match[2] } : null
+}
+watch(
+  () => mention.value?.query,
+  (query) => {
+    clearTimeout(searchTimer)
+    if (query == null) return (results.value = [])
+    searchTimer = setTimeout(async () => {
+      try {
+        results.value = await agent.searchReferences(query)
+        highlight.value = 0
+      } catch {
+        results.value = []
+      }
+    }, 120)
+  },
+)
+function choose(item: Reference | undefined) {
+  if (!item || !mention.value) return
+  const end = mention.value.start + 1 + mention.value.query.length
+  prompt.value = prompt.value.slice(0, mention.value.start) + prompt.value.slice(end)
+  if (!agent.references.some((ref) => ref.type === item.type && ref.id === item.id))
+    agent.references = [...agent.references, item]
+  mention.value = null
+  void nextTick(() => input.value?.focus())
+}
+function openMention() {
+  const element = input.value
+  if (!element) return
+  const position = element.selectionStart ?? prompt.value.length
+  const spacer = position > 0 && !/\s$/.test(prompt.value.slice(0, position)) ? ' ' : ''
+  prompt.value = prompt.value.slice(0, position) + spacer + '@' + prompt.value.slice(position)
+  void nextTick(() => {
+    element.focus()
+    element.selectionStart = element.selectionEnd = position + spacer.length + 1
+    detectMention()
+  })
+}
+async function track<T>(work: () => Promise<T>) {
+  uploading.value++
+  try {
+    return await workbench.perform(work)
+  } finally {
+    uploading.value--
+  }
+}
+async function pickFiles() {
+  const paths = await window.yzpt.dialogs.open('attachment', true)
+  if (paths?.length) await track(() => agent.attachPaths(paths))
+}
+async function drop(event: DragEvent) {
+  dragging.value = false
+  const files = [...(event.dataTransfer?.files || [])]
+  if (!files.length) return
+  const paths: string[] = []
+  for (const file of files) {
+    const path = await workbench.perform(() => window.yzpt.dialogs.dropped(file))
+    if (path) paths.push(path)
+  }
+  if (paths.length) await track(() => agent.attachPaths(paths))
+}
+async function paste(event: ClipboardEvent) {
+  const images = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith('image/'))
+  if (!images.length) return
+  event.preventDefault()
+  for (const image of images)
+    await track(() => agent.attachBlob(image.name || `粘贴图像.${image.type.split('/')[1] || 'png'}`, image))
+}
+// Live dictation through the local SenseVoice-Small service; text lands at the caret.
+const speech = ref<{ available: boolean; reason?: string | null } | null>(null)
+const dictation = ref<Dictation | null>(null),
+  finishing = ref(false)
+onMounted(async () => {
+  try {
+    speech.value = unwrap(await api().GET('/api/v1/asr/status'))
+  } catch {
+    speech.value = { available: false }
+  }
+})
+async function toggleVoice() {
+  if (dictation.value) {
+    finishing.value = true
+    try {
+      await dictation.value.stop()
+    } finally {
+      dictation.value = null
+      finishing.value = false
+      input.value?.focus()
+    }
+    return
+  }
+  const element = input.value
+  const caret = element?.selectionStart ?? prompt.value.length
+  const before = prompt.value.slice(0, caret),
+    after = prompt.value.slice(caret)
+  const session = new Dictation({
+    onText: (committed, partial) => {
+      prompt.value = before + joinText(committed, partial) + after
+    },
+    onError: (error) => ElMessage.error(error.message),
+  })
+  await session.start()
+  dictation.value = session
+}
+onBeforeUnmount(() => {
+  void dictation.value?.stop()
+  clearTimeout(searchTimer)
+})
+defineExpose({ focus: () => input.value?.focus() })
+</script>
+<template>
+  <form
+    class="composer"
+    :class="{ dragging }"
+    @submit.prevent="send"
+    @dragover.prevent="dragging = true"
+    @dragleave="dragging = false"
+    @drop.prevent="drop"
+  >
+    <div v-if="mention" class="mention-picker" role="listbox" :aria-label="t('mentionEntity')">
+      <button
+        v-for="(item, index) in results"
+        :key="item.type + item.id"
+        type="button"
+        role="option"
+        :aria-selected="index === highlight"
+        :class="{ active: index === highlight }"
+        @mousedown.prevent="choose(item)"
+        @mouseenter="highlight = index"
+      >
+        <span class="mention-type">{{ t(refLabels[item.type] || 'details') }}</span>
+        <span class="mention-label">{{ item.label }}</span>
+        <span class="mention-detail">{{ item.parent_label || item.detail }}</span>
+      </button>
+      <span v-if="!results.length" class="mention-empty">{{ t('noMatches') }}</span>
+    </div>
+    <ul v-if="selection || agent.references.length || agent.attachments.length" class="composer-tokens">
+      <li v-if="selection && agent.useSelection" class="token selection">
+        <Icon name="layer" :size="13" /><span>{{ selection.name }}</span>
+        <button type="button" :aria-label="t('remove')" @click="agent.useSelection = false"><Icon name="dismiss" :size="12" /></button>
+      </li>
+      <li v-else-if="selection" class="token ghost">
+        <button type="button" class="token-restore" @click="agent.useSelection = true">
+          <Icon name="add" :size="12" />{{ t('currentSelection') }}
+        </button>
+      </li>
+      <li v-for="item in agent.references" :key="item.type + item.id" class="token reference" :data-type="item.type">
+        <span class="token-kind">{{ t(refLabels[item.type] || 'details') }}</span><span>{{ item.label }}</span>
+        <button type="button" :aria-label="t('remove')" @click="agent.references = agent.references.filter((x) => x !== item)"><Icon name="dismiss" :size="12" /></button>
+      </li>
+      <li v-for="item in agent.attachments" :key="item.id" class="token file" :title="item.summary">
+        <Icon name="document" :size="13" /><span>{{ item.name }}</span>
+        <button type="button" :aria-label="t('remove')" @click="agent.attachments = agent.attachments.filter((x) => x !== item)"><Icon name="dismiss" :size="12" /></button>
+      </li>
+      <li v-if="uploading" class="token pending"><span class="spinner small" />{{ t('uploading') }}</li>
+    </ul>
+    <textarea
+      ref="input"
+      v-model="prompt"
+      rows="2"
+      :aria-label="t('agentPrompt')"
+      :placeholder="t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
+      :disabled="!configured"
+      @keydown="keydown"
+      @input="detectMention"
+      @click="detectMention"
+      @paste="paste"
+      @compositionstart="composing = true"
+      @compositionend="composing = false"
+    />
+    <div class="composer-bar">
+      <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured" @click="pickFiles"><Icon name="attach" :size="17" /></button>
+      <button type="button" class="agent-icon-button at" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured" @click="openMention">@</button>
+      <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="speech?.available === false ? speech.reason || t('voiceInput') : t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="!configured || speech?.available === false || finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else name="mic" :size="16" /><span v-if="dictation" class="voice-level" /></button>
+      <span class="spacer" />
+      <button type="button" class="model-chip" :title="t('modelConfiguration')" @click="panel.openSettings('model')">
+        <span class="model-dot" :class="{ ready: configured }" />{{ configured ? model?.model_id : t('modelNotConfigured') }}
+      </button>
+      <select v-if="model?.reasoning_effort_supported" v-model="agent.reasoningEffort" class="effort" :aria-label="t('reasoningEffort')" :title="t('reasoningEffort')">
+        <option v-for="value in efforts" :key="value" :value="value">{{ t(effortLabels[value]) }}</option>
+      </select>
+      <span v-if="usage.window_tokens" class="context-ring" role="img" :aria-label="`${t('contextUsage')} ${Math.round(contextRatio * 100)}%`" :title="`${t('contextUsage')} ≈ ${Math.round(contextRatio * 100)}%`" :style="{ '--ratio': contextRatio }" />
+      <button v-if="agent.active" type="button" class="stop-button" :aria-label="t('cancelRun')" :title="t('cancelRun')" :disabled="agent.cancelling" @click="workbench.perform(agent.cancel)"><span /></button>
+      <button class="send-button" type="submit" :aria-label="t(agent.active ? 'supplementalInput' : 'sendMessage')" :title="t(agent.active ? 'supplementalInput' : 'sendMessage')" :disabled="!canSend"><Icon name="arrow_upload" :size="17" /></button>
+    </div>
+  </form>
+</template>

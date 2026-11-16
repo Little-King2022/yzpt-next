@@ -1,0 +1,161 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useAgent } from '../stores/agent'
+import { useRuns } from '../stores/runs'
+import { useWorkbench } from '../stores/workbench'
+import { t, type TextKey } from '../app/i18n'
+import type { components } from '../api/schema'
+import Icon from '../app/Icon.vue'
+import AgentTurn from './AgentTurn.vue'
+import Composer from './Composer.vue'
+import AgentProposal from '../agent/components/AgentProposal.vue'
+import { useAgentic } from './workspace'
+
+const agent = useAgent(),
+  runState = useRuns(),
+  workbench = useWorkbench(),
+  panel = useAgentic()
+const scroller = ref<HTMLElement>(),
+  atBottom = ref(true),
+  unread = ref(false)
+const session = computed(() =>
+  runState.sessionRecords.find((item) => item.id === agent.conversationId),
+)
+const proposalsFor = (runId: string) => runState.proposals.filter((item) => item.run_id === runId)
+const inputsFor = (runId: string) =>
+  runState.controls.filter(
+    (control) =>
+      control.action === 'input' && control.run_id === runId && typeof control.payload?.prompt === 'string',
+  )
+const inputState = (input: components['schemas']['AgentControlView']): TextKey =>
+  input.status === 'pending'
+    ? 'queued'
+    : input.outcome === 'superseded'
+      ? 'cancelled'
+      : input.outcome === 'rejected'
+        ? 'failed'
+        : 'received'
+// Scroll follows new content unless the reader moved up; a pill offers the jump back.
+const signature = computed(() =>
+  agent.turns
+    .map((run) => {
+      const value = agent.transcripts.get(run.id)
+      const last = value?.blocks.at(-1)
+      return `${run.id}:${value?.blocks.length}:${last && 'text' in last ? last.text.length : ''}:${run.status}`
+    })
+    .join('|'),
+)
+function scroll() {
+  const host = scroller.value
+  if (host) atBottom.value = host.scrollHeight - host.scrollTop - host.clientHeight < 64
+  if (atBottom.value) unread.value = false
+}
+async function bottom(smooth = false) {
+  await nextTick()
+  scroller.value?.scrollTo({ top: scroller.value.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+  atBottom.value = true
+  unread.value = false
+}
+watch(signature, () => (atBottom.value ? void bottom() : (unread.value = true)))
+watch(
+  () => agent.conversationId,
+  () => void bottom(),
+)
+let observer: ResizeObserver | undefined
+onMounted(() => {
+  observer = new ResizeObserver(() => atBottom.value && void bottom())
+  const content = scroller.value?.firstElementChild
+  if (content) observer.observe(content)
+})
+onBeforeUnmount(() => observer?.disconnect())
+
+const editing = ref(false),
+  draft = ref('')
+function startRename() {
+  draft.value = session.value?.title || ''
+  editing.value = true
+}
+function commitRename() {
+  editing.value = false
+  if (draft.value.trim() && draft.value !== session.value?.title)
+    void workbench.perform(() => agent.rename(draft.value))
+}
+const budgetOpen = ref(false)
+const budget = ref<components['schemas']['AgentBudget']>({
+  max_requests: 128,
+  max_tool_calls: 512,
+  max_tokens: 4000000,
+  max_runtime_seconds: 1800,
+})
+function requestContinue() {
+  const config = agent.config?.config
+  if (agent.selected?.status === 'budget_exhausted') {
+    if (config)
+      budget.value = {
+        max_requests: config.max_requests,
+        max_tool_calls: config.max_tool_calls,
+        max_tokens: config.max_tokens,
+        max_runtime_seconds: config.max_runtime_seconds,
+      }
+    budgetOpen.value = true
+  } else void workbench.perform(() => agent.continueRun())
+}
+async function continueWithBudget() {
+  budgetOpen.value = false
+  await workbench.perform(() => agent.continueRun(budget.value))
+}
+const projectName = computed(() => workbench.workspace.project?.name)
+</script>
+<template>
+  <section class="conversation" :aria-label="t('conversation')">
+    <header class="pane-header">
+      <button v-if="panel.sidebarCollapsed" class="agent-icon-button" :aria-label="t('expandSidebar')" :title="t('expandSidebar')" @click="panel.sidebarCollapsed = false"><Icon name="panel_left" :size="17" /></button>
+      <template v-if="session">
+        <input v-if="editing" v-model="draft" class="title-input" :aria-label="t('taskName')" maxlength="120" @keydown.enter="commitRename" @keydown.escape="editing = false" @blur="commitRename" />
+        <button v-else class="title-button" :title="t('rename')" @dblclick="startRename" @click="startRename">{{ session.title }}</button>
+        <span v-if="agent.selected" class="status-tag" :class="agent.selected.status">{{ t(agent.selected.status as TextKey) }}</span>
+      </template>
+      <strong v-else class="pane-title">{{ t('newConversation') }}</strong>
+      <span class="spacer" />
+      <button v-if="agent.canContinue" class="header-action" :disabled="agent.submitting" @click="requestContinue">{{ t('continueRun') }}</button>
+      <button v-if="agent.active" class="header-action" :disabled="agent.pausing || agent.cancelling" @click="workbench.perform(agent.pause)">{{ t(agent.pausing ? 'pausing' : 'pauseRun') }}</button>
+      <button v-if="agent.selected?.observation_id" class="agent-icon-button" :aria-label="t('manualTakeover')" :title="t('manualTakeover')" @click="workbench.perform(() => agent.handoff('takeover'))"><Icon name="hand_left" :size="17" /></button>
+      <button v-if="agent.turns.length" class="agent-icon-button" :aria-label="t('reconnect')" :title="t('reconnect')" @click="workbench.perform(agent.reconnect)"><Icon name="arrow_sync" :size="16" /></button>
+      <button class="agent-icon-button" :aria-label="t(panel.panelOpen ? 'closePanel' : 'openPanel')" :title="t(panel.panelOpen ? 'closePanel' : 'openPanel')" :aria-pressed="panel.panelOpen" @click="panel.togglePanel()"><Icon name="panel_right" :size="17" /></button>
+    </header>
+    <div ref="scroller" class="messages selectable-text" @scroll="scroll">
+      <div class="conversation-column">
+        <div v-if="!agent.turns.length" class="agentic-empty">
+          <Icon name="leaf_two" :size="30" />
+          <h1>{{ t('agenticEmptyTitle') }}</h1>
+          <span v-if="projectName" class="muted">{{ projectName }}</span>
+        </div>
+        <template v-for="run in agent.turns" :key="run.id">
+          <AgentTurn :run="run" :transcript="agent.transcript(run.id)" />
+          <article v-for="input in inputsFor(run.id)" :key="input.request_id" class="turn">
+            <div class="user-bubble agent-message user supplemental-input">
+              <span class="status-tag">{{ t(inputState(input)) }}</span>
+              <p class="user-text message-text">{{ input.payload?.prompt }}</p>
+            </div>
+          </article>
+          <AgentProposal v-for="proposal in proposalsFor(run.id)" :key="proposal.id" :proposal="proposal" />
+        </template>
+        <p v-if="agent.streamError" class="turn-error" role="alert"><Icon name="error_circle" :size="14" />{{ agent.streamError.message }}</p>
+      </div>
+    </div>
+    <button v-if="unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
+    <Composer />
+    <el-dialog v-model="budgetOpen" class="agent-dialog" :title="t('agentContinueBudget')" width="440px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item :label="t('agentRequestBudget')"><el-input-number v-model="budget.max_requests" :min="1" :max="1000" /></el-form-item>
+        <el-form-item :label="t('agentTokenBudget')"><el-input-number v-model="budget.max_tokens" :min="1000" :max="100000000" :step="50000" /></el-form-item>
+        <el-form-item :label="t('agentToolBudget')"><el-input-number v-model="budget.max_tool_calls" :min="1" :max="4096" /></el-form-item>
+        <el-form-item :label="t('agentTimeBudget')"><el-input-number v-model="budget.max_runtime_seconds" :min="5" :max="86400" :step="60" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <button class="button" @click="budgetOpen = false">{{ t('cancel') }}</button>
+        <button class="button primary" @click="continueWithBudget">{{ t('continueRun') }}</button>
+      </template>
+    </el-dialog>
+  </section>
+</template>

@@ -17,7 +17,7 @@ const quick = ['plot.save', 'plot.undo', 'plot.redo']
 <template>
   <header class="titlebar">
     <BrandMark :size="18" />
-    <WorkbenchModeSwitch v-if="store.workspace.path" />
+    <WorkbenchModeSwitch />
     <div v-if="store.workspace.path" class="quick-access">
       <button
         v-for="id in quick"

@@ -6,9 +6,9 @@ const mode = useWorkbenchMode()
 <template>
   <div class="segmented mode-switch" role="group" :aria-label="t('workbenchMode')">
     <button
-      :class="{ active: mode.mode === 'agent' }"
-      :aria-pressed="mode.mode === 'agent'"
-      @click="mode.change('agent')"
+      :class="{ active: mode.mode === 'agentic' }"
+      :aria-pressed="mode.mode === 'agentic'"
+      @click="mode.change('agentic')"
     >
       {{ t('agentMode') }}
     </button>
