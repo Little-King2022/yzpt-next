@@ -1,6 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -8,8 +9,9 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
   test.setTimeout(180000)
   let observationId = '',
     toolRequests = 0,
+    titleRequests = 0,
     modelRequests = 0
-  let scenario: 'normal' | 'slow' | 'failure' = 'normal'
+  let scenario: 'normal' | 'slow' | 'failure' | 'ui' = 'normal'
   const modelInputs: { scenario: string; users: string }[] = []
   const results: unknown[] = []
   // This local model fixture only tests HTTP/protocol/lifecycle, not real LLM behavior.
@@ -17,8 +19,41 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     const buffers: Buffer[] = []
     for await (const chunk of request) buffers.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(buffers).toString('utf8'))
-    modelRequests++
     const messages = body.messages as { role: string; content: unknown }[]
+    // Conversation naming is a separate asynchronous request; answer it with a plain title.
+    if (JSON.stringify(messages).includes('Name this conversation')) {
+      titleRequests++
+      if (!body.stream) {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(
+          JSON.stringify({
+            id: 'title',
+            object: 'chat.completion',
+            created: 1,
+            model: 'controlled-http-fixture',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: '协议观测核查' },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+          }),
+        )
+        return
+      }
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      const chunk = (delta: object, finish: string | null = null) =>
+        `data: ${JSON.stringify({ id: 'title', object: 'chat.completion.chunk', created: 1, model: 'controlled-http-fixture', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+      response.end(
+        chunk({ role: 'assistant', content: '协议观测核查' }) +
+          chunk({}, 'stop') +
+          'data: [DONE]\n\n',
+      )
+      return
+    }
+    modelRequests++
     modelInputs.push({
       scenario,
       users: JSON.stringify(
@@ -31,7 +66,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       .find(
         (message) =>
           message.role === 'user' &&
-          /读取本次观测|取消测试|失败测试/.test(JSON.stringify(message.content)),
+          /读取本次观测|取消测试|失败测试|界面测试|A2UI action/.test(JSON.stringify(message.content)),
       )
     const goalText = JSON.stringify(goal?.content || '')
     const lastUser = goal ? messages.lastIndexOf(goal) : -1
@@ -53,6 +88,65 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       response.write(
         `data: ${JSON.stringify({ id: `test-${modelRequests}`, object: 'chat.completion.chunk', created: 1, model: 'controlled-http-fixture', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
       )
+    if (goalText.includes('A2UI action') || (goalText.includes('界面测试') && lastTool > lastUser)) {
+      write({ role: 'assistant', content: goalText.includes('A2UI action') ? '已收到选择 R01' : '请选择观测' })
+      write({}, 'stop')
+      response.end('data: [DONE]\n\n')
+      return
+    }
+    if (goalText.includes('界面测试')) {
+      const surface = {
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'pick',
+          catalogId: 'yzpt://a2ui/catalog/v1',
+          title: '选择观测',
+          components: [
+            { id: 'root', component: 'Column', children: ['count', 'chart', 'choice', 'go'] },
+            {
+              id: 'chart',
+              component: 'BarChart',
+              data: { '@path': '/bars' },
+              unit: 'cm',
+            },
+            { id: 'count', component: 'Metric', label: '小区', value: { '@path': '/count' }, unit: '个' },
+            {
+              id: 'choice',
+              component: 'ChoicePicker',
+              label: '观测',
+              options: [{ label: 'R01', value: 'r01' }],
+              value: { '@path': '/selected' },
+              variant: 'mutuallyExclusive',
+            },
+            { id: 'go_label', component: 'Text', text: '确认' },
+            {
+              id: 'go',
+              component: 'Button',
+              child: 'go_label',
+              variant: 'primary',
+              action: { event: { name: 'confirm', context: { selected: { '@path': '/selected' } } } },
+            },
+          ],
+          dataModel: {
+            count: 6,
+            selected: [],
+            bars: [
+              { label: 'R01', value: 92.4 },
+              { label: 'R02', value: 46.2 },
+            ],
+          },
+        },
+      }
+      write({
+        role: 'assistant',
+        tool_calls: [
+          { index: 0, id: 'ui-1', type: 'function', function: { name: 'render_ui', arguments: JSON.stringify({ messages: [surface] }) } },
+        ],
+      })
+      write({}, 'tool_calls')
+      response.end('data: [DONE]\n\n')
+      return
+    }
     if (lastTool < lastUser) {
       toolRequests++
       write({
@@ -123,21 +217,35 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-agent-e2e-'))
   const workspace = join(directory, '中文 Agent 项目')
   await mkdir(workspace)
+  const speechModel = join(
+    process.env.APPDATA || '',
+    'YZPT',
+    'models',
+    'asr',
+    'sense-voice-small',
+  )
+  const speechReady = existsSync(join(speechModel, 'model.int8.onnx'))
   const app = await electron.launch({
-    args: [resolve('.')],
+    args: [
+      resolve('.'),
+      '--use-fake-ui-for-media-stream',
+      '--use-fake-device-for-media-stream',
+      `--use-file-for-fake-audio-capture=${resolve('../../backend/tests/asr-zh.wav')}`,
+    ],
     env: {
       ...Object.fromEntries(
         Object.entries(process.env).filter(([name]) => !name.startsWith('YZPT_AGENT_')),
       ),
       ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173',
       YZPT_USER_DATA: join(directory, 'settings'),
+      ...(speechReady ? { YZPT_ASR_MODEL_DIR: speechModel } : {}),
     },
   })
   const page = await app.firstWindow()
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   try {
-    await expect(page.locator('.start-page')).toBeVisible()
+    await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible()
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, workspace)
@@ -217,7 +325,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await prompt.press('Shift+Enter')
     expect(submitted).toBe(0)
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
-    await page.getByRole('button', { name: 'Agent', exact: true }).click()
+    await page.getByRole('button', { name: 'Agentic', exact: true }).click()
     await expect(prompt).toBeFocused()
     const created = page.waitForResponse(
       (response) =>
@@ -231,12 +339,24 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     ).toBeVisible()
     await expect(page.locator('.agent-plan')).toContainText('核对工具结果')
     await expect(page.locator('.agent-message.assistant .message-text')).toContainText('已读取')
+    // Task-scoped execution view in the context panel.
+    const taskRow = page.locator('.ag-task[data-task="read-1"]')
+    await expect(taskRow).toBeVisible()
+    await taskRow.click()
+    await expect(page.locator('.task-detail[data-task="read-1"]')).toContainText('读取观测')
+    await expect(page.locator('.task-detail')).toContainText('observation_id')
+    await page.locator('.task-detail').getByRole('button', { name: '关闭', exact: true }).click()
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
     await expect(page.locator('.ribbon')).toBeVisible()
-    await page.getByRole('button', { name: 'Agent', exact: true }).click()
+    await page.getByRole('button', { name: 'Agentic', exact: true }).click()
+    // Automatic naming replaces the prompt-derived title without blocking the run.
+    await expect
+      .poll(async () => (await rest('/api/v1/agent/sessions'))[0]?.title)
+      .toBe('协议观测核查')
     await page.reload()
-    await expect(page.locator('.agent-history .run-entry').first()).toBeVisible()
-    await page.locator('.agent-history .run-entry').first().click()
+    const entry = page.locator('.conversation-list .conversation-entry').first()
+    await expect(entry).toContainText('协议观测核查')
+    await entry.locator('.entry-open').click()
     await expect(page.locator('.agent-message.assistant .message-text')).toContainText(
       '工具结果已核对',
     )
@@ -250,7 +370,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     expect(submitted).toBe(1)
     expect(toolRequests).toBe(1)
     expect(results).toContainEqual(expect.objectContaining({ id: observationId, name: '协议观测' }))
-    await page.screenshot({ path: '../../artifacts/agent-http-light.png' })
+    await page.screenshot({ path: '../../artifacts/agentic-http-light.png' })
     // Real shared domain writes; the HTTP model above remains an explicit test fixture.
     const context = await rest(`/api/v1/agent/plot-context/${observationId}`)
     const proposal = await rest('/api/v1/agent/proposals', 'POST', {
@@ -319,7 +439,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
       await useWorkbench().savePlots()
     })
-    await page.getByRole('button', { name: '交回 Agent', exact: true }).click()
+    await page.getByRole('button', { name: '交回 Agentic', exact: true }).click()
     await expect(page.locator('.conversation')).toBeVisible()
     await conflictCard.getByRole('button', { name: '查看差异' }).click()
     const rebaseResponse = page.waitForResponse((response) =>
@@ -339,12 +459,71 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await page.getByRole('dialog').getByRole('button', { name: '应用修改' }).click()
     await expect(rebasedCard).toContainText('已应用')
     await page.reload()
-    await page.locator('.agent-history .run-entry').first().click()
+    await page.locator('.conversation-list .conversation-entry .entry-open').first().click()
     await expect(rebasedCard).toContainText('已应用')
     expect((await rest('/api/v1/agent/snapshot')).handoffs[0].active).toBe(false)
     expect((await rest(`/api/v1/plots?observation_id=${observationId}`)).revision).toBe(
       savedPlots.revision + 3,
     )
+    // Map, overview and jobs open inside the Agentic panel; the mode never changes.
+    await page.locator('.primary-nav').getByRole('button', { name: '概览', exact: true }).click()
+    await expect(page.locator('.map-slot .overview')).toBeVisible()
+    await page.locator('.primary-nav').getByRole('button', { name: '地图', exact: true }).click()
+    await expect(page.locator('.map-slot .map-canvas')).toBeVisible()
+    await expect(page.locator('.ribbon')).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Agentic', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.screenshot({ path: '../../artifacts/agentic-panel-map.png' })
+    // Live dictation: the fake microphone plays a Chinese clip through local SenseVoice-Small.
+    if (speechReady) {
+      await prompt.fill('')
+      const mic = page.getByRole('button', { name: '语音输入', exact: true })
+      await expect(mic).toBeEnabled()
+      await mic.click()
+      await expect(prompt).toHaveValue(/早上/, { timeout: 20000 })
+      await page.getByRole('button', { name: '停止录音', exact: true }).click()
+      await expect(page.getByRole('button', { name: '语音输入', exact: true })).toBeVisible()
+      await page.screenshot({ path: '../../artifacts/agentic-dictation.png' })
+      await prompt.fill('')
+    }
+    // Folder organisation persists across reloads.
+    await page.getByRole('button', { name: '新建文件夹', exact: true }).click()
+    const folderName = page.getByRole('textbox', { name: '文件夹名称', exact: true })
+    await folderName.fill('协议文件夹')
+    await folderName.press('Enter')
+    const conversationEntry = page.locator('.conversation-list .conversation-entry').first()
+    await conversationEntry.hover()
+    await conversationEntry.getByRole('button', { name: '更多', exact: true }).click()
+    await page.getByRole('menuitem', { name: '移到文件夹：协议文件夹', exact: true }).click()
+    await expect(page.locator('.folder').filter({ hasText: '协议文件夹' })).toContainText(
+      '协议观测核查',
+    )
+    await page.reload()
+    await expect(page.locator('.folder').filter({ hasText: '协议文件夹' })).toContainText(
+      '协议观测核查',
+    )
+    await page.locator('.conversation-list .conversation-entry .entry-open').first().click()
+    // @ references resolve to structured, removable tokens with stable IDs.
+    await prompt.fill('@协议')
+    await prompt.press('End')
+    await expect(page.locator('.mention-picker')).toContainText('协议观测')
+    await page.locator('.mention-picker [role="option"]').filter({ hasText: '协议观测' }).first().click()
+    await expect(page.locator('.token.reference')).toContainText('协议观测')
+    await page.locator('.token.reference').getByRole('button', { name: '删除', exact: true }).click()
+    await expect(page.locator('.token.reference')).toHaveCount(0)
+    // Memory management in settings is backed by the real store.
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    await page.getByRole('tab', { name: '记忆', exact: true }).click()
+    await page.getByRole('button', { name: '添加记忆', exact: true }).click()
+    const memoryDialog = page.getByRole('dialog', { name: '添加记忆', exact: true })
+    await memoryDialog.getByRole('textbox').first().fill('小区计数先报告当前观测')
+    await memoryDialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.memory-list')).toContainText('小区计数先报告当前观测')
+    expect((await rest('/api/v1/agent/memories')).map((item: { content: string }) => item.content)).toContain(
+      '小区计数先报告当前观测',
+    )
+    await page.screenshot({ path: '../../artifacts/agentic-settings-memory.png' })
+    await page.keyboard.press('Escape')
+    await prompt.fill('')
     const cancellation = page.waitForResponse(
       (response) =>
         response.url().endsWith('/agent/runs') && response.request().method() === 'POST',
@@ -402,6 +581,34 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await expect(page.locator('.conversation')).toContainText('模型服务请求失败')
     await expect(page.locator('.conversation')).not.toContainText('sensitive-test-provider-detail')
 
+    // A2UI: the Agent renders a validated surface; the user's action returns as a new turn.
+    scenario = 'ui'
+    await prompt.fill('界面测试')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    const surface = page.locator('.a2ui-surface[data-surface="pick"]')
+    await expect(surface).toContainText('选择观测')
+    await expect(surface.locator('.a2-metric-value')).toContainText('6')
+    await expect(surface.locator('.a2-bar')).toHaveCount(2)
+    expect(
+      await surface.locator('.a2-bar-fill').evaluateAll((items) =>
+        items.map((item) => (item as HTMLElement).style.width),
+      ),
+    ).toEqual(['100%', '50%'])
+    // Act after the run settles; during a run an action is delivered as supplemental input.
+    await expect(page.locator('.agent-message.assistant .message-text').last()).toContainText('请选择观测')
+    await expect(page.getByRole('button', { name: '取消运行', exact: true })).toHaveCount(0)
+    await surface.getByRole('button', { name: 'R01', exact: true }).click()
+    await expect(surface.getByRole('button', { name: 'R01', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.screenshot({ path: '../../artifacts/agentic-a2ui.png' })
+    const action = page.waitForResponse((response) => /\/a2ui\/pick\/actions$/.test(response.url()))
+    await surface.getByRole('button', { name: '确认', exact: true }).click()
+    const actionRun = await (await action).json()
+    expect(actionRun.prompt).toContain('"selected": ["r01"]')
+    await expect(page.locator('.user-bubble.action')).toContainText('confirm')
+    await expect(page.locator('.agent-message.assistant .message-text').last()).toContainText('已收到选择 R01')
+    await page.locator('.panel-tabs [role="tab"][title="进度"]').click()
+    await page.screenshot({ path: '../../artifacts/agentic-progress.png' })
+
     // Real project library CRUD and native validation; this path never calls the model.
     await page.getByRole('button', { name: '工具库', exact: true }).click()
     await expect(page.locator('.tool-library')).toBeVisible()
@@ -424,6 +631,12 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await page
       .getByRole('textbox', { name: '搜索工具、连接或技能', exact: true })
       .fill('查询实验名称')
+    // Table rows carry their own enable switch.
+    const scriptRow = page.locator('.library-row').filter({ hasText: '查询实验名称' })
+    await scriptRow.locator('.el-switch').click()
+    await expect(scriptRow).toHaveClass(/inactive/)
+    await scriptRow.locator('.el-switch').click()
+    await expect(scriptRow).not.toHaveClass(/inactive/)
     await page.locator('.library-card').filter({ hasText: '查询实验名称' }).click()
     const toolDialog = page.getByRole('dialog', { name: '查询实验名称', exact: true })
     await expect(toolDialog).toContainText('query_experiment_name.py')

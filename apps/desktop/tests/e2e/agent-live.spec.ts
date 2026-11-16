@@ -317,8 +317,8 @@ test('live MiniMax → saved observation metadata → Vue increments and read-on
     expect(beforeReplay.jobs.length).toBe(baseline.jobs.length)
     expect(beforeReplay.artifacts?.length).toBe(baseline.artifacts?.length)
     await page.reload()
-    await expect(page.locator('.agent-history .run-entry').first()).toBeVisible()
-    await page.locator('.agent-history .run-entry').first().click()
+    await expect(page.locator('.conversation-list .conversation-entry .entry-open').first()).toBeVisible()
+    await page.locator('.conversation-list .conversation-entry .entry-open').first().click()
     await expect
       .poll(async () =>
         (await page.locator('.agent-message.assistant .message-text').allTextContents()).join(''),

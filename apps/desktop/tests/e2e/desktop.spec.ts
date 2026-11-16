@@ -45,10 +45,17 @@ test('start → project → experiment → observation with imagery → grid plo
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [value] })
     }, path)
   try {
-    // Start page instead of an empty workbench.
-    await expect(page.locator('.start-page')).toBeVisible({ timeout: 30000 })
+    // A new user starts on the Agentic home: no project needed, projects panel on the right.
+    await expect(page.locator('.agentic-workspace.home')).toBeVisible({ timeout: 30000 })
+    await expect(page.locator('.agentic-workspace .launcher')).toBeVisible()
     await expect(page.locator('.ribbon')).toHaveCount(0)
+    await shot(page, 'agentic-home')
+    // Classic without a project keeps the classic start page.
+    await page.getByRole('button', { name: 'Classic', exact: true }).click()
+    await expect(page.locator('.start-page')).toBeVisible()
     await shot(page, 'desktop-start')
+    await page.getByRole('button', { name: 'Agentic', exact: true }).click()
+    await expect(page.locator('.agentic-workspace.home')).toBeVisible()
 
     // New project: folder → name is derived → region code.
     await choose(workspace)
@@ -59,8 +66,8 @@ test('start → project → experiment → observation with imagery → grid plo
     await modal.getByRole('textbox', { name: '名称', exact: true }).fill('育种验证项目')
     await modal.getByRole('textbox', { name: '行政区划', exact: true }).fill('320682')
     await modal.getByRole('button', { name: '创建', exact: true }).click()
-    await expect(page.locator('.agent-workspace')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Agent', exact: true })).toHaveAttribute(
+    await expect(page.locator('.agentic-workspace')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Agentic', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
@@ -246,7 +253,7 @@ test('start → project → experiment → observation with imagery → grid plo
         redo: workbench.canRedo,
       })
     })
-    await page.getByRole('button', { name: 'Agent', exact: true }).click()
+    await page.getByRole('button', { name: 'Agentic', exact: true }).click()
     await expect(page.locator('.conversation')).toBeVisible()
     await expect(page.locator('.el-message-box')).toBeHidden()
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
@@ -494,11 +501,11 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(page.locator('.map-canvas')).toBeVisible()
     expect((await ribbonLabels()).every(Boolean)).toBe(true)
     await shot(page, 'desktop-light')
-    await page.getByRole('button', { name: 'Agent', exact: true }).click()
+    await page.getByRole('button', { name: 'Agentic', exact: true }).click()
     await expect(page.locator('.conversation')).toBeVisible()
-    await page.locator('.shared-evidence .dv-tab', { hasText: '地图' }).click()
+    await page.locator('.primary-nav').getByRole('button', { name: '地图', exact: true }).click()
     await expect(page.locator('.shared-evidence .map-canvas')).toBeAttached()
-    await shot(page, 'agent-light')
+    await shot(page, 'agentic-light')
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
     await page.locator('.explorer .observation-row', { hasText: '第二次飞行' }).click()
 
