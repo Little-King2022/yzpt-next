@@ -269,6 +269,8 @@ function createRegistry(store: Store) {
   // Map navigation and query
   for (const [id, title, icon, featureId, toggle] of [
     ['pan', 'pan', 'hand_left', 'F-GEO-01', true],
+    ['rotate', 'rotateMap', 'arrow_clockwise', 'F-GEO-01', true],
+    ['north', 'northUp', 'arrow_reset', 'F-GEO-01', false],
     ['zoomIn', 'zoomIn', 'zoom_in', 'F-GEO-01', false],
     ['zoomOut', 'zoomOut', 'zoom_out', 'F-GEO-01', false],
     ['extent', 'extent', 'zoom_fit', 'F-GEO-01', false],
@@ -288,6 +290,17 @@ function createRegistry(store: Store) {
       checked: toggle ? () => store.tool === id : undefined,
       run: toggle ? tool(id) : () => store.mapAction(id),
     })
+  add({
+    id: 'map.swipe',
+    title: 'swipeCompare',
+    icon: 'arrow_swap',
+    featureId: 'F-GEO-09',
+    when: 'observation.open && data.comparable',
+    run: () => {
+      store.openDocument('map')
+      store.mapAction('swipe')
+    },
+  })
   add({
     id: 'map.goto',
     title: 'goto',
@@ -520,6 +533,7 @@ function createRegistry(store: Store) {
     'selection.any': store.selectedIds.length > 0,
     'plots.saved': (store.stats[store.observationId]?.plots || 0) > 0,
     'data.raster': store.datasets.some((item) => item.data.kind === 'raster'),
+    'data.comparable': store.datasets.filter((item) => item.data.kind === 'raster').length >= 2,
     'plots.empty': store.collection.features.length === 0,
     'plots.dirty': store.dirty,
     'editing.undo': store.canUndo,

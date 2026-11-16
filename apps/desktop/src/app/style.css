@@ -2779,6 +2779,146 @@ button.stat-tile:hover {
 .map-controls button:hover {
   background: var(--yz-hover);
 }
+.map-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.map-controls button[aria-pressed='true'] {
+  color: var(--yz-accent);
+  background: var(--yz-hover);
+}
+.map-document.rotating .map-canvas,
+.map-document.tool-rotate .map-canvas {
+  cursor: grab;
+}
+.map-document.rotating .map-canvas:active,
+.map-document.tool-rotate .map-canvas:active {
+  cursor: grabbing;
+}
+.map-compass {
+  width: 68px;
+  padding: 3px;
+  background: color-mix(in srgb, var(--yz-panel) 94%, transparent);
+  border: 1px solid var(--yz-border);
+  border-radius: 34px;
+  box-shadow: var(--yz-shadow);
+  color: var(--yz-text);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.map-compass svg {
+  display: block;
+  width: 60px;
+  height: 60px;
+  overflow: visible;
+}
+.map-compass circle {
+  fill: none;
+  stroke: var(--yz-border);
+}
+.map-compass text {
+  fill: currentColor;
+  font-size: 10px;
+  font-weight: 600;
+}
+.map-compass .north-arrow {
+  fill: var(--yz-accent);
+}
+.map-compass .south-arrow {
+  fill: var(--yz-muted);
+}
+.map-compass > span {
+  display: block;
+  padding-bottom: 6px;
+  font-size: 10px;
+}
+.map-swipe-toolbar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  background: var(--yz-panel);
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  box-shadow: var(--yz-shadow);
+}
+.map-swipe-toolbar .y-select {
+  min-width: 90px;
+  max-width: 190px;
+}
+.map-swipe-toolbar button:not(.y-select) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.map-swipe-divider {
+  position: absolute;
+  z-index: 6;
+  touch-action: none;
+  outline-offset: -3px;
+}
+.map-swipe-divider.vertical {
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+.map-swipe-divider.horizontal {
+  left: 0;
+  right: 0;
+  height: 18px;
+  transform: translateY(-50%);
+  cursor: ns-resize;
+}
+.map-swipe-divider::before {
+  content: '';
+  position: absolute;
+  background: var(--yz-panel);
+  box-shadow: 0 0 3px #0009;
+}
+.map-swipe-divider.vertical::before {
+  top: 0;
+  bottom: 0;
+  left: 8px;
+  width: 2px;
+}
+.map-swipe-divider.horizontal::before {
+  left: 0;
+  right: 0;
+  top: 8px;
+  height: 2px;
+}
+.map-swipe-divider > span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--yz-border);
+  border-radius: 50%;
+  color: var(--yz-text);
+  background: var(--yz-panel);
+  box-shadow: var(--yz-shadow);
+}
+.map-swipe-divider.horizontal .icon {
+  transform: rotate(90deg);
+}
 .map-bottom-left {
   position: absolute;
   left: 12px;

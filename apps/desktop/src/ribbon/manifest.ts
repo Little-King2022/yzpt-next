@@ -45,6 +45,8 @@ export const ribbon: Tab[] = [
           M('map.zoomIn'),
           M('map.zoomOut'),
           M('map.goto'),
+          M('map.rotate'),
+          M('map.north'),
           S('map.previous'),
           S('map.next'),
           S('map.actualSize'),
@@ -165,6 +167,7 @@ export const ribbon: Tab[] = [
         1,
       ),
       group('layer', 'layerGroup', [M('layer.zoom'), M('map.identify')], 2),
+      group('compare', 'swipeCompare', [L('map.swipe')], 1),
     ],
   },
 ]

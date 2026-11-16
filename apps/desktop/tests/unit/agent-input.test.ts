@@ -5,7 +5,8 @@ import { useRuns } from '../../src/stores/runs'
 import type { AgentRun } from '../../src/stores/agent'
 
 const requests = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), fetch: vi.fn() }))
-vi.mock('../../src/api/client', () => ({
+vi.mock('../../src/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/api/client')>()),
   api: () => ({ GET: requests.get, POST: requests.post }),
   authorizedFetch: requests.fetch,
   eventStream: vi.fn(async () => {}),

@@ -186,9 +186,86 @@ test('start → project → experiment → observation with imagery → grid plo
     await page.getByRole('spinbutton', { name: '列数', exact: true }).fill('4')
     await page.getByRole('spinbutton', { name: '列数', exact: true }).press('Enter')
     await expect(page.locator('.grid-result')).toContainText('12')
+    // Switch the framed block to three consecutive parallelogram vertices.
+    await page.getByRole('combobox', { name: '地块形状', exact: true }).click()
+    await page.getByRole('option', { name: '平行四边形', exact: true }).click()
+    const gridParameter = async (name: string, value: string) => {
+      const input = page.getByRole('spinbutton', { name, exact: true })
+      await input.fill(value)
+      await input.press('Tab')
+    }
+    const generate = page
+      .locator('.inspector-section.actions')
+      .getByRole('button', { name: '生成' })
+    await gridParameter('地块内边距', '10000')
+    await expect(generate).toBeDisabled()
+    await expect(page.locator('.grid-error')).toContainText('边距或间距过大')
+    await gridParameter('地块内边距', '0.1')
+    await gridParameter('小区内边距', '0.1')
+    await gridParameter('旋转角度', '3')
+    await gridParameter('X 缩放', '92')
+    await gridParameter('Y 缩放', '94')
+    await gridParameter('X 错切', '2')
+    await gridParameter('Y 错切', '-1')
+    await gridParameter('X 偏移（东）', '0.2')
+    await gridParameter('Y 偏移（北）', '-0.1')
+    await expect(page.locator('.grid-error')).toHaveCount(0)
+    await expect(generate).toBeEnabled()
+    // Reset restores neutral values without discarding the selected parallelogram.
+    await page.getByRole('button', { name: '重置变换', exact: true }).click()
+    await expect(page.getByRole('spinbutton', { name: 'X 缩放', exact: true })).toHaveValue(
+      '100.00',
+    )
+    await gridParameter('小区内边距', '0.1')
+    await gridParameter('旋转角度', '3')
+    await gridParameter('X 缩放', '92')
+    await gridParameter('Y 缩放', '94')
+    await gridParameter('X 错切', '2')
+    await gridParameter('Y 错切', '-1')
+    await gridParameter('X 偏移（东）', '0.2')
+    await gridParameter('Y 偏移（北）', '-0.1')
+    const expectedGrid = await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      const { gridFrame, gridCells } = await import('/src/map/grid.ts' as string)
+      const { getLength } = await import('/node_modules/ol/sphere.js' as string)
+      const { default: LineString } = await import('/node_modules/ol/geom/LineString.js' as string)
+      const workbench = useWorkbench(),
+        corners = workbench.grid.corners!
+      const metres =
+        getLength(new LineString(corners.slice(0, 2))) /
+        Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1])
+      const result = gridCells(
+        gridFrame(corners, workbench.grid.settings.shape),
+        workbench.grid.settings,
+        metres,
+      )
+      return {
+        rings: result.cells.map((cell: { ring: number[][] }) => cell.ring),
+        settings: { ...workbench.grid.settings },
+      }
+    })
     await shot(page, 'desktop-grid')
-    await page.locator('.inspector-section.actions').getByRole('button', { name: '生成' }).click()
+    await generate.click()
     await expect(page.locator('.map-save')).toBeVisible()
+    const generatedRings = await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      const { default: GeoJSON } = await import('/node_modules/ol/format/GeoJSON.js' as string)
+      const collection = useWorkbench().collection
+      return new GeoJSON()
+        .readFeatures(collection, {
+          dataProjection: collection.crs,
+          featureProjection: 'EPSG:3857',
+        })
+        .map((feature: any) => feature.getGeometry().getCoordinates()[0])
+    })
+    expectedGrid.rings.forEach((ring: number[][], cell: number) =>
+      ring.forEach((point, vertex) =>
+        point.forEach((value, axis) =>
+          // Native CRS round trips are checked to sub-millimetre precision.
+          expect(generatedRings[cell][vertex][axis]).toBeCloseTo(value, 3),
+        ),
+      ),
+    )
     await page.waitForTimeout(800)
     const beforeCandidate = await page.evaluate(async () => {
       const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
@@ -460,7 +537,8 @@ test('start → project → experiment → observation with imagery → grid plo
     await page.locator('.layer-row', { hasText: '中文 测试影像' }).click({ button: 'right' })
     await expect(menu.getByRole('menuitem', { name: '缩放至图层' })).toBeVisible()
     await page.keyboard.press('Escape')
-    await page.mouse.click(box.x + box.width * 0.05, box.y + box.height * 0.9, { button: 'right' })
+    // Keep the blank-map target clear of the compass overlay in the lower-left corner.
+    await page.mouse.click(box.x + box.width * 0.15, box.y + box.height * 0.9, { button: 'right' })
     await expect(menu.getByRole('menuitem', { name: '复制坐标' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
@@ -566,6 +644,12 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(
       reopened.locator('.layer-row', { hasText: '数字小区' }).locator('.tree-badge'),
     ).toHaveText('12')
+    expect(
+      await reopened.evaluate(async () => {
+        const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+        return { ...useWorkbench().grid.settings }
+      }),
+    ).toEqual(expectedGrid.settings)
   } finally {
     if (!page.isClosed()) {
       await shot(page, 'desktop-last-state').catch(() => undefined)

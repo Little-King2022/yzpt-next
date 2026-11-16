@@ -10,6 +10,8 @@ from rasterio.transform import from_origin
 path = Path(sys.argv[1])
 x, y = np.meshgrid(np.arange(1024), np.arange(1024))
 image = np.stack([(x % 256), (y % 256), ((x + y) % 256)]).astype(np.uint8)
+if "--invert" in sys.argv[2:]:
+    image = 255 - image
 with rasterio.open(
     path,
     "w",

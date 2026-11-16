@@ -21,7 +21,7 @@ import { Fill, Stroke, Style, Text, Circle as CircleStyle } from 'ol/style'
 import { fromLonLat, toLonLat, transformExtent } from 'ol/proj'
 import { getWidth, getHeight } from 'ol/extent'
 import { getArea, getLength } from 'ol/sphere'
-import { shiftKeyOnly } from 'ol/events/condition'
+import { shiftKeyOnly, noModifierKeys, primaryAction } from 'ol/events/condition'
 import { ElMessage } from 'element-plus'
 import type ImageTile from 'ol/ImageTile'
 import type { components } from '../api/schema'
@@ -30,9 +30,12 @@ import { useWorkbench, type Collection } from '../stores/workbench'
 import { useCommands } from '../app/commands'
 import { t, format } from '../app/i18n'
 import Icon from '../app/Icon.vue'
+import YSelect from '../ui/YSelect.vue'
+import { useWorkbenchMode } from '../stores/mode'
+import { MapRotation, clipSwipe } from './navigation'
 import { withoutNullIds } from './geojson'
 import { rotatedRectangleRing } from './geometry'
-import { gridCells, gridFrame } from './grid'
+import { gridCells, gridFrame, gridFrameRing } from './grid'
 import { categoryColors, quantileBreaks, graduatedColor, legend } from './style'
 import { bandPresets } from './raster'
 import { ensureProjection } from '../app/pending'
@@ -40,6 +43,7 @@ import { showContextMenu, commandEntry } from '../app/contextMenu'
 import { removePlots, plotCodes, copyText, fitPlots } from '../app/plotActions'
 
 const store = useWorkbench(),
+  mode = useWorkbenchMode(),
   commands = useCommands(),
   host = ref<HTMLElement>(),
   scaleHost = ref<HTMLElement>(),
@@ -48,6 +52,115 @@ const store = useWorkbench(),
   mapLoading = ref(false),
   dragging = ref(false),
   rotatedClicks = ref(0)
+const rotation = ref(0),
+  rotationHeld = ref(false)
+const swipe = ref(false),
+  swipeFront = ref(''),
+  swipeBack = ref('')
+const swipeAxis = ref<'vertical' | 'horizontal'>('vertical'),
+  swipePosition = ref(50)
+const classic = computed(() => mode.mode === 'classic')
+const rasters = computed(() => store.datasets.filter((item) => item.data.kind === 'raster'))
+const swipeActive = computed(
+  () => classic.value && swipe.value && !!swipeFront.value && !!swipeBack.value,
+)
+const heading = computed(() => ((((-rotation.value * 180) / Math.PI) % 360) + 360) % 360)
+const rotationInteraction = new MapRotation(
+  () => classic.value && (rotationHeld.value || store.tool === 'rotate'),
+)
+
+function releaseRotation() {
+  rotationHeld.value = false
+  rotationInteraction.finish()
+}
+function blockedKeys(event: KeyboardEvent) {
+  return (
+    event.isComposing ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    !!(event.target as HTMLElement | null)?.closest(
+      'input,textarea,select,[contenteditable],.context-menu,[role=dialog],[role=alertdialog],[data-own-keys]',
+    ) ||
+    !!document.querySelector('.el-overlay:not([style*="display: none"]),.y-overlay')
+  )
+}
+function keyup(event: KeyboardEvent) {
+  if (event.code === 'KeyV' || event.key.toLowerCase() === 'v') rotationHeld.value = false
+}
+function swipeMove(event: PointerEvent) {
+  if (!(event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) return
+  const rect = host.value!.getBoundingClientRect()
+  const position =
+    swipeAxis.value === 'vertical'
+      ? (event.clientX - rect.left) / rect.width
+      : (event.clientY - rect.top) / rect.height
+  swipePosition.value = Math.max(0, Math.min(100, position * 100))
+}
+function swipeDown(event: PointerEvent) {
+  if (event.button !== 0) return
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  swipeMove(event)
+}
+function swipeKey(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key))
+    return
+  event.preventDefault()
+  event.stopPropagation()
+  swipePosition.value =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? 100
+        : Math.max(
+            0,
+            Math.min(
+              100,
+              swipePosition.value + (['ArrowLeft', 'ArrowUp'].includes(event.key) ? -2 : 2),
+            ),
+          )
+}
+function selectSwipe(side: 'front' | 'back', id: string) {
+  if (side === 'front') {
+    if (id === swipeBack.value) swipeBack.value = swipeFront.value
+    swipeFront.value = id
+  } else {
+    if (id === swipeFront.value) swipeFront.value = swipeBack.value
+    swipeBack.value = id
+  }
+}
+function syncSwipeLayers() {
+  if (!map) return
+  rasterLayers.forEach((layer) => {
+    const index = store.datasets
+      .filter((item) => item.data.kind === 'raster')
+      .slice()
+      .reverse()
+      .findIndex((item) => item.id === layer.get('datasetId'))
+    const record = rasters.value.find((item) => item.id === layer.get('datasetId'))
+    layer.setVisible(
+      swipeActive.value
+        ? [swipeFront.value, swipeBack.value].includes(record?.id || '')
+        : record?.data.style?.visible !== false,
+    )
+    layer.setZIndex(swipeActive.value ? (record?.id === swipeFront.value ? 1 : 0) : index)
+  })
+  map.render()
+}
+watch([swipeActive, swipeFront, swipeBack], syncSwipeLayers)
+watch([swipePosition, swipeAxis], () => map?.render())
+watch(
+  () => rasters.value.map((item) => item.id),
+  (ids) => {
+    if (!ids.includes(swipeFront.value))
+      swipeFront.value = ids.includes(store.datasetId) ? store.datasetId : ids[0] || ''
+    if (!ids.includes(swipeBack.value) || swipeBack.value === swipeFront.value)
+      swipeBack.value = ids.find((id) => id !== swipeFront.value) || ''
+    if (ids.length < 2) swipe.value = false
+  },
+  { immediate: true },
+)
+watch(classic, () => releaseRotation())
 const importing = computed(() =>
   store.running.filter(
     (job) => job.type === 'import' && job.params.observation_id === store.observationId,
@@ -210,7 +323,7 @@ let map: Map,
   select: Select,
   active: Interaction[] = [],
   rasterLayers: TileLayer<XYZ>[] = []
-let viewHistory: { center: number[]; resolution: number }[] = [],
+let viewHistory: { center: number[]; resolution: number; rotation: number }[] = [],
   viewIndex = -1,
   historyNavigation = false
 let observer: ResizeObserver
@@ -270,6 +383,12 @@ function capture() {
   store.edited(collection)
 }
 function contextmenu(event: MouseEvent) {
+  if (store.tool === 'distance' || store.tool === 'area') {
+    event.preventDefault()
+    event.stopPropagation()
+    finishMeasurement()
+    return
+  }
   if (!store.observationId) return
   const pixel = map.getEventPixel(event)
   const hit = map.forEachFeatureAtPixel(pixel, (feature) => feature, {
@@ -331,12 +450,27 @@ function syncSelection() {
 function clearTool() {
   active.forEach((interaction) => map.removeInteraction(interaction))
   active = []
+  sketching = false
+  measurementSketch = undefined
   measureSource.clear()
   measurement.value = ''
   identifyResult.value = null
   previewSource.clear()
 }
 let sketching = false
+let measurementSketch: Feature<Geometry> | undefined
+function finishMeasurement() {
+  const draw = active.find((interaction) => interaction instanceof Draw)
+  const geometry = measurementSketch?.getGeometry()
+  if (!draw || !geometry) return
+  // OL's live sketch includes the moving cursor and, for polygons, the closing point.
+  const enough =
+    geometry instanceof LineString
+      ? geometry.getCoordinates().length >= 3
+      : geometry instanceof Polygon && geometry.getCoordinates()[0].length >= 5
+  if (enough) draw.finishDrawing()
+  else draw.abortDrawing()
+}
 function activate(interaction: Interaction) {
   if (interaction instanceof Draw) {
     interaction.on('drawstart', () => {
@@ -348,9 +482,39 @@ function activate(interaction: Interaction) {
   }
   map.addInteraction(interaction)
   active.push(interaction)
+  // OL dispatches in reverse order; navigation must get the first chance.
+  map.removeInteraction(rotationInteraction)
+  map.addInteraction(rotationInteraction)
 }
 function keydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || (event.target as HTMLElement)?.closest('input,textarea')) return
+  if (
+    (!classic.value && event.key !== 'Escape') ||
+    !host.value?.clientWidth ||
+    !host.value.clientHeight ||
+    blockedKeys(event)
+  )
+    return
+  if (event.key.toLowerCase() === 'v' && !event.shiftKey) {
+    event.preventDefault()
+    rotationHeld.value = true
+    return
+  }
+  if (rotationHeld.value && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+    event.preventDefault()
+    map.getView().adjustRotation(((event.key === 'ArrowLeft' ? -1 : 1) * Math.PI) / 36)
+    return
+  }
+  if (event.key === 'Enter' && ['distance', 'area'].includes(store.tool)) {
+    event.preventDefault()
+    finishMeasurement()
+    return
+  }
+  if (event.key !== 'Escape') return
+  if (swipeActive.value) {
+    swipe.value = false
+    return
+  }
+  releaseRotation()
   const drawing = sketching
   active.forEach((interaction) => {
     if (interaction instanceof Draw) interaction.abortDrawing()
@@ -378,17 +542,24 @@ function metresPerUnit(a: number[], b: number[]) {
 }
 function renderGrid() {
   gridSource.clear()
+  store.grid.count = 0
+  store.grid.plotLength = 0
+  store.grid.plotWidth = 0
+  store.grid.error = ''
   const corners = store.grid.corners
   if (!corners) return
-  const frame = gridFrame(corners)
-  if (!frame) return
-  const ring = rotatedRectangleRing(corners)
-  if (ring) {
-    const outline = new Feature(new Polygon([ring]))
-    outline.set('frame', true)
-    gridSource.addFeature(outline)
+  const frame = gridFrame(corners, store.grid.settings.shape)
+  if (!frame) {
+    store.grid.error = 'gridInvalidParameters'
+    return
   }
   const result = gridCells(frame, store.grid.settings, metresPerUnit(corners[0], corners[1]))
+  const outline = new Feature(
+    new Polygon([result.boundary.length ? result.boundary : gridFrameRing(frame)]),
+  )
+  outline.set('frame', true)
+  gridSource.addFeature(outline)
+  store.grid.error = result.error
   store.grid.count = result.cells.length
   store.grid.plotLength = result.plotLength
   store.grid.plotWidth = result.plotWidth
@@ -396,7 +567,7 @@ function renderGrid() {
 }
 async function generateGrid() {
   const corners = store.grid.corners
-  const frame = corners && gridFrame(corners)
+  const frame = corners && gridFrame(corners, store.grid.settings.shape)
   if (!corners || !frame) return
   const { cells } = gridCells(frame, store.grid.settings, metresPerUnit(corners[0], corners[1]))
   if (!cells.length) return
@@ -442,6 +613,24 @@ function action(name: string, params?: unknown) {
     return
   }
   const view = map.getView()
+  if (name === 'restoreView') {
+    if (store.mapView.center && store.mapView.resolution) {
+      view.setCenter(store.mapView.center)
+      view.setResolution(store.mapView.resolution)
+      view.setRotation(store.mapView.rotation || 0)
+      needsInitialFit = false
+    }
+    return
+  }
+  if (name === 'north') {
+    view.animate({ rotation: 0, duration: 180 })
+    return
+  }
+  if (name === 'swipe') {
+    if (rasters.value.length < 2) return
+    swipe.value = !swipe.value
+    return
+  }
   if (name === 'zoomIn' || name === 'zoomOut') {
     view.animate({ zoom: (view.getZoom() || 2) + (name === 'zoomIn' ? 1 : -1), duration: 180 })
     return
@@ -512,6 +701,7 @@ function action(name: string, params?: unknown) {
       historyNavigation = true
       view.setCenter(viewHistory[next].center)
       view.setResolution(viewHistory[next].resolution)
+      view.setRotation(viewHistory[next].rotation)
     }
     return
   }
@@ -553,6 +743,7 @@ function action(name: string, params?: unknown) {
     store.grid.corners = null
     store.grid.clicks = 0
     store.grid.count = 0
+    store.grid.error = ''
     gridSource.clear()
     const draw = new Draw({
       source: previewSource,
@@ -567,9 +758,9 @@ function action(name: string, params?: unknown) {
         store.grid.clicks = Math.max(0, points.length - 1)
         gridSource.clear()
         if (points.length >= 3) {
-          const ring = rotatedRectangleRing(points)
-          if (ring) {
-            const outline = new Feature(new Polygon([ring]))
+          const frame = gridFrame(points, store.grid.settings.shape)
+          if (frame) {
+            const outline = new Feature(new Polygon([gridFrameRing(frame)]))
             outline.set('frame', true)
             gridSource.addFeature(outline)
           }
@@ -579,8 +770,9 @@ function action(name: string, params?: unknown) {
     draw.on('drawend', ({ feature }) => {
       const points = (feature.getGeometry() as LineString).getCoordinates()
       setTimeout(() => previewSource.clear(), 0)
-      if (!gridFrame(points)) {
+      if (!gridFrame(points, store.grid.settings.shape)) {
         store.grid.clicks = 0
+        store.grid.error = 'gridInvalidParameters'
         return
       }
       store.grid.corners = points.slice(0, 3).map((point) => point.slice(0, 2))
@@ -659,10 +851,17 @@ function action(name: string, params?: unknown) {
     const draw = new Draw({
       source: measureSource,
       type: name === 'area' ? 'Polygon' : 'LineString',
+      condition: (event) => noModifierKeys(event) && primaryAction(event),
+      freehandCondition: () => false,
+      stopClick: true,
     })
-    draw.on('drawstart', () => {
+    draw.on('drawstart', ({ feature }) => {
+      measurementSketch = feature
       measureSource.clear()
       measurement.value = ''
+    })
+    draw.on(['drawend', 'drawabort'], () => {
+      measurementSketch = undefined
     })
     draw.on('drawend', ({ feature }) => {
       const geometry = feature.getGeometry()!
@@ -742,6 +941,17 @@ function loadRasters() {
     })
     layer.set('datasetId', record.id)
     layer.set('rasterUrl', url)
+    let clipped = false
+    layer.on('prerender', (event) => {
+      clipped =
+        swipeActive.value &&
+        record.id === swipeFront.value &&
+        clipSwipe(event, swipeAxis.value, swipePosition.value / 100)
+    })
+    layer.on('postrender', (event) => {
+      if (clipped && event.context && 'restore' in event.context) event.context.restore()
+      clipped = false
+    })
     map.addLayer(layer)
     rasterLayers.push(layer)
   }
@@ -752,6 +962,7 @@ function loadRasters() {
       layer.getSource()?.dispose()
       layer.dispose()
     })
+  syncSwipeLayers()
   fitInitialView()
 }
 watch(
@@ -759,6 +970,9 @@ watch(
   () => {
     if (!map) return
     clearTimeout(viewSaveTimer)
+    swipe.value = false
+    releaseRotation()
+    map.getView().setRotation(store.mapView.rotation || 0)
     needsInitialFit = !(store.mapView.center && store.mapView.resolution)
     viewHistory = []
     viewIndex = -1
@@ -868,7 +1082,12 @@ onMounted(() => {
   if (store.mapView.center && store.mapView.resolution) {
     map.getView().setCenter(store.mapView.center)
     map.getView().setResolution(store.mapView.resolution)
+    map.getView().setRotation(store.mapView.rotation || 0)
   }
+  rotation.value = map.getView().getRotation()
+  map.getView().on('change:rotation', () => {
+    rotation.value = map.getView().getRotation()
+  })
   select = new Select({ layers: [plotLayer], style: null, hitTolerance: 4 })
   map.addInteraction(select)
   select.on('select', () => {
@@ -920,7 +1139,11 @@ onMounted(() => {
     store.scale = `1:${Math.round(ground * 3779.5276).toLocaleString()}`
     if (!historyNavigation) {
       viewHistory = viewHistory.slice(0, viewIndex + 1)
-      viewHistory.push({ center: view.getCenter()!.slice(), resolution })
+      viewHistory.push({
+        center: view.getCenter()!.slice(),
+        resolution,
+        rotation: view.getRotation(),
+      })
       if (viewHistory.length > 100) viewHistory.shift()
       viewIndex = viewHistory.length - 1
     }
@@ -930,7 +1153,7 @@ onMounted(() => {
     if (!observationId || needsInitialFit) return
     viewSaveTimer = setTimeout(() => {
       if (store.observationId !== observationId || needsInitialFit) return
-      store.mapView = { center: view.getCenter(), resolution }
+      store.mapView = { center: view.getCenter(), resolution, rotation: view.getRotation() }
       void store.perform(store.persistView)
     }, 650)
   })
@@ -949,6 +1172,8 @@ onMounted(() => {
     }
   })
   action(store.grid.active ? 'grid' : store.tool === 'grid' ? 'select' : store.tool)
+  map.removeInteraction(rotationInteraction)
+  map.addInteraction(rotationInteraction)
   if (!Object.keys(store.mapView).length && store.datasets.length) action('extent')
   observer = new ResizeObserver(() => {
     map.updateSize()
@@ -956,19 +1181,28 @@ onMounted(() => {
   })
   observer.observe(host.value!)
   window.addEventListener('keydown', keydown)
+  window.addEventListener('keyup', keyup)
+  window.addEventListener('blur', releaseRotation)
   host.value!.addEventListener('contextmenu', contextmenu)
 })
 onUnmounted(() => {
   clearTimeout(viewSaveTimer)
+  releaseRotation()
   observer.disconnect()
   host.value?.removeEventListener('contextmenu', contextmenu)
   map.setTarget(undefined)
   store.mapAction = () => {}
   window.removeEventListener('keydown', keydown)
+  window.removeEventListener('keyup', keyup)
+  window.removeEventListener('blur', releaseRotation)
 })
 const stageHint = computed(() => {
   if (store.tool === 'grid' && store.grid.active && !store.grid.corners)
-    return [t('gridStart'), t('gridDirection'), t('gridWidth')][Math.min(2, store.grid.clicks)]
+    return [
+      t('gridStart'),
+      t('gridDirection'),
+      t(store.grid.settings.shape === 'parallelogram' ? 'gridOppositeCorner' : 'gridWidth'),
+    ][Math.min(2, store.grid.clicks)]
   if (store.tool === 'rotatedRectangle')
     return [t('gridStart'), t('direction'), t('width')][Math.min(2, rotatedClicks.value)]
   return ''
@@ -977,12 +1211,81 @@ const stageHint = computed(() => {
 <template>
   <div
     class="map-document"
-    :class="{ dragging, [`tool-${store.tool}`]: true }"
+    :class="{
+      dragging,
+      [`tool-${store.tool}`]: true,
+      rotating: rotationHeld || store.tool === 'rotate',
+    }"
     @dragover.prevent="dragging = !!store.observationId"
     @dragleave.self="dragging = false"
     @drop.prevent="store.perform(() => drop($event))"
   >
-    <div ref="host" class="map-canvas" :aria-busy="mapLoading" />
+    <div
+      ref="host"
+      class="map-canvas"
+      tabindex="0"
+      :aria-label="t('map')"
+      :aria-busy="mapLoading"
+      @pointerdown="host?.focus({ preventScroll: true })"
+    />
+    <template v-if="swipeActive">
+      <div class="map-swipe-toolbar">
+        <YSelect
+          :model-value="swipeFront"
+          :aria-label="t('swipeFront')"
+          :options="
+            rasters.map((item) => ({ value: item.id, label: String(item.data.name || item.id) }))
+          "
+          @update:model-value="selectSwipe('front', String($event))"
+        />
+        <button
+          :title="t('swipeSwap')"
+          :aria-label="t('swipeSwap')"
+          @click="[swipeFront, swipeBack] = [swipeBack, swipeFront]"
+        >
+          <Icon name="arrow_swap" :size="16" />
+        </button>
+        <YSelect
+          :model-value="swipeBack"
+          :aria-label="t('swipeBack')"
+          :options="
+            rasters.map((item) => ({ value: item.id, label: String(item.data.name || item.id) }))
+          "
+          @update:model-value="selectSwipe('back', String($event))"
+        />
+        <YSelect
+          v-model="swipeAxis"
+          :aria-label="t('swipeDirection')"
+          :options="[
+            { value: 'vertical', label: t('swipeVertical') },
+            { value: 'horizontal', label: t('swipeHorizontal') },
+          ]"
+        />
+        <button :title="t('close')" :aria-label="t('close')" @click="swipe = false">
+          <Icon name="dismiss" :size="16" />
+        </button>
+      </div>
+      <div
+        class="map-swipe-divider"
+        :class="swipeAxis"
+        :style="
+          swipeAxis === 'vertical' ? { left: `${swipePosition}%` } : { top: `${swipePosition}%` }
+        "
+        role="slider"
+        tabindex="0"
+        :aria-label="t('swipePosition')"
+        :aria-orientation="swipeAxis === 'vertical' ? 'horizontal' : 'vertical'"
+        :aria-valuemin="0"
+        :aria-valuemax="100"
+        :aria-valuenow="Math.round(swipePosition)"
+        @pointerdown.stop.prevent="swipeDown"
+        @pointermove.stop="swipeMove"
+        @pointerup="($event.currentTarget as HTMLElement).releasePointerCapture($event.pointerId)"
+        @keydown="swipeKey"
+      >
+        <span><Icon name="arrow_swap" :size="18" /></span>
+      </div>
+    </template>
     <div v-if="!store.observationId" class="map-empty">
       <Icon name="camera" :size="40" />
       <strong>{{ t('emptyObservations') }}</strong>
@@ -1044,6 +1347,25 @@ const stageHint = computed(() => {
       </div>
     </div>
     <div class="map-controls">
+      <button
+        v-if="classic"
+        :title="t('swipeCompare')"
+        :aria-label="t('swipeCompare')"
+        :aria-pressed="swipe"
+        :disabled="rasters.length < 2"
+        @click="action('swipe')"
+      >
+        <Icon name="arrow_swap" :size="16" />
+      </button>
+      <button
+        v-if="classic"
+        :title="`${t('rotateMap')} (V)`"
+        :aria-label="t('rotateMap')"
+        :aria-pressed="store.tool === 'rotate'"
+        @click="commands.execute('map.rotate')"
+      >
+        <Icon name="arrow_clockwise" :size="16" />
+      </button>
       <button :title="t('zoomIn')" :aria-label="t('zoomIn')" @click="action('zoomIn')">
         <Icon name="zoom_in" :size="16" />
       </button>
@@ -1055,6 +1377,23 @@ const stageHint = computed(() => {
       </button>
     </div>
     <div class="map-bottom-left">
+      <button
+        v-if="classic"
+        class="map-compass"
+        :title="t('northUp')"
+        :aria-label="t('northUp')"
+        @click="action('north')"
+      >
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="29" />
+          <g :transform="`rotate(${(rotation * 180) / Math.PI} 32 32)`">
+            <text x="32" y="15" text-anchor="middle">{{ t('northSymbol') }}</text>
+            <path class="north-arrow" d="M32 19 43 48 32 41Z" />
+            <path class="south-arrow" d="M32 19 21 48 32 41Z" />
+          </g>
+        </svg>
+        <span class="mono">{{ heading.toFixed(1) }}°</span>
+      </button>
       <div v-if="legendEntries.length" class="map-legend">
         <div v-for="entry in legendEntries" :key="entry.label">
           <i :style="{ background: entry.color }" /><span>{{ entry.label }}</span>

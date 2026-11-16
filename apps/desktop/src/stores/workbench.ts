@@ -7,6 +7,7 @@ import type { components } from '../api/schema'
 import { History } from '../app/history'
 import { t, format } from '../app/i18n'
 import { cachedAppearance, normalizeAppearance, type Appearance } from '../app/appearance'
+import type { GridError } from '../map/grid'
 
 export type RecordView = components['schemas']['Record']
 export type Collection = components['schemas']['PlotCollection']
@@ -25,11 +26,21 @@ export type InspectorView =
   | 'grid'
 export type ModelAddin = components['schemas']['ModelAddin']
 export interface GridSettings {
+  shape: 'rectangle' | 'parallelogram'
   rows: number
   columns: number
   rowGap: number
   columnGap: number
   order: 'row' | 'serpentine'
+  boundaryInset: number
+  plotInset: number
+  rotation: number
+  offsetX: number
+  offsetY: number
+  scaleX: number
+  scaleY: number
+  skewX: number
+  skewY: number
 }
 export const emptyCollection = (): Collection => ({
   type: 'FeatureCollection',
@@ -106,12 +117,23 @@ export const useWorkbench = defineStore('workbench', () => {
     count: 0,
     plotLength: 0,
     plotWidth: 0,
+    error: '' as GridError | '',
     settings: {
+      shape: 'rectangle',
       rows: 4,
       columns: 8,
       rowGap: 0.5,
       columnGap: 0.3,
       order: 'row',
+      boundaryInset: 0,
+      plotInset: 0,
+      rotation: 0,
+      offsetX: 0,
+      offsetY: 0,
+      scaleX: 100,
+      scaleY: 100,
+      skewX: 0,
+      skewY: 0,
     } as GridSettings,
   })
   const vectorStyle = ref({
@@ -284,7 +306,6 @@ export const useWorkbench = defineStore('workbench', () => {
   async function restoreWorkspace() {
     await refresh()
     const state = unwrap(await api().GET('/api/v1/view-state'))
-    mapView.value = state.map_view || {}
     if (state.vector_style && Object.keys(state.vector_style).length)
       Object.assign(vectorStyle.value, state.vector_style)
     // 0.1 default (dark green) is barely visible over vegetation.
@@ -294,6 +315,9 @@ export const useWorkbench = defineStore('workbench', () => {
     else if (experiments.value.length === 1) experimentId.value = experiments.value[0].id
     if (datasets.value.some((item) => item.id === state.dataset_id))
       datasetId.value = state.dataset_id || ''
+    // switchObservation clears the previous camera; restore only after it finishes.
+    mapView.value = state.map_view || {}
+    mapAction.value('restoreView')
   }
   async function refresh() {
     const [exps, obs, profiles] = await Promise.all([
@@ -388,6 +412,7 @@ export const useWorkbench = defineStore('workbench', () => {
     grid.corners = null
     grid.clicks = 0
     grid.count = 0
+    grid.error = ''
     tool.value = 'select'
   }
   function resetObservationState() {
