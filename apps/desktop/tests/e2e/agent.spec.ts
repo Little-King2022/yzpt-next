@@ -170,6 +170,30 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       sensor_profile_id: sensors[0].id,
     })
     observationId = observation.id
+    const field = await rest('/api/v1/fields', 'POST', {
+      observation_id: observationId,
+      code: 'F01',
+      name: '验收田块',
+      crs: 'EPSG:32650',
+    })
+    const template = await rest('/api/v1/plot-templates', 'POST', {
+      name: '验收小区',
+      rows: 2,
+      columns: 3,
+      width: 2,
+      height: 5,
+      gap_x: 1,
+      gap_y: 1,
+      angle: 0,
+      origin_x: 500000,
+      origin_y: 3300000,
+      crs: 'EPSG:32650',
+    })
+    const savedPlots = await rest('/api/v1/plots:batch', 'POST', {
+      ...template,
+      observation_id: observationId,
+      field_id: field.id,
+    })
     await rest('/api/v1/agent/config', 'PUT', {
       provider: 'openai-compatible',
       model_id: 'controlled-http-fixture',
@@ -226,21 +250,101 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     expect(submitted).toBe(1)
     expect(toolRequests).toBe(1)
     expect(results).toContainEqual(expect.objectContaining({ id: observationId, name: '协议观测' }))
-    for (const [width, height] of [
-      [1366, 768],
-      [1920, 1080],
-    ]) {
-      await app.evaluate(
-        ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]),
-        [width, height],
+    await page.screenshot({ path: '../../artifacts/agent-http-light.png' })
+    // Real shared domain writes; the HTTP model above remains an explicit test fixture.
+    const context = await rest(`/api/v1/agent/plot-context/${observationId}`)
+    const proposal = await rest('/api/v1/agent/proposals', 'POST', {
+      request_id: 'preview-name',
+      run_id: run.id,
+      observation_id: observationId,
+      title: '小区名称调整',
+      base_revision: context.collection.revision,
+      base_draft_revision: context.draft_revision,
+      apply_if_current: false,
+      changes: [{ plot_id: savedPlots.features[0].id, properties: { name: '复核小区' } }],
+    })
+    const card = page.locator(`[data-proposal="${proposal.id}"]`)
+    await expect(card).toContainText('待应用')
+    await card.getByRole('button', { name: '查看差异' }).click()
+    await expect(page.getByRole('dialog').locator('.proposal-diff')).toContainText('复核小区')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.waitForTimeout(350)
+    await page.screenshot({ path: '../../artifacts/agent-proposal-preview.png' })
+    await page.getByRole('dialog').getByRole('button', { name: '应用修改' }).click()
+    await expect(card).toContainText('已应用')
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+          return useWorkbench().collection.features[0]?.properties.name
+        }),
       )
-      for (const theme of ['light', 'dark']) {
-        if ((await page.locator('html').getAttribute('data-theme')) !== theme)
-          await page.locator('.titlebar-button').click()
-        await page.waitForTimeout(200)
-        await page.screenshot({ path: `../../artifacts/agent-http-${width}-${theme}.png` })
-      }
-    }
+      .toBe('复核小区')
+    await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      const store = useWorkbench()
+      const edited = JSON.parse(JSON.stringify(store.collection))
+      edited.features[0].properties.name = '人工草稿'
+      store.edited(edited)
+      await store.flushDraft()
+    })
+    const draftContext = await rest(`/api/v1/agent/plot-context/${observationId}`)
+    const conflict = await rest('/api/v1/agent/proposals', 'POST', {
+      request_id: 'conflicting-name',
+      run_id: run.id,
+      observation_id: observationId,
+      title: '复核名称冲突',
+      base_revision: draftContext.collection.revision,
+      base_draft_revision: draftContext.draft_revision,
+      changes: [{ plot_id: savedPlots.features[0].id, properties: { name: '最终复核' } }],
+    })
+    expect(conflict.state).toBe('conflict')
+    const conflictCard = page.locator(`[data-proposal="${conflict.id}"]`)
+    await expect(conflictCard).toContainText('有未保存的编辑')
+    await page.screenshot({ path: '../../artifacts/agent-proposal-conflict.png' })
+    await conflictCard.getByRole('button', { name: '人工接管' }).click()
+    await expect(page.locator('.ribbon')).toBeVisible()
+    expect(
+      await page.evaluate(async () => {
+        const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+        const store = useWorkbench()
+        return {
+          dirty: store.dirty,
+          name: store.collection.features[0].properties.name,
+          undo: store.canUndo,
+        }
+      }),
+    ).toEqual({ dirty: true, name: '人工草稿', undo: true })
+    await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      await useWorkbench().savePlots()
+    })
+    await page.getByRole('button', { name: '交回 Agent', exact: true }).click()
+    await expect(page.locator('.conversation')).toBeVisible()
+    await conflictCard.getByRole('button', { name: '查看差异' }).click()
+    const rebaseResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/agent/proposals/${conflict.id}:rebase`),
+    )
+    await page.getByRole('dialog').getByRole('button', { name: '基于新版本预览' }).click()
+    expect((await rebaseResponse).ok()).toBe(true)
+    const snapshot = await rest('/api/v1/agent/snapshot')
+    const rebased = snapshot.proposals.find(
+      (item: { source_proposal_id?: string }) => item.source_proposal_id === conflict.id,
+    )
+    expect(rebased.state).toBe('pending')
+    expect(rebased.diff[0].before.properties.name).toBe('人工草稿')
+    const rebasedCard = page.locator(`[data-proposal="${rebased.id}"]`)
+    await rebasedCard.getByRole('button', { name: '查看差异' }).click()
+    await expect(page.getByRole('dialog').locator('.proposal-diff')).toContainText('人工草稿')
+    await page.getByRole('dialog').getByRole('button', { name: '应用修改' }).click()
+    await expect(rebasedCard).toContainText('已应用')
+    await page.reload()
+    await page.locator('.agent-history .run-entry').first().click()
+    await expect(rebasedCard).toContainText('已应用')
+    expect((await rest('/api/v1/agent/snapshot')).handoffs[0].active).toBe(false)
+    expect((await rest(`/api/v1/plots?observation_id=${observationId}`)).revision).toBe(
+      savedPlots.revision + 3,
+    )
     const cancellation = page.waitForResponse(
       (response) =>
         response.url().endsWith('/agent/runs') && response.request().method() === 'POST',
@@ -249,6 +353,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await page.getByRole('textbox', { name: '任务目标', exact: true }).fill('取消测试')
     await page.getByRole('button', { name: '发送', exact: true }).click()
     const cancelRun = await (await cancellation).json()
+    expect(cancelRun.context.plot_revision).toBe(savedPlots.revision + 3)
     await expect
       .poll(() =>
         modelInputs
@@ -294,8 +399,106 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await expect
       .poll(async () => (await rest(`/api/v1/agent/runs/${failedRun.id}`)).status)
       .toBe('failed')
-    await expect(page.locator('.conversation')).toContainText('模型请求失败')
+    await expect(page.locator('.conversation')).toContainText('模型服务请求失败')
     await expect(page.locator('.conversation')).not.toContainText('sensitive-test-provider-detail')
+
+    // Real project library CRUD and native validation; this path never calls the model.
+    await page.getByRole('button', { name: '工具库', exact: true }).click()
+    await expect(page.locator('.tool-library')).toBeVisible()
+    await expect(page.locator('.library-card').first()).toBeVisible()
+    await page.getByRole('button', { name: '添加', exact: true }).click()
+    await page.getByRole('menuitem', { name: '项目脚本', exact: true }).click()
+    const editor = page.getByRole('dialog', { name: '添加', exact: true })
+    await editor
+      .getByRole('textbox', { name: '标识名称', exact: true })
+      .fill('query_experiment_name')
+    await editor.getByRole('textbox', { name: '显示名称', exact: true }).fill('查询实验名称')
+    await editor.getByRole('textbox', { name: '描述', exact: true }).fill('读取当前观测所属实验')
+    await editor
+      .getByRole('textbox', { name: 'Python 脚本', exact: true })
+      .fill(
+        `import sqlite3\ndef run(parameters, context):\n    with sqlite3.connect(context['database_uri'], uri=True) as db:\n        row = db.execute("SELECT e.name FROM entity o JOIN entity e ON e.id=o.parent_id WHERE o.id=?", (context['observation_id'],)).fetchone()\n    return {'experiment_name': row[0]}\n`,
+      )
+    await editor.getByRole('button', { name: '验证并保存', exact: true }).click()
+    await expect(editor).not.toBeVisible()
+    await page
+      .getByRole('textbox', { name: '搜索工具、连接或技能', exact: true })
+      .fill('查询实验名称')
+    await page.locator('.library-card').filter({ hasText: '查询实验名称' }).click()
+    const toolDialog = page.getByRole('dialog', { name: '查询实验名称', exact: true })
+    await expect(toolDialog).toContainText('query_experiment_name.py')
+    await toolDialog.getByRole('button', { name: '编辑', exact: true }).click()
+    const editDialog = page.getByRole('dialog', { name: '编辑', exact: true })
+    await editDialog
+      .getByRole('textbox', { name: '描述', exact: true })
+      .fill('按当前观测读取所属实验名称')
+    await editDialog.getByRole('button', { name: '验证并保存', exact: true }).click()
+    await expect(editDialog).not.toBeVisible()
+    await page.locator('.library-card').filter({ hasText: '查询实验名称' }).click()
+    await toolDialog.getByRole('button', { name: '停用', exact: true }).click()
+    await expect(toolDialog).toContainText('已停用')
+    await toolDialog.getByRole('button', { name: '启用', exact: true }).click()
+    await expect(toolDialog.getByRole('button', { name: '停用', exact: true })).toBeVisible()
+    await toolDialog.locator('.el-dialog__headerbtn').click()
+    await expect(toolDialog).not.toBeVisible()
+    await page.getByRole('textbox', { name: '搜索工具、连接或技能', exact: true }).fill('')
+    await page.screenshot({ path: resolve('../../artifacts/tool-library-light.png') })
+    await page
+      .getByRole('textbox', { name: '搜索工具、连接或技能', exact: true })
+      .fill('查询实验名称')
+    await page.locator('.library-card').filter({ hasText: '查询实验名称' }).click()
+    await toolDialog.getByRole('button', { name: '删除', exact: true }).click()
+    await page.locator('.el-message-box').getByRole('button', { name: '删除', exact: true }).click()
+    await expect(toolDialog).not.toBeVisible()
+    await expect(page.locator('.library-empty')).toBeVisible()
+    await page.getByRole('textbox', { name: '搜索工具、连接或技能', exact: true }).fill('')
+    for (const definition of [
+      {
+        kind: '技能',
+        name: 'observation-review',
+        content:
+          '---\nname: observation-review\ndescription: 核查观测数据\n---\n\n读取当前观测并核对保存版本。',
+      },
+      { kind: 'MCP 连接', name: 'metadata_service', content: 'http://127.0.0.1:65530/mcp' },
+    ]) {
+      await page.getByRole('button', { name: '添加', exact: true }).click()
+      await page.getByRole('menuitem', { name: definition.kind, exact: true }).click()
+      await editor.getByRole('textbox', { name: '标识名称', exact: true }).fill(definition.name)
+      await editor
+        .getByRole('textbox', {
+          name: definition.kind === '技能' ? 'SKILL.md' : '服务地址',
+          exact: true,
+        })
+        .fill(definition.content)
+      await editor.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(editor).not.toBeVisible()
+      const entry = page.locator('.library-card').filter({ hasText: definition.name })
+      await entry.click()
+      const details = page.getByRole('dialog', { name: definition.name, exact: true })
+      await details.getByRole('button', { name: '编辑', exact: true }).click()
+      await editDialog
+        .getByRole('textbox', {
+          name: definition.kind === '技能' ? 'SKILL.md' : '服务地址',
+          exact: true,
+        })
+        .fill(
+          definition.kind === '技能'
+            ? definition.content + '\n核查影像数量。'
+            : 'http://127.0.0.1:65529/mcp',
+        )
+      await editDialog.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(editDialog).not.toBeVisible()
+      await entry.click()
+      await details.getByRole('button', { name: '删除', exact: true }).click()
+      await page
+        .locator('.el-message-box')
+        .getByRole('button', { name: '删除', exact: true })
+        .click()
+      await expect(details).not.toBeVisible()
+      await expect(entry).toHaveCount(0)
+    }
+    await page.getByRole('button', { name: '返回工作台', exact: true }).click()
+    await expect(page.locator('.conversation')).toBeVisible()
     expect(errors).toEqual([])
   } finally {
     await app.close()

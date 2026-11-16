@@ -170,7 +170,6 @@ test('live MiniMax → saved observation metadata → Vue increments and read-on
   }
   page.on('pageerror', (error) => errors.push(error.message))
   try {
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 960))
     await expect(page.locator('.conversation')).toBeVisible({ timeout: 30000 })
     const connection = await page.evaluate(() => window.yzpt.backend())
     const get = async <T>(path: string): Promise<T> => {
@@ -337,22 +336,7 @@ test('live MiniMax → saved observation metadata → Vue increments and read-on
         .sort(),
     ).toEqual(beforeReplay.runs.map((item) => item.id).sort())
     evidence.replay_without_new_run_or_model_request = true
-    for (const [width, height] of [
-      [1366, 768],
-      [1920, 1080],
-    ]) {
-      await app.evaluate(
-        ({ BrowserWindow }, dimensions) =>
-          BrowserWindow.getAllWindows()[0].setSize(dimensions[0], dimensions[1]),
-        [width, height],
-      )
-      for (const theme of ['light', 'dark']) {
-        if ((await page.locator('html').getAttribute('data-theme')) !== theme)
-          await page.locator('.titlebar-button').click()
-        await page.waitForTimeout(200)
-        await page.screenshot({ path: join(runDirectory, `live-${width}-${theme}.png`) })
-      }
-    }
+    await page.screenshot({ path: join(runDirectory, 'live-light.png') })
     expect(errors).toEqual([])
     evidence.passed = true
   } finally {

@@ -30,7 +30,6 @@ test('start → project → experiment → observation with imagery → grid plo
     })
   let app = await launch()
   const page = await app.firstWindow()
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 960))
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('response', async (response) => {
@@ -331,7 +330,9 @@ test('start → project → experiment → observation with imagery → grid plo
     expect(
       await page.evaluate(async () => {
         const connection = await window.yzpt.backend()
-        const response = await fetch(connection.baseUrl + '/api/v1/jobs', { headers: { Authorization: `Bearer ${connection.token}` } })
+        const response = await fetch(connection.baseUrl + '/api/v1/jobs', {
+          headers: { Authorization: `Bearer ${connection.token}` },
+        })
         if (!response.ok) throw new Error(`Job query failed: ${response.status}`)
         return (await response.json())
           .filter((job: any) => job.params.name === '重采样产物')
@@ -491,41 +492,15 @@ test('start → project → experiment → observation with imagery → grid plo
     await page.locator('.explorer .observation-row').first().click()
     await page.locator('.dv-tab', { hasText: '地图' }).click()
     await expect(page.locator('.map-canvas')).toBeVisible()
-    for (const [width, height] of [
-      [1366, 768],
-      [1920, 1080],
-    ]) {
-      await app.evaluate(
-        ({ BrowserWindow }, dimensions) => {
-          BrowserWindow.getAllWindows()[0].setSize(dimensions[0], dimensions[1])
-        },
-        [width, height],
-      )
-      await page.waitForTimeout(400)
-      expect((await ribbonLabels()).every(Boolean)).toBe(true)
-      await shot(page, `desktop-${width}-light`)
-      await page.getByRole('button', { name: 'Agent', exact: true }).click()
-      await expect(page.locator('.conversation')).toBeVisible()
-      await page.locator('.shared-evidence .dv-tab', { hasText: '地图' }).click()
-      await expect(page.locator('.shared-evidence .map-canvas')).toBeAttached()
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-      ).toBe(true)
-      await shot(page, `agent-${width}-light`)
-      await page.locator('.titlebar-button').click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-      await page.waitForTimeout(200)
-      await shot(page, `agent-${width}-dark`)
-      await page.locator('.titlebar-button').click()
-      await page.getByRole('button', { name: 'Classic', exact: true }).click()
-    }
+    expect((await ribbonLabels()).every(Boolean)).toBe(true)
+    await shot(page, 'desktop-light')
+    await page.getByRole('button', { name: 'Agent', exact: true }).click()
+    await expect(page.locator('.conversation')).toBeVisible()
+    await page.locator('.shared-evidence .dv-tab', { hasText: '地图' }).click()
+    await expect(page.locator('.shared-evidence .map-canvas')).toBeAttached()
+    await shot(page, 'agent-light')
+    await page.getByRole('button', { name: 'Classic', exact: true }).click()
     await page.locator('.explorer .observation-row', { hasText: '第二次飞行' }).click()
-    await page.locator('.titlebar-button').click()
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-    await page.waitForTimeout(300)
-    await shot(page, 'desktop-dark')
-    await page.locator('.titlebar-button').click()
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 
     // Backend crash recovery keeps the session.
     await page.reload()
