@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Response
 from fastapi.responses import StreamingResponse
 
+from .a2ui import A2uiAction, SurfaceStore, action_prompt
 from .artifacts import ArtifactPreview, ArtifactView, artifact_preview, artifact_view
+from .attachments import AttachmentRegister, Attachments, AttachmentUpload, AttachmentView
+from .conversations import Conversations, FolderCreate, FolderView, SessionPatch
 from .library import (
     LibraryChange,
     LibraryEntry,
@@ -14,6 +17,7 @@ from .library import (
     ToolLibrary,
 )
 from .mcp import MCPConnection
+from .memory import MemoryCreate, MemorySettings, MemoryUpdate, MemoryView
 from .models import (
     AgentConfigView,
     AgentContinue,
@@ -37,7 +41,9 @@ from .proposals import (
     Proposals,
     ProposalView,
 )
+from .references import ReferenceView, search_references
 from .runtime import AgentRuntimeService
+from .tasks import LogPage, TaskView, read_log, run_tasks
 
 
 class BearerProtectedApp:
@@ -64,65 +70,210 @@ class BearerProtectedApp:
 
 def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
-    proposals = Proposals(runtime.ws, runtime.plots)
-    library = ToolLibrary(runtime)
+    def proposals():
+        return Proposals(runtime.ws, runtime.plots)
+    # Resolved per request: the active runtime is the project's, or the home runtime when none.
+    def library():
+        return ToolLibrary(runtime)
+
+    def conversations():
+        return Conversations(runtime.ws)
+
+    def surfaces():
+        return SurfaceStore(runtime.repository)
+
+    def workspace_id() -> str | None:
+        return runtime.ws.binding()["workspace_id"] if runtime.ws.path else None
+
+    @router.get("/folders", response_model=list[FolderView])
+    def folders():
+        return conversations().folders()
+
+    @router.post("/folders", response_model=FolderView, status_code=201)
+    def create_folder(body: FolderCreate):
+        return conversations().create_folder(body)
+
+    @router.put("/folders/{folder_id}", response_model=FolderView)
+    def rename_folder(folder_id: str, body: FolderCreate):
+        return conversations().rename_folder(folder_id, body)
+
+    @router.delete("/folders/{folder_id}")
+    def delete_folder(folder_id: str):
+        return conversations().delete_folder(folder_id)
+
+    @router.patch("/sessions/{session_id}", response_model=AgentSessionView)
+    def patch_session(session_id: str, body: SessionPatch):
+        return conversations().update_session(session_id, body)
+
+    @router.delete("/sessions/{session_id}")
+    def delete_session(session_id: str):
+        return conversations().delete_session(session_id, runtime.repository.list_runs())
+
+    @router.post("/sessions/{session_id}/title:generate", status_code=202)
+    async def regenerate_title(session_id: str):
+        from ..core import UserError
+
+        session = conversations().get(session_id)
+        candidates = [run for run in runtime.repository.list_runs()
+                      if run["conversation_id"] == session_id and not run.get("parent_run_id")]
+        if not candidates:
+            raise UserError("会话还没有任务", "conversation_empty", 409)
+        first = min(candidates, key=lambda item: item["created_at"])
+        if session.get("title_source") == "manual":
+            conversations().set_title(session_id, session["title"], "prompt", only_if_not_manual=False)
+        task = runtime.titles.schedule(first, None, force=True)
+        return {"scheduled": task is not None}
+
+    @router.get("/references", response_model=list[ReferenceView])
+    def references(q: str = "", types: str = "", limit: int = 30):
+        wanted = [item for item in types.split(",") if item] or None
+        return search_references(runtime.ws, q, wanted, limit)
+
+    @router.get("/attachments", response_model=list[AttachmentView])
+    def attachments(conversation_id: str | None = None):
+        return Attachments(runtime.ws).list(conversation_id)
+
+    @router.post("/attachments", response_model=list[AttachmentView], status_code=201)
+    def register_attachments(body: AttachmentRegister):
+        return Attachments(runtime.ws, runtime.access).register_paths(body)
+
+    @router.post("/attachments:upload", response_model=AttachmentView, status_code=201)
+    def upload_attachment(body: AttachmentUpload):
+        return Attachments(runtime.ws).upload(body)
+
+    @router.get("/attachments/{attachment_id}", response_model=AttachmentView)
+    def attachment(attachment_id: str):
+        return Attachments(runtime.ws).get(attachment_id)
+
+    @router.get("/attachments/{attachment_id}/preview.png")
+    def attachment_preview(attachment_id: str, max_side: int = 512):
+        return Response(Attachments(runtime.ws).thumbnail(attachment_id, max_side),
+                        media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+    @router.get("/memory/settings", response_model=MemorySettings)
+    def memory_settings():
+        return MemorySettings.model_validate(runtime.settings.read().get("agent_memory") or {})
+
+    @router.put("/memory/settings", response_model=MemorySettings)
+    def update_memory_settings(body: MemorySettings):
+        runtime.settings.write({"agent_memory": body.model_dump()})
+        return body
+
+    @router.get("/memories", response_model=list[MemoryView])
+    def memories(q: str = "", scope: str = "all", status: str = "all", kind: str = "all",
+                 limit: int = 100, offset: int = 0):
+        return runtime.memory.search(q, workspace_id(), scope=scope, status=status, kind=kind,
+                                     limit=limit, offset=offset)
+
+    @router.post("/memories", response_model=MemoryView, status_code=201)
+    def create_memory(body: MemoryCreate):
+        return runtime.memory.create(body, workspace_id(), {"actor": "user"})
+
+    @router.get("/memories/{memory_id}", response_model=MemoryView)
+    def memory(memory_id: str):
+        return runtime.memory.get(memory_id, workspace_id())
+
+    @router.patch("/memories/{memory_id}", response_model=MemoryView)
+    def update_memory(memory_id: str, body: MemoryUpdate):
+        return runtime.memory.update(memory_id, body, workspace_id(), reason="用户停用")
+
+    @router.delete("/memories/{memory_id}")
+    def delete_memory(memory_id: str):
+        return runtime.memory.delete(memory_id, workspace_id())
+
+    @router.get("/runs/{run_id}/tasks", response_model=list[TaskView])
+    def tasks(run_id: str):
+        return run_tasks(runtime.repository, run_id)
+
+    @router.get("/runs/{run_id}/executions/{execution_id}/logs/{stream}", response_model=LogPage)
+    def execution_log(run_id: str, execution_id: str, stream: str, offset: int = 0,
+                      limit: int = 65536):
+        runtime.repository.get_run(run_id)
+        return read_log(runtime.ws, run_id, execution_id, stream, offset, limit)
+
+    @router.get("/runs/{run_id}/agui")
+    def agui_stream(run_id: str, after: int = 0, last_event_id: str = Header(default="")):
+        from .agui import sse
+
+        runtime.repository.get_run(run_id)
+        cursor = int(last_event_id) if last_event_id.isdigit() else max(after, 0)
+        return StreamingResponse(sse(runtime.repository, run_id, cursor), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @router.get("/runs/{run_id}/surfaces")
+    def run_surfaces(run_id: str):
+        return [item.model_dump(mode="json") for item in surfaces().load(run_id).values()]
+
+    @router.post("/runs/{run_id}/a2ui/{surface_id}/actions", response_model=AgentRunView,
+                 status_code=202)
+    async def a2ui_action(run_id: str, surface_id: str, body: A2uiAction):
+        run = runtime.repository.get_run(run_id)
+        surface = surfaces().record_action(run_id, surface_id, body)
+        prompt = action_prompt(surface, body)
+        if run["status"] in {"queued", "running", "waiting_job"}:
+            return runtime.add_input(run_id, "a2ui-" + body.request_id, prompt)
+        return runtime.create(AgentRunCreate(
+            request_id="a2ui-" + body.request_id, prompt=prompt,
+            conversation_id=run["conversation_id"], observation_id=run.get("observation_id"),
+            experiment_id=run.get("experiment_id"),
+        ))
 
     @router.get("/library", response_model=LibraryView)
     def library_entries():
-        return LibraryView(entries=library.entries(), workspace_id=runtime.ws.binding()["workspace_id"])
+        return LibraryView(entries=library().entries(), workspace_id=runtime.ws.binding()["workspace_id"])
 
     @router.get("/library/entries/{entry_id}", response_model=LibraryEntry)
     def library_entry(entry_id: str):
-        return library.get(entry_id)
+        return library().get(entry_id)
 
     @router.post("/library/entries/{entry_id}/change", response_model=LibraryView)
     def library_change(entry_id: str, body: LibraryChange):
-        library.change(entry_id, body)
+        library().change(entry_id, body)
         return library_entries()
 
     @router.post("/library/scripts", response_model=LibraryEntry)
     async def library_script(body: LibraryScriptSave):
-        return await library.save_script(body)
+        return await library().save_script(body)
 
     @router.post("/library/skills", response_model=LibraryEntry)
     def library_skill(body: LibrarySkillSave):
-        return library.save_skill(body)
+        return library().save_skill(body)
 
     @router.post("/library/mcp", response_model=LibraryEntry)
     def library_mcp(body: LibraryMCPSave):
-        return library.save_mcp(body)
+        return library().save_mcp(body)
 
     @router.post("/library/entries/{entry_id}/inspect-mcp", response_model=list[dict])
     async def library_mcp_tools(entry_id: str):
-        return await library.inspect_mcp(entry_id)
+        return await library().inspect_mcp(entry_id)
 
     @router.get("/plot-context/{observation_id}", response_model=PlotContext)
     def plot_context(observation_id: str):
-        return proposals.context(observation_id)
+        return proposals().context(observation_id)
 
     @router.post("/proposals", response_model=ProposalView)
     def create_proposal(body: ProposalCreate):
-        return proposals.create(body)
+        return proposals().create(body)
 
     @router.get("/proposals/{proposal_id}", response_model=ProposalView)
     def get_proposal(proposal_id: str):
-        return proposals.get(proposal_id)
+        return proposals().get(proposal_id)
 
     @router.post("/proposals/{proposal_id}:apply", response_model=ProposalView)
     def apply_proposal(proposal_id: str, body: ProposalAction):
-        return proposals.apply(proposal_id, body.expected_version, actor="human")
+        return proposals().apply(proposal_id, body.expected_version, actor="human")
 
     @router.post("/proposals/{proposal_id}:reject", response_model=ProposalView)
     def reject_proposal(proposal_id: str, body: ProposalAction):
-        return proposals.reject(proposal_id, body.expected_version)
+        return proposals().reject(proposal_id, body.expected_version)
 
     @router.post("/proposals/{proposal_id}:rebase", response_model=ProposalView)
     def rebase_proposal(proposal_id: str, body: ProposalAction):
-        return proposals.rebase(proposal_id, body)
+        return proposals().rebase(proposal_id, body)
 
     @router.post("/runs/{run_id}/handoff", response_model=HandoffView)
     async def handoff(run_id: str, body: HandoffRequest):
-        result = proposals.handoff(run_id, body)
+        result = proposals().handoff(run_id, body)
         run = runtime.repository.get_run(run_id)
         if body.action == "takeover" and run["status"] in {"queued", "running", "waiting_job"}:
             runtime.control(run_id, "handoff-pause-" + body.request_id, "pause")
@@ -146,7 +297,7 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.put("/sessions/{session_id}", response_model=AgentSessionView)
     def rename_session(session_id: str, body: AgentSessionUpdate):
-        return runtime.repository.rename_session(session_id, body.title)
+        return conversations().update_session(session_id, SessionPatch(title=body.title))
 
     @router.get("/mcp-connections", response_model=list[MCPConnection])
     def mcp_connections():

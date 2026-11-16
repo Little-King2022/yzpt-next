@@ -1,0 +1,43 @@
+"""Local SenseVoice-Small transcription through the real sherpa-onnx runtime."""
+
+import base64
+import os
+import wave
+from pathlib import Path
+
+import pytest
+
+MODEL = Path(os.getenv("YZPT_ASR_MODEL_DIR") or Path(os.getenv("APPDATA", "")) / "YZPT/models/asr/sense-voice-small")
+SAMPLE = Path(__file__).with_name("asr-zh.wav")  # sherpa-onnx release test clip (16 kHz, zh)
+
+
+def test_asr_reports_missing_model(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("YZPT_ASR_MODEL_DIR", str(tmp_path / "missing"))
+    status = client.get("/api/v1/asr/status").json()
+    assert status == status | {"available": False, "reason": "语音模型未安装"}
+    response = client.post("/api/v1/asr/transcribe", json={"pcm16_base64": "AAAA"})
+    assert response.status_code == 409 and response.json()["code"] == "asr_unavailable"
+
+
+@pytest.mark.skipif(not (MODEL / "model.int8.onnx").is_file(), reason="SenseVoice model not installed")
+def test_asr_transcribes_chinese_speech(client, monkeypatch):
+    monkeypatch.setenv("YZPT_ASR_MODEL_DIR", str(MODEL))
+    assert client.get("/api/v1/asr/status").json()["available"] is True
+    with wave.open(str(SAMPLE)) as clip:
+        assert clip.getframerate() == 16000 and clip.getnchannels() == 1
+        pcm = clip.readframes(clip.getnframes())
+    result = client.post("/api/v1/asr/transcribe", json={
+        "pcm16_base64": base64.b64encode(pcm).decode(), "sample_rate": 16000})
+    assert result.status_code == 200, result.text
+    body = result.json()
+    assert "早上" in body["text"] and "下午" in body["text"]
+    assert 5 < body["seconds"] < 6 and body["decode_ms"] < 5000
+    # A partial (first half) decodes independently, as live dictation does.
+    half = client.post("/api/v1/asr/transcribe", json={
+        "pcm16_base64": base64.b64encode(pcm[: len(pcm) // 2]).decode()}).json()
+    assert half["text"] and half["text"] != body["text"]
+    silence = client.post("/api/v1/asr/transcribe", json={
+        "pcm16_base64": base64.b64encode(b"\0\0" * 800).decode()}).json()
+    assert silence["text"] == ""
+    odd = client.post("/api/v1/asr/transcribe", json={"pcm16_base64": base64.b64encode(b"\0").decode()})
+    assert odd.status_code == 400

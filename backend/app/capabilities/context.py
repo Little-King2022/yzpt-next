@@ -30,6 +30,8 @@ class AgentDependencies:
     predecessor_ids: tuple[str, ...] = ()
     read_only: bool = False
     experiment_id: str | None = None
+    conversation_id: str | None = None
+    memory_settings: dict | None = None
 
 
 class ObservationRef(BaseModel):

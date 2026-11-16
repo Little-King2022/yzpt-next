@@ -87,7 +87,10 @@ def test_generic_provider_echoes_reasoning_and_restores_only_protected_protocol_
                                         observation_id=observation_id)["id"])
         assert second["status"] == "completed", second
         assert runtime.repository.get_run(second["id"])["protocol_context_restored_from"] == first["id"]
-        restored_tool_turn = next(item for item in requests[-1]["messages"] if item.get("tool_calls"))
+        # Conversation naming runs as a separate, asynchronous request; ignore it here.
+        task_requests = [item for item in requests if not any(
+            "Name this conversation" in str(message.get("content")) for message in item["messages"])]
+        restored_tool_turn = next(item for item in task_requests[-1]["messages"] if item.get("tool_calls"))
         assert restored_tool_turn["reasoning_content"] == marker
         moved = path.with_suffix(".missing")
         path.rename(moved)

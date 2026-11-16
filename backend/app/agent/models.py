@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ..schemas import JobView
 from .artifacts import ArtifactView
 from .proposals import HandoffView, ProposalView
+from .references import EntityReference
 
 
 class AgentModelConfig(BaseModel):
@@ -22,6 +23,10 @@ class AgentModelConfig(BaseModel):
     max_runtime_seconds: float = Field(default=1800, ge=5, le=86400)
     context_window: int = Field(default=256000, ge=8192, le=2000000)
     compaction_threshold: float = Field(default=0.7, ge=0.2, le=0.85)
+    supports_vision: bool = False
+    reasoning_effort: Literal["default", "off", "low", "medium", "high"] = "default"
+    reasoning_effort_supported: bool = False
+    show_reasoning: bool = False
 
     @field_validator("base_url")
     @classmethod
@@ -64,6 +69,9 @@ class AgentRunCreate(BaseModel):
     conversation_id: str | None = Field(default=None, max_length=128)
     observation_id: str | None = Field(default=None, max_length=128)
     experiment_id: str | None = Field(default=None, max_length=128)
+    references: list[EntityReference] = Field(default_factory=list, max_length=30)
+    attachment_ids: list[str] = Field(default_factory=list, max_length=20)
+    reasoning_effort: Literal["default", "off", "low", "medium", "high"] | None = None
 
 
 class AgentControl(BaseModel):
@@ -94,6 +102,9 @@ class AgentSessionView(BaseModel):
     current_run_id: str | None = None
     created_at: str
     updated_at: str
+    title_source: Literal["prompt", "auto", "manual"] | None = None
+    folder_id: str | None = None
+    pinned: bool = False
 
 
 class AgentSessionUpdate(BaseModel):
@@ -124,6 +135,10 @@ class AgentRunView(BaseModel):
     context: dict[str, Any] = Field(default_factory=dict)
     plan: dict[str, Any] = Field(default_factory=dict)
     context_usage: dict[str, Any] = Field(default_factory=dict)
+    references: list[dict[str, Any]] = Field(default_factory=list)
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
+    reasoning_effort: str | None = None
+    a2ui_surfaces: dict[str, Any] = Field(default_factory=dict)
 
 
 class AgentEventView(BaseModel):
@@ -159,3 +174,4 @@ class AgentSnapshot(BaseModel):
     sessions: list[AgentSessionView] = Field(default_factory=list)
     proposals: list[ProposalView] = Field(default_factory=list)
     handoffs: list[HandoffView] = Field(default_factory=list)
+    folders: list[dict[str, Any]] = Field(default_factory=list)

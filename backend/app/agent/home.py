@@ -1,0 +1,105 @@
+"""Agentic home: conversations without an open project.
+
+The home workspace is a private SQLite workspace in the user configuration directory. It holds
+home conversations, events and attachments with the same schema as a project, but it is never
+added to the recent-project list and has no experiments, Jobs or plot data. API requests under
+/api/v1/agent are routed to the project runtime when a project is open, otherwise to the home
+runtime.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from pydantic_ai import RunContext
+from pydantic_ai.toolsets import FunctionToolset
+
+from ..core import Settings
+from ..db import Workspace
+
+HOME_NAME = "主页"
+
+
+class HomeWorkspace(Workspace):
+    def __init__(self, settings: Settings):
+        super().__init__(settings)
+        self.home_path = settings.directory / "agentic-home"
+
+    def ensure(self) -> "HomeWorkspace":
+        with self.lock:
+            if self.path is not None:
+                return self
+            self.home_path.mkdir(parents=True, exist_ok=True)
+            self.connect(self.home_path)
+            self.migrate(existing=(self.home_path / "yzpt.db").is_file())
+            if not self.list("project"):
+                self.add("project", {"name": HOME_NAME, "code": "HOME", "home": True})
+            for name in ("attachments", "results"):
+                (self.home_path / name).mkdir(exist_ok=True)
+            return self
+
+
+def recent_projects(settings: Settings, limit: int = 10) -> list[dict]:
+    """Recent projects with names read from each database in read-only mode."""
+    result = []
+    for path in settings.read().get("recent", [])[:limit]:
+        database = Path(path) / "yzpt.db"
+        entry = {"path": str(path), "available": database.is_file(), "name": Path(path).name}
+        if entry["available"]:
+            try:
+                with sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True) as connection:
+                    row = connection.execute(
+                        "SELECT name FROM entity WHERE kind='project' AND deleted_at IS NULL LIMIT 1",
+                    ).fetchone()
+                    counts = connection.execute(
+                        "SELECT kind, COUNT(*) FROM entity WHERE kind IN ('experiment','observation')"
+                        " AND deleted_at IS NULL GROUP BY kind",
+                    ).fetchall()
+                if row:
+                    entry["name"] = row[0]
+                entry |= {f"{kind}_count": count for kind, count in counts}
+            except sqlite3.DatabaseError:
+                entry["available"] = False
+        result.append(entry)
+    return result
+
+
+HOME_INSTRUCTIONS = """No project is open. You are on the Agentic home page.
+You can answer general questions, inspect attached files, use memory, and help the user choose a
+project. Project data, plots, imagery Jobs and Proposals are unavailable until a project is open.
+Use list_recent_projects to see recent projects. To let the user open one, call render_ui with
+EntityLink components of entityType "project" whose entityId is the project path; the user opens
+it with one click. Never claim to have opened a project yourself."""
+
+
+def home_tools(settings: Settings) -> FunctionToolset:
+    tools = FunctionToolset()
+
+    @tools.tool
+    def list_recent_projects(ctx: RunContext) -> list[dict]:
+        """List recently opened projects (name, path, experiment and observation counts)."""
+        ctx.deps.check_binding()
+        return recent_projects(settings)
+
+    return tools
+
+
+class ActiveRuntime:
+    """Delegates to the project runtime while a project is open, else to the home runtime."""
+
+    def __init__(self, project, home):
+        object.__setattr__(self, "_project", project)
+        object.__setattr__(self, "_home", home)
+
+    def current(self):
+        if self._project.ws.path is not None:
+            return self._project
+        self._home.ws.ensure()
+        return self._home
+
+    def __getattr__(self, name):
+        return getattr(self.current(), name)
+
+    def __setattr__(self, name, value):
+        setattr(self.current(), name, value)

@@ -86,9 +86,11 @@ class ActiveRun:
 
 
 class AgentRuntimeService:
-    def __init__(self, workspace: Workspace, settings: Settings, jobs=None, access=None, plots=None):
+    def __init__(self, workspace: Workspace, settings: Settings, jobs=None, access=None, plots=None,
+                 *, home: bool = False):
         from .repository import AgentRepository
 
+        self.home = home
         self.ws = workspace
         self.settings, self.jobs, self.access, self.plots = settings, jobs, access, plots
         self.config = ModelConfiguration(settings)
@@ -118,17 +120,27 @@ class AgentRuntimeService:
             view = self.config.view()
             if not view.configured:
                 raise UserError("尚未配置可用模型", view.reason or "model_not_configured", 409)
+            from .attachments import Attachments, attachment_reference
+            from .references import bound_observation, resolve_references
+
+            references = resolve_references(self.ws, body.references)
+            attachments = Attachments(self.ws)
+            attached = [attachment_reference(attachments.get(item).model_dump(mode="json"))
+                        for item in dict.fromkeys(body.attachment_ids)]
+            observation_id = body.observation_id or bound_observation(references)
             context = {}
-            if body.observation_id:
-                context = observation_summary(self.ws, body.observation_id).model_dump(mode="json")
+            if observation_id:
+                context = observation_summary(self.ws, observation_id).model_dump(mode="json")
                 if body.experiment_id and body.experiment_id != context["experiment_id"]:
                     raise UserError("实验与观测不匹配", "experiment_binding_mismatch", 409)
-            experiment_id = context.get("experiment_id") or body.experiment_id
+            experiment_id = context.get("experiment_id") or body.experiment_id or next(
+                (item["id"] for item in references if item["type"] == "experiment"), None)
             if experiment_id:
                 self.ws.get("experiment", experiment_id)
             payload = body.model_dump() | {
                 "workspace_id": binding[1], "workspace_epoch": binding[2], "context": context,
-                "experiment_id": experiment_id,
+                "experiment_id": experiment_id, "observation_id": observation_id,
+                "resolved_references": references, "attachments": attached,
             }
             run = self.repository.create_run(
                 body.request_id, payload, view.config.model_dump(mode="json")
@@ -148,9 +160,36 @@ class AgentRuntimeService:
                 if earlier:
                     previous = max(earlier, key=lambda item: item["created_at"])
                     run = self.repository.update_run(run["id"], history_run_id=previous["id"])
+            if attached and run["status"] == "queued":
+                attachments.link_run([item["id"] for item in attached], run["id"], run["conversation_id"])
             if run["status"] == "queued" and run["id"] not in self.active:
                 self._schedule(run, binding)
             return run
+
+    def _agui(self, run_id: str, payload: dict) -> None:
+        from .agui import EVENT_TYPE
+
+        self._emit(run_id, EVENT_TYPE, payload)
+
+    @property
+    def memory(self):
+        from .memory import MemoryStore
+
+        if getattr(self, "_memory", None) is None:
+            self._memory = MemoryStore(self.settings.directory)
+        return self._memory
+
+    @property
+    def titles(self):
+        from .conversations import Conversations
+        from .titles import TitleService
+
+        if getattr(self, "_titles", None) is None:
+            self._titles = TitleService(
+                Conversations(self.ws), lambda config: self.model_factory(config),
+                lambda run_id, session: self._emit(run_id, "session.updated", session),
+            )
+        return self._titles
 
     def _schedule(self, run: dict, binding: tuple[str, str, str]) -> None:
         cancellation = CancellationToken()
@@ -170,6 +209,17 @@ class AgentRuntimeService:
     ) -> None:
         run_id = run["id"]
         result_holder: dict[str, Any] = {}
+        agui_state: dict[str, Any] = {}
+
+        def close_agui(message: str) -> None:
+            recorder = agui_state.get("recorder")
+            if recorder is None or not recorder.finished:
+                try:
+                    self._agui(run_id, {"type": "RUN_ERROR", "message": message})
+                except UserError:
+                    return  # The workspace changed; this run can no longer append events.
+                if recorder is not None:
+                    recorder.finished = True
         try:
             self._check(binding)
             self.repository.update_run(run_id, status="running")
@@ -190,7 +240,16 @@ class AgentRuntimeService:
                 tuple(predecessors) if run.get("reuse_prior_effects", True) else (),
                 run.get("tool_policy") == "read_only",
                 experiment_id=run.get("experiment_id") or run.get("context", {}).get("experiment_id"),
+                conversation_id=run["conversation_id"],
+                memory_settings=self.settings.read().get("agent_memory") or {},
             )
+            from .a2ui import SurfaceStore, a2ui_tools
+            from .attachments import attachment_tools
+            from .home import HOME_INSTRUCTIONS, home_tools
+            from .memory import MemorySettings, memory_tools, recall_block
+            from .references import reference_block
+
+            memory_settings = MemorySettings.model_validate(deps.memory_settings or {})
             from .library_state import library_state
             switches = library_state(self.ws)
             disabled_tools = set(switches.get("disabled_tools", []))
@@ -258,12 +317,24 @@ class AgentRuntimeService:
                                            max_calls=2, on_failure="独立检查未完成，请查看实际状态")],
                           forward_usage=True, max_depth=2, event_stream_handler=child_events),
             ]
+            if self.home:
+                # No project: no domain data, Jobs, Proposals or sub-agents that depend on them.
+                optional_capabilities = [] if deps.read_only else [
+                    Toolset(toolset=enabled_tools(file_tools()), id="native_files", defer_loading=True,
+                            description="Bounded text files in the home workspace"),
+                ]
             if "delegate_task" in disabled_tools:
                 optional_capabilities = [item for item in optional_capabilities if not isinstance(item, SubAgents)]
             planning_tools = [name for name in ("write_plan", "read_plan") if name not in disabled_tools]
             agent = Agent(
                 self.model_factory(config), deps_type=AgentDependencies, instructions=INSTRUCTIONS + PROJECT_BACKGROUND,
-                toolsets=[enabled_tools(context_tools()), *([] if deps.read_only else [enabled_tools(script_tools())]),
+                toolsets=[*([enabled_tools(home_tools(self.settings))] if self.home else [
+                              enabled_tools(context_tools()),
+                              *([] if deps.read_only else [enabled_tools(script_tools())])]),
+                          enabled_tools(attachment_tools(vision=config.supports_vision)),
+                          enabled_tools(a2ui_tools(SurfaceStore(self.repository), self._agui)),
+                          *([enabled_tools(memory_tools(self.memory, read_only=deps.read_only))]
+                            if memory_settings.enabled else []),
                           *mcp_client_toolsets(connections)], capabilities=[
                     hooks,
                     *([Planning(tools=planning_tools)] if planning_tools else []),
@@ -278,7 +349,34 @@ class AgentRuntimeService:
 
             @agent.instructions
             def current_bindings(ctx):
-                return live_bindings(ctx.deps)
+                return HOME_INSTRUCTIONS if self.home else live_bindings(ctx.deps)
+
+            recalled_text = ""
+            if memory_settings.enabled and memory_settings.auto_recall:
+                try:
+                    recalled = self.memory.recall(run["prompt"], binding[1])
+                    self.memory.mark_used(recalled)
+                    recalled_text = recall_block(recalled)
+                    if recalled:
+                        self._emit(run_id, "memory.recalled", {"ids": [item.id for item in recalled]})
+                except Exception as error:  # Memory is advisory; a broken store never blocks a run.
+                    logger.warning("Memory recall skipped ({})", type(error).__name__)
+
+            @agent.instructions
+            def memory_context(ctx):
+                guide = ("Long-term memory tools exist (search_memory, save_memory, update_memory, "
+                         "invalidate_memory). Save only stable preferences or project facts the user "
+                         "would want reused, never transient progress.") if memory_settings.enabled else ""
+                return "\n".join(item for item in (guide, recalled_text) if item)
+
+            @agent.instructions
+            def interface_context(ctx):
+                return ("You operate the application on the user's behalf in an Agentic workspace. "
+                        "Explicit <references> carry stable entity IDs; prefer them over names and "
+                        "ask when a request is ambiguous instead of guessing an entity. Attachments "
+                        "are references only; inspect them with attachment tools when needed. Use "
+                        "render_ui for structured results, selectors, forms or approvals that are "
+                        "clearer as UI than prose; keep detailed logs out of the answer.")
             plan_items = {}
             plan_version = 0
 
@@ -292,6 +390,7 @@ class AgentRuntimeService:
                 plan = {"items": list(plan_items.values()), "version": plan_version}
                 self.repository.update_run(run_id, plan=plan)
                 self._emit(run_id, "plan.updated", plan)
+                self._agui(run_id, {"type": "STATE_SNAPSHOT", "snapshot": {"plan": plan}})
 
             for event_type in (PlanCreatedEvent, PlanUpdatedEvent, PlanStatusChangedEvent,
                                PlanCompletedEvent, PlanDeletedEvent):
@@ -300,7 +399,10 @@ class AgentRuntimeService:
                 agent=agent, sdk_version=7, server_message_id="assistant-" + run_id,
                 run_input=SubmitMessage(
                     id=run["conversation_id"], messages=[UIMessage(
-                        id="user-" + run_id, role="user", parts=[TextUIPart(text=run["prompt"])],
+                        id="user-" + run_id, role="user", parts=[TextUIPart(
+                        text=run["prompt"] + reference_block(run.get("references") or [],
+                                                             run.get("attachments") or []),
+                    )],
                     )],
                 ),
             )
@@ -333,13 +435,18 @@ class AgentRuntimeService:
                             self.repository.acknowledge_control(input_run, item["request_id"], "applied")
 
 
+            model_settings: dict[str, Any] = {"timeout": config.request_timeout}
+            effort = run.get("reasoning_effort") or config.reasoning_effort
+            if config.reasoning_effort_supported and effort and effort != "default":
+                model_settings["thinking"] = False if effort == "off" else effort
+
             async def native_events():
                 try:
                     async for event in adapter.run_stream_native(
                         deps=deps, run_id=run_id, conversation_id=run["conversation_id"],
                         message_history=history, cancellation_token=cancellation,
                         timeout=config.max_runtime_seconds,
-                        model_settings={"timeout": config.request_timeout},
+                        model_settings=model_settings,
                         usage_limits=UsageLimits(
                             request_limit=config.max_requests, tool_calls_limit=config.max_tool_calls,
                             total_tokens_limit=config.max_tokens,
@@ -356,18 +463,41 @@ class AgentRuntimeService:
                     result_holder["error"] = error
                     raise
 
-            async for chunk in adapter.transform_stream(native_events()):
-                self._check(binding)
-                data = chunk.model_dump(mode="json", by_alias=True, exclude_none=True)
-                # Provider reasoning is never part of the public transcript or event store.
-                if data.get("type", "").startswith("reasoning"):
-                    continue
-                if data.get("type") == "done":
-                    continue
-                if data.get("type") == "error":
-                    data["errorText"] = classify_model_error(result_holder.get("error"))[2]
-                self._ui(run_id, data)
-                self._activity(run_id, data)
+            from .agui import AguiRecorder, tee
+
+            # One native stream, two encodings: AG-UI (primary, drives the run) and the legacy
+            # AI SDK UI stream kept for existing clients and replay of older runs.
+            primary, secondary = tee(native_events())
+            recorder = AguiRecorder(
+                run["conversation_id"], run_id, lambda data: self._agui(run_id, data),
+                show_reasoning=config.show_reasoning,
+                error_message=lambda: classify_model_error(result_holder.get("error"))[2],
+            )
+
+            async def legacy_stream():
+                async for chunk in adapter.transform_stream(secondary):
+                    data = chunk.model_dump(mode="json", by_alias=True, exclude_none=True)
+                    # Provider reasoning is never part of the legacy transcript.
+                    if data.get("type", "").startswith("reasoning"):
+                        continue
+                    if data.get("type") == "done":
+                        continue
+                    if data.get("type") == "error":
+                        data["errorText"] = classify_model_error(result_holder.get("error"))[2]
+                    self._ui(run_id, data)
+                    self._activity(run_id, data)
+
+            legacy = asyncio.create_task(legacy_stream())
+            agui_state["recorder"] = recorder
+            try:
+                async for event in recorder.stream.transform_stream(primary):
+                    self._check(binding)
+                    recorder.record(event)
+            except BaseException:
+                legacy.cancel()
+                raise
+            finally:
+                await asyncio.gather(legacy, return_exceptions=True)
             current = self.repository.get_run(run_id)
             if current["status"] == "running":
                 action = self.active.get(run_id)
@@ -391,6 +521,7 @@ class AgentRuntimeService:
                 self.repository.update_run(
                     run_id, status="interrupted", error_code="application_shutdown", finished_at=now(),
                 )
+            close_agui("运行因应用退出而中断")
         except Exception as error:
             # Do not log provider exception text: it can include endpoint headers or payloads.
             code, status, message = classify_model_error(error)
@@ -401,6 +532,7 @@ class AgentRuntimeService:
             )
             self._ui(run_id, {"type": "error", "errorText": "Agent 运行未完成"})
             self._ui(run_id, {"type": "finish", "finishReason": "error"})
+            close_agui(message)
         finally:
             active = self.active.get(run_id)
             if active and active.context is not None and "result" not in result_holder:
@@ -410,6 +542,10 @@ class AgentRuntimeService:
             current = self.repository.get_run(run_id)
             self._emit(run_id, "agent.finished", {"status": current["status"]})
             self.active.pop(run_id, None)
+            if current["status"] == "completed" and not current.get("parent_run_id"):
+                result = result_holder.get("result")
+                answer = result.output if result is not None and isinstance(result.output, str) else None
+                self.titles.schedule(current, answer)
 
     def _save_result(self, run_id: str, result: Any) -> None:
         self._persist_history(run_id, result.all_messages())
@@ -602,7 +738,13 @@ class AgentRuntimeService:
                     "artifacts": self._artifacts(),
                     "proposals": self._proposal_service().list(),
                     "handoffs": self._proposal_service().handoffs(),
+                    "folders": self._folders(),
                 }
+
+    def _folders(self) -> list[dict]:
+        from .conversations import Conversations
+
+        return Conversations(self.ws).folders()
 
     def _proposal_service(self):
         from .proposals import Proposals
@@ -664,4 +806,13 @@ def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
         return "model_connection_failed", "failed", "无法连接模型服务"
     if isinstance(error, UserError):
         return error.code, "failed", error.title
+    from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
+
+    if isinstance(error, ModelAPIError):
+        # The provider answered with an error (e.g. an internal error inside the stream).
+        return "model_service_error", "failed", "模型服务返回错误，可稍后继续运行"
+
+    if isinstance(error, UnexpectedModelBehavior):
+        # e.g. a tool's retry budget was exhausted; the connection and credentials are fine.
+        return "model_behavior_invalid", "failed", "模型多次给出无效的工具调用，已停止本轮，可继续运行"
     return "model_request_failed", "failed", "模型请求失败，请检查模型配置与连接"

@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import model_library
 from . import schemas as s
+from .asr import AsrRequest, AsrResult, AsrStatus, SpeechRecognizer
 from .core import Access, Settings, UserError, inside, merge_params
 from .db import Workspace
 from .jobs import Events, Jobs
@@ -46,6 +47,12 @@ def create_app(
     from .agent.ui import BearerProtectedApp, agent_router
 
     agent_runtime = AgentRuntimeService(ws, settings, jobs, access, plots)
+    from .agent.home import ActiveRuntime, HomeWorkspace
+
+    home_workspace = HomeWorkspace(settings)
+    events.home = home_workspace
+    home_runtime = AgentRuntimeService(home_workspace, settings, None, access, None, home=True)
+    active_runtime = ActiveRuntime(agent_runtime, home_runtime)
     mcp_server = create_mcp_server(ws, jobs, access, plots)
     mcp_app = mcp_server.streamable_http_app(
         streamable_http_path="/", json_response=True, stateless_http=True,
@@ -64,8 +71,10 @@ def create_app(
                 yield
             finally:
                 await agent_runtime.shutdown()
+                await home_runtime.shutdown()
                 await asyncio.to_thread(jobs.shutdown)
                 ws.close()
+                home_workspace.close()
 
     def authorize(authorization: str = Header(default="")) -> None:
         if not secrets.compare_digest(authorization, "Bearer " + token):
@@ -85,7 +94,8 @@ def create_app(
         events,
     )
     api.state.agent_runtime = agent_runtime
-    api.include_router(agent_router(agent_runtime))
+    api.state.home_runtime = home_runtime
+    api.include_router(agent_router(active_runtime))
     api.mount(PREFIX + "/mcp", BearerProtectedApp(mcp_app, token))
     origins = os.environ.get(
         "YZPT_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173,null"
@@ -93,7 +103,7 @@ def create_app(
     api.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
-        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "Last-Event-ID", "Idempotency-Key"],
     )
 
@@ -587,13 +597,19 @@ def create_app(
                     return
                 for item in events.after(sequence):
                     sequence = item["id"]
+                    if item["event"] in ("ui.chunk", "agui", "text.delta"):
+                        # Per-run stream payloads are served by the run stream endpoints.
+                        continue
                     # Legacy Classic consumes the payload directly. Agent additionally needs
                     # the stable association, projected without changing Classic's shape.
                     data = item["data"]
                     if item["event"].startswith(("agent.", "tool.", "plan.", "text.", "subrun.", "control.", "budget.")):
                         from .db import RunEvent
 
-                        with ws.session() as session:
+                        source = events.source()
+                        if source is None:
+                            continue
+                        with source.session() as session:
                             row = session.get(RunEvent, sequence)
                             if row:
                                 data = data | {key: value for key, value in row.data.items()
@@ -607,6 +623,17 @@ def create_app(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    speech = SpeechRecognizer(settings)
+    api.state.speech = speech
+
+    @api.get(PREFIX + "/asr/status", response_model=AsrStatus)
+    def asr_status() -> AsrStatus:
+        return speech.status()
+
+    @api.post(PREFIX + "/asr/transcribe", response_model=AsrResult)
+    def asr_transcribe(body: AsrRequest) -> AsrResult:
+        return speech.transcribe(body)
 
     @api.get(PREFIX + "/settings", response_model=s.SettingsView)
     def get_settings() -> dict:

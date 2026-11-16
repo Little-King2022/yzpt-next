@@ -35,6 +35,9 @@ class SubrunLifecycle(AbstractCapability):
             "child_run_id": run["id"], "parent_run_id": self.parent["id"], "status": "running",
             "prompt": prompt,
         })
+        self.repository.append_event(self.parent["id"], "agui", {
+            "type": "SUBAGENT_STARTED", "subagentRunId": run["id"], "name": prompt[:120],
+        })
 
     async def after_run(self, ctx, *, result):
         usage = {key: value for key, value in asdict(result.usage).items()
@@ -44,6 +47,9 @@ class SubrunLifecycle(AbstractCapability):
         self.repository.append_event(self.parent["id"], "subrun.finished", {
             "child_run_id": ctx.run_id, "status": "completed", "summary": str(result.output)[:4000],
         })
+        self.repository.append_event(self.parent["id"], "agui", {
+            "type": "SUBAGENT_FINISHED", "subagentRunId": ctx.run_id,
+        })
         return result
 
     async def on_run_error(self, ctx, *, error):
@@ -51,4 +57,7 @@ class SubrunLifecycle(AbstractCapability):
         self.repository.update_run(ctx.run_id, status=status, finished_at=now())
         self.repository.append_event(self.parent["id"], "subrun.finished", {
             "child_run_id": ctx.run_id, "status": status,
+        })
+        self.repository.append_event(self.parent["id"], "agui", {
+            "type": "SUBAGENT_ERROR", "subagentRunId": ctx.run_id, "message": status,
         })

@@ -99,9 +99,18 @@ class Events:
         self.sequence = 0
         self.lock = threading.Lock()
         self.workspace: Workspace | None = None
+        self.home: Workspace | None = None
 
     def attach(self, workspace: Workspace) -> None:
         self.workspace = workspace
+
+    def source(self) -> Workspace | None:
+        """The persisted event log: the open project, else the Agentic home workspace."""
+        if self.workspace and self.workspace.path:
+            return self.workspace
+        if self.home and self.home.path:
+            return self.home
+        return None
 
     def emit(self, event: str, data: dict, *, persist: bool = True) -> None:
         identifier = None
@@ -126,8 +135,9 @@ class Events:
             self.items.append({"id": self.sequence, "event": event, "data": data})
 
     def after(self, sequence: int) -> list:
-        if self.workspace and self.workspace.path:
-            with self.workspace.session() as session:
+        source = self.source()
+        if source is not None:
+            with source.session() as session:
                 rows = session.scalars(
                     select(RunEvent)
                     .where(

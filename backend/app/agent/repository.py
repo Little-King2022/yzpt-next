@@ -51,6 +51,9 @@ class AgentRepository:
                     "id": data["conversation_id"],
                     "title": title,
                     "current_run_id": data["id"],
+                    "title_source": "prompt",
+                    "folder_id": None,
+                    "pinned": False,
                     "created_at": stamp,
                     "updated_at": stamp,
                 },
@@ -90,6 +93,8 @@ class AgentRepository:
                     "root_run_id",
                 )
             }
+            | ({"references": payload["references"], "attachment_ids": payload["attachment_ids"]}
+               if payload.get("references") or payload.get("attachment_ids") else {})
         )
         with self.ws.session() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -122,6 +127,9 @@ class AgentRepository:
                 "message": None,
                 "continuation_run_id": None,
                 "usage": {},
+                "references": payload.get("resolved_references", []),
+                "attachments": payload.get("attachments", []),
+                "reasoning_effort": payload.get("reasoning_effort"),
             }
             session.add(
                 AgentRun(
@@ -396,6 +404,9 @@ class AgentRepository:
                     "continuation_run_id": None,
                     "usage": {},
                     "predecessor_run_id": run_id,
+                    "references": [],
+                    "attachments": [],
+                    "a2ui_surfaces": {},
                 }
                 successor = AgentRun(
                     id=identifier,

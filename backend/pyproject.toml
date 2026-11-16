@@ -21,9 +21,11 @@ dependencies = [
   "openpyxl>=3.1,<4",
   "onnxruntime-gpu>=1.20,<2",
   "psutil>=7.2.2",
-  "pydantic-ai-slim[mcp,openai]==2.68.0",
+  "pydantic-ai-slim[ag-ui,mcp,openai]==2.68.0",
   "pydantic-ai-harness[skills]==0.68.0",
   "mcp==2.3.0",
+  "pypdf>=5,<7",
+  "sherpa-onnx==2.0.1",
 ]
 
 [dependency-groups]

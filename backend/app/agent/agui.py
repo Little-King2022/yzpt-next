@@ -1,0 +1,194 @@
+"""AG-UI 1.0 event transport for Agentic runs.
+
+The Harness keeps orchestration. Its native event stream is encoded by Pydantic AI's official
+``AGUIEventStream`` and persisted per run, so a client can replay from any cursor after a
+reconnect. Application facts that are not model events (plan, sub-agents, A2UI surfaces) are
+added as standard ``STATE_SNAPSHOT``, ``SUBAGENT_*`` and ``ACTIVITY_SNAPSHOT`` events.
+Runs recorded before AG-UI support are served by converting their stored UI chunks.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+
+from ag_ui.core import BaseEvent
+from pydantic_ai.ui.ag_ui import AGUIEventStream
+
+AG_UI_VERSION = "1.0.0"
+EVENT_TYPE = "agui"
+REASONING_PREFIXES = ("REASONING_", "THINKING_")
+
+
+def encode(event: BaseEvent | dict) -> dict:
+    if isinstance(event, dict):
+        return event
+    return event.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+class AguiRecorder:
+    """Encodes native Harness events with the official adapter and persists the result."""
+
+    def __init__(self, thread_id: str, run_id: str, persist: Callable[[dict], None], *,
+                 show_reasoning: bool, error_message: Callable[[], str]):
+        self.stream = AGUIEventStream(
+            run_input=None, ag_ui_version=AG_UI_VERSION, thread_id=thread_id, run_id=run_id,
+            include_usage=True,
+        )
+        self.persist, self.show_reasoning, self.error_message = persist, show_reasoning, error_message
+        self.finished = False
+
+    def record(self, event: BaseEvent | dict) -> None:
+        data = encode(event)
+        kind = str(data.get("type", ""))
+        if kind.startswith(REASONING_PREFIXES) and not self.show_reasoning:
+            return
+        if kind == "RUN_ERROR":
+            # Provider exception text can contain endpoint details; publish the classified message.
+            data = data | {"message": self.error_message()}
+        if kind in ("RUN_FINISHED", "RUN_ERROR"):
+            self.finished = True
+        self.persist(data)
+
+    async def consume(self, native: AsyncIterator[Any]) -> None:
+        async for event in self.stream.transform_stream(native):
+            self.record(event)
+
+
+def tee(source: AsyncIterator[Any]) -> tuple[AsyncIterator[Any], AsyncIterator[Any]]:
+    """Split one native stream: the primary consumer drives the agent; the secondary is buffered.
+
+    The primary consumer finishes encoding an event before the agent proceeds, so side effects
+    persisted by tools (for example A2UI surfaces) are ordered after the tool-call start.
+    """
+    queue: asyncio.Queue = asyncio.Queue()
+    done = object()
+
+    async def primary() -> AsyncIterator[Any]:
+        try:
+            async for item in source:
+                queue.put_nowait(item)
+                yield item
+        except BaseException as error:
+            queue.put_nowait(("__error__", error))
+            raise
+        finally:
+            queue.put_nowait(done)
+
+    async def secondary() -> AsyncIterator[Any]:
+        while True:
+            item = await queue.get()
+            if item is done:
+                return
+            if isinstance(item, tuple) and len(item) == 2 and item[0] == "__error__":
+                raise item[1]
+            yield item
+
+    return primary(), secondary()
+
+
+def legacy_events(run: dict, chunks: list[dict]) -> list[dict]:
+    """Convert stored Vercel UI-message chunks of an older run into AG-UI events."""
+    thread, run_id = run["conversation_id"], run["id"]
+    events: list[dict] = [{"type": "RUN_STARTED", "threadId": thread, "runId": run_id}]
+    open_text: set[str] = set()
+    open_tools: set[str] = set()
+    finished = False
+    for chunk in chunks:
+        kind = chunk.get("type")
+        if kind == "text-start":
+            open_text.add(chunk["id"])
+            events.append({"type": "TEXT_MESSAGE_START", "messageId": chunk["id"], "role": "assistant"})
+        elif kind == "text-delta" and chunk.get("delta"):
+            if chunk["id"] not in open_text:
+                open_text.add(chunk["id"])
+                events.append({"type": "TEXT_MESSAGE_START", "messageId": chunk["id"], "role": "assistant"})
+            events.append({"type": "TEXT_MESSAGE_CONTENT", "messageId": chunk["id"], "delta": chunk["delta"]})
+        elif kind == "text-end" and chunk.get("id") in open_text:
+            open_text.discard(chunk["id"])
+            events.append({"type": "TEXT_MESSAGE_END", "messageId": chunk["id"]})
+        elif kind in ("tool-input-start", "tool-input-available"):
+            call = chunk["toolCallId"]
+            if call not in open_tools:
+                open_tools.add(call)
+                events.append({"type": "TOOL_CALL_START", "toolCallId": call,
+                               "toolCallName": chunk.get("toolName", "")})
+            if kind == "tool-input-available":
+                events.append({"type": "TOOL_CALL_ARGS", "toolCallId": call,
+                               "delta": json.dumps(chunk.get("input", {}), ensure_ascii=False)})
+                events.append({"type": "TOOL_CALL_END", "toolCallId": call})
+        elif kind in ("tool-output-available", "tool-output-error"):
+            call = chunk["toolCallId"]
+            if call not in open_tools:
+                open_tools.add(call)
+                events += [{"type": "TOOL_CALL_START", "toolCallId": call, "toolCallName": ""},
+                           {"type": "TOOL_CALL_END", "toolCallId": call}]
+            content = chunk.get("output") if kind == "tool-output-available" else {
+                "error": chunk.get("errorText", "")}
+            events.append({"type": "TOOL_CALL_RESULT", "messageId": "result-" + call, "toolCallId": call,
+                           "role": "tool", "content": content if isinstance(content, str)
+                           else json.dumps(content, ensure_ascii=False, default=str)})
+        elif kind == "error":
+            for message in sorted(open_text):
+                events.append({"type": "TEXT_MESSAGE_END", "messageId": message})
+            open_text.clear()
+            events.append({"type": "RUN_ERROR", "message": chunk.get("errorText", "")})
+            finished = True
+        elif kind == "finish" and not finished:
+            for message in sorted(open_text):
+                events.append({"type": "TEXT_MESSAGE_END", "messageId": message})
+            open_text.clear()
+            events.append({"type": "RUN_FINISHED", "threadId": thread, "runId": run_id})
+            finished = True
+    return events
+
+
+TERMINAL = {
+    "completed", "failed", "cancelled", "interrupted", "budget_exhausted", "paused", "waiting_input",
+}
+
+
+async def sse(repository, run_id: str, after: int = 0) -> AsyncIterator[str]:
+    """Replayable SSE: ``id`` is the durable event cursor, ``data`` one AG-UI event."""
+    run = repository.get_run(run_id)
+    has_agui = bool(_events(repository, run_id, 0, EVENT_TYPE, limit=1))
+    if not has_agui and run["status"] in TERMINAL:
+        chunks = [event["payload"] for event in _events(repository, run_id, 0, "ui.chunk")]
+        if chunks:
+            for index, event in enumerate(legacy_events(run, chunks), start=1):
+                if index > after:
+                    yield f"id: {index}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+            return
+    cursor = after
+    idle = 0
+    while True:
+        events = repository.list_events(run_id, after=cursor, limit=1000)
+        for event in events:
+            cursor = max(cursor, event["event_id"])
+            if event["type"] == EVENT_TYPE:
+                yield f"id: {event['event_id']}\ndata: {json.dumps(event['payload'], ensure_ascii=False)}\n\n"
+        if events:
+            idle = 0
+            continue
+        status = repository.get_run(run_id)["status"]
+        if status in TERMINAL:
+            if not repository.list_events(run_id, after=cursor, limit=1):
+                return
+            continue
+        idle += 1
+        if idle % 200 == 0:
+            yield ": heartbeat\n\n"
+        await asyncio.sleep(0.05)
+
+
+def _events(repository, run_id: str, after: int, kind: str, limit: int = 100000) -> list[dict]:
+    result, cursor = [], after
+    while len(result) < limit:
+        page = repository.list_events(run_id, after=cursor, limit=5000)
+        if not page:
+            break
+        cursor = page[-1]["event_id"]
+        result += [event for event in page if event["type"] == kind]
+    return result[:limit]
