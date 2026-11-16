@@ -113,6 +113,16 @@ Job supervisor独立于Agent task执行期限检查、心跳/进度监测、取�
 
 ## 5. AgentRun 与 Job：两种生命周期
 
+### 当前实现补充：业务上下文与工具库
+
+`project_context.project_facts` 每次请求从共享工作区读取项目、绑定实验/观测的名称和 ID、观测数量、当前观测影像数量及有界列表。观测绑定解析其父实验，也支持只选择实验；没有选中对象时不得把首项当作当前对象。名称/标签作为 JSON 数据，不能作为指令。已有基础事实直接用于回答，只在缺失或截断时调用工具。
+
+业务关系为项目 → 多实验 → 多观测 → 多影像。数字小区是跨生育期复用的实验单元，当前数据库按观测保存几何、属性和版本；`Plot.id` 是观测记录 ID，`(experiment_id, plot_code)` 才是跨观测编码对齐键。分别提供当前观测记录数、项目记录总数和实验/项目去重编码数；不同编码不能靠几何或名称猜测物理同一性。本文不引入新的物理小区主表迁移。
+
+`/agent/library` 枚举实际工具注册、项目脚本、应用 MCP 配置及真实 Skills 目录。内置工具和内置/用户目录技能支持当前项目启停；内置实现不可在 GUI 改写或删除，`load_capability` 保持必需。项目脚本和项目技能支持增改删，MCP 支持 HTTP/stdio 配置增改删与独立工具发现。停用影响后续实际 Harness 加载。连接凭据仅保存环境变量名引用；没有配置连接时不伪造条目。
+
+脚本来源文件为 `.agent-tools/<业务名>/<sha256>/<业务名>.py`，可设中文显示名称。旧哈希文件在打开项目时按校验和复制迁移，保留旧文件供历史产物引用。新增/改写脚本经受管原生 Python 实际执行验证后登记；失败保留执行记录。修改使用 revision 冲突校验，运行中禁止管理变更。删除脚本注销目录记录并保留源文件；项目技能修改/删除保留 `.history` / `.deleted` 副本。管理变更不是静默删除历史证据。
+
 `AgentRun`记录一次目标驱动的推理、工具使用、委派、等待和总结；`Job`记录一次真实计算及其进程、进度、结果发布。一个AgentRun可提交多个Job，也可不提交Job；Classic可以独立提交Job。
 对话按`conversation_id`分组，每次继续生成新的`agent_run_id`；子Agent有自己的run_id并关联parent，不复用父运行的tool_call_id空间。恢复上下文不等于复用同一次物理执行。
 后台运行由FastAPI生命周期内的runtime service持有；创建请求持久化后即返回run_id。SSE/WebSocket仅订阅状态，浏览器刷新、切换模式或HTTP断开不取消run。
@@ -230,7 +240,7 @@ Skill回答“什么情况下如何分析”，Recipe回答“这次已验证过
 
 ## 8. 模型配置、预算与取消
 
-最小配置为 `provider / model_id / base_url? / credential_ref / request_timeout / context_limit?`；用户提供自己的key与服务地址。不硬编码特定模型名，不默认把所有“OpenAI兼容”端点当成同时支持Responses、工具调用、图像与结构化输出。
+最小配置为 `provider / model_id / base_url? / credential_ref / request_timeout / context_window / compaction_threshold`；用户提供自己的key与服务地址。不硬编码特定模型名，不默认把所有“OpenAI兼容”端点当成同时支持Responses、工具调用、图像与结构化输出。
 A0用用户选择的配置执行最小联通/工具回合，登记实际支持能力；本地模型无key时允许空credential。未配置模型时Classic正常工作，Agent显示配置入口，不自动调用其他计费账号。
 凭据存应用级受保护存储（Windows凭据能力或Electron受保护存储桥接），工作区只保存credential_ref；设置读取、前端、日志、诊断包与MCP不返回明文key。base_url和provider配置不随项目备份携带秘密。
 用户目标、工具摘要、预览图等可能发送到配置的模型服务；“数据处理在本机”不等于“完全离线”。是否联网取决于provider和所启用外部工具，模型配置页清楚呈现服务来源。
@@ -238,6 +248,20 @@ A0用用户选择的配置执行最小联通/工具回合，登记实际支持�
 预算在模型请求、工具及子Agent调度前检查，达到限制进入`budget_exhausted`、保存可继续状态并释放Agent task；不无限自我重试，不切换更贵模型继续。已提交Job由独立supervisor按持久期限或受控持续策略管理；预算耗尽既不伪装成Job已取消，也不能留下无人管理进程。
 “暂停”按持久控制请求停止Agent的新行动，已提交Job继续受管；“停止运行”停止新请求、取消模型请求与子Agent，并按持久归属关系请求取消整个委派/续跑范围内的独占Job/exec。UI保持pending直到执行侧确认；共享或Classic任务只解除观察，不擅自取消。
 对已成功发布的结果保留引用；取消不能承诺回滚任意原生脚本对宿主的修改。超时、请求失败、用户取消和预算耗尽用不同错误码/状态表达。
+
+### 8.1 项目知识、可复用脚本和上下文压缩（2026-11-16 增量）
+
+系统指令提供项目/试验/观测/田块/数据集/小区的实际关系、已保存版本与草稿区别、工具入口、原生执行与 Job 边界。每次模型请求补充当前绑定、已受理 Job 和项目脚本目录；这些业务值作为数据处理。计数先用共享领域读取，不能通过遍历 Agent 日志推测小区数量。
+
+现有工具缺少查询能力时，模型可调用 `read_script_tool_contract`、`register_script_tool` 自主创建 Python 查询工具。入口为 `run(parameters, context)`；context 提供本轮观测、项目目录和 `mode=ro` SQLite URI，契约列出实际业务表及关系。脚本先经原生解释器执行真实参数，退出成功且返回完整 JSON 才登记；失败保留脚本/参数/日志证据，不能标成成功工具。源码以 `.agent-tools/<name>/<sha256>.py` 保存，登记元数据在本项目 `agent_script_tool` 实体内；`list_script_tools` / `run_script_tool` 可在新会话和重开项目后发现并复用版本，执行前核对哈希。工具登记是实际执行验证，不代表科学正确性认证，也不是 OS 权限隔离；业务写入仍走领域服务与 Proposal。当前实现为 Python，未另引入 JS 运行时。
+
+执行预算默认 **128 次模型请求 / 512 次工具调用 / 累计 4,000,000 token / 1,800 秒**，可配置；上下文容量独立设置，通用默认 256,000 token，70% 触发压缩。本机 MiniMax 配置依据供应商规格设置为 1,000,000 token；没有进行百万 token 满窗压力验收。摘要调用的 token/请求同样计入总预算，不把上下文大小当成累计额度。
+
+`ManagedCompaction` 使用锁定版本的官方 `SummarizingCompaction` / `FallbackCompaction` / `SlidingWindowCompaction`。按 token 估计触发摘要，保留首个用户目标、近期用户要求、工具调用/结果配对及已加载能力；摘要模型失败或额度不足时用确定性裁剪保底。达到累计预算 75% 时尝试一次压缩并提示收尾；硬额度用尽时不再请求模型，保存确定性检查点，继续使用显式后继 Run 和新预算。压缩前的执行证据仍保留，确定性裁剪可能丢失较早细节，不能宣称无损记忆。
+
+供应商明确返回上下文超限时，最多压缩重试一次；SDK 重试会重建请求，所以通过下一次 `prepare_model_request` 传入较短历史。401/限流/普通服务错误不能冒充上下文错误；不可缩短或再次超限时给出具体错误。`context.updated / context.compacting / context.compacted / context.checkpointed` 持久化，Vue 展示估计占用和压缩次数。压缩不重置请求、工具、token 计数，不重复已受理 Job。
+
+依据：[官方 Harness 压缩接口](https://pydantic.dev/docs/ai/harness/compaction/)、[MiniMax 模型规格](https://platform.minimax.io/docs/guides/text-generation)。实际版本、测试和限制见 [交付记录](10-m1-m3-delivery.md#agent-context-tools)。
 
 ## 9. 训练、评估与模型版本扩展
 

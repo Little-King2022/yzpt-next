@@ -6,9 +6,13 @@
 
 ## 下一阶段：Agent 主导平台
 
-2026-11-16 已接入首轮 **Pydantic AI Harness + 原生执行环境 + Agent / Classic 双模式** 开发实现。Python 主控可发现领域能力、加载 Skills、按需委派子任务并提交实际 Job；Vue 展示持久会话、公开计划、工具事实、产物和地图证据。Classic 保留原有操作。已使用用户本机 OpenCode 的 MiniMax-M3.1-Flash 完成真实只读领域工具、Vue 流式显示和跨 Run 恢复验收；模型自由文本仍需核对，完整 A2/A3 与安装环境尚未全部通过。实测与限制见 [首轮记录](docs/10-m1-m3-delivery.md#agent-first-delivery) 和 [真实模型补验](docs/10-m1-m3-delivery.md#agent-minimax-acceptance)。
+2026-11-16 已接入首轮 **Pydantic AI Harness + 原生执行环境 + Agent / Classic 双模式** 开发实现。Python 主控可发现领域能力、加载 Skills、按需委派子任务并提交实际 Job；Vue 展示持久会话、公开计划、工具事实、产物和地图证据。Classic 保留原有操作。已使用用户本机 OpenCode 的 MiniMax-M3.1-Flash 完成真实只读工具、Vue 流式显示、自主预处理、中文路径原生脚本、跨 Run 恢复和小区名称 Proposal 验收；已补上 Markdown、差异预览、草稿/版本冲突与人工接管。模型自由文本仍需核对，SubAgent 真实业务评估、人工输入法及安装环境尚未全部通过。实测与限制见 [首轮记录](docs/10-m1-m3-delivery.md#agent-first-delivery) 、[真实模型补验](docs/10-m1-m3-delivery.md#agent-minimax-acceptance) 和 [自主计算/Proposal 补验](docs/10-m1-m3-delivery.md#agent-compute-proposals)。
 
 本地 coding agent 从 [执行指南](docs/15-agent-implementation-guide.md) 的第一个未完成任务开始。先读 [最新决策](docs/00-decisions.md)、[A0–A7 路线图](docs/08-roadmap.md)、[Harness 规格](docs/13-agent-harness.md) 和 [Agent 工作台](docs/14-agent-workbench.md)。A2 与 A3 同批交付，首个真实表型闭环为 A4 的覆盖度 / ExG；训练与模型评估进入 A6。
+
+计数预算故障后，已补充项目背景、经原生执行验证的项目 Python 工具登记/复用、token 摘要压缩、上下文超限一次重试及硬额度检查点。默认执行预算提高为 128 请求 / 512 工具调用，上下文容量单独配置。真实 MiniMax 与回归证据见 [上下文与工具补验](docs/10-m1-m3-delivery.md#agent-context-tools)；相关增量已按用户授权分步提交，正在运行的旧后端需重启应用加载。
+
+工具库已提供内置能力、项目脚本、MCP 连接与 Skills 的真实目录和管理入口。脚本使用业务名称文件；每次模型请求携带当前实验/观测名称、影像与跨观测小区计数口径，基础问题可直接回答。见 [工具库与层级补验](docs/10-m1-m3-delivery.md#agent-library)。现行 UI 测试只在默认窗口、浅色模式检查功能，不再要求深色模式或窗口尺寸测试。
 
 ## 开发启动
 

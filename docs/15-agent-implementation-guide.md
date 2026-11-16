@@ -8,13 +8,17 @@
 | A0.2 | **真实链路已通过**：MiniMax-M3.1-Flash 调用真实只读工具、Vue 中文增量、重载/幂等及跨 Run 协议恢复；自由文本语义需独立核对 |
 | A0.3 | 开发环境已验证：中文/空格路径、Python、pwsh/PowerShell 5.1、UTF-8、非零退出、期限、取消和父进程异常退出；安装环境未验 |
 | A1.1–A1.5 | 已实现并检查：共享预处理、版本绑定、幂等、会话/快照/事件、发布中断、0001 升级备份/恢复 |
-| A2.1–A2.8 | 首轮实现已接入；真实模型只读查询、Skill 发现、用量、同会话纠偏及恢复已有证据；自主预处理/原生计算/子任务的真实模型评估未验 |
-| A3 | Agent 主工作区与 Classic 同批接入；会话/计划/工具/子任务/产物、共享地图状态和运行控制已有实现；Proposal 差异应用仍待实现，人工真实输入法验收待补 |
+| A2.1–A2.8 | 首轮实现已接入；MiniMax 自主预处理、原生脚本、预算续跑/Job 去重已验；已补项目背景、可验证登记/跨会话复用的 Python 工具、token 摘要压缩及预算检查点，真实 MiniMax 创作/复用/压缩续答通过；SubAgent 有价值独立业务的真实模型评估仍未通过 |
+| A3 | Agent 主工作区、美化、Markdown、公开计划/工具/产物、Proposal 差异/版本冲突、人工接管及新上下文已实现；真实 MiniMax 名称修改和 Electron 联合回归通过；人工真实输入法验收待补 |
 | A4–A7 | 不在本轮已完成范围；A7 仅更新打包资源与导入检查，未重新构建应用 |
 
-证据、环境和运行方式见 [首轮交付](10-m1-m3-delivery.md#agent-first-delivery) 与 [MiniMax 真实模型补验](10-m1-m3-delivery.md#agent-minimax-acceptance)。**下一任务联合验证 A2 自主预处理与 A3 人工接管/版本冲突，补齐 Proposal；A0.3 安装环境另行补验，不重复安装或重写已完成能力。**
+证据、环境和运行方式见 [首轮交付](10-m1-m3-delivery.md#agent-first-delivery) 与 [MiniMax 真实模型补验](10-m1-m3-delivery.md#agent-minimax-acceptance)。**最新增量见 [A2/A3 补验](10-m1-m3-delivery.md#agent-compute-proposals)。下一未完成项是 A2.5 的真实独立子任务评估、A3 人工输入法/长会话场景，以及 A0.3/A7 安装环境；不能把这些标成已通过。A4 仍为随后覆盖度/ExG 的窄切片，不重复安装或重写已完成能力。**
 
 ## 1. 开工依据与执行方式
+
+最新故障修复与复验见 [计数问题](10-m1-m3-delivery.md#agent-count-fix) 和 [工具自建/上下文管理](10-m1-m3-delivery.md#agent-context-tools)。长对话已验证受控压力样本下的真实模型压缩与续答，不等于完整科研长会话或百万 token 满窗已验收。
+
+工具库、业务脚本命名/旧文件迁移和实时层级事实已增量接入，真实 MiniMax 基础问题验证见 [工具库补验](10-m1-m3-delivery.md#agent-library)。后续不再要求深色模式、窗口尺寸矩阵或响应式断点测试，使用默认窗口、浅色模式验证功能。
 
 先阅读根目录 [AGENTS.md](../AGENTS.md)、[README.md](../README.md)，再读 [00-decisions.md](00-decisions.md) 的 D-43–D-52、[08-roadmap.md](08-roadmap.md)、[13-agent-harness.md](13-agent-harness.md) 和 [14-agent-workbench.md](14-agent-workbench.md)。涉及能力、数据库和打包时分别对照 [04](04-backend-algorithms.md)、[06](06-data-model.md)、[07](07-packaging-licensing.md)。范围 ID 见 [01](01-scope.md)。
 
@@ -111,7 +115,7 @@ A2 和 A3 可以分支并行，但必须联合验收。Agent 模式占据主要�
 
 `finished(job)` 改为默认更新任务与产物；只有用户“查看结果”或显式跟随才切观测、地图和检查器。用户编辑小区时结果完成、阅读历史时文本继续，都不得抢焦点或强制滚动。Proposal 用于差异和版本冲突：已授权且无冲突可直接应用，需要解决真实冲突时才等待人工。
 
-验收同时覆盖 1366×768、1920×1080、浅/深主题、中文输入法和键盘焦点；必须在真实地图/任务场景操作。UI 断流不取消 Run，SDK `stop()` 不等于业务取消，补消息也不能重提原 Job。具体组件位置与事件映射见 14。
+验收在默认窗口、浅色模式下覆盖中文输入法和键盘焦点，必须在真实地图/任务场景操作。按 2026-11-16 用户要求，不测试深色模式、窗口尺寸矩阵或响应式断点。UI 断流不取消 Run，SDK `stop()` 不等于业务取消，补消息也不能重提原 Job。具体组件位置与事件映射见 14。
 
 ## 7. A4：首个可复现的表型闭环
 

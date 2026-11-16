@@ -2,9 +2,13 @@
 
 > 2026-11-16：根据用户决定 D-43–D-52 调整后续开发。技术路线已确定为 Pydantic AI Harness、LLM 自主选择工具与调整计划、原生环境执行代码、Agent / Classic 双模式。本文是当前排期；M0–M8 保留为历史功能映射，不再按原 31–41 周串行迁移。
 >
-> 规划审阅基线为 `09bac42`；首轮实施前已 fetch 并 fast-forward 至远端 main `f43063b`，随后在工作区增量开发，未提交或推送。A0–A3 已有首轮实现，完整实测和未验证项见 [10 的本轮记录](10-m1-m3-delivery.md#agent-first-delivery)。表型测量、Recipe 和训练仍未实现。
+> 规划审阅基线为 `09bac42`；首轮实施前已 fetch 并 fast-forward 至远端 main `f43063b`，已验收 Agent 基础与美化按用户授权提交为 `933e0a1`。后续 A2/A3 增量于同日获得分步提交及推送授权，提交分组见 [10 的最新记录](10-m1-m3-delivery.md#agent-library)。A0–A3 已有首轮实现，完整实测和未验证项见 [首轮记录](10-m1-m3-delivery.md#agent-first-delivery)。表型测量、Recipe 和训练仍未实现。
 
 ## 1. 已有基础与当前缺口
+
+2026-11-16 最新补验：计数领域读取、项目背景、Python 工具自建/登记/新会话复用、token 压缩/故障重试和预算检查点已增量实现；真实 MiniMax 验证见 [10](10-m1-m3-delivery.md#agent-context-tools)。仍不将 A2 独立子任务科研效果、A3 人工输入法和 A7 安装环境标为完成。
+
+同日增量：[工具库与层级补验](10-m1-m3-delivery.md#agent-library) 增加业务脚本命名/旧文件迁移、真实目录管理、实时基础事实，以及 MiniMax 零工具调用回答验证。用户取消深色模式及窗口尺寸测试要求；不改变上述未完成科研/安装场景。
 
 | 范围 | 当前代码事实 | 后续处理 |
 |---|---|---|
@@ -15,7 +19,9 @@
 | 表型解析 | 通用算法目录、TraitMeasurement、覆盖度 / ExG 闭环尚待实现 | A4 先交付有真实结果的窄切片，A5 再扩展算法 |
 | 原生代码执行 | 已有原生 Python / PowerShell 短工具与长 Job；中文路径、日志、期限和进程树回收实测通过 | 安装环境仍需 A7；不引入代码沙箱 |
 | 打包 | main 已有 package:win、独立 Python 装配、NSIS 与校验和生成脚本 | 继续复用；干净 Windows 安装、升级和 Agent 依赖覆盖仍需实测 |
-| Agent 产品 | 已接入官方 Harness、持久会话和双模式工作台；真实 MiniMax 只读工具、Vue 流及跨 Run 恢复已验 | 继续真实模型自主计算与剩余 A3 交互；自由文本仍需事实核对，尚不标记完整平台交付 |
+| Agent 产品 | 已接入官方 Harness、持久会话和双模式工作台；真实 MiniMax 只读工具、Vue 流、自主预处理、原生脚本和小区 Proposal 已验 | 继续 SubAgent 真实业务评估、人工输入法与安装环境；自由文本仍需事实核对，尚不标记完整平台交付 |
+
+本次增量与保留的失败证据见 [A2/A3 补验](10-m1-m3-delivery.md#agent-compute-proposals)。
 
 参考：[实现记录](10-m1-m3-delivery.md)、[真实模型补验](10-m1-m3-delivery.md#agent-minimax-acceptance)、[M4 规格](12-m4-preprocessing.md)、[Harness 规格](13-agent-harness.md)、[工作台规格](14-agent-workbench.md)、[coding agent 执行指南](15-agent-implementation-guide.md)。
 
@@ -25,9 +31,9 @@
 
 | 阶段 | 实际状态 | 剩余验收 |
 |---|---|---|
-| A0 | A0.1 已锁定并安装；A0.2 工具/HTTP 协议/Vue 已联调；A0.3 原生开发环境通过 | **首个未完成项 A0.2：用户提供模型配置后做真实供应商只读 smoke**；A0.3 安装后的干净环境仍待验 |
+| A0 | A0.1 已锁定并安装；A0.2 工具/HTTP 协议/Vue 已联调；A0.3 原生开发环境通过 | A0.2 已用 MiniMax 通过真实供应商只读 smoke；A0.3 安装后的干净环境仍待验 |
 | A1 | 共享领域服务、版本绑定、幂等、持久记录和 0001→0002 迁移已实现并做故障检查 | 后续能力继续复用本契约；不将原生进程中断当作可原位续跑 |
-| A2 / A3 | 首轮功能已同批接入，使用受控模型、真实领域服务和 Windows 进程验收 | 真实模型自主完成预处理、缺条件/失败修正评估；Proposal 差异应用与完整人工纠偏交互仍需扩充 |
+| A2 / A3 | MiniMax 自主选择预处理参数、真实 Job、原生核验脚本及跨 Run 恢复通过；真实名称 Proposal 与版本/草稿冲突、接管/交回、重开检查通过 | SubAgent 有价值独立业务的真实模型验收仍待完成；人工中文输入法、长时运行及更广条件失败评估待补 |
 | A4–A6 | 未开始 | 覆盖度 / ExG、Recipe、算法扩展、训练与独立评估 |
 | A7 | 打包脚本已补依赖导入检查和 Skills 资源 | 未构建新安装包、未做干净机安装/升级/无开发工具验收 |
 
