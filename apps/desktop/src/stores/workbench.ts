@@ -66,6 +66,7 @@ export const useWorkbench = defineStore('workbench', () => {
   const selectedIds = ref<string[]>([]),
     dirty = ref(false),
     historyVersion = ref(0)
+  const externalPlotRevision = ref<number | null>(null)
   let history = new History(collection.value)
   let draftTimer: ReturnType<typeof setTimeout> | undefined
   let streamController: AbortController | undefined
@@ -388,6 +389,7 @@ export const useWorkbench = defineStore('workbench', () => {
     tool.value = 'select'
   }
   function resetObservationState() {
+    externalPlotRevision.value = null
     dialog.value = null
     lifecycle++
     clearTimeout(draftTimer)
@@ -517,6 +519,37 @@ export const useWorkbench = defineStore('workbench', () => {
     dirty.value = true
     scheduleDraft()
   }
+  async function flushDraft() {
+    clearTimeout(draftTimer)
+    if (!observationId.value || !dirty.value) return
+    unwrap(
+      await api().PUT('/api/v1/drafts/{observation_id}', {
+        params: { path: { observation_id: observationId.value } },
+        body: { collection: collectionOnly(collection.value) },
+      }),
+    )
+  }
+  async function syncSavedPlots(id: string, revision: number) {
+    if (id !== observationId.value || revision <= collection.value.revision) return
+    if (dirty.value || pending.value) {
+      externalPlotRevision.value = revision
+      return
+    }
+    const generation = lifecycle
+    const result = unwrap(
+      await api().GET('/api/v1/plots', { params: { query: { observation_id: id } } }),
+    )
+    if (generation !== lifecycle || id !== observationId.value) return
+    if (result.revision <= collection.value.revision) return
+    if (dirty.value || pending.value) {
+      externalPlotRevision.value = result.revision
+      return
+    }
+    collection.value = history.push(collectionOnly(result))
+    historyVersion.value++
+    externalPlotRevision.value = null
+    await refreshStats()
+  }
   function scheduleDraft() {
     clearTimeout(draftTimer)
     const id = observationId.value,
@@ -534,13 +567,17 @@ export const useWorkbench = defineStore('workbench', () => {
     }, 750)
   }
   function undo() {
+    const revision = collection.value.revision
     collection.value = history.undo()
+    collection.value.revision = revision
     historyVersion.value++
     dirty.value = true
     scheduleDraft()
   }
   function redo() {
+    const revision = collection.value.revision
     collection.value = history.redo()
+    collection.value.revision = revision
     historyVersion.value++
     dirty.value = true
     scheduleDraft()
@@ -571,6 +608,7 @@ export const useWorkbench = defineStore('workbench', () => {
       }
     }
     collection.value = collectionOnly(unwrap(result))
+    externalPlotRevision.value = null
     resetHistory()
     dirty.value = false
     clearTimeout(draftTimer)
@@ -741,6 +779,9 @@ export const useWorkbench = defineStore('workbench', () => {
     pendingThreshold,
     selectedIds,
     dirty,
+    externalPlotRevision,
+    flushDraft,
+    syncSavedPlots,
     theme,
     recent,
     layout,

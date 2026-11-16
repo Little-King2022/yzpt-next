@@ -90,7 +90,15 @@ import icon87 from '@fluentui/svg-icons/icons/frame_24_regular.svg?raw'
 import icon88 from '@fluentui/svg-icons/icons/shapes_24_regular.svg?raw'
 import icon89 from '@fluentui/svg-icons/icons/arrow_upload_24_regular.svg?raw'
 import icon90 from '@fluentui/svg-icons/icons/flash_24_regular.svg?raw'
+import libraryBox from '@fluentui/svg-icons/icons/box_24_regular.svg?raw'
+import libraryCode from '@fluentui/svg-icons/icons/code_24_regular.svg?raw'
+import libraryPlug from '@fluentui/svg-icons/icons/plug_connected_24_regular.svg?raw'
+import libraryRefresh from '@fluentui/svg-icons/icons/arrow_clockwise_24_regular.svg?raw'
 export const icons: Record<string, string> = {
+  box: libraryBox,
+  code: libraryCode,
+  plug_connected: libraryPlug,
+  arrow_clockwise: libraryRefresh,
   document: icon0,
   folder_add: icon1,
   folder_open: icon2,

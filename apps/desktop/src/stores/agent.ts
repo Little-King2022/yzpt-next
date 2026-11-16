@@ -6,6 +6,7 @@ import { api, unwrap } from '../api/client'
 import { useWorkbench } from './workbench'
 import { runTransport } from '../agent/transport'
 import { useRuns } from './runs'
+import { useWorkbenchMode } from './mode'
 
 export type AgentRun = components['schemas']['AgentRunView']
 export type AgentConfig = components['schemas']['AgentConfigView']
@@ -19,6 +20,7 @@ export const useAgent = defineStore('agent', () => {
     sendingControl = ref<'cancel' | 'pause' | null>(null)
   let pendingSubmission: components['schemas']['AgentRunCreate'] | undefined
   let pendingInputTarget: string | undefined
+  let freshContext = false
   const pendingCancels = new Map<string, string>()
   const pendingPauses = new Map<string, string>(),
     pendingContinues = new Map<string, string>()
@@ -125,14 +127,17 @@ export const useAgent = defineStore('agent', () => {
     if (!prompt.trim() || submitting.value || (streaming.value && !active.value)) return
     submitting.value = true
     try {
+      await workbench.flushDraft()
       if (!pendingSubmission || pendingSubmission.prompt !== prompt.trim()) {
         pendingSubmission = {
           request_id: crypto.randomUUID(),
           prompt: prompt.trim(),
           observation_id: workbench.observationId || null,
+          experiment_id: workbench.experimentId || null,
           conversation_id: selected.value?.conversation_id || null,
         }
-        pendingInputTarget = active.value || canContinue.value ? selectedId.value : undefined
+        pendingInputTarget =
+          !freshContext && (active.value || canContinue.value) ? selectedId.value : undefined
       }
       const inputTarget = pendingInputTarget
       const run = inputTarget
@@ -149,6 +154,7 @@ export const useAgent = defineStore('agent', () => {
         : unwrap(await api().POST('/api/v1/agent/runs', { body: pendingSubmission }))
       pendingSubmission = undefined
       pendingInputTarget = undefined
+      freshContext = false
       runState.upsert(run)
       if (inputTarget && run.id === inputTarget) {
         await refresh()
@@ -204,7 +210,7 @@ export const useAgent = defineStore('agent', () => {
       sendingControl.value = null
     }
   }
-  async function continueRun() {
+  async function continueRun(budget?: components['schemas']['AgentBudget']) {
     if (!selected.value || !canContinue.value || submitting.value) return
     submitting.value = true
     try {
@@ -214,7 +220,7 @@ export const useAgent = defineStore('agent', () => {
       const run = unwrap(
         await api().POST('/api/v1/agent/runs/{run_id}:continue', {
           params: { path: { run_id: predecessor } },
-          body: { request_id: requestId },
+          body: { request_id: requestId, budget },
         }),
       )
       pendingContinues.delete(predecessor)
@@ -235,6 +241,7 @@ export const useAgent = defineStore('agent', () => {
     streamingRunId.value = ''
     pendingSubmission = undefined
     pendingInputTarget = undefined
+    freshContext = false
     chat.messages.value = []
     chat.clearError()
   }
@@ -247,6 +254,30 @@ export const useAgent = defineStore('agent', () => {
   }
   async function saveConfig(value: components['schemas']['AgentModelConfig']) {
     config.value = unwrap(await api().PUT('/api/v1/agent/config', { body: value }))
+  }
+  async function handoff(action: 'takeover' | 'release', runId = selectedId.value) {
+    const run = runs.value.find((item) => item.id === runId)
+    if (!run?.observation_id) return
+    if (
+      action === 'takeover' &&
+      run.observation_id !== workbench.observationId &&
+      !(await workbench.switchObservation(run.observation_id))
+    )
+      return
+    await workbench.flushDraft()
+    unwrap(
+      await api().POST('/api/v1/agent/runs/{run_id}/handoff', {
+        params: { path: { run_id: runId } },
+        body: { request_id: crypto.randomUUID(), action },
+      }),
+    )
+    await refresh()
+    if (action === 'release') {
+      freshContext = true
+      if (selectedId.value !== runId) await select(run)
+    }
+    useWorkbenchMode().change(action === 'takeover' ? 'classic' : 'agent')
+    if (action === 'takeover') workbench.openDocument('map')
   }
   return {
     runs,
@@ -271,6 +302,7 @@ export const useAgent = defineStore('agent', () => {
     cancel,
     pause,
     continueRun,
+    handoff,
     reconnect,
     newTask,
     reset,

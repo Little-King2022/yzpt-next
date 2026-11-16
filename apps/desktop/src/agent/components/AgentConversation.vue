@@ -11,13 +11,47 @@ import SubagentActivity from './SubagentActivity.vue'
 import AgentArtifact from './AgentArtifact.vue'
 import { useRuns } from '../../stores/runs'
 import AgentMarkdown from './AgentMarkdown.vue'
+import AgentProposal from './AgentProposal.vue'
 import { useWorkbenchMode } from '../../stores/mode'
+import type { components } from '../../api/schema'
 
 const agent = useAgent(),
   workbench = useWorkbench()
 const runState = useRuns()
 const mode = useWorkbenchMode()
+const proposals = computed(() =>
+  runState.proposals.filter((item) =>
+    agent.runs.some(
+      (run) => run.id === item.run_id && run.conversation_id === agent.selected?.conversation_id,
+    ),
+  ),
+)
+const budgetOpen = ref(false)
+const budget = ref<components['schemas']['AgentBudget']>({
+  max_requests: 128,
+  max_tool_calls: 512,
+  max_tokens: 4000000,
+  max_runtime_seconds: 1800,
+})
+function requestContinue() {
+  if (agent.selected?.status === 'budget_exhausted') {
+    const config = agent.config?.config
+    if (config)
+      budget.value = {
+        max_requests: config.max_requests,
+        max_tool_calls: config.max_tool_calls,
+        max_tokens: config.max_tokens,
+        max_runtime_seconds: config.max_runtime_seconds,
+      }
+    budgetOpen.value = true
+  } else void workbench.perform(() => agent.continueRun())
+}
+async function continueWithBudget() {
+  budgetOpen.value = false
+  await workbench.perform(() => agent.continueRun(budget.value))
+}
 const activityLabel = computed(() => {
+  if (compacting.value) return t('agentCompacting')
   if (agent.selected?.status === 'waiting_job') return t('agentComputing')
   const tools = agent.messages.flatMap((message) => message.parts)
   if (
@@ -28,6 +62,22 @@ const activityLabel = computed(() => {
   )
     return t('agentUsingTools')
   return t('agentWorking')
+})
+const compacting = computed(() => {
+  const event = runState.events
+    .filter(
+      (item) =>
+        item.run_id === agent.selectedId &&
+        ['context.compacting', 'context.compacted'].includes(item.type),
+    )
+    .at(-1)
+  return agent.active && event?.type === 'context.compacting'
+})
+const contextUsage = computed(() => agent.selected?.context_usage || {})
+const contextPercent = computed(() => {
+  const used = Number(contextUsage.value.used_tokens_estimate || 0)
+  const window = Number(contextUsage.value.window_tokens || 0)
+  return window ? Math.round((used / window) * 100) : 0
 })
 const inputObservation = computed(() =>
   agent.active || agent.canContinue
@@ -143,7 +193,7 @@ function rename(event: Event) {
         v-if="agent.canContinue"
         class="button small"
         :disabled="agent.submitting"
-        @click="workbench.perform(agent.continueRun)"
+        @click="requestContinue"
       >
         {{ t('continueRun') }}
       </button>
@@ -179,8 +229,23 @@ function rename(event: Event) {
       >
         <Icon name="panel_right" :size="18" />
       </button>
+      <button
+        v-if="agent.selected?.observation_id"
+        class="agent-icon-button"
+        :aria-label="t('manualTakeover')"
+        :title="t('manualTakeover')"
+        @click="workbench.perform(() => agent.handoff('takeover'))"
+      >
+        <Icon name="hand_left" :size="17" />
+      </button>
     </header>
     <div v-if="agent.selected" class="context-chips run-context">
+      <span v-if="contextUsage.window_tokens" class="status-tag">
+        {{ t('agentContextUsage') }} ≈ {{ contextPercent }}%
+      </span>
+      <span v-if="contextUsage.compactions" class="status-tag">
+        {{ t('agentCompacted') }} · {{ contextUsage.compactions }}
+      </span>
       <span v-if="agent.selected.observation_id" class="status-tag">{{
         workbench.observations.find((item) => item.id === agent.selected?.observation_id)?.name ||
         agent.selected.observation_id
@@ -234,6 +299,7 @@ function rename(event: Event) {
           {{ agent.selected.message }}
         </p>
         <SubagentActivity v-for="run in subruns" :key="run.id" :run="run" />
+        <AgentProposal v-for="proposal in proposals" :key="proposal.id" :proposal="proposal" />
         <article
           v-for="input in supplementalInputs"
           :key="input.request_id"
@@ -277,6 +343,9 @@ function rename(event: Event) {
             class="status-tag"
             >{{ t('usesSavedPlots') }}</span
           >
+          <span v-if="workbench.externalPlotRevision != null" class="status-tag"
+            >{{ t('proposalSavedChanged') }} · {{ workbench.externalPlotRevision }}</span
+          >
         </div>
         <textarea
           v-model="prompt"
@@ -310,6 +379,36 @@ function rename(event: Event) {
         </div>
       </div>
     </form>
+    <el-dialog
+      v-model="budgetOpen"
+      class="agent-dialog"
+      :title="t('agentContinueBudget')"
+      width="440px"
+      append-to-body
+      ><el-form label-position="top"
+        ><el-form-item :label="t('agentRequestBudget')"
+          ><el-input-number v-model="budget.max_requests" :min="1" :max="1000" /></el-form-item
+        ><el-form-item :label="t('agentTokenBudget')"
+          ><el-input-number
+            v-model="budget.max_tokens"
+            :min="1000"
+            :max="100000000"
+            :step="50000" /></el-form-item
+        ><el-form-item :label="t('agentToolBudget')"
+          ><el-input-number v-model="budget.max_tool_calls" :min="1" :max="4096" /></el-form-item
+        ><el-form-item :label="t('agentTimeBudget')"
+          ><el-input-number
+            v-model="budget.max_runtime_seconds"
+            :min="5"
+            :max="86400"
+            :step="60" /></el-form-item></el-form
+      ><template #footer
+        ><button class="button" @click="budgetOpen = false">{{ t('cancel') }}</button
+        ><button class="button primary" @click="continueWithBudget">
+          {{ t('continueRun') }}
+        </button></template
+      ></el-dialog
+    >
   </section>
 </template>
 <style scoped>

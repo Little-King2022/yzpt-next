@@ -5,6 +5,7 @@ import { initialMode, MODE_KEY, type WorkbenchMode } from '../workbench/mode'
 export const useWorkbenchMode = defineStore('workbench-mode', () => {
   const mode = ref<WorkbenchMode>('classic')
   const narrowTab = ref<'conversation' | 'evidence'>('conversation')
+  const libraryOpen = ref(false)
   const evidenceOpen = ref(localStorage.getItem('yzpt.agent.evidence.v1') !== 'closed')
   function showEvidence() {
     evidenceOpen.value = true
@@ -46,5 +47,15 @@ export const useWorkbenchMode = defineStore('workbench-mode', () => {
     document.removeEventListener('focusin', rememberFocus)
     observingFocus = false
   }
-  return { mode, narrowTab, evidenceOpen, showEvidence, toggleEvidence, initialize, change, dispose }
+  return {
+    mode,
+    narrowTab,
+    libraryOpen,
+    evidenceOpen,
+    showEvidence,
+    toggleEvidence,
+    initialize,
+    change,
+    dispose,
+  }
 })

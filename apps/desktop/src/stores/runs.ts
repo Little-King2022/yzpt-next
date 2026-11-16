@@ -9,6 +9,8 @@ export const useRuns = defineStore('agent-runs', () => {
   const controls = ref<components['schemas']['AgentControlView'][]>([])
   const artifacts = ref<Record<string, unknown>[]>([])
   const sessionRecords = ref<components['schemas']['AgentSessionView'][]>([])
+  const proposals = ref<components['schemas']['ProposalView'][]>([])
+  const handoffs = ref<components['schemas']['HandoffView'][]>([])
   const events = ref<{ id: number; type: string; run_id: string; data: Record<string, unknown> }[]>(
     [],
   )
@@ -37,6 +39,18 @@ export const useRuns = defineStore('agent-runs', () => {
     controls.value = snapshot.controls || []
     artifacts.value = snapshot.artifacts || []
     sessionRecords.value = snapshot.sessions || []
+    proposals.value = snapshot.proposals || []
+    handoffs.value = snapshot.handoffs || []
+    // Recover domain changes missed while the renderer was disconnected.
+    const workbench = useWorkbench()
+    const latestRevision = Math.max(
+      0,
+      ...proposals.value
+        .filter((item) => item.observation_id === workbench.observationId)
+        .map((item) => item.applied_revision || 0),
+    )
+    if (latestRevision) await workbench.syncSavedPlots(workbench.observationId, latestRevision)
+    if (generation !== lifecycle) return
     cursor.value = snapshot.cursor
     workspaceId.value = snapshot.workspace_id
     workspaceEpoch.value = snapshot.workspace_epoch
@@ -56,12 +70,33 @@ export const useRuns = defineStore('agent-runs', () => {
         const payload = event.data as Record<string, unknown>
         if (payload.workspace_id && payload.workspace_id !== workspaceId.value) return
         const runId = typeof payload.run_id === 'string' ? payload.run_id : ''
+        if (event.event.startsWith('proposal.') && typeof payload.id === 'string') {
+          const proposal = payload as unknown as components['schemas']['ProposalView']
+          const index = proposals.value.findIndex((item) => item.id === proposal.id)
+          if (index < 0) proposals.value.push(proposal)
+          else if (proposals.value[index].version < proposal.version)
+            proposals.value[index] = proposal
+          if (proposal.state === 'applied' && proposal.applied_revision != null)
+            void useWorkbench().perform(() =>
+              useWorkbench().syncSavedPlots(proposal.observation_id, proposal.applied_revision!),
+            )
+        }
+        if (event.event === 'manual.operation' && typeof payload.active === 'boolean') {
+          const handoff = payload as unknown as components['schemas']['HandoffView']
+          const index = handoffs.value.findIndex((item) => item.id === handoff.id)
+          if (index < 0) handoffs.value.push(handoff)
+          else handoffs.value[index] = handoff
+        }
         if (event.event === 'artifact.created' && typeof payload.id === 'string') {
           const index = artifacts.value.findIndex((item) => item.id === payload.id)
           if (index < 0) artifacts.value.push(payload)
           else artifacts.value[index] = payload
         }
         if (!runId) return
+        if (event.event === 'context.updated') {
+          const run = runs.value.find((item) => item.id === runId)
+          if (run) run.context_usage = payload
+        }
         if (!['text.delta', 'text.completed'].includes(event.event))
           events.value = [
             ...events.value.slice(-199),
@@ -107,6 +142,8 @@ export const useRuns = defineStore('agent-runs', () => {
     events.value = []
     artifacts.value = []
     sessionRecords.value = []
+    proposals.value = []
+    handoffs.value = []
     cursor.value = 0
   }
   return {
@@ -114,6 +151,8 @@ export const useRuns = defineStore('agent-runs', () => {
     controls,
     artifacts,
     sessionRecords,
+    proposals,
+    handoffs,
     events,
     cursor,
     workspaceId,

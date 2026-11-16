@@ -43,7 +43,13 @@ const states: Record<string, TextKey> = {
   'output-error': 'toolError',
 }
 const toolNames: Record<string, TextKey> = {
+  read_script_tool_contract: 'agentToolScriptContract',
+  list_script_tools: 'agentToolScriptCatalog',
+  register_script_tool: 'agentToolScriptRegister',
+  run_script_tool: 'agentToolScriptRun',
   read_observation: 'agentToolReadObservation',
+  read_plot_context: 'agentToolReadPlots',
+  propose_plot_changes: 'agentToolProposePlots',
   read_workspace_context: 'agentToolReadWorkspace',
   discover_capabilities: 'agentToolDiscover',
   write_plan: 'agentToolWritePlan',

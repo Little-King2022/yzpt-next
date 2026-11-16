@@ -5,9 +5,13 @@ import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import BrandMark from './BrandMark.vue'
 import WorkbenchModeSwitch from './WorkbenchModeSwitch.vue'
+import { useRuns } from '../stores/runs'
+import { useAgent } from '../stores/agent'
 
 const store = useWorkbench(),
   commands = useCommands()
+const runs = useRuns(),
+  agent = useAgent()
 const quick = ['plot.save', 'plot.undo', 'plot.redo']
 </script>
 <template>
@@ -40,6 +44,14 @@ const quick = ['plot.save', 'plot.undo', 'plot.redo']
       <span>{{ t('app') }}</span>
     </div>
     <button
+      v-for="handoff in runs.handoffs.filter((item) => item.active)"
+      :key="handoff.id"
+      class="button small handoff-return"
+      @click="store.perform(() => agent.handoff('release', handoff.run_id))"
+    >
+      <Icon name="sparkle" :size="14" />{{ t('returnToAgent') }}
+    </button>
+    <button
       class="titlebar-button"
       :title="t('theme')"
       :aria-label="t('theme')"
@@ -49,3 +61,13 @@ const quick = ['plot.save', 'plot.undo', 'plot.redo']
     </button>
   </header>
 </template>
+<style scoped>
+.handoff-return {
+  -webkit-app-region: no-drag;
+  margin-right: 10px;
+  border-radius: 7px;
+  border-color: var(--yz-accent);
+  color: var(--yz-accent);
+  gap: 6px;
+}
+</style>

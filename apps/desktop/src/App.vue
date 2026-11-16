@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import TitleBar from './shell/TitleBar.vue'
+import ToolLibrary from './agent/components/ToolLibrary.vue'
 import StatusBar from './shell/StatusBar.vue'
 import StartPage from './shell/StartPage.vue'
 import Ribbon from './ribbon/Ribbon.vue'
@@ -49,7 +50,7 @@ onUnmounted(() => {
       <template v-else-if="store.workspace.path">
         <Ribbon v-show="mode.mode === 'classic'" />
         <nav
-          v-show="mode.mode === 'agent'"
+          v-show="mode.mode === 'agent' && !mode.libraryOpen"
           class="agent-mobile-tabs segmented"
           :aria-label="t('workbenchView')"
         >
@@ -59,14 +60,13 @@ onUnmounted(() => {
           >
             {{ t('conversation') }}
           </button>
-          <button
-            :class="{ active: mode.narrowTab === 'evidence' }"
-            @click="mode.showEvidence()"
-          >
+          <button :class="{ active: mode.narrowTab === 'evidence' }" @click="mode.showEvidence()">
             {{ t('evidence') }}
           </button>
         </nav>
+        <ToolLibrary v-if="mode.mode === 'agent' && mode.libraryOpen" />
         <div
+          v-show="mode.mode !== 'agent' || !mode.libraryOpen"
           class="shared-workbench"
           :class="{
             'agent-mode': mode.mode === 'agent',

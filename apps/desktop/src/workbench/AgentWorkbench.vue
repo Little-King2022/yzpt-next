@@ -7,6 +7,7 @@ import AgentConversation from '../agent/components/AgentConversation.vue'
 import type { components } from '../api/schema'
 import { useRuns } from '../stores/runs'
 import Icon from '../app/Icon.vue'
+import { useWorkbenchMode } from '../stores/mode'
 import '../agent/agent.css'
 const agent = useAgent(),
   workbench = useWorkbench()
@@ -71,6 +72,9 @@ function selectHistory(event: Event) {
           ><span class="status-tag" :class="run.status">{{ t(run.status as TextKey) }}</span>
         </button>
       </div>
+      <button class="model-button" @click="useWorkbenchMode().libraryOpen = true">
+        <Icon name="apps" :size="17" /><span>{{ t('toolLibrary') }}</span>
+      </button>
       <button class="model-button" :aria-label="t('modelConfiguration')" @click="configure">
         <Icon name="settings" :size="17" /><span>{{ t('agentModelSettings') }}</span
         ><span class="spacer" /><span
@@ -81,6 +85,9 @@ function selectHistory(event: Event) {
     </aside>
     <div class="agent-main">
       <div class="compact-actions">
+        <button class="button small" @click="useWorkbenchMode().libraryOpen = true">
+          {{ t('toolLibrary') }}
+        </button>
         <button class="button small" @click="agent.newTask">{{ t('newTask') }}</button
         ><select :value="agent.selectedId" :aria-label="t('agentTasks')" @change="selectHistory">
           <option value="" disabled>{{ t('agentTasks') }}</option>
@@ -112,6 +119,44 @@ function selectHistory(event: Event) {
         <el-form-item :label="t('credentialReference')"
           ><el-input v-model="editing!.credential_ref" placeholder="YZPT_AGENT_API_KEY"
         /></el-form-item>
+        <details class="model-limits">
+          <summary>{{ t('agentContextAndBudget') }}</summary>
+          <el-form-item :label="t('agentContextWindow')"
+            ><el-input-number
+              v-model="editing!.context_window"
+              :min="8192"
+              :max="2000000"
+              :step="1000"
+          /></el-form-item>
+          <el-form-item :label="t('agentCompactionThreshold')"
+            ><el-input-number
+              v-model="editing!.compaction_threshold"
+              :min="0.2"
+              :max="0.85"
+              :step="0.05"
+              :precision="2"
+          /></el-form-item>
+          <el-form-item :label="t('agentRequestBudget')"
+            ><el-input-number v-model="editing!.max_requests" :min="1" :max="1000"
+          /></el-form-item>
+          <el-form-item :label="t('agentToolBudget')"
+            ><el-input-number v-model="editing!.max_tool_calls" :min="1" :max="4096"
+          /></el-form-item>
+          <el-form-item :label="t('agentTokenBudget')"
+            ><el-input-number
+              v-model="editing!.max_tokens"
+              :min="1000"
+              :max="100000000"
+              :step="100000"
+          /></el-form-item>
+          <el-form-item :label="t('agentTimeBudget')"
+            ><el-input-number
+              v-model="editing!.max_runtime_seconds"
+              :min="5"
+              :max="86400"
+              :step="60"
+          /></el-form-item>
+        </details>
         <span class="status-tag">{{
           agent.config?.credential_available ? t('credentialAvailable') : t('credentialUnavailable')
         }}</span>
@@ -126,6 +171,14 @@ function selectHistory(event: Event) {
   </section>
 </template>
 <style scoped>
+.model-limits {
+  margin: 12px 0;
+}
+.model-limits summary {
+  cursor: pointer;
+  margin-bottom: 12px;
+  color: var(--yz-text-secondary);
+}
 .agent-workbench {
   display: flex;
   min-height: 0;
