@@ -1,5 +1,7 @@
 # 14 · Agent 工作台与 Classic 模式
 
+> 2026-11-16：Agent 模式已更名 Agentic，主视图、事件协议与右侧视图以 [16](16-agentic-workspace.md) 为准（D-53–D-58）；本文的 Classic 交接、草稿冲突、Run/Job 控制语义继续有效。
+
 日期：2026-11-16。对应 D-43–D-52、F-AGT-07；本文件是 A3 的设计规格。首轮已实现 Vue Agent / Classic 双模式、持久会话和运行活动；实际完成与未完成项见 [交付记录](10-m1-m3-delivery.md#agent-first-delivery)，不将整份规格视为已验收。
 Agent 主控、领域能力和运行恢复由 [13-agent-harness.md](13-agent-harness.md) 定义；本文件规定它们如何进入用户界面。
 与 03、11 冲突的主工作区与自动聚焦行为，以本文件及新决策为准；Classic 的 Ribbon、地图编辑、主题与文案规范继续沿用。

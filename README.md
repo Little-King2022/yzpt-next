@@ -102,6 +102,7 @@ Classic 操作流程：起始页新建项目（选空文件夹 + 行政区划）
 | [13-agent-harness.md](docs/13-agent-harness.md) | Pydantic Harness、领域能力、原生执行、Skills / MCP / 子 Agent、Run 与 Job |
 | [14-agent-workbench.md](docs/14-agent-workbench.md) | Agent 主导工作台、Classic 共享状态、Vercel UI 接入与交互验收 |
 | [15-agent-implementation-guide.md](docs/15-agent-implementation-guide.md) | coding agent 任务卡、接入位置、交付与验证方法 |
+| [16-agentic-workspace.md](docs/16-agentic-workspace.md) | Agentic 三栏工作区、AG-UI / A2UI、记忆、附件、@ 引用与任务视图 |
 
 ## 与旧代码、旧资料的关系
 

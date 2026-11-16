@@ -643,3 +643,86 @@ uv run --directory backend python ../resources/tools/accept_agent_proposal.py --
 | 本文所在文档提交 | 项目约定、决策、路线图、规格和真实交付记录 |
 
 提交前 `git fetch origin` 确认远端没有额外提交；原 `933e0a1` 是此前获准提交、尚未推送的 Agent 基础。每批暂存均通过 `git diff --cached --check` 和 source guard，未纳入凭据、私有验收数据、影像或生成目录。沿用本节已通过的 189 项后端、102 项前端及 2 条默认窗口 E2E 结果；本次版本整理未修改已验收的产品代码，不重复运行 Vue 构建或模型请求。
+
+<a id="agentic-workspace"></a>
+
+## 2026-11-16 · Agentic 工作区（AG-UI / A2UI、记忆、附件、@ 引用、任务视图）
+
+基线 `155ec3e`，本节改动全部留在工作区，未提交或推送。架构评估、计划与设计见 [16](16-agentic-workspace.md)，决策 D-53–D-58。沿用 Pydantic AI 2.68 / Harness 0.68 编排，没有引入 LangGraph 或第二套编排器，没有构建 Vue。
+
+### 新增依赖
+
+| 依赖 | 版本 | 用途 |
+|---|---|---|
+| `pydantic-ai-slim[ag-ui]` → `ag-ui-protocol` | 1.0.0 | 官方 `AGUIEventStream` 编码 |
+| `pypdf` | 6.21.4 | PDF 页数与按页文本读取 |
+| `@ag-ui/core` | 1.0.3 | 前端 AG-UI 事件 schema 校验（1.0.4 发布不足两周，未用） |
+| `zod` | 4.6.7 | `@ag-ui/core/schemas` 的可选 peer，已在锁文件中 |
+
+### 实现
+
+- **Agentic 更名**：界面、文案与模式值 `agentic`；旧 `localStorage` 值 `agent` 与布局键自动兼容。旧 `AgentWorkbench`/`AgentConversation`/`ToolActivity`/`SubagentActivity`/`transport.ts` 删除，Proposal、工具库、Markdown、计划、产物组件复用。
+- **三栏工作区**（`apps/desktop/src/agentic/`）：左栏导航/会话树/设置，中栏会话与 Composer，右栏进度/产物/文件/子任务/地图/预览；列宽可拖动与键盘调整，左栏可收起，右栏可关闭与最大化，状态按查看者保存。Classic 地图实例经 Teleport 停靠右栏地图视图，不重复创建。
+- **AG-UI**：运行时把同一原生事件流分为 AG-UI（主，驱动运行）与 AI SDK UI（兼容）两路；AG-UI 事件以 `agui` 类型持久化，`GET /runs/{id}/agui?after=` 可续传；计划、子任务、A2UI 以标准事件补充；`RUN_ERROR` 只含分类后的中文错误。全局 `/events` 不再推送逐字流事件。旧 Run 从 UI chunk 转换。
+- **A2UI**：`render_ui` 工具 + 受信目录校验 + `ACTIVITY_SNAPSHOT`；Vue 递归渲染器；动作经声明校验后回到同一会话。
+- **会话**：文件夹增删改、移入/移出、拖放、重命名、置顶、排序、删除确认（Run 与事件保留作证据）；异步自动命名使用 Run 的模型配置，人工命名不被覆盖，可显式重新生成。
+- **任务视图**：`GET /runs/{id}/tasks` 以 `toolCallId` 为任务，子 Agent 为子任务；`GET /runs/{id}/executions/{exec}/logs/{stdout|stderr}` 分页读取，不跨 UTF-8 字符截断。
+- **附件 / @ 引用 / 记忆**：见 16 §6；Composer 支持文件对话框、拖放、粘贴图片、录音附件、@ 选择器、当前选择标签、模型与推理强度、上下文占用环、停止。
+- 另修复：CORS 未允许 `PATCH`，渲染进程的会话移动、置顶与记忆编辑会被浏览器拦截（E2E 发现）。
+
+### 验证
+
+| 检查 | 结果 |
+|---|---|
+| 新增后端集成 `test_agentic_workspace.py` | 9 passed：AG-UI schema 与顺序校验、游标续传、任务视图、自动命名及人工命名保护、文件夹生命周期、A2UI 校验失败重试与成功渲染、未声明动作与错误来源拒绝、记忆 API/工具/有界召回、PNG/Shapefile/GeoJSON 附件与按需读取、引用检索与不存在引用、日志分页、旧 Run 转换 |
+| 既有后端测试 | 首次全量 196 passed / 2 failed：旧测试把异步命名请求当作最后一次任务请求；改为排除命名请求后该文件 3 passed。最终全量见下行 |
+| 后端全量（最终） | **198 passed** / 253 warnings，300.6 秒（既有 GIS 弃用与测试供应商用量提示）；日志 `artifacts/agentic/backend-full-2.log` |
+| 前端 | `pnpm typecheck`、`pnpm lint`（ESLint、ruff、source guard）通过；`pnpm test` 119 passed / 11 files，新增 AG-UI 用例消费后端真实产出的 `tests/fixtures/pydantic-agui.sse` |
+| Electron E2E（Vite 开发模式、默认窗口、浅色） | `agent.spec.ts` + `desktop.spec.ts` 2 passed（58.3 s / 1.0 min）。Agentic 用例覆盖真实 HTTP 模型协议、工具与计划、任务详情、自动命名、Proposal/冲突/人工接管/交回、文件夹持久化、@ 引用、记忆设置、补充输入、取消、失败分类、A2UI 渲染与动作回传、工具库 CRUD；Classic 用例覆盖既有完整流程并在 Agentic 右栏地图中显示真实影像与小区 |
+| 卫生 | `git diff --check` 通过；无大于 20 MB 的新文件；未发现凭据 |
+
+中间失败如实记录：E2E 首轮因测试模型对非流式命名请求返回 SSE 而命名未完成（测试夹具问题，已按 OpenAI 非流式格式应答）；次轮发现 CORS 缺 `PATCH`（产品缺陷，已修）；A2UI 首轮因对 Vue 响应式代理调用 `structuredClone` 抛错而界面未挂载（产品缺陷，改为 JSON 克隆）。截图 `artifacts/agentic-{http-light,a2ui,progress,settings-memory,light}.png` 已目视检查。
+
+### 未验证与限制
+
+- 未使用真实供应商模型验证本节新能力（自动命名、A2UI 生成质量、记忆写入判断、附件读取策略）；均为受控模型与真实后端/领域数据的协议与集成验证。
+- 语音输入只保存录音附件，没有转写；数学公式未排版；推理强度与视觉输入依赖用户在模型配置中声明。
+- 未运行 `agent-live.spec.ts`（需要真实模型配置），仅更新其选择器。人工中文输入法、干净安装机仍未验证。
+
+<a id="agentic-feedback-1"></a>
+
+### 2026-11-16 · 用户反馈第一轮（9 项）
+
+仍未提交。决策 D-59/D-60，设计见 [16 §4、§7](16-agentic-workspace.md)。
+
+| 反馈 | 处理 |
+|---|---|
+| 1 实时语音转文本（SenseVoice-Small） | 后端 `app/asr.py` + `sherpa-onnx 2.0.1`，前端 `agentic/speech.ts` 切句+增量重解码；`resources/tools/setup_asr.py` 下载官方 int8 模型并校验 SHA-256（`7305f790…8e63`），已安装到本机 `%APPDATA%\YZPT`。模型 237 MB，不入 Git |
+| 2 数学公式 | KaTeX 0.16.47 + `@vscode/markdown-it-katex` 1.1.2；支持 `$`/`$$`/`\(\)`/`\[\]`/math 代码块，DOMPurify 开启 MathML/SVG 配置 |
+| 3 消息对齐 | 用户右侧气泡，Agent 左对齐无气泡 |
+| 4 输入框绿框 | 全局 `:focus-visible` 描边不再作用于 textarea/input |
+| 5 无项目时可用 | 主页工作区 + `ActiveRuntime` 路由 + 事件流来源切换；右栏“项目”页；主页工具 `list_recent_projects`，A2UI 项目链接可一键打开 |
+| 6 工具库表格 | 表格行：图标、名称、来源与描述、启停开关、操作菜单（详情/编辑/检查 MCP/删除）；打开工具库时隐藏右栏 |
+| 7 地图被关闭后无法恢复 | 右栏内隐藏 dockview 自带标签栏（含关闭按钮），由右栏标签/导航选择文档并确保文档存在 |
+| 8 设置窗口 | 960 px 双栏重设计：分类导航、分组行式表单、凭据与语音模型状态、底部保存/还原 |
+| 9 地图/概览跳到 Classic | 地图、概览、作业均在 Agentic 右栏打开，模式不变 |
+
+另修复：Vite 对 CommonJS 插件的默认导出包装导致渲染进程启动报错（`plugin.apply is not a function`，单测环境未暴露）；一处后端补丁因文件为 CRLF 未生效导致项目打开后事件流异常（已改正并由 E2E 覆盖）；补充输入路由前向后端确认运行状态，避免刚取消的运行被误判为进行中。
+
+验证：后端全量 **201 passed / 253 warnings / 311.4 s**（新增主页模式与 ASR 测试；ASR 用 sherpa-onnx 发布的 5.6 s 中文样例真实转写，含“早上…下午”）；前端 typecheck、lint、`pnpm test` **122 passed**（新增公式渲染）；Electron E2E `agent.spec.ts` + `desktop.spec.ts` **2 passed**（1.1 min / 1.0 min），Agentic 用例以 Chromium 伪造麦克风播放中文样例，输入框实时出现转写文本，并覆盖右栏地图/概览、工具库开关；Classic 用例从 Agentic 主页开始，Classic 无项目时仍为开始页。中间失败：A2UI 动作在运行结束前点击会作为补充输入（产品行为正确，测试改为等待运行结束）。截图 `artifacts/agentic-{home,dictation,panel-map,…}.png` 已目视检查。
+
+限制：语音识别只在本机安装模型后可用，打包脚本尚未自动包含模型；伪造麦克风不等于真实麦克风与环境噪声验收；未用真实供应商模型验证主页对话。
+
+<a id="agentic-a2ui-fix"></a>
+
+### 2026-11-16 · A2UI 真实模型失败修复
+
+用户在 `test_projects` 中用 MiniMax-M3.1-Flash 请求“给我随机生成一个柱状图”，三次 Run 均失败并显示“模型请求失败，请检查模型配置与连接”。从项目数据库读取事件后确认原因不是连接：
+
+1. 模型把信封写成 `"version": 1.0`（数字）、把 `version` 放进 `createSurface` 内，或省略外层；校验要求字符串 `"1.0"`，首次调用被拒。
+2. 拒绝以 `ModelRetry` 返回，而 Pydantic AI 每个工具默认只允许 1 次重试；第二次被拒即抛出 `UnexpectedModelBehavior`，整轮 Run 失败，且被归入“模型请求失败”。
+3. 目录没有图表组件，模型只能用表格替代柱状图。
+
+修复：信封规范化（见 16 §5）；校验失败改为可纠正的工具结果；附件/记忆工具重试额度 3；`UnexpectedModelBehavior` 显示“模型多次给出无效的工具调用”，供应商流内错误（`ModelAPIError`，本次实测出现 MiniMax `internal_error` 500）显示“模型服务返回错误，可稍后继续运行”；新增受信 `BarChart` 与 Button `text`。用户数据库中记录的 11 次 `render_ui` 输入重放：修复前 11 次全部被拒，修复后 9 次通过，余下 2 次（Button 用 `text`）随新增写法通过。
+
+验证：后端新增 4 项回归（真实信封写法、连续 3 次无效后成功完成、错误分类、组件形状变体），`test_agentic_workspace.py` 15 passed，后端全量 **206 passed**；前端 **123 passed**，typecheck/lint 通过；Electron `agent.spec.ts` 1 passed（BarChart 两条比例 100% / 50%）。真实 MiniMax 在隔离配置副本与临时项目中复验：首轮（预算 128）遇到供应商 500 后失败，但未再因 A2UI 中断；限制 6 次请求的复验 **completed**，2 次请求、1 次 `render_ui` 即渲染 BarChart + DataTable + 重新生成按钮。临时副本（含加密凭据文件副本）已删除；用户原项目未被修改。

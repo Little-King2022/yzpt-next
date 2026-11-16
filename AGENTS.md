@@ -1,14 +1,14 @@
 # AGENTS.md — yzpt-next
 
-本目录是“育种表型信息筛选平台”的重构工程（Electron + Vue 3 + TS + Python FastAPI），增量演进为 Pydantic AI Harness 驱动的 Agent 主导平台。开发先读 README、00 决策、08 路线图，再读 13 Harness、14 工作台、15 执行指南；M1–M4 已实现，A0–A3 已有首轮开发实现，真实模型只读链路已补验，实际验收与限制以 10 的最新交付记录和 15 的任务状态为准。
+本目录是“育种表型信息筛选平台”的重构工程（Electron + Vue 3 + TS + Python FastAPI），增量演进为 Pydantic AI Harness 驱动的 Agent 主导平台。开发先读 README、00 决策、08 路线图，再读 13 Harness、14 工作台、15 执行指南、16 Agentic 工作区；M1–M4 已实现，A0–A3 已有首轮开发实现，真实模型只读链路已补验，实际验收与限制以 10 的最新交付记录和 15 的任务状态为准。
 本文件是给所有协作者与 AI 代理的**权威约定**；`CLAUDE.md` 只是对它的引用。
 
 ## 已确定的 Agent 方向（2026-11-16）
 
 - 使用 **Pydantic AI Harness**；LLM 自主理解任务、选择工具、调整计划和按需委派子 Agent。不引入显式 LangGraph / 固定业务 DAG 约束任务推理，不重新做框架选型。
 - **原生环境执行代码，不采用代码沙箱**。调用受管理的 Python 解释器和原生命令；不把 Docker、WSL、云沙箱作为前置条件。工作目录和子进程不是安全隔离；仍需任务记录、取消、错误反馈与成果登记。
-- **Agent / Classic 双模式共享同一项目、领域服务与 Job 系统**。Agent 是主工作区，不以右下角悬浮聊天框交付；Classic 保留现有 Ribbon、地图与检查器。
-- Vercel AI SDK UI 优先，保留 Vue。AI Elements / shadcn 官方组件的 React 实现不能直接当 Vue 包使用；选择兼容协议版本并实现 Vue 交互原语，详见 14。前端不另建第二套 LLM 编排器。
+- **Agentic / Classic 双模式共享同一项目、领域服务与 Job 系统**（原 Agent 模式已更名 Agentic，D-53）。Agentic 是三栏主工作区，不以右下角悬浮聊天框交付；Classic 保留现有 Ribbon、地图与检查器。
+- Agentic 前端事件协议为 AG-UI 1.0，生成式界面为受信目录的 A2UI v1.0（D-54/D-55）；AI SDK UI 流仅为兼容保留。保留 Vue。AI Elements / shadcn 官方组件的 React 实现不能直接当 Vue 包使用；选择兼容协议版本并实现 Vue 交互原语，详见 14。前端不另建第二套 LLM 编排器。
 - 领域能力、原生 executor、Skills、MCP、SubAgent 和 Job 的职责见 13；当前执行顺序为 08 的 A0–A7，具体任务卡见 15。
 - 这些已获用户确认的选择不重复请求许可。普通实现选择自主完成；新增产品范围、改变已定技术路线等实质决策再提出具体方案。本次文档任务的写入授权不等于以后自动获得提交/推送授权，第 6 条继续适用。
 
