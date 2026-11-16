@@ -299,6 +299,8 @@ class Workspace:
                         "successor_run_id": successor,
                     }
                     recovery_event("control.acknowledged", control.data, control.run_id)
+            from .agent.script_tools import ScriptToolRegistry
+            ScriptToolRegistry(self).migrate_filenames()
             self.remember()
             return self.view()
 

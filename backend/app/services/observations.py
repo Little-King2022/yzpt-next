@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 
-from ..db import Workspace
+from ..db import Plot, Workspace
 from ..schemas import Record
 
 
@@ -28,6 +29,7 @@ class ObservationSummary(BaseModel):
     dataset_count: int = 0
     next_offset: int | None = None
     plot_revision: int = 0
+    plot_count: int = Field(default=0, description="Saved digital plot records in this observation; excludes drafts, candidates and raster crop files.")
     sensor_profile_id: str | None = None
     sensor_revision: str | None = None
     bands: list[dict] = Field(default_factory=list)
@@ -35,6 +37,14 @@ class ObservationSummary(BaseModel):
 
 def list_observations(workspace: Workspace, experiment_id: str | None = None) -> list[dict]:
     return workspace.list("observation", experiment_id)
+
+
+def saved_plot_counts(workspace: Workspace) -> dict[str, int]:
+    """Count authoritative plot rows without loading geometries or crop metadata."""
+    with workspace.session() as session:
+        return dict(session.execute(
+            select(Plot.observation_id, func.count()).group_by(Plot.observation_id),
+        ).all())
 
 
 def observation_summary(
@@ -49,6 +59,7 @@ def observation_summary(
         id=record.id, name=record.name, experiment_id=record.parent_id or "",
         revision=record.updated_at, observed_at=record.data.observed_at,
         plot_revision=getattr(record.data, "plot_revision", 0),
+        plot_count=saved_plot_counts(workspace).get(observation_id, 0),
         sensor_profile_id=sensor_id, sensor_revision=sensor["updated_at"] if sensor else None,
         bands=[{key: value for key, value in band.items()
                 if key in {"index", "name", "role", "center_nm", "bandwidth_nm"}}

@@ -80,7 +80,7 @@ class NativeSkillWorkspace:
         raise WorkspaceReadOnlyError("Skill libraries are read-only")
 
 
-async def configured_skills(settings, workspace_root: Path):
+async def configured_skills(settings, workspace_root: Path, *, disabled: list[str] | None = None):
     libraries = {"builtin": resource_root() / "agent-skills"}
     user = settings.read().get("agent_skills_directory")
     if user:
@@ -96,6 +96,7 @@ async def configured_skills(settings, workspace_root: Path):
     capability = Skills(
         directories=["/" + key for key in ordered], workspace=backend,
         duplicate_names="keep_first", missing_directories="error",
+        exclude=disabled or [], unknown_names="skip",
     )
     catalog = await capability.load()
     manifest = []

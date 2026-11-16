@@ -26,6 +26,7 @@ class SubrunLifecycle(AbstractCapability):
                 "conversation_id": self.parent["conversation_id"],
                 "parent_run_id": self.parent["id"], "root_run_id": self.parent["root_run_id"],
                 "observation_id": self.parent.get("observation_id"),
+                "experiment_id": self.parent.get("experiment_id"),
                 "context": self.parent.get("context", {}),
             }, self.parent["model_snapshot"],
         )

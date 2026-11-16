@@ -17,8 +17,8 @@ def configure(client):
     assert result.status_code == 200, result.text
 
 
-def wait_run(client, run_id):
-    deadline = time.monotonic() + 8
+def wait_run(client, run_id, timeout=8):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         response = client.get("/api/v1/agent/runs/" + run_id)
         assert response.status_code == 200, response.text

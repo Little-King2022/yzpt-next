@@ -12,6 +12,7 @@ from pydantic_ai_harness.step_persistence import annotate_tool_effect
 
 from ..agent.artifacts import register_file
 from ..agent.native import NativeExecutionRequest, NativeExecutionResult, NativeExecutor
+from ..agent.proposals import ProposalPatch, ProposalView
 from ..core import UserError
 from ..preprocess.tools import Request as PreprocessRequest
 from ..schemas import JobView
@@ -37,6 +38,10 @@ class NativeToolResult(BaseModel):
 
 def capability_catalog() -> list[CapabilitySummary]:
     return [
+        CapabilitySummary(capability_id="plot_proposals", effect="compute", execution="metadata",
+                          requirements=["bound_observation", "saved_plot_revision", "matching_draft_revision"],
+                          input_schema=ProposalPatch.model_json_schema(),
+                          output_schema=ProposalView.model_json_schema()),
         CapabilitySummary(capability_id="read_observation", effect="read", execution="metadata",
                           requirements=["saved_observation"]),
         CapabilitySummary(capability_id="submit_preprocessing", effect="compute", execution="job",

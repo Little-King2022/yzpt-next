@@ -237,6 +237,11 @@ def test_budget_exhaustion_keeps_job_supervised_and_explicit_cancel_reclaims_it(
     runtime.model_factory = lambda _config: FunctionModel(stream_function=stream)
     run = wait_run(client, start(client)["id"])
     assert run["status"] == "budget_exhausted", run
+    assert run["usage"]["requests"] == 2
+    assert run["usage"]["tool_calls"] >= 2
+    error_stream = client.get(f"/api/v1/agent/runs/{run['id']}/stream").text
+    assert '"errorText": "本轮执行预算已用尽，可调整预算后继续"' in error_stream
+    assert '"errorText": "模型请求失败，请检查模型配置与连接"' not in error_stream
     jobs = [job for job in runtime.jobs.list() if job.get("owner_run_id") == run["id"]]
     assert len(jobs) == 1 and jobs[0]["state"] in {"running", "queued"}
     assert jobs[0]["execution_policy"]["max_runtime_seconds"] == 60
@@ -329,3 +334,38 @@ def test_shutdown_preserves_pending_explicit_control(client, action, expected):
     control = next(item for item in client.get("/api/v1/agent/snapshot").json()["controls"]
                    if item["request_id"] == "explicit-" + action)
     assert control["status"] == "acknowledged" and control["outcome"] == "applied"
+
+
+def test_continue_budget_is_persisted_idempotently_without_changing_model(client, monkeypatch):
+    configure(client)
+    runtime = client.app.state.agent_runtime
+    monkeypatch.setattr(runtime, "_schedule", lambda *_: None)
+    run = start(client)
+    runtime.repository.update_run(run["id"], status="budget_exhausted")
+    budget = {"max_requests": 18, "max_tool_calls": 40, "max_tokens": 300000, "max_runtime_seconds": 300}
+    url = f"/api/v1/agent/runs/{run['id']}:continue"
+    response = client.post(url, json={"request_id": "more-budget", "budget": budget})
+    assert response.status_code == 202, response.text
+    successor = response.json()
+    assert client.post(url, json={"request_id": "more-budget", "budget": budget}).json()["id"] == successor["id"]
+    snapshot = runtime.repository.get_run(successor["id"])["model_snapshot"]
+    assert all(snapshot[key] == value for key, value in budget.items())
+    assert snapshot["model_id"] == runtime.repository.get_run(run["id"])["model_snapshot"]["model_id"]
+    assert client.post(url, json={"request_id": "more-budget", "budget": budget | {"max_tokens": 400000}}).status_code == 409
+
+
+def test_missing_file_returns_retry_and_model_can_recover(client):
+    configure(client)
+    retry_seen = []
+    async def stream(messages, info):
+        if "read_file" not in {item.name for item in info.function_tools}:
+            yield tool("load_capability", {"id": "native_files"}, "load")
+        elif any(isinstance(part, ToolReturnPart) and part.tool_name == "read_file"
+                 and "文件不存在" in str(part.content) for message in messages for part in message.parts):
+            retry_seen.append(True)
+            yield "文件不存在，已记录缺失"
+        else:
+            yield tool("read_file", {"path": "results/不存在.txt"}, "missing")
+    client.app.state.agent_runtime.model_factory = lambda _: FunctionModel(stream_function=stream)
+    run = wait_run(client, start(client)["id"])
+    assert run["status"] == "completed" and retry_seen, json.dumps(run, ensure_ascii=False)

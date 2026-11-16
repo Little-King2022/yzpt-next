@@ -85,6 +85,7 @@ class AgentRepository:
                     "prompt",
                     "conversation_id",
                     "observation_id",
+                    "experiment_id",
                     "parent_run_id",
                     "root_run_id",
                 )
@@ -110,6 +111,7 @@ class AgentRepository:
                 "prompt": payload["prompt"],
                 "status": "queued",
                 "observation_id": payload.get("observation_id"),
+                "experiment_id": payload.get("experiment_id"),
                 "workspace_id": binding["workspace_id"],
                 "workspace_epoch": self.ws.epoch,
                 "context": payload.get("context", {}),

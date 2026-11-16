@@ -16,7 +16,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
-from pydantic_ai_harness.compaction import SlidingWindowCompaction
+from pydantic_ai_harness.compaction import WarnNearLimits
 from pydantic_ai_harness.planning import (
     PlanCompletedEvent,
     PlanCreatedEvent,
@@ -32,13 +32,17 @@ from pydantic_ai_harness.tool_output_limits import LocalFileStore, ToolOutputLim
 from ..capabilities.compute import compute_tools
 from ..capabilities.context import AgentDependencies, context_tools
 from ..capabilities.files import file_tools
+from ..capabilities.proposals import proposal_tools
 from ..core import Settings, UserError, now
 from ..db import Workspace
 from ..services.observations import observation_summary
+from .background import PROJECT_BACKGROUND, live_bindings
+from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
 from .models import AgentModelConfig, AgentRunCreate
 from .persistence import ApplicationStepStore, public_history, reconcile_history
 from .protocol_context import load_protocol_context, save_protocol_context
+from .script_tools import script_tools
 from .skills import configured_skills
 from .subagents import SubrunLifecycle
 
@@ -47,14 +51,27 @@ TERMINAL = {
 }
 
 INSTRUCTIONS = """You are the breeding phenotype workbench agent. Answer in Chinese.
-Choose tools and revise your own plan from actual observations. Read workspace context before
-describing project data. Read the saved observation metadata before selecting an analysis.
+Choose tools and revise your own plan from actual observations. Use fresh application bindings
+for basic project facts; query missing details. Read saved metadata before selecting an analysis.
 Report evidence IDs and data limitations. Never invent measurements, algorithms, progress or
 successful jobs. RGB does not provide NIR, calibrated height, agricultural accuracy or ground truth.
 Only saved, versioned business data is authoritative. The bound observation stays fixed throughout
 this run. A user changing the interface selection does not rebind your inputs.
 Planning is optional for simple questions. Your public answer and plan can explain conclusions;
 do not expose private chain of thought. Native scripts run in the actual Windows user environment.
+For simple factual questions, use the smallest relevant domain read and answer once sufficient
+evidence is available. Workspace context includes authoritative saved plot counts for the bound
+observation and the whole project. State the scope; project totals count observation records,
+not unique physical plots across dates. Crop file counts, draft features and candidate detections
+are different quantities. Do not search Agent execution logs or checkpoint folders to answer
+business-data questions. Do not load analysis capabilities or plan unrelated work for a count.
+Keep simple count answers to one or two sentences with the count and scope. Omit unrelated
+sensor, NIR, calibration and scientific-accuracy caveats that do not affect the requested count.
+For an unspecified current count, lead with the bound observation's count when one is bound.
+Use the project total as the main answer only for a project-wide question or an unbound run.
+Use this request's freshly injected project facts for current data, including follow-ups:
+counts from earlier turns can be stale. If supplied counts answer the question, do not additionally
+inspect observation datasets, crop files or geometry. Dataset counts never imply another owner.
 """
 
 
@@ -77,10 +94,11 @@ class AgentRuntimeService:
         self.config = ModelConfiguration(settings)
         self.repository = AgentRepository(workspace)
         self.active: dict[str, ActiveRun] = {}
+        self.library_busy = False
         self.model_factory: Callable[[AgentModelConfig], Model] = self.config.model
 
     def require_idle(self) -> None:
-        if self.active:
+        if self.active or self.library_busy:
             raise UserError("Agent 正在运行，请先取消或等待完成", "agent_running", 409)
 
     def _binding(self) -> tuple[str, str, str]:
@@ -94,6 +112,8 @@ class AgentRuntimeService:
 
     def create(self, body: AgentRunCreate) -> dict:
         with self.ws.lock:
+            if self.library_busy:
+                raise UserError("工具正在验证，请稍后创建任务", "library_busy", 409)
             binding = self._binding()
             view = self.config.view()
             if not view.configured:
@@ -101,8 +121,14 @@ class AgentRuntimeService:
             context = {}
             if body.observation_id:
                 context = observation_summary(self.ws, body.observation_id).model_dump(mode="json")
+                if body.experiment_id and body.experiment_id != context["experiment_id"]:
+                    raise UserError("实验与观测不匹配", "experiment_binding_mismatch", 409)
+            experiment_id = context.get("experiment_id") or body.experiment_id
+            if experiment_id:
+                self.ws.get("experiment", experiment_id)
             payload = body.model_dump() | {
                 "workspace_id": binding[1], "workspace_epoch": binding[2], "context": context,
+                "experiment_id": experiment_id,
             }
             run = self.repository.create_run(
                 body.request_id, payload, view.config.model_dump(mode="json")
@@ -143,6 +169,7 @@ class AgentRuntimeService:
         self, run: dict, binding: tuple[str, str, str], cancellation: CancellationToken,
     ) -> None:
         run_id = run["id"]
+        result_holder: dict[str, Any] = {}
         try:
             self._check(binding)
             self.repository.update_run(run_id, status="running")
@@ -162,8 +189,16 @@ class AgentRuntimeService:
                 self.jobs, self.access, self.plots, run.get("context"), step_store,
                 tuple(predecessors) if run.get("reuse_prior_effects", True) else (),
                 run.get("tool_policy") == "read_only",
+                experiment_id=run.get("experiment_id") or run.get("context", {}).get("experiment_id"),
             )
-            skills, manifest = await configured_skills(self.settings, Path(binding[0]))
+            from .library_state import library_state
+            switches = library_state(self.ws)
+            disabled_tools = set(switches.get("disabled_tools", []))
+            def enabled_tools(toolset):
+                return toolset.filtered(lambda ctx, tool: tool.name not in disabled_tools)
+            skills, manifest = await configured_skills(
+                self.settings, Path(binding[0]), disabled=switches.get("disabled_skills", []),
+            )
             self._emit(run_id, "tool.finished", {"toolName": "skill_catalog", "output": manifest})
             from pydantic_ai.usage import UsageLimits
 
@@ -188,12 +223,14 @@ class AgentRuntimeService:
             child = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
                 name="independent_task", description="Perform a self-contained check or analysis when useful",
-                instructions=INSTRUCTIONS, toolsets=[context_tools()], capabilities=[
+                instructions=INSTRUCTIONS + PROJECT_BACKGROUND, toolsets=[enabled_tools(context_tools())], capabilities=[
                     SubrunLifecycle(self.repository, run, lambda: self._check(binding)),
                     StepPersistence(store=step_store, capture_frontier=True),
-                    Toolset(toolset=compute_tools(), id="domain_compute", defer_loading=True,
+                    Toolset(toolset=enabled_tools(proposal_tools(read_only=True)), id="plot_proposals", defer_loading=True,
+                            description="Read-only saved plot metadata and draft versions for independent checks; edits belong to the parent Agent"),
+                    Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
                             description="Preprocessing Jobs and native code with real evidence"),
-                    Toolset(toolset=file_tools(), id="native_files", defer_loading=True,
+                    Toolset(toolset=enabled_tools(file_tools()), id="native_files", defer_loading=True,
                             description="Bounded native file listing, text reading and versioned task writing"),
                 ],
             )
@@ -211,26 +248,37 @@ class AgentRuntimeService:
                         })
 
             optional_capabilities = [] if deps.read_only else [
-                Toolset(toolset=compute_tools(), id="domain_compute", defer_loading=True,
+                Toolset(toolset=enabled_tools(proposal_tools()), id="plot_proposals", defer_loading=True,
+                        description="Read saved plots and apply versioned task-authorized geometry or property edits; preserve conflicting manual drafts"),
+                Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
                         description="Implemented preprocessing, Job inspection and native execution"),
-                Toolset(toolset=file_tools(), id="native_files", defer_loading=True,
+                Toolset(toolset=enabled_tools(file_tools()), id="native_files", defer_loading=True,
                         description="Bounded workspace text files and versioned task artifacts"),
                 SubAgents(agents=[SubAgent(child, timeout_seconds=config.max_runtime_seconds,
                                            max_calls=2, on_failure="独立检查未完成，请查看实际状态")],
                           forward_usage=True, max_depth=2, event_stream_handler=child_events),
             ]
+            if "delegate_task" in disabled_tools:
+                optional_capabilities = [item for item in optional_capabilities if not isinstance(item, SubAgents)]
+            planning_tools = [name for name in ("write_plan", "read_plan") if name not in disabled_tools]
             agent = Agent(
-                self.model_factory(config), deps_type=AgentDependencies, instructions=INSTRUCTIONS,
-                toolsets=[context_tools(), *mcp_client_toolsets(connections)], capabilities=[
-                    Planning(tools=["write_plan", "read_plan"]),
+                self.model_factory(config), deps_type=AgentDependencies, instructions=INSTRUCTIONS + PROJECT_BACKGROUND,
+                toolsets=[enabled_tools(context_tools()), *([] if deps.read_only else [enabled_tools(script_tools())]),
+                          *mcp_client_toolsets(connections)], capabilities=[
+                    hooks,
+                    *([Planning(tools=planning_tools)] if planning_tools else []),
                     ToolOutputLimits(store=LocalFileStore(base_dir=root / "tool-output")),
-                    SlidingWindowCompaction(max_messages=80, keep_messages=40),
+                    ManagedCompaction(config, self.repository, self._persist_history),
+                    WarnNearLimits(max_iterations=config.max_requests, max_total_tokens=config.max_tokens),
                     StepPersistence(store=step_store, run_id=run_id, capture_frontier=True),
                     skills,
-                    hooks,
                     *optional_capabilities,
                 ], name="yzpt",
             )
+
+            @agent.instructions
+            def current_bindings(ctx):
+                return live_bindings(ctx.deps)
             plan_items = {}
             plan_version = 0
 
@@ -284,7 +332,6 @@ class AgentRuntimeService:
                         if item["status"] == "pending":
                             self.repository.acknowledge_control(input_run, item["request_id"], "applied")
 
-            result_holder: dict[str, Any] = {}
 
             async def native_events():
                 try:
@@ -318,7 +365,7 @@ class AgentRuntimeService:
                 if data.get("type") == "done":
                     continue
                 if data.get("type") == "error":
-                    data["errorText"] = "模型请求失败，请检查模型配置与连接"
+                    data["errorText"] = classify_model_error(result_holder.get("error"))[2]
                 self._ui(run_id, data)
                 self._activity(run_id, data)
             current = self.repository.get_run(run_id)
@@ -355,6 +402,11 @@ class AgentRuntimeService:
             self._ui(run_id, {"type": "error", "errorText": "Agent 运行未完成"})
             self._ui(run_id, {"type": "finish", "finishReason": "error"})
         finally:
+            active = self.active.get(run_id)
+            if active and active.context is not None and "result" not in result_holder:
+                usage = json.loads(json.dumps(asdict(active.context.usage), default=str))
+                self.repository.update_run(run_id, usage=usage)
+                self._emit(run_id, "budget.updated", usage)
             current = self.repository.get_run(run_id)
             self._emit(run_id, "agent.finished", {"status": current["status"]})
             self.active.pop(run_id, None)
@@ -467,10 +519,16 @@ class AgentRuntimeService:
 
     def continue_run(
         self, run_id: str, request_id: str, prompt: str | None = None, *, new_intent: bool = False,
+        budget: dict | None = None,
     ) -> dict:
         with self.ws.lock:
             run = self.repository.get_run(run_id)
-            self.repository.request_control(run_id, request_id, "continue", {"prompt": prompt})
+            control_payload = {"prompt": prompt}
+            model_snapshot = None
+            if budget:
+                control_payload["budget"] = budget
+                model_snapshot = AgentModelConfig.model_validate(run["model_snapshot"] | budget).model_dump(mode="json")
+            self.repository.request_control(run_id, request_id, "continue", control_payload)
             if run.get("observation_id"):
                 current = observation_summary(self.ws, run["observation_id"]).model_dump(mode="json")
                 saved = run.get("context") or {}
@@ -491,6 +549,7 @@ class AgentRuntimeService:
                     raise UserError("观测版本已改变，请创建新任务", "revision_conflict", 409)
             successor = self.repository.create_successor(
                 run_id, request_id, {"prompt": prompt or "继续原任务。先核对已有作业，不要重复已受理操作。"},
+                model_snapshot=model_snapshot,
             )
             if new_intent and successor["status"] == "queued":
                 successor = self.repository.update_run(successor["id"], reuse_prior_effects=False)
@@ -541,7 +600,14 @@ class AgentRuntimeService:
                     "controls": [row.data for row in session.scalars(select(ControlRequest))],
                     "sessions": self.repository.list_sessions(),
                     "artifacts": self._artifacts(),
+                    "proposals": self._proposal_service().list(),
+                    "handoffs": self._proposal_service().handoffs(),
                 }
+
+    def _proposal_service(self):
+        from .proposals import Proposals
+
+        return Proposals(self.ws, self.plots)
 
     def _artifacts(self) -> list[dict]:
         from .artifacts import artifact_view
@@ -581,10 +647,12 @@ def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
     import httpx
 
     if isinstance(error, UsageLimitExceeded):
-        return "budget_exhausted", "budget_exhausted", "推理预算已耗尽"
+        return "budget_exhausted", "budget_exhausted", "本轮执行预算已用尽，可调整预算后继续"
     if isinstance(error, RunTimedOut):
         return "run_timeout", "failed", "Agent 运行已超时"
     if isinstance(error, ModelHTTPError):
+        if context_overflow(error):
+            return "context_window_exceeded", "failed", "压缩后仍超出模型上下文容量，请缩小输入或调整上下文配置"
         if error.status_code in {401, 403}:
             return "model_credential_rejected", "failed", "模型凭据或访问权限无效"
         if error.status_code == 429:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 from pyproj import CRS, Geod, Transformer
@@ -8,10 +9,12 @@ from shapely import STRtree
 from shapely.geometry import mapping, shape
 from shapely.ops import transform
 from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
 
 from .core import UserError, now, uid
-from .db import Entity, Plot, Workspace
+from .db import Entity, Plot, RunEvent, Workspace
 from .schemas import PlotSave, TemplateInput
+from .services.observations import saved_plot_counts
 
 
 def valid_crs(value: str) -> CRS:
@@ -73,14 +76,7 @@ class Plots:
         self.ws = workspace
 
     def stats(self) -> list[dict]:
-        from sqlalchemy import func
-
-        with self.ws.session() as session:
-            counts = dict(
-                session.execute(
-                    select(Plot.observation_id, func.count()).group_by(Plot.observation_id)
-                ).all()
-            )
+        counts = saved_plot_counts(self.ws)
         datasets = self.ws.list("dataset")
         result = []
         for observation in self.ws.list("observation"):
@@ -152,7 +148,10 @@ class Plots:
                 "revision": self.revision(observation_id),
             }
 
-    def save(self, request: PlotSave) -> dict:
+    def save(
+        self, request: PlotSave, *, on_saved: Callable[[Session, int], None] | None = None,
+        actor: str = "human", run_id: str | None = None,
+    ) -> dict:
         with self.ws.session() as session:
             observation = self.ws.get("observation", request.observation_id)
             if self.revision(request.observation_id) != request.revision:
@@ -335,8 +334,21 @@ class Plots:
                 session,
                 "plots.save",
                 request.observation_id,
-                {"count": len(prepared), "overlap_ignored": request.ignore_overlaps},
+                {"count": len(prepared), "overlap_ignored": request.ignore_overlaps,
+                 "actor": actor, "run_id": run_id, "base_revision": request.revision,
+                 "revision": request.revision + 1},
             )
+            if actor == "human":
+                session.add(RunEvent(run_id=run_id, data={
+                    "schema_version": 1, "at": now(), "workspace_id": project["id"],
+                    "run_id": run_id, "type": "manual.operation", "payload": {
+                        "run_id": run_id, "actor": "human", "operation": "plots.save",
+                        "observation_id": request.observation_id, "base_revision": request.revision,
+                        "revision": request.revision + 1,
+                    },
+                }))
+            if on_saved:
+                on_saved(session, request.revision + 1)
             session.flush()
         result = self.collection(request.observation_id)
         result["warnings"] = warnings

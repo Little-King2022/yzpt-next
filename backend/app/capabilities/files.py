@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 
 from pydantic import BaseModel, Field
-from pydantic_ai import RunContext
+from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from ..agent.artifacts import register_file
@@ -43,7 +43,7 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
         if is_private_agent_path(target):
             raise UserError("该文件不支持公开访问", "private_agent_file", 403)
         if not target.is_dir():
-            raise UserError("文件夹不存在", "directory_missing")
+            raise ModelRetry("文件夹不存在，请根据已返回的文件引用核对路径")
         entries = sorted(
             (entry for entry in target.iterdir() if not is_private_agent_path(entry)),
             key=lambda entry: entry.name,
@@ -76,7 +76,7 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
         if is_private_agent_path(target):
             raise UserError("该文件不支持公开访问", "private_agent_file", 403)
         if not target.is_file():
-            raise UserError("文件不存在", "file_missing")
+            raise ModelRetry("文件不存在，请先列出父目录并使用实际文件引用")
         if target.suffix.lower() in {
             ".tif",
             ".tiff",

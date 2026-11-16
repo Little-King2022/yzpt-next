@@ -45,6 +45,18 @@ def mcp_http(client):
     assert not thread.is_alive()
 
 
+def test_library_discovers_real_mcp_metadata_without_running_tools(client, mcp_http):
+    saved = client.post('/api/v1/agent/library/mcp', json={
+        'connection': {'id': 'library_discovery', 'url': mcp_http, 'enabled': False},
+    })
+    assert saved.status_code == 200, saved.text
+    response = client.post('/api/v1/agent/library/entries/mcp:library_discovery/inspect-mcp')
+    assert response.status_code == 200, response.text
+    assert any(item['name'] == 'read_workspace_context' and item['input_schema'] for item in response.json())
+    assert not client.app.state.jobs.list()
+    assert not client.app.state.agent_runtime.settings.read()['agent_mcp_connections'][0]['enabled']
+
+
 def test_real_mcp_sdk_discovers_reads_and_submits_job(client, observation, mcp_http):
     async def scenario():
         async with Client(mcp_http) as remote:

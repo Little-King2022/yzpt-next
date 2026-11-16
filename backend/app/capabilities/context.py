@@ -8,7 +8,12 @@ from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from ..db import Workspace
-from ..services.observations import ObservationSummary, list_observations, observation_summary
+from ..services.observations import (
+    ObservationSummary,
+    list_observations,
+    observation_summary,
+    saved_plot_counts,
+)
 
 
 @dataclass
@@ -24,6 +29,7 @@ class AgentDependencies:
     step_store: Any = None
     predecessor_ids: tuple[str, ...] = ()
     read_only: bool = False
+    experiment_id: str | None = None
 
 
 class ObservationRef(BaseModel):
@@ -31,15 +37,19 @@ class ObservationRef(BaseModel):
     name: str
     experiment_id: str
     revision: str
+    plot_count: int = 0
 
 
 class WorkspaceContext(BaseModel):
     project_id: str
     project_name: str
     observation_id: str | None
+    hierarchy: dict = Field(default_factory=dict)
     observations: list[ObservationRef] = Field(default_factory=list)
     observation_count: int = 0
     next_offset: int | None = None
+    saved_plot_count: int = Field(default=0, description="Total saved plot records across ALL project observations, not just this page. Repeated observations are separate records, not deduplicated physical plots.")
+    observation_plot_count: int | None = Field(default=None, description="Saved plots in the run-bound observation; null if no observation is bound.")
 
 
 def context_tools() -> FunctionToolset[AgentDependencies]:
@@ -63,20 +73,30 @@ def context_tools() -> FunctionToolset[AgentDependencies]:
     def read_workspace_context(
         ctx: RunContext[AgentDependencies], offset: int = 0,
     ) -> WorkspaceContext:
-        """Read saved project and observation references. Does not read raster pixels."""
+        """Read project context and authoritative digital plot counts, without geometry or pixels.
+
+        observation_plot_count answers the current observation count; saved_plot_count is
+        the whole-project record total, independent of pagination. Do not count crop files.
+        """
         deps = ctx.deps
         deps.check_binding()
+        from ..services.project_context import project_facts
         project = deps.workspace.list("project")[0]
         offset = max(offset, 0)
         observations = list_observations(deps.workspace)
+        counts = saved_plot_counts(deps.workspace)
         page = observations[offset:offset + 50]
         return WorkspaceContext(
             project_id=project["id"], project_name=project["name"],
             observation_id=deps.observation_id,
+            hierarchy=project_facts(deps.workspace, deps.observation_id, deps.experiment_id),
             observations=[ObservationRef(
                 id=item["id"], name=item["name"], experiment_id=item["parent_id"],
                 revision=item["updated_at"],
+                plot_count=counts.get(item["id"], 0),
             ) for item in page], observation_count=len(observations),
+            saved_plot_count=sum(counts.get(item["id"], 0) for item in observations),
+            observation_plot_count=counts.get(deps.observation_id, 0) if deps.observation_id else None,
             next_offset=offset + len(page) if offset + len(page) < len(observations) else None,
         )
 

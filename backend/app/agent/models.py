@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..schemas import JobView
 from .artifacts import ArtifactView
+from .proposals import HandoffView, ProposalView
 
 
 class AgentModelConfig(BaseModel):
@@ -15,10 +16,12 @@ class AgentModelConfig(BaseModel):
     base_url: str | None = None
     credential_ref: str = "YZPT_AGENT_API_KEY"
     request_timeout: float = Field(default=60, ge=1, le=300)
-    max_requests: int = Field(default=12, ge=1, le=100)
-    max_tool_calls: int = Field(default=30, ge=1, le=200)
-    max_tokens: int = Field(default=100000, ge=1000, le=2000000)
-    max_runtime_seconds: float = Field(default=180, ge=5, le=1800)
+    max_requests: int = Field(default=128, ge=1, le=1000)
+    max_tool_calls: int = Field(default=512, ge=1, le=4096)
+    max_tokens: int = Field(default=4000000, ge=1000, le=100000000)
+    max_runtime_seconds: float = Field(default=1800, ge=5, le=86400)
+    context_window: int = Field(default=256000, ge=8192, le=2000000)
+    compaction_threshold: float = Field(default=0.7, ge=0.2, le=0.85)
 
     @field_validator("base_url")
     @classmethod
@@ -60,6 +63,7 @@ class AgentRunCreate(BaseModel):
     prompt: str = Field(min_length=1, max_length=32000)
     conversation_id: str | None = Field(default=None, max_length=128)
     observation_id: str | None = Field(default=None, max_length=128)
+    experiment_id: str | None = Field(default=None, max_length=128)
 
 
 class AgentControl(BaseModel):
@@ -70,6 +74,18 @@ class AgentControl(BaseModel):
 class AgentInput(AgentControl):
     prompt: str = Field(min_length=1, max_length=32000)
     new_intent: bool = False
+
+
+class AgentBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_requests: int = Field(default=128, ge=1, le=1000)
+    max_tool_calls: int = Field(default=512, ge=1, le=4096)
+    max_tokens: int = Field(default=4000000, ge=1000, le=100000000)
+    max_runtime_seconds: float = Field(default=1800, ge=5, le=86400)
+
+
+class AgentContinue(AgentControl):
+    budget: AgentBudget | None = None
 
 
 class AgentSessionView(BaseModel):
@@ -96,6 +112,7 @@ class AgentRunView(BaseModel):
         "cancelled", "interrupted", "budget_exhausted",
     ]
     observation_id: str | None = None
+    experiment_id: str | None = None
     workspace_id: str
     workspace_epoch: str
     created_at: str
@@ -106,6 +123,7 @@ class AgentRunView(BaseModel):
     usage: dict[str, Any] = Field(default_factory=dict)
     context: dict[str, Any] = Field(default_factory=dict)
     plan: dict[str, Any] = Field(default_factory=dict)
+    context_usage: dict[str, Any] = Field(default_factory=dict)
 
 
 class AgentEventView(BaseModel):
@@ -139,3 +157,5 @@ class AgentSnapshot(BaseModel):
     controls: list[AgentControlView] = Field(default_factory=list)
     artifacts: list[ArtifactView] = Field(default_factory=list)
     sessions: list[AgentSessionView] = Field(default_factory=list)
+    proposals: list[ProposalView] = Field(default_factory=list)
+    handoffs: list[HandoffView] = Field(default_factory=list)

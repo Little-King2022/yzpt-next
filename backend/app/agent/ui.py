@@ -4,9 +4,19 @@ from fastapi import APIRouter, Header
 from fastapi.responses import StreamingResponse
 
 from .artifacts import ArtifactPreview, ArtifactView, artifact_preview, artifact_view
+from .library import (
+    LibraryChange,
+    LibraryEntry,
+    LibraryMCPSave,
+    LibraryScriptSave,
+    LibrarySkillSave,
+    LibraryView,
+    ToolLibrary,
+)
 from .mcp import MCPConnection
 from .models import (
     AgentConfigView,
+    AgentContinue,
     AgentControl,
     AgentControlView,
     AgentEventView,
@@ -17,6 +27,15 @@ from .models import (
     AgentSessionUpdate,
     AgentSessionView,
     AgentSnapshot,
+)
+from .proposals import (
+    HandoffRequest,
+    HandoffView,
+    PlotContext,
+    ProposalAction,
+    ProposalCreate,
+    Proposals,
+    ProposalView,
 )
 from .runtime import AgentRuntimeService
 
@@ -45,6 +64,69 @@ class BearerProtectedApp:
 
 def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
+    proposals = Proposals(runtime.ws, runtime.plots)
+    library = ToolLibrary(runtime)
+
+    @router.get("/library", response_model=LibraryView)
+    def library_entries():
+        return LibraryView(entries=library.entries(), workspace_id=runtime.ws.binding()["workspace_id"])
+
+    @router.get("/library/entries/{entry_id}", response_model=LibraryEntry)
+    def library_entry(entry_id: str):
+        return library.get(entry_id)
+
+    @router.post("/library/entries/{entry_id}/change", response_model=LibraryView)
+    def library_change(entry_id: str, body: LibraryChange):
+        library.change(entry_id, body)
+        return library_entries()
+
+    @router.post("/library/scripts", response_model=LibraryEntry)
+    async def library_script(body: LibraryScriptSave):
+        return await library.save_script(body)
+
+    @router.post("/library/skills", response_model=LibraryEntry)
+    def library_skill(body: LibrarySkillSave):
+        return library.save_skill(body)
+
+    @router.post("/library/mcp", response_model=LibraryEntry)
+    def library_mcp(body: LibraryMCPSave):
+        return library.save_mcp(body)
+
+    @router.post("/library/entries/{entry_id}/inspect-mcp", response_model=list[dict])
+    async def library_mcp_tools(entry_id: str):
+        return await library.inspect_mcp(entry_id)
+
+    @router.get("/plot-context/{observation_id}", response_model=PlotContext)
+    def plot_context(observation_id: str):
+        return proposals.context(observation_id)
+
+    @router.post("/proposals", response_model=ProposalView)
+    def create_proposal(body: ProposalCreate):
+        return proposals.create(body)
+
+    @router.get("/proposals/{proposal_id}", response_model=ProposalView)
+    def get_proposal(proposal_id: str):
+        return proposals.get(proposal_id)
+
+    @router.post("/proposals/{proposal_id}:apply", response_model=ProposalView)
+    def apply_proposal(proposal_id: str, body: ProposalAction):
+        return proposals.apply(proposal_id, body.expected_version, actor="human")
+
+    @router.post("/proposals/{proposal_id}:reject", response_model=ProposalView)
+    def reject_proposal(proposal_id: str, body: ProposalAction):
+        return proposals.reject(proposal_id, body.expected_version)
+
+    @router.post("/proposals/{proposal_id}:rebase", response_model=ProposalView)
+    def rebase_proposal(proposal_id: str, body: ProposalAction):
+        return proposals.rebase(proposal_id, body)
+
+    @router.post("/runs/{run_id}/handoff", response_model=HandoffView)
+    async def handoff(run_id: str, body: HandoffRequest):
+        result = proposals.handoff(run_id, body)
+        run = runtime.repository.get_run(run_id)
+        if body.action == "takeover" and run["status"] in {"queued", "running", "waiting_job"}:
+            runtime.control(run_id, "handoff-pause-" + body.request_id, "pause")
+        return result
 
     @router.get("/config", response_model=AgentConfigView)
     def config():
@@ -72,6 +154,10 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.put("/mcp-connections", response_model=list[MCPConnection])
     def update_mcp_connections(body: list[MCPConnection]):
+        from ..core import UserError
+        runtime.require_idle()
+        if len({item.id for item in body}) != len(body):
+            raise UserError("MCP 连接名称重复", "mcp_duplicate_connection", 409)
         values = [item.model_dump(mode="json") for item in body]
         runtime.settings.write({"agent_mcp_connections": values})
         return values
@@ -119,8 +205,9 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
         return runtime.control(run_id, body.request_id, "pause")
 
     @router.post("/runs/{run_id}:continue", response_model=AgentRunView, status_code=202)
-    async def continue_run(run_id: str, body: AgentControl):
-        return runtime.continue_run(run_id, body.request_id)
+    async def continue_run(run_id: str, body: AgentContinue):
+        return runtime.continue_run(run_id, body.request_id,
+                                    budget=body.budget.model_dump() if body.budget else None)
 
     @router.post("/runs/{run_id}/inputs", response_model=AgentRunView, status_code=202)
     async def add_input(run_id: str, body: AgentInput):
