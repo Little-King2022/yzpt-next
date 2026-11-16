@@ -40,7 +40,7 @@ Vue：agui.ts 校验+归约 → Pinia useAgent → AgentTurn / ContextPanel；�
 
 - **推理**只在 Harness；**确定性**逻辑限于校验、权限、幂等、状态一致性（A2UI 目录校验、动作声明校验、引用解析、附件类型与大小、记忆作用域）。
 - **事件**：`agui` 与 `ui.chunk` 同源；`agui` 事件以全局自增 `event_id` 作为 SSE `id`，客户端用 `?after=` 续传且去重。计划变更追加 `STATE_SNAPSHOT{plan}`，子任务追加 `SUBAGENT_STARTED/FINISHED/ERROR`。`RUN_ERROR` 只携带已分类的用户可读错误，不转发供应商原文。全局 `/events` 不再推送 `ui.chunk`/`agui`/`text.delta`。
-- **持久化**：文件夹、附件为工作区 `entity`（无需迁移）；A2UI 界面状态在 Run 记录 `a2ui_surfaces`；记忆在用户配置目录 `agent-memory.db`。
+- **持久化**：文件夹、附件为工作区 `entity`（无需迁移）；A2UI 界面状态在 Run 记录 `a2ui_surfaces`；记忆在用户配置目录 `agent-memory.db`（权威），并镜像为可读 Markdown：全局 `memory/user.md`、项目 `memory/workspaces/<项目ID>.md`（每次变更重新生成，勿手改）。
 
 ## 4. 界面
 
@@ -64,7 +64,7 @@ Vue：agui.ts 校验+归约 → Pinia useAgent → AgentTurn / ContextPanel；�
 
 ## 6. 记忆、附件、引用
 
-- **记忆**：`search_memory / save_memory / update_memory / invalidate_memory`；只读模式仅检索。自动召回 = 置顶（≤3）+ 提示词 trigram 检索命中，合计 ≤6 条、每条 ≤300 字，标注“非权威业务数据”。设置可关闭记忆、自动召回或 Agent 写入。
+- **记忆**：`search_memory / save_memory / update_memory / invalidate_memory / restore_memory`；只读模式或关闭 Agent 写入时仅检索。`scope=user` 为全局偏好，`scope=workspace` 为当前项目约定；每次运行注入记忆协议（何时保存、先检索再更新、不存密钥与过程数据），提示词含“记住/以后/remember”等线索时追加立即保存指令。自动召回 = 置顶（≤3）+ 提示词 trigram 检索命中，合计 ≤6 条、每条 ≤300 字，标注“非权威业务数据”。设置可关闭记忆、自动召回或 Agent 写入。
 - **附件**：`list_attachments / inspect_attachment / read_attachment_text / read_vector_attributes / view_attachment_image`。阻止可执行文件类型；上传 ≤25 MB；Shapefile 缺 `.shx/.dbf` 拒绝。路径须经 Electron 文件对话框或拖放授权。
 - **引用**：`GET /agent/references?q=&types=` 检索实验、观测、影像、田块、传感器、附件、产物与小区编码；新类型在 `REFERENCE_KINDS` 扩展。
 

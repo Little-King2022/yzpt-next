@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 from typing import Literal
 
+from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
@@ -74,11 +75,56 @@ def _tags(values: list[str] | None) -> list[str]:
     return sorted({" ".join(str(item).split())[:40] for item in values or [] if str(item).strip()})
 
 
+MEMORY_PROTOCOL = """Long-term memory (search_memory, save_memory, update_memory, invalidate_memory,
+restore_memory):
+- scope=user is global: the user's preferences, habits, language and reporting style, valid in
+  every project. scope=workspace belongs to the open project only: its conventions, coordinate
+  systems, naming rules, trait choices, confirmed procedures and decisions.
+- Save when the user asks you to remember something, states a lasting preference or rule
+  ("always", "from now on", "以后", "记住", "不要再"), corrects you in a way that should persist, or a
+  project convention is confirmed. Call save_memory in that same turn, before the final answer,
+  then say briefly what was saved and in which scope.
+- Search before saving: if a similar entry exists, call update_memory (or invalidate_memory when it
+  is now wrong) instead of adding a duplicate. To undo an invalidation call restore_memory on the
+  same entry (found with search_memory include_invalidated=true); never re-create it. When a task depends on earlier preferences or
+  project conventions, call search_memory first.
+- One short self-contained fact per entry. Never store secrets, raw data, measurements, or
+  transient task progress."""
+
+REMEMBER_CUES = ("记住", "记下", "请记", "别忘", "不要忘", "以后", "今后", "下次", "从现在起", "每次都",
+                 "总是", "永远", "不要再", "别再", "remember", "from now on", "always ", "never ",
+                 "next time", "don't forget", "do not forget")
+
+
+def remember_cue(prompt: str) -> bool:
+    lowered = prompt.lower()
+    return any(cue in lowered for cue in REMEMBER_CUES)
+
+
+def memory_guide(settings: MemorySettings, *, read_only: bool, prompt: str) -> str:
+    if not settings.enabled:
+        return ""
+    if read_only or not settings.agent_write:
+        return ("Long-term memory is read-only in this run: use search_memory to read user and "
+                "project notes; do not claim that anything was saved.")
+    guide = MEMORY_PROTOCOL
+    if remember_cue(prompt):
+        guide += ("\nThe user's request contains a remember/lasting-rule cue. If it states a durable "
+                  "preference, rule or fact, call save_memory for it now (search_memory first to "
+                  "avoid duplicates), and confirm what was saved.")
+    return guide
+
+
 class MemoryStore:
-    """SQLite store in the user configuration directory with a trigram FTS index."""
+    """SQLite store in the user configuration directory with a trigram FTS index.
+
+    The database is authoritative. Readable Markdown mirrors are regenerated on every change:
+    ``memory/user.md`` (global) and ``memory/workspaces/<workspace_id>.md`` (one project).
+    """
 
     def __init__(self, directory: Path):
         self.path = directory / "agent-memory.db"
+        self.files = directory / "memory"
         self.lock = threading.RLock()
         with self._connect() as connection:
             connection.executescript("""
@@ -113,6 +159,44 @@ class MemoryStore:
     def _visible(item: MemoryView, workspace_id: str | None) -> bool:
         return item.scope == "user" or (workspace_id is not None and item.workspace_id == workspace_id)
 
+    def mirror_path(self, scope: str, workspace_id: str | None) -> Path:
+        if scope == "user":
+            return self.files / "user.md"
+        return self.files / "workspaces" / f"{workspace_id}.md"
+
+    def sync_files(self, scope: str, workspace_id: str | None) -> None:
+        """Regenerate the Markdown mirror of one scope; never fails the caller."""
+        try:
+            if scope == "workspace" and not workspace_id:
+                return
+            with self.lock, self._connect() as connection:
+                rows = connection.execute(
+                    "SELECT data FROM memory WHERE status = 'active' AND scope = ?"
+                    " AND IFNULL(workspace_id, '') = ? ORDER BY updated_at",
+                    (scope, (workspace_id or "") if scope == "workspace" else ""),
+                ).fetchall()
+            items = [MemoryView.model_validate_json(row[0]) for row in rows]
+            title = "Global memory" if scope == "user" else f"Project memory ({workspace_id})"
+            lines = [f"# {title}", "",
+                     "<!-- Generated from agent-memory.db; change entries in the app or with the "
+                     "memory tools, not here. -->"]
+            for kind in ("preference", "fact", "procedure", "reference"):
+                group = [item for item in items if item.kind == kind]
+                if not group:
+                    continue
+                lines += ["", f"## {kind}"]
+                for item in group:
+                    marks = (" [pinned]" if item.pinned else "") + (
+                        f" #{' #'.join(item.tags)}" if item.tags else "")
+                    lines.append(f"- {item.content.replace(chr(10), ' ')}{marks} ({item.id})")
+            target = self.mirror_path(scope, workspace_id)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_suffix(".md.tmp")
+            temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            temporary.replace(target)
+        except Exception as error:  # The mirror is a convenience copy, never a reason to fail.
+            logger.warning("Memory mirror skipped ({})", type(error).__name__)
+
     def get(self, memory_id: str, workspace_id: str | None) -> MemoryView:
         with self.lock, self._connect() as connection:
             row = connection.execute("SELECT data FROM memory WHERE id = ?", (memory_id,)).fetchone()
@@ -144,7 +228,9 @@ class MemoryStore:
                 kind=body.kind, content=content, tags=_tags(body.tags), pinned=body.pinned,
                 source=source, created_at=stamp, updated_at=stamp,
             )
-            return self._write(connection, item)
+            self._write(connection, item)
+        self.sync_files(item.scope, item.workspace_id)
+        return item
 
     def update(self, memory_id: str, body: MemoryUpdate, workspace_id: str | None,
                reason: str | None = None) -> MemoryView:
@@ -160,13 +246,16 @@ class MemoryStore:
             elif changes.get("status") == "active":
                 changes["invalidated_reason"] = None
             item = item.model_copy(update=changes | {"updated_at": now()})
-            return self._write(connection, item)
+            self._write(connection, item)
+        self.sync_files(item.scope, item.workspace_id)
+        return item
 
     def delete(self, memory_id: str, workspace_id: str | None) -> dict:
         with self.lock, self._connect() as connection:
-            self.get(memory_id, workspace_id)
+            item = self.get(memory_id, workspace_id)
             connection.execute("DELETE FROM memory WHERE id = ?", (memory_id,))
             connection.execute("DELETE FROM memory_fts WHERE id = ?", (memory_id,))
+        self.sync_files(item.scope, item.workspace_id)
         return {"id": memory_id, "deleted": True}
 
     def search(self, query: str | None, workspace_id: str | None, *, scope: str | None = None,
@@ -251,8 +340,11 @@ def memory_tools(store: MemoryStore, *, read_only: bool) -> FunctionToolset:
     @tools.tool
     def search_memory(ctx: RunContext, query: str = "", scope: str = "all", kind: str = "all",
                       include_invalidated: bool = False, limit: int = 10) -> list[dict]:
-        """Search long-term memory (user preferences, project facts, procedures). Memory is not
-        authoritative domain data; confirm business facts with domain tools."""
+        """Search long-term memory. scope: user (global preferences, all projects), workspace
+        (the open project) or all; empty query lists recent entries. Memory is not authoritative
+        domain data; confirm business facts with domain tools."""
+        if scope not in ("all", "user", "workspace"):
+            raise ModelRetry("scope must be user, workspace or all.")
         items = store.search(query, workspace_id(ctx), scope=scope, kind=kind,
                              status="all" if include_invalidated else "active", limit=min(limit, 30))
         store.mark_used(items)
@@ -264,36 +356,63 @@ def memory_tools(store: MemoryStore, *, read_only: bool) -> FunctionToolset:
 
     @tools.tool
     def save_memory(ctx: RunContext, content: str, kind: MemoryKind = "fact",
-                    scope: MemoryScope = "workspace", tags: list[str] | None = None) -> dict:
-        """Save a durable, reusable note: a user preference (scope=user) or a project fact or
-        procedure (scope=workspace). Save only stable information the user would want reused;
-        never secrets, raw data, or transient task progress."""
+                    scope: MemoryScope = "workspace", tags: list[str] | None = None,
+                    pinned: bool = False) -> dict:
+        """Save a durable, reusable note: scope=user for a global preference that applies in every
+        project, scope=workspace for a fact, convention or procedure of the open project. One short
+        self-contained statement; never secrets, raw data, or transient task progress. Search first
+        and use update_memory when a similar entry exists. pinned=true is for rules to apply always."""
         settings = MemorySettings.model_validate(ctx.deps.memory_settings or {})
         if not settings.agent_write:
             raise ModelRetry("Memory writing by the Agent is disabled in settings.")
         if len(content) > MAX_CONTENT:
             raise ModelRetry(f"Memory content must be at most {MAX_CONTENT} characters.")
-        item = store.create(MemoryCreate(content=content, kind=kind, scope=scope, tags=tags or []),
-                            workspace_id(ctx), {"actor": "agent", "run_id": ctx.deps.run_id})
-        return {"id": item.id, "scope": item.scope, "status": item.status}
+        try:
+            item = store.create(
+                MemoryCreate(content=content, kind=kind, scope=scope, tags=tags or [], pinned=pinned),
+                workspace_id(ctx), {"actor": "agent", "run_id": ctx.deps.run_id})
+        except UserError as error:
+            raise ModelRetry(error.title) from error
+        return {"id": item.id, "scope": item.scope, "kind": item.kind, "status": item.status}
 
     @tools.tool
     def update_memory(ctx: RunContext, memory_id: str, content: str | None = None,
-                      tags: list[str] | None = None) -> dict:
-        """Correct an existing memory entry in place."""
+                      tags: list[str] | None = None, kind: MemoryKind | None = None,
+                      pinned: bool | None = None) -> dict:
+        """Correct an existing memory entry (user or project scope) in place."""
+        settings = MemorySettings.model_validate(ctx.deps.memory_settings or {})
+        if not settings.agent_write:
+            raise ModelRetry("Memory writing by the Agent is disabled in settings.")
         try:
-            item = store.update(memory_id, MemoryUpdate(content=content, tags=tags), workspace_id(ctx))
+            item = store.update(memory_id, MemoryUpdate(content=content, tags=tags, kind=kind,
+                                                        pinned=pinned), workspace_id(ctx))
         except UserError as error:
             raise ModelRetry(error.title) from error
-        return {"id": item.id, "updated_at": item.updated_at}
+        return {"id": item.id, "scope": item.scope, "updated_at": item.updated_at}
 
     @tools.tool
     def invalidate_memory(ctx: RunContext, memory_id: str, reason: str) -> dict:
         """Mark an outdated or wrong memory as invalid. It stays visible to the user, who decides
         about permanent deletion."""
+        settings = MemorySettings.model_validate(ctx.deps.memory_settings or {})
+        if not settings.agent_write:
+            raise ModelRetry("Memory writing by the Agent is disabled in settings.")
         try:
             item = store.update(memory_id, MemoryUpdate(status="invalidated"), workspace_id(ctx),
                                 reason=reason)
+        except UserError as error:
+            raise ModelRetry(error.title) from error
+        return {"id": item.id, "status": item.status}
+
+    @tools.tool
+    def restore_memory(ctx: RunContext, memory_id: str) -> dict:
+        """Re-activate an invalidated memory in place (undo invalidate_memory). Find its id with
+        search_memory(include_invalidated=true). Do not create a duplicate entry instead."""
+        settings = MemorySettings.model_validate(ctx.deps.memory_settings or {})
+        if not settings.agent_write:
+            raise ModelRetry("Memory writing by the Agent is disabled in settings.")
+        try:
+            item = store.update(memory_id, MemoryUpdate(status="active"), workspace_id(ctx))
         except UserError as error:
             raise ModelRetry(error.title) from error
         return {"id": item.id, "status": item.status}

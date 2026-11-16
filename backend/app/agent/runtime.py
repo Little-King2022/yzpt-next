@@ -256,7 +256,7 @@ class AgentRuntimeService:
             from .a2ui import SurfaceStore, a2ui_tools
             from .attachments import attachment_tools
             from .home import HOME_INSTRUCTIONS, home_tools
-            from .memory import MemorySettings, memory_tools, recall_block
+            from .memory import MemorySettings, memory_guide, memory_tools, recall_block
             from .references import reference_block
 
             memory_settings = MemorySettings.model_validate(deps.memory_settings or {})
@@ -382,9 +382,7 @@ class AgentRuntimeService:
 
             @agent.instructions
             def memory_context(ctx):
-                guide = ("Long-term memory tools exist (search_memory, save_memory, update_memory, "
-                         "invalidate_memory). Save only stable preferences or project facts the user "
-                         "would want reused, never transient progress.") if memory_settings.enabled else ""
+                guide = memory_guide(memory_settings, read_only=deps.read_only, prompt=run["prompt"])
                 return "\n".join(item for item in (guide, recalled_text) if item)
 
             @agent.instructions
