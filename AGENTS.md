@@ -1,7 +1,16 @@
 # AGENTS.md — yzpt-next
 
-本目录是"育种表型信息筛选平台"的重构工程（Electron + Vue 3 + TS + Python FastAPI）。开发前先读 `README.md` 与 `docs/`。
+本目录是“育种表型信息筛选平台”的重构工程（Electron + Vue 3 + TS + Python FastAPI），后续演进为 Pydantic AI Harness 驱动的 Agent 主导平台。开发先读 README、00 决策、08 路线图，再读 13 Harness、14 工作台、15 执行指南；当前基线 M1–M4 已实现，新 Agent 能力仍为规划。
 本文件是给所有协作者与 AI 代理的**权威约定**；`CLAUDE.md` 只是对它的引用。
+
+## 已确定的 Agent 方向（2026-11-16）
+
+- 使用 **Pydantic AI Harness**；LLM 自主理解任务、选择工具、调整计划和按需委派子 Agent。不引入显式 LangGraph / 固定业务 DAG 约束任务推理，不重新做框架选型。
+- **原生环境执行代码，不采用代码沙箱**。调用受管理的 Python 解释器和原生命令；不把 Docker、WSL、云沙箱作为前置条件。工作目录和子进程不是安全隔离；仍需任务记录、取消、错误反馈与成果登记。
+- **Agent / Classic 双模式共享同一项目、领域服务与 Job 系统**。Agent 是主工作区，不以右下角悬浮聊天框交付；Classic 保留现有 Ribbon、地图与检查器。
+- Vercel AI SDK UI 优先，保留 Vue。AI Elements / shadcn 官方组件的 React 实现不能直接当 Vue 包使用；选择兼容协议版本并实现 Vue 交互原语，详见 14。前端不另建第二套 LLM 编排器。
+- 领域能力、原生 executor、Skills、MCP、SubAgent 和 Job 的职责见 13；当前执行顺序为 08 的 A0–A7，具体任务卡见 15。
+- 这些已获用户确认的选择不重复请求许可。普通实现选择自主完成；新增产品范围、改变已定技术路线等实质决策再提出具体方案。本次文档任务的写入授权不等于以后自动获得提交/推送授权，第 6 条继续适用。
 
 ## UI Copywriting Guidelines
 
@@ -13,7 +22,7 @@ Treat UI as a product, not a tutorial. Don't explain what the user can already u
 
 ### 在本项目中的落地（由上述准则推导，决策 D-22）
 
-开发前端页面时**默认不添加解释性文本**。具体做法：
+开发前端页面的**控件、导航、表单和空状态默认不添加解释性文本**。Agent 对用户任务的回答、可见计划摘要、科学解释、结果证据、必要提问与失败原因属于任务内容，可以用完整句子；不要求披露私有思维链，也不在界面固定堆放使用教程。具体做法：
 
 - **只用标签，不写句子**：按钮、菜单、表头、字段名用简短名词或动宾短语，不加句末标点。
 - **用结构表达**：分组、层级、图标、单位后缀、状态标签/徽标、数值与图表；不用段落去解释它们。
@@ -30,8 +39,8 @@ Treat UI as a product, not a tutorial. Don't explain what the user can already u
 
 1. **不修改 `..\CODE\`（旧版 C# 代码）**。它只读参考；除非用户明确要求，不在其中改动、构建或提交。
 2. 新代码只放在本目录（`apps/`、`packages/`、`backend/`、`resources/`）。
-3. 决策以 `docs/00-decisions.md` 为准；与文档冲突的做法先问用户，不要自行偏离。功能范围与优先级以 `docs/01-scope.md` 为准。
-4. 业务依据顺序：V2.0 设计稿（`..\DOC\参考资料\250218-...pdf`）> 旧代码实际行为 > 旧 README。发现不一致时记入 `docs/00-decisions.md` 的待定项，不要悄悄选一个。
+3. 决策以用户最新明确指令与 `docs/00-decisions.md` 的现行决定为准；已有授权不重复询问。功能范围见 `docs/01-scope.md`，实施顺序以 `docs/08-roadmap.md` 的 A0–A7 为准。发现尚无决定的实质范围冲突时提出具体方案，不自行改产品方向。
+4. 新 Agent 产品方向按 D-43–D-52；传统业务语义的依据顺序：V2.0 设计稿（`..\DOC\参考资料\250218-...pdf`）> 旧代码实际行为 > 旧 README。发现不一致时记入 `docs/00-decisions.md` 的待定项，不要悄悄选一个。
 5. **不写假数据、不做演示性固定结果**。未实现的功能通过命令 `flag` 处理（见 `docs/03-ui-ribbon.md` §3）：`wip` = 保留入口、不执行；`stub` = 打开完整交互界面但执行动作禁用（辐射校正、几何校正、空间配准，见 D-21）。
 6. 未经用户同意不执行 `svn` / `git` 的提交与推送；不把 `node_modules`、`.venv`、`dist`、`*.tif` 等纳入版本控制。
 7. **个人私有、非商业项目（D-33）**：不开源，**不考虑开源许可证与合规**——不加 SPDX 文件头、不做依赖许可证准入或扫描、不维护第三方声明。也**不做授权/注册码/机器指纹/试用限制**；不要把旧 `Registion/LL.Register` 的逻辑搬进来。
@@ -77,4 +86,5 @@ pnpm lint
 pnpm api:generate
 ```
 
-不要运行构建命令来检查 Vue 代码。`test:e2e` 在 Vite 开发模式运行渲染进程，只转换 Electron 脚本。打包属于 M7，尚未配置安装器。
+不要运行构建命令来检查 Vue 代码。`test:e2e` 在 Vite 开发模式运行渲染进程，只转换 Electron 脚本。现有 `pnpm package:win` 已能装配独立 Python、生成 NSIS 与 SHA-256；真实发布验证见 07 和 A7，不能把脚本存在当成干净机器验收通过。仅修改指导文档时检查链接、决策一致性与状态，不运行无关构建或 GPU 测试。
+

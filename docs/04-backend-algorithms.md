@@ -1,5 +1,7 @@
 # 04 · 后端与算法服务
 
+2026-11-16：本文包含已落地基础和待开发的算法契约，不能把整张 API/作业表当成现有能力。当前真实 Job 类型是 `import`、`vector_import`、`vector_export`、`preprocess`、`auto_label`；通用算法注册、测量、报告、训练与 Agent 仍按 A0–A7 实现。现有路由以 `backend/app/api.py` 与生成的 OpenAPI 为准。Agent 专项契约见 [13-agent-harness.md](13-agent-harness.md)。
+
 ## 1. API 总览（REST，前缀 `/api/v1`）
 
 | 资源 | 主要端点 | 说明 |
@@ -26,7 +28,7 @@
 api/(路由,仅做参数校验与序列化) → services/(业务编排) → db/(仓储) · gis/(空间) · jobs/(任务) · algorithms/(插件)
 ```
 
-- 路由层不写业务；服务层可单测（不起 HTTP）。
+- 这是逐步演进的分层目标；当前实际是 `api.py`、`core.py`、`db.py`、`jobs.py` 等模块。只抽取本次需要的业务服务，不把全库目录迁移设为接入 Agent 的前提。GUI/Agent/MCP 共用服务，UI command 保留在界面层。
 - SQLite 开 WAL；写入由单一连接池串行化；长事务禁止在请求线程里做影像处理。
 - 影像/点云等 IO 密集的逻辑**只出现在 `gis/` 与算法里**，不渗入路由。
 
@@ -46,12 +48,12 @@ queued ─▶ running ─▶ succeeded
 ### 3.2 执行模型
 
 - **Job Runner 用独立 spawn 子进程**执行算法（不是线程）：崩溃隔离、显存随进程退出释放、取消=终止进程。
-- **调度**：CPU 池（默认 `min(4, cpu_count/2)`）；**GPU 槽默认 1**（避免多个深度学习任务争抢显存），GPU 任务排队；可在设置里调整。
+- **调度**：当前 CPU 槽 2、GPU 槽 1。Agent、子 Agent、MCP 和 Classic 提交的计算都进入同一资源仲裁；后续调整须有真实测量依据，不能因并行 Agent 数量增加而绕开 GPU 槽。
 - **批量复用进程**：同一批量作业里，同一算法的各小区子任务在**同一个 worker 进程内顺序执行**，模型只加载一次（`run` 之外提供可选的 `setup(ctx)`/`teardown()` 钩子）；子任务仍各自有状态，可单独重试，但取消单个子任务不应重启整个 worker。
 - **进度协议**：算法通过 `ctx.progress(fraction, message)` 上报，经队列 → 主服务 → SSE；服务端做节流（≥100ms 或 ≥1% 才推送）。
-- **取消**：先置取消标志（`ctx.cancelled()`），宽限期（默认 5 s）后强杀。
-- **持久化**：Job 记录入库；应用重启时把 `running` 标为 `failed(interrupted)`，不自动续跑。
-- **事件 SSE**：`job.created|updated|log|finished`，字段含 `job_id`；断线重连可补发最近 N 条。
+- **取消目标契约**：支持协作取消的执行器先收到取消标志，再在配置宽限期后终止进程树；不支持协作暂停/恢复的原生任务不能伪造该能力。当前独立计算进程的取消实现与未来训练 checkpoint 分别验收。
+- **当前持久化**：Job 记录入库；工作区重开把未完成任务标为 `failed(interrupted)`，不自动续跑。A1/A2 增加请求去重、持久事件与副作用对账，继续 Run 可复用已有成功 Job；长任务的 checkpoint 恢复必须由该执行器真实实现。
+- **当前事件 SSE**：内存保留最近 2,000 条，进程重启会丢失游标；A1/A2 增加持久业务事件和快照衔接，见 06 §7、13 §5。
 
 ### 3.3 作业类型
 
@@ -109,7 +111,7 @@ outputs:
   - { id: lai, type: raster, title: LAI, default_style: { colormap: viridis, rescale: [0, 8] } }
 zonal: { enabled: true, param_code: LAI, unit: "m2/m2", stats: [mean, min, max, std] }
 model: { id: "…", sha256: "…" }    # 模型库中的模型（D-32）；无模型则省略
-  deps_notes: "是否依赖 ultralytics 等 copyleft 库"
+environment: { profile: core }     # 实际锁定的原生依赖环境，不是代码沙箱
 ```
 
 要点：
@@ -121,29 +123,29 @@ model: { id: "…", sha256: "…" }    # 模型库中的模型（D-32）；无�
 ### 4.3 入口契约
 
 ```python
-def run(ctx: RunContext, inputs: dict[str, Path], params: dict) -> dict[str, Path | float | str]:
+def run(ctx: AlgorithmContext, inputs: dict[str, Path], params: dict) -> dict[str, Path | float | str]:
     ctx.progress(0.05, "读取影像")
     ...
     if ctx.cancelled(): raise Cancelled()
     return {"lai": out_path}
 ```
 
-`RunContext`：`progress()`、`log()`、`cancelled()`、`workdir`、`device`（`"cuda:0"|"cpu"`）、`model_path(name)`、`sensor`（传感器配置）、`user_error(msg)`（抛出带中文人话的 `UserError`，区别于内部错误）。
+`AlgorithmContext` 是领域算法执行上下文，与 Pydantic AI 的 `RunContext` 不是同一类型。其职责为：`progress()`、`log()`、`cancelled()`、`workdir`、`device`（`"cuda:0"|"cpu"`）、`model_path(name)`、`sensor`（传感器配置）、`user_error(msg)`（抛出带中文人话的 `UserError`，区别于内部错误）。
 
 ### 4.4 复用旧脚本的适配层（过渡）
 
 旧红框脚本是命令行形态（`脚本 输入 输出`，统一 `run_cli()` 包装，失败只输出最后一句人话）。过渡策略：
 
-1. **阶段 A（快）**：提供 `LegacyCliAdapter`，manifest 里写 `entry: legacy_cli` + 旧脚本路径，由适配器在子进程里调用，stdout 解析进度/错误。先让 14 个算法全部跑起来。
-2. **阶段 B（正）**：逐个改写为 `run(ctx, inputs, params)`，去掉命令行包装、统一进度/取消、消除重复的模型加载。
-3. 两阶段都必须通过同一份**黄金样例**测试。
+1. **按需求适配**：A4 先交付真实覆盖度/ExG 闭环；A5 再按数据可用性和科学有效性选择旧算法。确需 CLI 过渡时提供 `LegacyCliAdapter`，由受管原生子进程运行，解析 stdout 与退出码；不要求先迁完 14 个算法。
+2. **统一契约**：已选算法逐个改写为 `run(ctx, inputs, params)`，去掉命令行包装、统一进度/取消、消除重复的模型加载。
+3. CLI 与原生入口使用相同的真实黄金样例与容差；旧版输出只是对拍依据，经验公式的传感器、单位、波段顺序与适用作物仍须核实。
 
 ## 5. GPU / CUDA
 
 - 启动探测：`torch.cuda.is_available()`、设备名、显存、驱动版本、`nvidia-smi`（若可用）；结果出现在 `/health` 与状态栏。
 - 设备选择：任务级 `device` 参数，默认 `cuda:0`，失败（驱动不符/显存不足）**自动降级 CPU 并在任务日志中记录**，UI 给出"已回退 CPU"提示。
 - 显存管理：GPU 任务串行（槽=1）；任务结束子进程退出即释放；大图推理必须**分块**（tile size 可配，默认 1024/2048，参考设计稿"分块大小 2048"）+ `torch.inference_mode()` + 可选 FP16。
-- 优先推理引擎：能导出 ONNX 的检测/分类模型，优先用 `onnxruntime`（CUDA EP）运行，减少对完整 torch 的依赖，利于缩包与规避训练框架许可问题（见 O-02、09）。
+- 优先推理引擎：能导出 ONNX 的检测/分类模型，优先用 `onnxruntime`（CUDA EP）运行，减少推理发行包对完整 torch 的依赖；训练在 A6 使用有记录的原生训练环境。D-33 下不引入许可审查门槛。
 - 驱动要求：以所选 torch/CUDA 版本官方要求为准；安装器检测并给出明确提示，而不是运行时崩溃。
 
 ## 6. 旧按钮 → 算法 ID 映射
@@ -182,10 +184,10 @@ def run(ctx: RunContext, inputs: dict[str, Path], params: dict) -> dict[str, Pat
 
 ## 7. Python 环境与模型
 
-- **版本**：Python 3.11 x64；依赖由 `uv` 锁定（`uv.lock` 入库），区分 `core`（API/GIS）与 `ml`（torch/onnxruntime/open3d）两组 extra，便于缩包与 CPU 版构建。
-- **轮子来源**：GDAL 走 `rasterio` 自带的二进制 wheel，**避免 Windows 上自编 GDAL**；torch 走官方 CUDA index；所有 wheel 缓存到内部 wheelhouse，保证**可离线构建**。
-- **运行环境布局**（打包后）：`resources/backend/python/`（内嵌解释器 + site-packages）+ `resources/backend/app`。开发期用 `.venv`。
-- **模型库**（已实现，D-32，`backend/app/model_library.py`）：安装目录 `resources/models`（只读，随包）+ 用户目录 `%APPDATA%\YZPT\models`（"添加模型"或 `resources/tools/install_model.py` 安装）+ `YZPT_MODELS`。每个模型一个文件夹（权重 + `model.json`）。API：`GET /models`、`POST /models:install`、`PATCH|DELETE /models/{id}`（仅用户模型）；自动标注按 `model_id` 调用。每个模型记录 `sha256`、来源、许可、适用算法版本；加载前校验。
+- **当前依赖**：Python 3.11 x64，`uv.lock` 入库；`pyproject.toml` 当前是一组生产依赖及 dev dependency group，没有 `core/ml` extras。训练依赖分组属于 A6 的后续实现，不为接入 Harness 提前安装完整训练栈。
+- **原生二进制**：现有 rasterio 等使用 Windows wheel；新增训练环境按实际训练器配置。当前打包可能下载依赖和工具，尚无已验证的完整离线 wheelhouse；需要离线构建时缓存并验证具体锁定版本，不能直接承诺离线成功。
+- **当前打包布局**：Electron `process.resourcesPath` 下的 `python/` 是独立解释器与 site-packages，`backend/app`、`backend/algorithms` 是后端代码，`resources/seed`、`resources/models` 是随附资产；以实际 `package_windows.mjs` 为准。开发期使用 `backend/.venv`。
+- **模型库**（已实现，D-32，`backend/app/model_library.py`）：安装目录 `resources/models`（只读，随包）+ 用户目录 `%APPDATA%\YZPT\models`（"添加模型"或 `resources/tools/install_model.py` 安装）+ `YZPT_MODELS`。每个模型一个文件夹（权重 + `model.json`）。API：`GET /models`、`POST /models:install`、`PATCH|DELETE /models/{id}`（仅用户模型）；自动标注按 `model_id` 调用。当前 manifest 只支持 `plot_segmentation`，并验证 3 通道 NCHW 与 YOLO 分割形状；记录哈希、来源和适用模型版本，加载前校验。A6 候选模型不得绕过这些校验或直接冒充任意任务类型。
 - **不要再依赖旧 venv**：旧 venv 里的 `activate.bat` 写死了 `E:\MINHOO_CODE\...`、`pyvenv.cfg` 指向作者本机 Python，不可搬运。
 
 ## 8. 分区统计（主线关键环节）
@@ -212,3 +214,16 @@ def run(ctx: RunContext, inputs: dict[str, Path], params: dict) -> dict[str, Pat
 - Job Runner：取消、崩溃、超时、进度节流、并发（GPU 槽）单测。
 - API：契约测试（OpenAPI 快照对比，破坏性变更需显式确认）。
 - 旧结果对拍：同一批输入，新旧输出的差异报告（旧版只做过脚本级验证，需要先固化"基线"）。
+
+## 11. 面向 Agent 的共享能力与原生执行
+
+A1 从已有预处理接口提取一个真实能力作为起点。每项能力提供稳定 ID/版本、Pydantic 输入输出、所需数据类型/波段/CRS、可用性与执行性质；查询返回有界摘要，计算返回稳定 `job_id` 和产物引用。注册表只发布已实现能力，不能把上文未来端点、`wip` 或 `stub` 挂成可执行工具。
+
+写入与提交入口携带 `operation_key`、`workspace_id`、输入 revision、调用来源和关联 Run。服务完成原有校验后执行，重复同一请求返回同一效果/Job；用户主动重算需要新意图 ID。`operation_key` 不能仅取“参数哈希”，否则正常重复实验会被错误去重。无冲突、属于任务授权的操作直接执行，不为 Agent 再建一套逐步审批服务。
+
+Job 新增能力采用增量设计：持久请求/副作用索引、事件、Run 归属、资源类别、执行期限或受控持续运行策略、产物发布状态。文件先写暂存目录，验证后发布，再幂等登记；数据库事务不能自动回滚已写出的文件，重启须按产物清单与完成标记对账。
+
+原生短命令用于读取元信息、验证公式和小范围试算；GIS 批处理、长脚本与训练直接进入 Job。默认受管 Python，PowerShell 明确版本和编码；不假定安装机有 `uv`、Git、开发 Node 或外部终端会话。代码、环境摘要、退出码、日志与输出都与 Run/Job 关联，不能由前端执行。
+
+A6 训练先选一个已有标注和可用训练器的实际任务。现有 `multiprocessing.Process(..., daemon=True)` 计算进程不能直接承载需要派生 DataLoader worker 的训练器；实现专用受管非 daemon 原生进程/进程树，或明确用 `num_workers=0` 作为首个可验收基线，并记录限制。数据快照、分组划分、checkpoint、独立评估、候选登记、ONNX 导出与默认模型选择分开记录，不把“训练进程退出 0”视为模型有效。
+

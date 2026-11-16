@@ -4,6 +4,12 @@
 > 旧版（C# WinForms + ArcGIS Engine）位于 `..\CODE\`，**只读参考，不在其上修改**。
 > 协作约定（含 **UI Copywriting Guidelines**）见 [AGENTS.md](AGENTS.md)。
 
+## 下一阶段：Agent 主导平台
+
+2026-11-16 已确定：**Pydantic AI Harness + 原生执行环境 + Agent / Classic 双模式**。LLM 自主理解任务、选择工具、调整计划和按需调用子 Agent；平台提供共享领域能力、可靠 Job、数据与结果记录，不依赖显式 LangGraph 业务编排。新能力目前为规划，未计入上面的 0.3.0 实现状态。
+
+本地 coding agent 从 [执行指南](docs/15-agent-implementation-guide.md) 的第一个未完成任务开始。先读 [最新决策](docs/00-decisions.md)、[A0–A7 路线图](docs/08-roadmap.md)、[Harness 规格](docs/13-agent-harness.md) 和 [Agent 工作台](docs/14-agent-workbench.md)。A2 与 A3 同批交付，首个真实表型闭环为 A4 的覆盖度 / ExG；训练与模型评估进入 A6。
+
 ## 开发启动
 
 要求：Windows 10/11 x64、Node.js 24、pnpm 10.28、uv。Python 由 uv 固定为 3.11 x64。
@@ -34,13 +40,13 @@ uv run --directory backend python -m app.diagnostics
 
 验证使用类型检查、单测、模板语法检查和 Vite 开发模式下的 Electron E2E；不重新构建 Vue 应用。E2E 只转换 Electron 主进程/preload 脚本，使用临时目录生成测试影像与工作区，产物在被忽略的 `artifacts/`。
 
-当前 ONNX Runtime 1.31.1 使用 CUDA 13；本机 RTX 3060 已验证实际 CUDA 节点执行。可选 NVIDIA 运行库独立存放于 `%LOCALAPPDATA%/YZPT/runtime/cuda-13`，保留 NVIDIA 原许可，不随源码分发；未替换系统 CUDA 11.3。首次配置可运行 `uv run --project backend python resources/tools/setup_cuda.py`，随后重启应用；自定义目录用 `YZPT_CUDA_RUNTIME`。CUDA 不可用时明确回退 CPU。模型选择后自动计算 SHA-256，来源与许可随作业保存；旧模型只用于已授权的本地私有验证，不冒称其公开许可。
+当前 ONNX Runtime 1.31.1 使用 CUDA 13；本机 RTX 3060 已验证实际 CUDA 节点执行。可选 NVIDIA 运行库独立存放于 `%LOCALAPPDATA%/YZPT/runtime/cuda-13`，保留 NVIDIA 原许可，不随源码分发；未替换系统 CUDA 11.3。首次配置可运行 `uv run --project backend python resources/tools/setup_cuda.py`，随后重启应用；自定义目录用 `YZPT_CUDA_RUNTIME`。CUDA 不可用时明确回退 CPU。模型选择后校验 SHA-256，作业保留模型引用与运行来源；当前私有项目的模型管理规则见 D-32/D-33，训练与候选版本扩展见 A6。
 
 默认流程：起始页新建项目（选空文件夹 + 行政区划）→ 新建实验（名称、作物）→ 新建观测（日期、传感器，同时选影像；同试验已有小区时自动沿用）→ 数字小区：网格小区（影像上三点框定 + 行列）或自动标注（审阅候选后并入）→ Ctrl+S 保存。试验设计在概览页就地编辑；图层渲染、小区属性在右侧检查器编辑。项目/实验/观测/田块编码由后端分配，可在对话框中自定义。
 
 ## 产品目标
 
-把现有的 WinForms/ArcGIS 单机桌面软件，重构为 **Electron + Vue 3 + TypeScript（界面）+ Python FastAPI（算法与数据后端）** 的单机桌面软件；保留 DevExpress 风格的**顶部 Ribbon 选项卡**，保留业务主线：
+在 **Electron + Vue 3 + TypeScript（界面）+ Python FastAPI（算法与数据后端）** 的现有单机桌面基础上，构建由 **Pydantic AI Harness** 驱动的育种表型平台。Agent 模式围绕任务、活动、产物与地图证据组织工作；Classic 模式保留顶部 Ribbon 和完整人工操作。两种模式共享领域服务、数据与 Job。业务对象和能力仍沿以下主线组织，Agent 不受固定调用顺序约束：
 
 ```
 项目 → 实验 → 观测 → 导入影像 → 数字小区 → 数据预处理 → 参数解析(算法) → 表型筛选 → 报告 / 专题图
@@ -50,11 +56,11 @@ uv run --directory backend python -m app.diagnostics
 
 | # | 决策 | 来源 |
 |---|---|---|
-| 1 | 部署形态：**仅单机桌面**，无多用户 / 服务器 / Web 端 | 用户 |
+| 1 | 部署形态：**单机桌面**；可配置模型 / MCP 连接，不做多用户 Web 产品 | 用户 |
 | 2 | 运行环境：Win10/11 x64，**默认有 NVIDIA 显卡，使用 CUDA 加速**（无 GPU 时回退 CPU） | 用户 |
 | 3 | 开发者精通 Vue3 / JS / TS / Electron / Python，可直接采用该技术栈 | 用户 |
 | 4 | 功能：**大部分保留**，范围见 [docs/01-scope.md](docs/01-scope.md) | 用户 + 分析 |
-| 5 | 界面：**顶部 Ribbon 选项卡**（非侧边栏后台风格），底层仍是 Vue | 用户 |
+| 5 | 界面：**Agent / Classic 双模式**；Classic 保留 Ribbon，底层仍是 Vue | 用户 |
 | 6 | 演示/占位功能：**保留入口，标"开发中"**，用 feature flag 控制，不写假数据 | 用户 |
 | 7 | 旧数据：**不兼容，全新建库** | 用户 |
 | 8 | 专题制图 v1：**导出地图图片 + 简易图框**，完整版面编辑器后置 | 用户 |
@@ -63,7 +69,10 @@ uv run --directory backend python -m app.diagnostics
 | 12 | 版本控制：私有 GitHub 仓库（Git + LFS），不导入旧 SVN 历史 | 用户 |
 | 13 | 小区编码：**短码** `320682RGT01F01P001`（区划码 + 实验码 + 田块号 + 小区序号） | 用户 |
 | 14 | 辐射校正 / 几何校正 / 空间配准：**先做交互界面占位**，功能后续实现 | 用户 |
-| 15 | 前端文案：**默认不加解释性文本**，界面自己说话（见 `AGENTS.md`） | 用户 |
+| 15 | 控件文案简洁；Agent 的任务解释、计划和证据可使用完整句子（见 `AGENTS.md`） | 用户 |
+| 16 | Agent：**Pydantic AI Harness**，自主规划，无显式 LangGraph 业务编排 | 用户 |
+| 17 | 原生 Python / 命令执行；**不采用代码沙箱** | 用户 |
+| 18 | AI UI 优先采用兼容的 Vercel AI SDK Vue 能力；官方 React patterns 以 Vue 适配 | 用户方向 + 兼容性落实 |
 
 完整决策与待定事项见 [docs/00-decisions.md](docs/00-decisions.md)。
 
@@ -82,14 +91,18 @@ uv run --directory backend python -m app.diagnostics
 | [08-roadmap.md](docs/08-roadmap.md) | 里程碑、验收标准、测试策略、迁移单个功能的 DoD |
 | [09-risks.md](docs/09-risks.md) | 风险登记 |
 | [10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md) | M1–M3 实现与验证记录 |
-| [11-ux-redesign.md](docs/11-ux-redesign.md) | 交互重构：问题诊断、设计原则、界面结构与关键流程（D-26 – D-30） |
+| [11-ux-redesign.md](docs/11-ux-redesign.md) | 已有 Classic 交互基础（D-26 – D-30） |
+| [12-m4-preprocessing.md](docs/12-m4-preprocessing.md) | M4 已实现预处理与可替换小区裁片规格 |
+| [13-agent-harness.md](docs/13-agent-harness.md) | Pydantic Harness、领域能力、原生执行、Skills / MCP / 子 Agent、Run 与 Job |
+| [14-agent-workbench.md](docs/14-agent-workbench.md) | Agent 主导工作台、Classic 共享状态、Vercel UI 接入与交互验收 |
+| [15-agent-implementation-guide.md](docs/15-agent-implementation-guide.md) | coding agent 任务卡、接入位置、交付与验证方法 |
 
 ## 与旧代码、旧资料的关系
 
 - 旧代码只用来**理解业务与复用算法脚本**，不做逐行移植。旧版 `MhGIS.*` 底座（约 7 万行）是通用 GIS 平台遗留，大部分不会被主界面触达。
 - 可直接复用的资产：`CODE\YZPT\MhGIS.MainSystem\wheat_traits\redbox\{scripts,models,pointcloud_leaf}`（14 个红框算法的 Python 封装与模型）、`DOC\` 下的设计稿与模型资料。
 - 业务依据优先级：**V2.0 功能框架设计稿**（`DOC\参考资料\250218-架构业务图&属性字段&数字小区.pdf`） > 旧版实际代码行为 > 旧 README。两者冲突处已在文档中标注。
-- 本目录当前是 SVN 工作副本里的**未版本控制**目录。新代码将用**独立的私有 Git 仓库**开发（D-19），**不导入旧 SVN 历史**——旧仓库含 DevExpress/Aspose/ArcGIS 等闭源 DLL、旧 venv、真实试验数据，不能进入将来公开的仓库。不要对本目录 `svn add`；`node_modules`、`.venv`、`dist` 不进入任何版本库。
+- 当前已使用独立的私有 GitHub 仓库与 Git LFS。旧 SVN 只读参考，不导入其历史，也不对新工程执行 svn add；旧环境、真实影像、密钥和非 LFS 大文件不进入源码仓库。
 
 ## 目录规划（脚手架阶段创建，详见 02-architecture.md）
 
@@ -101,3 +114,4 @@ yzpt-next/
 ├─ backend/              Python：FastAPI、算法插件、任务系统、测试
 └─ resources/            随安装包分发的资源（模板、示例数据、算法清单）
 ```
+
