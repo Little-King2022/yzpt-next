@@ -22,6 +22,7 @@ export const CATALOG = new Set([
   'Metric',
   'DataTable',
   'EntityLink',
+  'ClassicLink',
   'Badge',
   'BarChart',
 ])

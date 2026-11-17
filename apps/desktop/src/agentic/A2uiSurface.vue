@@ -54,6 +54,11 @@ function entity(type: string, id: string) {
   <section
     v-if="!surface.deleted"
     class="a2ui-surface"
+    :class="{
+      'navigation-surface': Object.values(surface.components).every(
+        (node) => node.component === 'ClassicLink' || node.component === 'Column',
+      ),
+    }"
     :data-surface="surface.surface_id"
     :aria-label="surface.title || surface.surface_id"
   >

@@ -25,6 +25,12 @@ const store = useWorkbench(),
   mode = useWorkbenchMode(),
   initializing = ref(true)
 const settings = useSettingsDialog()
+watch(
+  () => mode.mode,
+  (next) => {
+    if (next === 'classic' && store.workspace.path) void store.perform(store.refreshHierarchy)
+  },
+)
 let unsubscribe: (() => void) | undefined
 /** App-wide shortcuts that work in both modes, with or without a project. */
 function globalKeys(event: KeyboardEvent) {

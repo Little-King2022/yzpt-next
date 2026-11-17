@@ -814,6 +814,14 @@
   margin-bottom: 10px;
   color: var(--yz-accent);
 }
+.a2ui-surface.navigation-surface {
+  align-self: flex-start;
+  max-width: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
 .a2ui-surface > header strong {
   color: var(--yz-text);
   font-size: 13px;

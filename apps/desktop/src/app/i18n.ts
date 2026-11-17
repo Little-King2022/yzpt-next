@@ -1,4 +1,6 @@
 export const zh = {
+  openInClassic: '在 Classic 中打开',
+  classicTargetUnavailable: '目标页面不存在或不属于当前项目',
   basemap: '数字底图',
   basemapNone: '无底图',
   basemapRoad: '高德地图',
@@ -642,6 +644,9 @@ export const zh = {
   bandsError: '波段无效',
   // Agentic workspace
   agentToolRenderUi: '生成界面',
+  agentToolClassicPage: '生成页面入口',
+  agentToolClassicPages: '生成页面入口组',
+  agentToolClassicCatalog: '查看页面目录',
   agentToolListAttachments: '查看附件',
   agentToolInspectAttachment: '检查附件',
   agentToolReadAttachment: '读取附件',

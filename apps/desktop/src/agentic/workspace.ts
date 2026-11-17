@@ -93,6 +93,11 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     const workbench = useWorkbench()
     if (type === 'artifact' || type === 'attachment') return openPreview({ kind: type, id })
     if (type === 'project') return void workbench.perform(() => workbench.openRecentWorkspace(id))
+    if (type === 'experiment')
+      return void workbench.perform(async () => {
+        await workbench.refreshHierarchy()
+        if (await workbench.selectExperiment(id)) showDocument('overview')
+      })
     if (type === 'observation')
       return void workbench.perform(async () => {
         if (await workbench.switchObservation(id)) showDocument('map')

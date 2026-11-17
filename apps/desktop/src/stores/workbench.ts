@@ -85,6 +85,7 @@ export const useWorkbench = defineStore('workbench', () => {
   let draftTimer: ReturnType<typeof setTimeout> | undefined
   let streamController: AbortController | undefined
   let jobSubscriptionGeneration = 0
+  let hierarchyRequest = 0
   const jobEventVersions = new Map<string, number>()
   let lifecycle = 0
   const theme = ref<'light' | 'dark'>('light'),
@@ -225,6 +226,8 @@ export const useWorkbench = defineStore('workbench', () => {
       jobs.value = snapshot.jobs
       cursor = snapshot.cursor
       for (const job of snapshot.jobs) jobEventVersions.set(job.id, cursor)
+      await refreshHierarchy()
+      if (generation !== jobSubscriptionGeneration) return
     }
     streamController = new AbortController()
     void eventStream(
@@ -232,6 +235,13 @@ export const useWorkbench = defineStore('workbench', () => {
         if (generation !== jobSubscriptionGeneration) return
         if (event.event === 'workspace.changed') {
           void perform(subscribeJobs)
+          return
+        }
+        if (
+          event.event === 'domain.changed' &&
+          (event.data as { operation?: string }).operation === 'hierarchy.changed'
+        ) {
+          void perform(refreshHierarchy)
           return
         }
         if (!event.event.startsWith('job.')) return
@@ -321,21 +331,30 @@ export const useWorkbench = defineStore('workbench', () => {
     mapAction.value('restoreView')
   }
   async function refresh() {
+    await refreshHierarchy()
+    jobs.value = unwrap(await api().GET('/api/v1/jobs'))
+    await refreshData()
+  }
+  async function refreshHierarchy() {
+    if (!workspace.value.path) return
+    const currentWorkspace = workspace.value,
+      request = ++hierarchyRequest
     const [exps, obs, profiles] = await Promise.all([
       api().GET('/api/v1/experiments'),
       api().GET('/api/v1/observations'),
       api().GET('/api/v1/sensors'),
     ])
+    if (currentWorkspace !== workspace.value || request !== hierarchyRequest) return
     experiments.value = unwrap(exps)
     observations.value = unwrap(obs)
     sensors.value = unwrap(profiles)
-    jobs.value = unwrap(await api().GET('/api/v1/jobs'))
     await refreshStats()
-    await refreshData()
   }
   async function refreshStats() {
     if (!workspace.value.path) return
+    const currentWorkspace = workspace.value
     const items = unwrap(await api().GET('/api/v1/observation-stats'))
+    if (currentWorkspace !== workspace.value) return
     stats.value = Object.fromEntries(items.map((item) => [item.observation_id, item]))
   }
   async function persistView() {
@@ -489,12 +508,13 @@ export const useWorkbench = defineStore('workbench', () => {
     if (await switchObservation(id)) openDocument.value('map')
   }
   async function selectExperiment(id: string) {
-    if (experimentId.value === id && !observationId.value) return
-    if (!(await allowLeave())) return
+    if (experimentId.value === id && !observationId.value) return true
+    if (!(await allowLeave())) return false
     resetProject()
     experimentId.value = id
     await persistView()
     openDocument.value('overview')
+    return true
   }
   async function ensureField(crs = collection.value.crs) {
     if (fieldId.value) return
@@ -868,6 +888,7 @@ export const useWorkbench = defineStore('workbench', () => {
     perform,
     initialize,
     refresh,
+    refreshHierarchy,
     refreshData,
     refreshStats,
     switchObservation,

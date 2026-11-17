@@ -11,6 +11,7 @@ import {
   type Scope,
 } from './a2ui'
 import AuthorizedImage from './AuthorizedImage.vue'
+import ClassicLink from './ClassicLink.vue'
 import AgentMarkdown from '../agent/components/AgentMarkdown.vue'
 
 defineOptions({ name: 'A2uiNode' })
@@ -164,6 +165,18 @@ const cell = (value: Json) =>
     <figure v-else-if="kind === 'Image' && image" class="a2-image">
       <AuthorizedImage :src="image" :alt="text('description')" />
     </figure>
+    <ClassicLink
+      v-else-if="kind === 'ClassicLink'"
+      :target="{
+        page: text('page'),
+        workspaceId: text('workspaceId'),
+        experimentId: text('experimentId'),
+        observationId: text('observationId'),
+        datasetId: text('datasetId'),
+      }"
+      :label="text('label')"
+      :disabled="disabled"
+    />
     <button v-else-if="kind === 'EntityLink'" type="button" class="a2-entity" @click="emit('entity', String(node.entityType), text('entityId'))">{{ text('label') }}</button>
     <figure v-else-if="kind === 'BarChart'" class="a2-bars" role="img" :aria-label="text('caption') || undefined">
       <figcaption v-if="node.caption">{{ text('caption') }}</figcaption>
