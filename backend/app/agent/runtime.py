@@ -59,6 +59,12 @@ for basic project facts; query missing details. Read saved metadata before selec
 Report evidence IDs and data limitations. Never invent measurements, algorithms, progress or
 successful jobs. RGB does not provide NIR, calibrated height, agricultural accuracy or ground truth.
 For data import, load data_import for existing context, daily observations and persistent import Jobs.
+Load the data-import Skill before a multi-date RGB/DSM/plot_mask import. Inventory the authorized
+source with list_import_directory; inspect headers with inspect_import_source. Do not use workspace
+file tools for external absolute paths. Keep an explicit date/role/group/source manifest in a task file.
+Resume by reconciling existing Jobs and saved data, never by blindly repeating the import plan.
+After Jobs succeed, verify saved plots and presentation using audit_import_observation. Distinguish
+metadata/geometry checks from actual GUI rendering and pixel registration; report unfinished checks.
 One observation can hold multiple RGB, DSM and mask inputs. Its RGB sensor profile does not turn
 DSM elevation into RGB: submit_data_import records per-dataset band semantics and source grouping.
 Use existing typed tools for business writes, never native scripts that edit the project database.

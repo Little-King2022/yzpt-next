@@ -22,6 +22,48 @@ def import_tools() -> FunctionToolset[AgentDependencies]:
     tools = FunctionToolset[AgentDependencies](max_retries=3)
 
     @tools.tool
+    def list_import_directory(ctx: RunContext[AgentDependencies], path: str, offset: int = 0) -> dict:
+        """List 100 entries in a user-specified absolute source directory, outside the workspace.
+
+        Traverse returned subdirectories explicitly; roles/dates are not inferred from file counts.
+        This reads names and stat only and does not authorize unrelated directories.
+        """
+        from ..services.import_inspection import list_import_directory as listing
+
+        ctx.deps.check_binding()
+        try:
+            return listing(path, offset)
+        except (UserError, OSError) as error:
+            raise ModelRetry("无法读取源目录，请核对路径与权限") from error
+
+    @tools.tool
+    def inspect_import_source(ctx: RunContext[AgentDependencies], path: str) -> dict:
+        """Read TIFF headers or vector metadata/sidecars; no raster pixels or feature geometries.
+
+        Use actual bands/CRS and file family to resolve the import manifest. No guessed dates,
+        DSM vertical datum or spectral band semantics. Vector masks still need a save step.
+        """
+        from ..services.import_inspection import inspect_import_source as inspect
+
+        ctx.deps.check_binding()
+        try:
+            return inspect(path)
+        except Exception as error:
+            raise ModelRetry("无法读取源数据元数据，请核对格式、路径和文件族") from error
+
+    @tools.tool
+    def audit_import_observation(ctx: RunContext[AgentDependencies], observation_id: str) -> dict:
+        """Audit saved plot geometry/counts, import Job states, files, RGB preview and stacking.
+
+        Returns bounded summaries without geometries. This does NOT verify GUI rendering,
+        cross-date source identity, pixel registration or DSM vertical datum.
+        """
+        from ..services.import_inspection import audit_import_observation as audit
+
+        ctx.deps.check_binding()
+        return audit(ctx.deps.workspace, ctx.deps.plots, observation_id)
+
+    @tools.tool
     def arrange_observation_rasters(ctx: RunContext[AgentDependencies], observation_id: str,
                                     dataset_ids: list[str]) -> dict:
         """Set an observation's complete raster order, TOP TO BOTTOM, by actual dataset IDs.
