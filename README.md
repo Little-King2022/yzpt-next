@@ -112,6 +112,7 @@ Classic 操作流程：起始页新建项目（选空文件夹 + 行政区划）
 | [17-m5-m6-phenotyping.md](docs/17-m5-m6-phenotyping.md) | M5/M6 双模式表型测量、穗数/波段公式、统计、Recipe、地图、报告与实际限制 |
 | [18-m5-m6-migration.md](docs/18-m5-m6-migration.md) | 旧学习模型、点云与栅格回归迁移、真实数据与双模式定向验收 |
 | [19-demo-mode.md](docs/19-demo-mode.md) | 真实数据自由演示、场景切换、独立副本与重置 |
+| [21-navigation-harness.md](docs/21-navigation-harness.md) | Classic 页面入口生成故障复盘、Harness 优化与真实模型复验 |
 
 ## 与旧代码、旧资料的关系
 

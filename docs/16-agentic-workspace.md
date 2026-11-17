@@ -62,6 +62,12 @@ Vue：agui.ts 校验+归约 → Pinia useAgent → AgentTurn / ContextPanel；�
 
 官方 quickstart（Travel A2UI，`a2ui-project/labs/samples/travel-a2ui`）：Python 3.11+、Node 20+（Web，React 渲染器）、Flutter 3.38+（移动），可选 Gemini Key；`quickstart.sh` 在 macOS/Linux（Windows 用 WSL）启动 8080 端口服务。它演示同一 Agent 消息被不同渲染器绘制。本项目不运行该示例作为依赖（D-45 不引入 WSL 前置），而是在 Vue 中实现受信目录渲染器；官方无 Vue 维护渲染器。
 
+**Classic 页面入口（2026-11-17）**：`show_classic_page` 使用已保存的实验/观测/数据 ID，生成持久化的 `ClassicLink` 按钮；支持实验概览、观测地图、属性表、数据表、作业、目录和表型分析页。点击才切换至 Classic 并选择目标，不回传为 Agent 提问、不创建 Run。服务端校验对象关系，客户端点击时重新读取层级、校验项目与目标，保留未保存编辑的离开确认。`render_ui` 也可使用目录组件 `ClassicLink{page,workspaceId,experimentId?,observationId?,datasetId?,label?}`；组件仅接受白名单页面，不接受 URL 或脚本。
+
+实验、观测和传感器的增删改与 `domain.changed{operation:hierarchy.changed}` 在同一事务持久化；共享工作台订阅后刷新列表，订阅快照恢复和切回 Classic 时也重新读取层级。刷新不切换当前实验或观测。
+
+2026-11-18 导航恢复增量：`show_classic_pages` 用 pages 选择器从保存数据生成整组入口（或用 links 指定少数目标），`list_classic_pages` 分页读取导航目录；无需逐个读取影像或手写复杂 A2UI。归一化层在结构数组位置兼容 item 包装和 kind 信封，失败返回字段级恢复契约。提示词/技能区分页面列举与实际按钮生成，成功后停止重复渲染。真实故障计数、模型复验与限制见 [21](21-navigation-harness.md)。
+
 ## 6. 记忆、附件、引用
 
 - **记忆**：`search_memory / save_memory / update_memory / invalidate_memory / restore_memory`；只读模式或关闭 Agent 写入时仅检索。`scope=user` 为全局偏好，`scope=workspace` 为当前项目约定；每次运行注入记忆协议（何时保存、先检索再更新、不存密钥与过程数据），提示词含“记住/以后/remember”等线索时追加立即保存指令。自动召回 = 置顶（≤3）+ 提示词 trigram 检索命中，合计 ≤6 条、每条 ≤300 字，标注“非权威业务数据”。设置可关闭记忆、自动召回或 Agent 写入。
