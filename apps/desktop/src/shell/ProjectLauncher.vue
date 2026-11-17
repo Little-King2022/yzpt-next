@@ -3,6 +3,7 @@ import { useWorkbench } from '../stores/workbench'
 import { useCommands } from '../app/commands'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
+import DemoEntry from '../demo/DemoEntry.vue'
 
 const emit = defineEmits<{ done: [] }>()
 const store = useWorkbench(),
@@ -29,6 +30,7 @@ async function openRecent(path: string) {
         ><kbd>Ctrl+O</kbd>
       </button>
     </div>
+    <DemoEntry @done="emit('done')" />
     <h3 v-if="store.recent.length">{{ t('recent') }}</h3>
     <div class="recent-list">
       <button

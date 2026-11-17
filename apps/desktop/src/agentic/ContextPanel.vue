@@ -35,10 +35,10 @@ const tabs = computed(() =>
   allTabs.filter((item) => (home.value ? HOME_TABS.includes(item.id) : item.id !== 'projects')),
 )
 const documentLabel = computed<TextKey>(() =>
-  panel.document === 'overview' ? 'overview' : panel.document === 'tasks' ? 'navJobs' : 'panelMap',
+  panel.document === 'phenotyping' ? 'phenotyping' : panel.document === 'overview' ? 'overview' : panel.document === 'tasks' ? 'navJobs' : 'panelMap',
 )
 const documentIcon = computed(() =>
-  panel.document === 'overview' ? 'beaker' : panel.document === 'tasks' ? 'task_list_square_ltr' : 'map',
+  panel.document === 'phenotyping' ? 'data_area' : panel.document === 'overview' ? 'beaker' : panel.document === 'tasks' ? 'task_list_square_ltr' : 'map',
 )
 const conversationRuns = computed(() => new Set(agent.turns.map((run) => run.id)))
 const artifacts = computed(() =>

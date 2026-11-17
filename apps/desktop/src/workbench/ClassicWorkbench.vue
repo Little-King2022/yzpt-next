@@ -14,6 +14,7 @@ import OverviewDocument from '../documents/OverviewDocument.vue'
 import TaskCenter from '../documents/TaskCenter.vue'
 import MapView from '../map/MapView.vue'
 import DataGrid from '../documents/DataGrid.vue'
+import PhenotypeDocument from '../phenotyping/PhenotypeDocument.vue'
 import { useWorkbench, type DocumentType } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
 import { api, unwrap } from '../api/client'
@@ -40,6 +41,7 @@ const titles: Record<DocumentType, TextKey> = {
   tasks: 'tasks',
   catalog: 'catalog',
   table: 'table',
+  phenotyping: 'phenotyping',
 }
 const components: Record<DocumentType, string> = {
   overview: 'overview',
@@ -48,6 +50,7 @@ const components: Record<DocumentType, string> = {
   tasks: 'tasks',
   catalog: 'grid',
   table: 'grid',
+  phenotyping: 'phenotyping',
 }
 function addDocument(type: DocumentType) {
   if (!dock) return
@@ -74,7 +77,11 @@ function saveLayout() {
   saveTimer = setTimeout(() => {
     if (dock && store.connected && store.workspace.path)
       void store.perform(async () => {
-        const layout = { version: LAYOUT_VERSION, ...layouts, [layoutKey(mode.mode)]: dock!.toJSON() }
+        const layout = {
+          version: LAYOUT_VERSION,
+          ...layouts,
+          [layoutKey(mode.mode)]: dock!.toJSON(),
+        }
         store.layout = layout
         unwrap(
           await api().PUT('/api/v1/settings', {
@@ -166,6 +173,7 @@ onUnmounted(() => {
         ><template #panel-overview><OverviewDocument /></template
         ><template #panel-map><MapView /></template><template #panel-tasks><TaskCenter /></template
         ><template #panel-grid="{ params }"><DataGrid :type="params.type" /></template
+        ><template #panel-phenotyping><PhenotypeDocument /></template
       ></DockviewVue>
     </section>
     <Splitter v-show="!compact && store.panels.inspector" side="right" />

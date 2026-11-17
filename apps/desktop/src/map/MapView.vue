@@ -32,17 +32,20 @@ import { t, format } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import YSelect from '../ui/YSelect.vue'
 import { useWorkbenchMode } from '../stores/mode'
+import { usePhenotypeView } from '../phenotyping/state'
 import { MapRotation, clipSwipe } from './navigation'
 import { withoutNullIds } from './geojson'
 import { rotatedRectangleRing } from './geometry'
 import { gridCells, gridFrame, gridFrameRing } from './grid'
 import { categoryColors, quantileBreaks, graduatedColor, legend } from './style'
 import { bandPresets } from './raster'
+import { basemapMode, basemapStorageKey, createBasemapLayers } from './basemap'
 import { ensureProjection } from '../app/pending'
 import { showContextMenu, commandEntry } from '../app/contextMenu'
 import { removePlots, plotCodes, copyText, fitPlots } from '../app/plotActions'
 
 const store = useWorkbench(),
+  phenotype = usePhenotypeView(),
   mode = useWorkbenchMode(),
   commands = useCommands(),
   host = ref<HTMLElement>(),
@@ -60,6 +63,21 @@ const swipe = ref(false),
 const swipeAxis = ref<'vertical' | 'horizontal'>('vertical'),
   swipePosition = ref(50)
 const classic = computed(() => mode.mode === 'classic')
+const basemap = ref(basemapMode(localStorage.getItem(basemapStorageKey)))
+const basemapFailed = ref(false)
+const basemaps = createBasemapLayers(() => {
+  if (basemap.value !== 'none') basemapFailed.value = true
+})
+basemaps.select(basemap.value)
+watch(basemap, (value) => {
+  basemapFailed.value = false
+  basemaps.select(value)
+  localStorage.setItem(basemapStorageKey, value)
+})
+function retryBasemap() {
+  basemapFailed.value = false
+  basemaps.retry()
+}
 const rasters = computed(() => store.datasets.filter((item) => item.data.kind === 'raster'))
 const swipeActive = computed(
   () => classic.value && swipe.value && !!swipeFront.value && !!swipeBack.value,
@@ -166,12 +184,32 @@ const importing = computed(() =>
     (job) => job.type === 'import' && job.params.observation_id === store.observationId,
   ),
 )
+function plotValue(id: string, fallback: unknown) {
+  if (store.vectorStyle.field !== '__measurement') return fallback
+  return phenotype.thematic?.observationId === store.observationId
+    ? (phenotype.thematic.values[id] ?? null)
+    : null
+}
+const thematicTitle = computed(() =>
+  store.vectorStyle.field === '__measurement' &&
+  phenotype.thematic?.observationId === store.observationId
+    ? `${phenotype.thematic.label}${phenotype.thematic.unit ? ` / ${phenotype.thematic.unit}` : ''}`
+    : '',
+)
 const legendEntries = computed(() =>
   store.vectorStyle.mode === 'single'
     ? []
     : legend(
         store.vectorStyle,
-        store.collection.features.map((feature) => feature.properties?.[store.vectorStyle.field]),
+        store.collection.features.map((feature) =>
+          plotValue(String(feature.id), feature.properties?.[store.vectorStyle.field]),
+        ),
+      ).map((entry) =>
+        store.vectorStyle.field === '__measurement' &&
+        store.vectorStyle.mode === 'categorized' &&
+        entry.label === '—'
+          ? { ...entry, color: '#9aa5a1' }
+          : entry,
       ),
 )
 
@@ -208,10 +246,11 @@ const geojson = new GeoJSON()
 let categories = new globalThis.Map<string, string>(),
   breaks: number[] = []
 function refreshClasses() {
-  const values = store.collection.features.map(
-    (feature) => feature.properties?.[store.vectorStyle.field],
+  const values = store.collection.features.map((feature) =>
+    plotValue(String(feature.id), feature.properties?.[store.vectorStyle.field]),
   )
   categories = categoryColors(values)
+  if (store.vectorStyle.field === '__measurement') categories.set('', '#9aa5a1')
   breaks = quantileBreaks(values)
 }
 function hexAlpha(color: string, alpha: number) {
@@ -236,7 +275,7 @@ const labelText = new Text({
 function plotStyle(feature: FeatureLike, resolution: number) {
   const selected = store.selectedIds.includes(String(feature.getId()))
   let color = store.vectorStyle.color || '#f2b705'
-  const value = feature.get(store.vectorStyle.field)
+  const value = plotValue(String(feature.getId()), feature.get(store.vectorStyle.field))
   if (store.vectorStyle.mode === 'categorized')
     color = categories.get(value === undefined || value === null ? '' : String(value)) || color
   if (store.vectorStyle.mode === 'graduated') color = graduatedColor(value, breaks)
@@ -988,6 +1027,14 @@ watch(
 )
 watch(() => store.selectedIds, syncSelection, { deep: true })
 watch(
+  () => [phenotype.thematic, store.observationId],
+  () => {
+    refreshClasses()
+    source.changed()
+  },
+  { deep: true },
+)
+watch(
   () => store.vectorStyle,
   () => {
     refreshClasses()
@@ -1064,7 +1111,7 @@ onMounted(() => {
   map = new Map({
     target: host.value,
     controls: [new ScaleLine({ target: scaleHost.value, units: 'metric', minWidth: 72 })],
-    layers: [plotLayer, pendingLayer, gridLayer, measureLayer, previewLayer],
+    layers: [...basemaps.layers, plotLayer, pendingLayer, gridLayer, measureLayer, previewLayer],
     view: new View({ center: fromLonLat([118.8, 32.0]), zoom: 5, maxZoom: 27 }),
   })
   plotLayer.setVisible(store.overlays.plots)
@@ -1191,6 +1238,7 @@ onUnmounted(() => {
   observer.disconnect()
   host.value?.removeEventListener('contextmenu', contextmenu)
   map.setTarget(undefined)
+  basemaps.dispose()
   store.mapAction = () => {}
   window.removeEventListener('keydown', keydown)
   window.removeEventListener('keyup', keyup)
@@ -1286,7 +1334,7 @@ const stageHint = computed(() => {
         <span><Icon name="arrow_swap" :size="18" /></span>
       </div>
     </template>
-    <div v-if="!store.observationId" class="map-empty">
+    <div v-if="!store.observationId && basemap === 'none'" class="map-empty">
       <Icon name="camera" :size="40" />
       <strong>{{ t('emptyObservations') }}</strong>
       <button
@@ -1298,7 +1346,7 @@ const stageHint = computed(() => {
       </button>
     </div>
     <div
-      v-else-if="!store.datasets.length && !store.collection.features.length && !importing.length"
+      v-else-if="basemap === 'none' && store.observationId && !store.datasets.length && !store.collection.features.length && !importing.length"
       class="map-empty"
     >
       <Icon name="image_add" :size="40" />
@@ -1308,6 +1356,10 @@ const stageHint = computed(() => {
       </button>
     </div>
     <div class="map-top">
+      <div v-if="basemapFailed" class="map-pill warning" role="status">
+        {{ t('basemapLoadFailed') }}
+        <button class="pill-button" @click="retryBasemap">{{ t('basemapRetry') }}</button>
+      </div>
       <div v-for="job in importing" :key="job.id" class="map-pill">
         <span class="spinner small" />{{ job.message }}
         <span class="progress-bar inline"
@@ -1346,6 +1398,19 @@ const stageHint = computed(() => {
         ><b class="mono">{{ value }}</b>
       </div>
     </div>
+    <div class="map-basemap">
+      <YSelect
+        v-model="basemap"
+        :aria-label="t('basemap')"
+        :options="[
+          { value: 'none', label: t('basemapNone') },
+          { value: 'road', label: t('basemapRoad') },
+          { value: 'satellite', label: t('basemapSatellite') },
+          { value: 'hybrid', label: t('basemapHybrid') },
+        ]"
+      />
+    </div>
+    <div v-if="basemap !== 'none'" class="map-basemap-credit">{{ t('basemapCredit') }}</div>
     <div class="map-controls">
       <button
         v-if="classic"
@@ -1395,6 +1460,7 @@ const stageHint = computed(() => {
         <span class="mono">{{ heading.toFixed(1) }}°</span>
       </button>
       <div v-if="legendEntries.length" class="map-legend">
+        <strong v-if="thematicTitle">{{ thematicTitle }}</strong>
         <div v-for="entry in legendEntries" :key="entry.label">
           <i :style="{ background: entry.color }" /><span>{{ entry.label }}</span>
         </div>

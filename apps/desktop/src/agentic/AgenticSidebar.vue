@@ -238,6 +238,7 @@ const sorts: { value: SortMode; label: TextKey }[] = [
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'map' }" @click="panel.showDocument('map')"><Icon name="map" :size="17" />{{ t('map') }}</button>
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'overview' }" @click="panel.showDocument('overview')"><Icon name="beaker" :size="17" />{{ t('overview') }}</button>
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'tasks' }" @click="panel.showDocument('tasks')"><Icon name="task_list_square_ltr" :size="17" />{{ t('navJobs') }}</button>
+          <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'phenotyping' }" @click="panel.showDocument('phenotyping')"><Icon name="beaker" :size="17" />{{ t('phenotyping') }}</button>
           <button class="nav-item" :class="{ active: mode.libraryOpen }" @click="mode.libraryOpen = !mode.libraryOpen"><Icon name="apps" :size="17" />{{ t('toolLibrary') }}</button>
         </template>
         <template v-else>

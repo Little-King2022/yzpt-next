@@ -6,6 +6,9 @@ import { bandPresets } from '../map/raster'
 import { removePlots } from './plotActions'
 import { revealDataset } from './datasetActions'
 import { useSettingsDialog } from '../stores/settings'
+import { useWorkbenchMode } from '../stores/mode'
+import { useAgentic } from '../agentic/workspace'
+import { usePhenotypeView } from '../phenotyping/state'
 
 export type Context = Record<string, string | number | boolean | undefined>
 export interface Command {
@@ -521,6 +524,26 @@ function createRegistry(store: Store) {
       flag,
       when: 'workspace.open && observation.open',
       run: dialog(`correction:${id}`),
+    })
+  for (const [id, title, tab, featureId] of [
+    ['measure', 'phenotypeMeasure', 'measure', 'F-ANA-15'],
+    ['results', 'phenotypeResults', 'results', 'F-ANA-16'],
+    ['analysis', 'phenotypeAnalysis', 'analysis', 'F-SEL-01'],
+    ['models', 'phenotypeModels', 'models', 'F-ANA-02'],
+    ['pointcloud', 'phenotypePointcloud', 'pointcloud', 'F-ANA-03'],
+    ['rasterRegression', 'phenotypeRasterRegression', 'rasterRegression', 'F-SEL-02'],
+  ] as const)
+    add({
+      id: `phenotype.${id}`,
+      title,
+      icon: id === 'measure' ? 'beaker' : id === 'results' ? 'table' : 'data_area',
+      featureId,
+      when: 'workspace.open',
+      run: () => {
+        usePhenotypeView().show(tab)
+        if (useWorkbenchMode().mode === 'agentic') useAgentic().showDocument('phenotyping')
+        else store.openDocument('phenotyping')
+      },
     })
   const context = computed<Context>(() => ({
     'workspace.open': !!store.workspace.path,

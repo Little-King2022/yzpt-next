@@ -3,11 +3,12 @@ import { ref, watch } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { useWorkbenchMode } from '../stores/mode'
 import { useSettingsDialog, type SettingsTab } from '../stores/settings'
+import { usePhenotypeView } from '../phenotyping/state'
 
 export type PanelTab =
   'artifacts' | 'progress' | 'files' | 'subagents' | 'map' | 'preview' | 'projects'
 /** Shared Classic documents hosted inside the Agentic panel's workbench view. */
-export type DockDocument = 'map' | 'overview' | 'tasks'
+export type DockDocument = 'map' | 'overview' | 'tasks' | 'phenotyping'
 export type PreviewTarget =
   | { kind: 'artifact'; id: string }
   | { kind: 'attachment'; id: string }
@@ -98,6 +99,17 @@ export const useAgentic = defineStore('agentic-workspace', () => {
       })
     if (type === 'dataset' || type === 'plot' || type === 'field') return showDocument('map')
     if (type === 'job') return showDocument('tasks')
+    if (type === 'pointcloud_result' || type === 'raster_regression') {
+      usePhenotypeView().show(type === 'pointcloud_result' ? 'pointcloud' : 'rasterRegression', id)
+      return showDocument('phenotyping')
+    }
+    if (type === 'analysis' || type === 'measurement' || type === 'report') {
+      usePhenotypeView().show(
+        type === 'measurement' ? 'results' : 'analysis',
+        type === 'analysis' ? id : '',
+      )
+      return showDocument('phenotyping')
+    }
   }
   function openSettings(next: SettingsTab = 'model') {
     useSettingsDialog().show(next)

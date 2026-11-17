@@ -1,0 +1,25 @@
+export const demoZh = {
+  demo: '演示模式',
+  enter: '进入演示',
+  entry: '真实数据演示',
+  realData: '真实数据',
+  unavailable: '演示数据未就绪',
+  checking: '检查中',
+  scenes: '演示场景',
+  map: '地图',
+  plots: '小区',
+  measurements: '测量',
+  models: '模型',
+  pointcloud: '点云',
+  regression: '回归',
+  agentic: 'Agentic',
+  reset: '重置',
+  exit: '退出',
+  cancel: '取消',
+  resetConfirm: '重置“{name}”的演示修改？',
+  sceneUnavailable: '该演示场景的数据暂不可用',
+  evidenceUnavailable: '演示成果不存在',
+  mapUnavailable: '演示地图未能完成显示',
+} as const
+
+export const dt = (key: keyof typeof demoZh): string => demoZh[key]

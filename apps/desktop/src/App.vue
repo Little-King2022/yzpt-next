@@ -8,6 +8,7 @@ import Dialogs from './dialogs/Dialogs.vue'
 import ContextMenu from './shell/ContextMenu.vue'
 import SettingsDialog from './settings/SettingsDialog.vue'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
+import DemoBar from './demo/DemoBar.vue'
 import { useSettingsDialog } from './stores/settings'
 import ClassicWorkbench from './workbench/ClassicWorkbench.vue'
 import AgenticWorkspace from './agentic/AgenticWorkspace.vue'
@@ -67,6 +68,7 @@ onUnmounted(() => {
   >
     <main class="app-shell">
       <TitleBar />
+      <DemoBar />
       <div v-if="initializing" class="startup"><span class="spinner" /></div>
       <!-- Agentic works with or without an open project; Classic needs one. -->
       <template v-else-if="store.workspace.path || mode.mode === 'agentic'">

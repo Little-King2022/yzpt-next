@@ -2649,6 +2649,24 @@ button.stat-tile:hover {
 .map-document.tool-identify .map-canvas {
   cursor: crosshair;
 }
+.map-basemap {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  width: 158px;
+}
+.map-basemap-credit {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  z-index: 4;
+  padding: 2px 6px;
+  background: var(--yz-panel);
+  color: var(--yz-text);
+  font-size: 11px;
+  pointer-events: none;
+}
 .map-empty {
   position: absolute;
   inset: 0;

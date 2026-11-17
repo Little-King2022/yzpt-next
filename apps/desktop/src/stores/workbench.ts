@@ -13,7 +13,8 @@ export type RecordView = components['schemas']['Record']
 export type Collection = components['schemas']['PlotCollection']
 export type Job = components['schemas']['JobView']
 export type ObservationStats = components['schemas']['ObservationStats']
-export type DocumentType = 'overview' | 'map' | 'attributes' | 'tasks' | 'catalog' | 'table'
+export type DocumentType =
+  'overview' | 'map' | 'attributes' | 'tasks' | 'catalog' | 'table' | 'phenotyping'
 export type InspectorView =
   | 'project'
   | 'experiment'
@@ -543,6 +544,23 @@ export const useWorkbench = defineStore('workbench', () => {
     stats.value = {}
     jobs.value = []
   }
+  async function transitionWorkspace(
+    action: () => Promise<components['schemas']['WorkspaceView']>,
+  ): Promise<boolean> {
+    if (!(await allowLeave())) return false
+    const result = await action()
+    resetProject()
+    workspace.value = result
+    experiments.value = []
+    observations.value = []
+    datasets.value = []
+    stats.value = {}
+    jobs.value = []
+    if (result.path) await restoreWorkspace()
+    recent.value = unwrap(await api().GET('/api/v1/settings')).recent || []
+    await subscribeJobs()
+    return true
+  }
   function edited(next: Collection) {
     collection.value = history.push(structuredClone(collectionOnly(next)))
     historyVersion.value++
@@ -859,6 +877,7 @@ export const useWorkbench = defineStore('workbench', () => {
     newWorkspace,
     openWorkspace,
     closeWorkspace,
+    transitionWorkspace,
     openRecentWorkspace,
     edited,
     undo,

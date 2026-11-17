@@ -8,6 +8,8 @@ import WorkbenchModeSwitch from './WorkbenchModeSwitch.vue'
 import { useRuns } from '../stores/runs'
 import { useAgent } from '../stores/agent'
 import { useSettingsDialog } from '../stores/settings'
+import { useDemo } from '../demo/store'
+import { dt } from '../demo/i18n'
 
 const store = useWorkbench(),
   commands = useCommands()
@@ -15,12 +17,23 @@ const runs = useRuns(),
   agent = useAgent()
 const quick = ['plot.save', 'plot.undo', 'plot.redo']
 const settings = useSettingsDialog()
+const demo = useDemo()
 </script>
 <template>
   <header class="titlebar">
     <BrandMark :size="18" />
     <WorkbenchModeSwitch />
     <div class="quick-access">
+      <button
+        v-if="store.connected && !demo.active"
+        data-testid="demo-title-enter"
+        :title="dt('demo')"
+        :aria-label="dt('demo')"
+        :disabled="!demo.available || demo.busy || !store.connected"
+        @click="store.perform(demo.enter)"
+      >
+        <Icon name="beaker" :size="16" />
+      </button>
       <button
         class="settings-button"
         :class="{ active: settings.open }"

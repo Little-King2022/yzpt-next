@@ -136,6 +136,31 @@ export const ribbon: Tab[] = [
     ],
   },
   {
+    id: 'phenotyping',
+    title: 'phenotyping',
+    groups: [
+      group(
+        'phenotype-measure',
+        'phenotypeMeasure',
+        [L('phenotype.measure'), M('phenotype.results')],
+        0,
+      ),
+      group('phenotype-analysis', 'phenotypeAnalysis', [L('phenotype.analysis')], 1),
+      group(
+        'phenotype-models',
+        'phenotypeModels',
+        [L('phenotype.models'), M('phenotype.pointcloud')],
+        1,
+      ),
+      group(
+        'phenotype-raster-regression',
+        'phenotypeRasterRegression',
+        [L('phenotype.rasterRegression')],
+        2,
+      ),
+    ],
+  },
+  {
     id: 'view',
     title: 'view',
     groups: [

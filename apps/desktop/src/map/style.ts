@@ -36,6 +36,7 @@ export function categoryColors(values: unknown[]) {
 /** Quantile class breaks (upper bounds) for graduated styling. */
 export function quantileBreaks(values: unknown[], classes = GRADUATED_RAMP.length) {
   const numbers = values
+    .filter((value) => value !== null && value !== undefined && value !== '')
     .map(Number)
     .filter(Number.isFinite)
     .sort((a, b) => a - b)
@@ -50,6 +51,7 @@ export function quantileBreaks(values: unknown[], classes = GRADUATED_RAMP.lengt
 }
 
 export function graduatedColor(value: unknown, breaks: number[]) {
+  if (value === null || value === undefined || value === '') return '#9aa5a1'
   const number = Number(value)
   if (!Number.isFinite(number) || !breaks.length) return '#9aa5a1'
   const index = breaks.findIndex((limit) => number <= limit)
@@ -63,7 +65,10 @@ export function legend(style: VectorStyle, values: unknown[]): LegendEntry[] {
       .map(([label, color]) => ({ label: label || '—', color }))
   if (style.mode === 'graduated') {
     const breaks = quantileBreaks(values)
-    const numbers = values.map(Number).filter(Number.isFinite)
+    const numbers = values
+      .filter((value) => value !== null && value !== undefined && value !== '')
+      .map(Number)
+      .filter(Number.isFinite)
     let low = numbers.length ? Math.min(...numbers) : 0
     return breaks.map((limit, index) => {
       const entry = { label: `${format(low)} – ${format(limit)}`, color: GRADUATED_RAMP[index] }
