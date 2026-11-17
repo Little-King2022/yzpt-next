@@ -1,6 +1,8 @@
 import { t, type TextKey } from '../app/i18n'
 
 const names: Record<string, TextKey> = {
+  list_skill_library: 'agentToolSkillCatalog',
+  register_project_skill: 'agentToolSkillRegister',
   list_import_directory: 'agentToolImportDirectory',
   inspect_import_source: 'agentToolImportSource',
   audit_import_observation: 'agentToolImportAudit',

@@ -78,7 +78,8 @@ def builtin_tools() -> dict:
     from ..capabilities.importing import import_tools
     from ..capabilities.proposals import proposal_tools
     from .script_tools import script_tools
-    return {name: tool for factory in (context_tools, compute_tools, file_tools, import_tools, proposal_tools, script_tools)
+    from .skill_tools import skill_tools
+    return {name: tool for factory in (context_tools, compute_tools, file_tools, import_tools, proposal_tools, script_tools, skill_tools)
             for name, tool in factory().tools.items()}
 
 
@@ -210,6 +211,15 @@ class ToolLibrary:
     def save_skill(self, body: LibrarySkillSave) -> LibraryEntry:
         with self.ws.lock:
             self.runtime.require_idle()
+            return self.register_skill(body)
+
+    def register_skill(self, body: LibrarySkillSave) -> LibraryEntry:
+        """Shared validated writer; an authorized running Agent may register its own skill.
+
+        The active Harness catalog is a run snapshot; new content loads on the next run.
+        GUI writes still require idle, and both paths retain optimistic revision checks.
+        """
+        with self.ws.lock:
             self.check_revision("skill:project:" + body.name, body.expected_revision)
             try:
                 parts = body.content.split("---", 2)

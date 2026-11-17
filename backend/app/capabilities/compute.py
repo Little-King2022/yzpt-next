@@ -38,6 +38,8 @@ class NativeToolResult(BaseModel):
 
 def capability_catalog() -> list[CapabilitySummary]:
     return [
+        CapabilitySummary(capability_id="skill_authoring", effect="write", execution="metadata",
+                          requirements=["saved_project", "valid_skill_frontmatter", "expected_revision_for_update"]),
         CapabilitySummary(capability_id="data_import", effect="write", execution="job",
                           requirements=["user_authorized_source_path", "saved_project"],
                           output_schema=JobView.model_json_schema()),

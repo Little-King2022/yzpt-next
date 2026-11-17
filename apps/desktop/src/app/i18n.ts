@@ -131,6 +131,8 @@ export const zh = {
   agentToolWritePlan: '更新计划',
   agentToolReadPlan: '读取计划',
   agentToolPreprocess: '提交预处理',
+  agentToolSkillCatalog: '读取技能库',
+  agentToolSkillRegister: '登记技能',
   agentToolImportDirectory: '盘点源目录',
   agentToolImportSource: '检查源数据',
   agentToolImportAudit: '核验导入',

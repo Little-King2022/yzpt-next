@@ -46,6 +46,7 @@ from .persistence import ApplicationStepStore, public_history, reconcile_history
 from .projects import project_tools
 from .protocol_context import load_protocol_context, save_protocol_context
 from .script_tools import script_tools
+from .skill_tools import skill_tools
 from .skills import configured_skills
 from .subagents import SubrunLifecycle
 
@@ -65,6 +66,9 @@ file tools for external absolute paths. Keep an explicit date/role/group/source 
 Resume by reconciling existing Jobs and saved data, never by blindly repeating the import plan.
 After Jobs succeed, verify saved plots and presentation using audit_import_observation. Distinguish
 metadata/geometry checks from actual GUI rendering and pixel registration; report unfinished checks.
+When asked to create or improve reusable Skills, load create-skills and skill_authoring.
+Register through register_project_skill, not task-file writes. Read existing revisions before updates.
+Registration validates format, not scientific correctness; the new Skill loads on the next run.
 One observation can hold multiple RGB, DSM and mask inputs. Its RGB sensor profile does not turn
 DSM elevation into RGB: submit_data_import records per-dataset band semantics and source grouping.
 Use existing typed tools for business writes, never native scripts that edit the project database.
@@ -349,6 +353,12 @@ class AgentRuntimeService:
                     Toolset(toolset=enabled_tools(file_tools()), id="native_files", defer_loading=True,
                             description="Bounded text files in the home workspace"),
                 ]
+            if not self.home:
+                optional_capabilities.extend([
+                    Toolset(toolset=enabled_tools(skill_tools(self.settings, read_only=deps.read_only)),
+                            id="skill_authoring", defer_loading=True,
+                            description="Read Skills and register reusable project Skills in the tool library with revision protection; new Skills load next run"),
+                ])
             if "delegate_task" in disabled_tools:
                 optional_capabilities = [item for item in optional_capabilities if not isinstance(item, SubAgents)]
             planning_tools = [name for name in ("write_plan", "read_plan") if name not in disabled_tools]
