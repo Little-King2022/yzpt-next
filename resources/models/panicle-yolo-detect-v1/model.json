@@ -1,0 +1,15 @@
+{
+  "id": "panicle-yolo-detect-v1",
+  "name": "穗数检测 V1.0",
+  "version": "1.0",
+  "task": "panicle_detection",
+  "architecture": "ultralytics-yolo-detect",
+  "file": "panicle.onnx",
+  "sha256": "edc72228c6746f16af81b7e094694129d7a99205b1cf64f4ee8b5f86b4a154d2",
+  "size_bytes": 36668370,
+  "source": "旧版 YZPT suishu_new/YOLOV5S.onnx；SpikeDataSet_biaozhun 训练，Ultralytics 8.3.163 导出；农业精度未验证",
+  "input_size": [640, 640],
+  "classes": ["spike"],
+  "confidence": 0.1,
+  "iou": 0.5
+}

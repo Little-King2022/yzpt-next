@@ -16,12 +16,18 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.toolsets import AbstractToolset
 
+from ..analysis.schemas import AnalysisRequest, AnalysisView, ReportRequest
+from ..capabilities.compute import agent_job_view
 from ..capabilities.context import ObservationRef, WorkspaceContext
 from ..core import Access, UserError
 from ..db import Workspace
 from ..jobs import Jobs
+from ..legacy_models.schemas import LegacyAlgorithmView, LegacyModelRequest
+from ..phenotyping.schemas import MeasurementRequest, MeasurementView
 from ..plots import Plots
+from ..pointcloud.schemas import PointCloudInputView, PointCloudRequest
 from ..preprocess.tools import Request as PreprocessRequest
+from ..raster_regression.schemas import RasterRegressionRequest
 from ..schemas import JobView
 from ..services.observations import ObservationSummary, list_observations, observation_summary
 from ..services.preprocessing import submit_preprocessing as shared_submit_preprocessing
@@ -180,7 +186,8 @@ def create_mcp_server(
         """Discover implemented capabilities exposed by this domain MCP adapter."""
         from ..capabilities.compute import capability_catalog
 
-        exposed = {"read_observation", "submit_preprocessing", "submit_native_job"}
+        exposed = {"read_observation", "submit_preprocessing", "submit_native_job",
+                   "phenotyping", "phenotype_analysis", "science_extensions"}
         return [item.model_dump() for item in capability_catalog() if item.capability_id in exposed]
 
     @server.tool()
@@ -260,7 +267,7 @@ def create_mcp_server(
                 dataset_revisions=dataset_revisions,
                 plot_revision=plot_revision,
             )
-            return JobView.model_validate(result)
+            return agent_job_view(result)
 
     @server.tool()
     @_expected_errors
@@ -274,7 +281,7 @@ def create_mcp_server(
             check_binding(binding)
             if request.job_id or request.parent_run_id:
                 raise UserError("原生任务归属由任务系统分配", "invalid_job_owner")
-            return JobView.model_validate(
+            return agent_job_view(
                 jobs.submit(
                     "native_exec",
                     "原生执行",
@@ -289,7 +296,7 @@ def create_mcp_server(
         """Read authoritative persistent Job state and registered result references."""
         with workspace.lock:
             check_binding(binding)
-            return JobView.model_validate(workspace.get("job", job_id)["data"])
+            return agent_job_view(workspace.get("job", job_id)["data"])
 
     @server.tool()
     @_expected_errors
@@ -297,7 +304,7 @@ def create_mcp_server(
         """Request cancellation; terminal state is returned only after process cleanup."""
         with workspace.lock:
             check_binding(binding)
-            return JobView.model_validate(jobs.cancel(job_id))
+            return agent_job_view(jobs.cancel(job_id))
 
     @server.tool()
     @_expected_errors
@@ -311,5 +318,174 @@ def create_mcp_server(
                 for item in workspace.list("artifact", job_id)[:100]
                 if not is_private_artifact_record(workspace.require(), item)
             ]
+
+    @server.tool()
+    @_expected_errors
+    def submit_phenotype_measurement(
+        request: MeasurementRequest, binding: MCPWorkspaceBinding, operation_key: str,
+        observation_revision: str, dataset_revision: str, plot_revision: int,
+    ) -> JobView:
+        """Compute actual plot measurements through Classic's versioned service and persistent Jobs."""
+        from ..services.phenotyping import submit_measurement
+
+        with workspace.lock:
+            check_binding(binding)
+            return agent_job_view(submit_measurement(
+                workspace, jobs, plots, request,
+                operation_key=check_operation_key(operation_key),
+                request_hash=payload_hash(request.model_dump() | {
+                    "observation_revision": observation_revision,
+                    "dataset_revision": dataset_revision, "plot_revision": plot_revision,
+                }), observation_revision=observation_revision,
+                dataset_revision=dataset_revision, plot_revision=plot_revision,
+            ))
+
+    @server.tool()
+    @_expected_errors
+    def read_measurements(
+        observation_id: str, binding: MCPWorkspaceBinding, offset: int = 0,
+    ) -> list[MeasurementView]:
+        """Read one bounded page of saved plot measurements, QC and evidence. No raster pixels."""
+        from ..services.phenotyping import list_measurements
+
+        with workspace.lock:
+            check_binding(binding)
+            values = list_measurements(workspace, observation_id=observation_id)
+            return [MeasurementView.model_validate(row) for row in values[max(offset, 0):max(offset, 0) + 100]]
+
+    @server.tool()
+    @_expected_errors
+    def submit_phenotype_analysis(
+        request: AnalysisRequest, binding: MCPWorkspaceBinding, operation_key: str,
+    ) -> JobView:
+        """Freeze actual measurement inputs and submit statistical analysis as a durable Job."""
+        from ..services.analysis import submit_analysis
+
+        with workspace.lock:
+            check_binding(binding)
+            return agent_job_view(submit_analysis(
+                workspace, jobs, request, operation_key=check_operation_key(operation_key),
+                request_hash=payload_hash(request.model_dump()),
+            ))
+
+    @server.tool()
+    @_expected_errors
+    def read_phenotype_analysis(analysis_id: str, binding: MCPWorkspaceBinding) -> AnalysisView:
+        """Read a published analysis snapshot and result evidence."""
+        with workspace.lock:
+            check_binding(binding)
+            return AnalysisView.model_validate(workspace.get("analysis", analysis_id)["data"])
+
+    @server.tool()
+    @_expected_errors
+    def submit_phenotype_report(
+        request: ReportRequest, binding: MCPWorkspaceBinding, operation_key: str,
+    ) -> JobView:
+        """Generate an evidence-led DOCX and provenance JSON through the shared report Job service."""
+        from ..services.analysis import submit_report
+
+        with workspace.lock:
+            check_binding(binding)
+            return agent_job_view(submit_report(
+                workspace, jobs, request, operation_key=check_operation_key(operation_key),
+                request_hash=payload_hash(request.model_dump()),
+            ))
+
+    @server.tool()
+    @_expected_errors
+    def read_legacy_model_algorithms(binding: MCPWorkspaceBinding) -> list[LegacyAlgorithmView]:
+        """Read task-matched migrated model availability and actual categorical/detection output semantics."""
+        from ..services.legacy_models import catalog
+
+        with workspace.lock:
+            check_binding(binding)
+            return catalog()
+
+    @server.tool()
+    @_expected_errors
+    def submit_legacy_model_analysis(
+        request: LegacyModelRequest, binding: MCPWorkspaceBinding, operation_key: str,
+        observation_revision: str, dataset_revision: str, plot_revision: int,
+    ) -> JobView:
+        """Run a migrated trained model through the shared version-bound service and persistent Job."""
+        from ..services.legacy_models import submit
+
+        with workspace.lock:
+            check_binding(binding)
+            return agent_job_view(submit(
+                workspace, jobs, plots, request, operation_key=check_operation_key(operation_key),
+                request_hash=payload_hash(request.model_dump() | {
+                    "observation_revision": observation_revision, "dataset_revision": dataset_revision,
+                    "plot_revision": plot_revision,
+                }), observation_revision=observation_revision, dataset_revision=dataset_revision,
+                plot_revision=plot_revision,
+            ))
+
+    @server.tool()
+    @_expected_errors
+    def read_pointcloud_input(dataset_id: str, binding: MCPWorkspaceBinding) -> PointCloudInputView:
+        """Read bounded point-cloud metadata, coordinate-unit evidence and source footprint."""
+        from ..services.pointcloud import inspect_pointcloud
+
+        with workspace.lock:
+            check_binding(binding)
+            return inspect_pointcloud(workspace, dataset_id)
+
+    @server.tool()
+    @_expected_errors
+    def submit_pointcloud_traits(
+        request: PointCloudRequest, binding: MCPWorkspaceBinding, operation_key: str,
+    ) -> JobView:
+        """Extract point-cloud leaf candidates with explicitly declared coordinate units, ROI and evidence."""
+        from ..services.pointcloud import submit_pointcloud
+
+        with workspace.lock:
+            check_binding(binding)
+            return agent_job_view(submit_pointcloud(
+                workspace, jobs, request, operation_key=check_operation_key(operation_key),
+                request_hash=payload_hash(request.model_dump()),
+            ))
+
+    @server.tool()
+    @_expected_errors
+    def submit_raster_regression(
+        request: RasterRegressionRequest, binding: MCPWorkspaceBinding, operation_key: str,
+    ) -> JobView:
+        """Submit real sample/factor regression, disjoint group validation and windowed COG prediction."""
+        from ..services.raster_regression import submit_regression
+
+        with workspace.lock:
+            check_binding(binding)
+            return agent_job_view(submit_regression(
+                workspace, jobs, plots, request, operation_key=check_operation_key(operation_key),
+                request_hash=payload_hash(request.model_dump()),
+            ))
+
+    @server.tool()
+    @_expected_errors
+    def read_scientific_result(
+        kind: Literal["raster_regression", "pointcloud_result"], identifier: str,
+        binding: MCPWorkspaceBinding,
+    ) -> dict:
+        """Read scientific summary and artifact paths, keeping full point/sample arrays in registered files."""
+        with workspace.lock:
+            check_binding(binding)
+            value = workspace.get(kind, identifier)["data"]
+            result = {key: value.get(key) for key in (
+                "id", "job_id", "observation_id", "dataset_id", "files", "warnings", "model",
+                "train_metrics", "validation_metrics", "sample_count", "excluded_count",
+                "prediction_pixel_count", "extrapolation_pixel_count", "leaf_count",
+                "average_length_arc_mm", "average_length_straight_mm", "average_width_mm",
+                "average_angle_vertical_deg", "coordinate_unit", "unit_source", "scale_to_m",
+                "input_sha256", "diagnostics",
+            ) if key in value}
+            if isinstance(result.get("model"), dict):
+                model = dict(result["model"])
+                for field in ("training_groups", "training_positions"):
+                    if isinstance(model.get(field), list) and len(model[field]) > 20:
+                        model[field + "_count"] = len(model[field])
+                        model[field] = model[field][:20]
+                result["model"] = model
+            return result
 
     return server

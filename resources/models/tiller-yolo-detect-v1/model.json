@@ -1,0 +1,59 @@
+{
+  "id": "tiller-yolo-detect-v1",
+  "name": "茎蘖目标检测 V1.0",
+  "version": "1.0",
+  "task": "tiller_detection",
+  "architecture": "ultralytics-yolo",
+  "file": "model.onnx",
+  "sha256": "b7d5ce74d72d62b566a2a1fd93c4c45fe6191f5634daac706c1c9d6a0b5373b2",
+  "size_bytes": 227611909,
+  "source": "旧版 YZPT redbox/fennie.pt，独立原生环境转换；训练作物与视角适用性不明，农业精度未验证",
+  "input_size": [
+    640,
+    640
+  ],
+  "classes": [
+    "fennie"
+  ],
+  "confidence": 0.25,
+  "iou": 0.5,
+  "preprocessing": {
+    "type": "letterbox",
+    "size": 640,
+    "rgb_scale": "uint8 / 255",
+    "padding": 114,
+    "output": "xywh_class_scores"
+  },
+  "provenance": {
+    "source_weight_name": "fennie.pt",
+    "source_weight_sha256": "d94b19f61063ea5e2c57b76f619bdb8de5583c80725726dcc5e9ca07d1871ed6",
+    "export_versions": {
+      "torch": "2.7.1+cpu",
+      "torchvision": "0.22.1+cpu",
+      "ultralytics": "8.3.163",
+      "onnxruntime": "1.31.1",
+      "numpy": "2.4.6",
+      "onnx": "1.17.0"
+    },
+    "opset": 17,
+    "device": "cpu",
+    "parity": {
+      "input_image": "E:\\develop\\yzpt\\yzpt-next\\artifacts\\m5m6\\real-wheat-plot.png",
+      "input_image_sha256": "86c3a282a41c6344192bff489ec9c76964a0a2c05830bb1f72d1d8ecf40d4e7c",
+      "shape": [
+        1,
+        5,
+        8400
+      ],
+      "max_absolute_error": 0.00018310546875,
+      "mean_absolute_error": 1.1077552699134685E-05,
+      "finite": true,
+      "np_allclose_rtol_1e-3_atol_1e-3": true
+    },
+    "original_class_names": {
+      "0": "fennie"
+    },
+    "agricultural_accuracy": "unverified",
+    "training_crop_and_viewpoint_applicability": "unknown"
+  }
+}

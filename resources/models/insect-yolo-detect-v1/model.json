@@ -1,0 +1,81 @@
+{
+  "id": "insect-yolo-detect-v1",
+  "name": "虫害目标检测 V1.0",
+  "version": "1.0",
+  "task": "insect_detection",
+  "architecture": "ultralytics-yolo",
+  "file": "model.onnx",
+  "sha256": "112b95deeeae412d7bba19e95ec5ff2589f23ce88b1f089aea86470894a9eae3",
+  "size_bytes": 227662829,
+  "source": "旧版 YZPT redbox/haichong.pt，独立原生环境转换；训练作物与视角适用性不明，农业精度未验证",
+  "input_size": [
+    640,
+    640
+  ],
+  "classes": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "10",
+    "11",
+    "12"
+  ],
+  "confidence": 0.25,
+  "iou": 0.5,
+  "preprocessing": {
+    "type": "letterbox",
+    "size": 640,
+    "rgb_scale": "uint8 / 255",
+    "padding": 114,
+    "output": "xywh_class_scores"
+  },
+  "provenance": {
+    "source_weight_name": "haichong.pt",
+    "source_weight_sha256": "7c657a25d95edb337e4b9ea6fbdb7dc160e6dfefd1a6172d9c23916523d3e4f1",
+    "export_versions": {
+      "torch": "2.7.1+cpu",
+      "torchvision": "0.22.1+cpu",
+      "ultralytics": "8.3.163",
+      "onnxruntime": "1.31.1",
+      "numpy": "2.4.6",
+      "onnx": "1.17.0"
+    },
+    "opset": 17,
+    "device": "cpu",
+    "parity": {
+      "input_image": "E:\\develop\\yzpt\\yzpt-next\\artifacts\\m5m6\\real-wheat-plot.png",
+      "input_image_sha256": "86c3a282a41c6344192bff489ec9c76964a0a2c05830bb1f72d1d8ecf40d4e7c",
+      "shape": [
+        1,
+        16,
+        8400
+      ],
+      "max_absolute_error": 0.0020751953125,
+      "mean_absolute_error": 5.732765202992596E-06,
+      "finite": true,
+      "np_allclose_rtol_1e-3_atol_1e-3": true
+    },
+    "original_class_names": {
+      "0": "1",
+      "1": "2",
+      "2": "3",
+      "3": "4",
+      "4": "5",
+      "5": "6",
+      "6": "7",
+      "7": "8",
+      "8": "9",
+      "9": "10",
+      "10": "11",
+      "11": "12"
+    },
+    "agricultural_accuracy": "unverified",
+    "training_crop_and_viewpoint_applicability": "unknown"
+  }
+}

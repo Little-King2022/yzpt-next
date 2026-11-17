@@ -27,7 +27,10 @@ class ModelManifest(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{1,63}$")
     name: str = Field(min_length=1, max_length=120)
     version: str = Field(default="1", max_length=32)
-    task: Literal["plot_segmentation"] = "plot_segmentation"
+    task: Literal[
+        "plot_segmentation", "panicle_detection", "tiller_detection", "disease_detection",
+        "insect_detection", "phenology_classification", "growth_stage_classification",
+    ] = "plot_segmentation"
     architecture: str = Field(default="yolo-seg", max_length=64)
     file: str = Field(pattern=r"^[^/\\]+\.onnx$")
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -37,6 +40,8 @@ class ModelManifest(BaseModel):
     classes: list[str] = Field(default_factory=list)
     confidence: float = Field(default=0.45, ge=0.01, le=1)
     iou: float = Field(default=0.25, gt=0, le=1)
+    preprocessing: dict = Field(default_factory=dict)
+    provenance: dict = Field(default_factory=dict)
 
 
 class ModelAddin(ModelManifest):
@@ -61,7 +66,7 @@ def directories() -> list[tuple[Path, Literal["bundled", "user"]]]:
     return result
 
 
-def scan() -> list[ModelAddin]:
+def scan(task: str | None = "plot_segmentation") -> list[ModelAddin]:
     models: dict[str, ModelAddin] = {}
     for directory, scope in directories():
         if not directory.is_dir():
@@ -71,6 +76,8 @@ def scan() -> list[ModelAddin]:
                 data = ModelManifest.model_validate(json.loads(manifest.read_text("utf-8")))
             except (OSError, ValueError, ValidationError) as error:
                 logger.warning("Skipping model manifest {}: {}", manifest, error)
+                continue
+            if task is not None and data.task != task:
                 continue
             weights = (manifest.parent / data.file).resolve()
             if not weights.is_relative_to(manifest.parent.resolve()):
@@ -93,7 +100,7 @@ def scan() -> list[ModelAddin]:
 
 
 def resolve(model_id: str) -> ModelAddin:
-    for model in scan():
+    for model in scan(task=None):
         if model.id == model_id:
             if not model.available:
                 raise UserError(f"模型文件缺失：{model.name}", "model_missing", 404)

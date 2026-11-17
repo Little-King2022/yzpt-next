@@ -33,7 +33,9 @@ from ..capabilities.compute import compute_tools
 from ..capabilities.context import AgentDependencies, context_tools
 from ..capabilities.files import file_tools
 from ..capabilities.importing import import_tools
+from ..capabilities.phenotyping import analysis_tools, phenotyping_tools
 from ..capabilities.proposals import proposal_tools
+from ..capabilities.science_extensions import science_extension_tools
 from ..core import Settings, UserError, now
 from ..db import Workspace
 from ..services.observations import observation_summary
@@ -317,6 +319,15 @@ class AgentRuntimeService:
                             description="Read-only saved plot metadata and draft versions for independent checks; edits belong to the parent Agent"),
                     Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
                             description="Preprocessing Jobs and native code with real evidence"),
+                    Toolset(toolset=enabled_tools(phenotyping_tools(read_only=deps.read_only)),
+                            id="phenotyping", defer_loading=True,
+                            description="Scientific plot measurements, QC, coverage/ExG/indices and reproducible Recipes"),
+                    Toolset(toolset=enabled_tools(analysis_tools(read_only=deps.read_only)),
+                            id="phenotype_analysis", defer_loading=True,
+                            description="Saved measurement statistics, independent checks, charts and evidence reports"),
+                    Toolset(toolset=enabled_tools(science_extension_tools(read_only=deps.read_only)),
+                            id="science_extensions", defer_loading=True,
+                            description="Migrated trained models, point-cloud traits and grouped-validation raster regression"),
                     Toolset(toolset=enabled_tools(file_tools()), id="native_files", defer_loading=True,
                             description="Bounded native file listing, text reading and versioned task writing"),
                 ],
@@ -358,6 +369,15 @@ class AgentRuntimeService:
                     Toolset(toolset=enabled_tools(skill_tools(self.settings, read_only=deps.read_only)),
                             id="skill_authoring", defer_loading=True,
                             description="Read Skills and register reusable project Skills in the tool library with revision protection; new Skills load next run"),
+                    Toolset(toolset=enabled_tools(science_extension_tools(read_only=deps.read_only)),
+                            id="science_extensions", defer_loading=True,
+                            description="Real migrated ONNX detections/classifications, point-cloud leaf candidates and sample-to-raster regression with grouped holdout, reusable model, residuals and COG prediction"),
+                    Toolset(toolset=enabled_tools(phenotyping_tools(read_only=deps.read_only)),
+                            id="phenotyping", defer_loading=True,
+                            description="Coverage, normalized ExG, VARI, NIR indices, panicle ONNX detection, bounded band expressions, zonal statistics, QC and Recipes on saved plots; requires actual input bands"),
+                    Toolset(toolset=enabled_tools(analysis_tools(read_only=deps.read_only)),
+                            id="phenotype_analysis", defer_loading=True,
+                            description="Correlation, regression, temporal trends, variety distribution, screening, geodetector and DOCX evidence reports using saved measurements"),
                 ])
             if "delegate_task" in disabled_tools:
                 optional_capabilities = [item for item in optional_capabilities if not isinstance(item, SubAgents)]

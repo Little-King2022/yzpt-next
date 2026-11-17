@@ -56,7 +56,7 @@ CATALOG: dict[str, set[str]] = {
     "BarChart": {"data", "labelKey", "valueKey", "unit", "caption", "max"},
 }
 REF_SINGLE = {"child", "trigger", "content"}
-ENTITY_TYPES = {"experiment", "observation", "dataset", "field", "plot", "artifact", "attachment", "job", "project"}
+ENTITY_TYPES = {"experiment", "observation", "dataset", "field", "plot", "artifact", "attachment", "job", "project", "analysis", "measurement", "report", "pointcloud_result", "raster_regression"}
 
 CATALOG_GUIDE = """A2UI v1.0 (catalog yzpt://a2ui/catalog/v1). Pass a list of envelopes, each
 {"version":"1.0", <one of createSurface|updateComponents|updateDataModel|deleteSurface>: {...}}.
@@ -67,7 +67,7 @@ Values: literal JSON, {"@path":"/json/pointer"}, or {"@call":"formatNumber","arg
 Templates: "children": {"path":"/rows","componentId":"row_tpl"} with relative paths inside.
 Components: Text{text,variant:body|caption|title|heading} Badge{text,tone:neutral|success|warning|danger}
 Metric{label,value,unit?,tone?} DataTable{columns:[{key,label,unit?}],rows:@path or list,caption?}
-EntityLink{entityType:experiment|observation|dataset|field|plot|artifact|attachment|job|project,entityId,label}
+EntityLink{entityType:experiment|observation|dataset|field|plot|artifact|attachment|job|project|analysis|measurement|report|pointcloud_result|raster_regression,entityId,label}
 Row/Column{children,justify?,align?} List{children,direction?} Card{child} Tabs{tabs:[{title,child}]}
 Divider{axis?} Button{child|text,action:{event:{name,context?}},variant:default|primary|borderless}
 BarChart{data:@path or [{label,value}],labelKey?="label",valueKey?="value",unit?,caption?,max?}

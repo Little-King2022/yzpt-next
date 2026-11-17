@@ -37,9 +37,29 @@ class NativeToolResult(BaseModel):
 
 
 def capability_catalog() -> list[CapabilitySummary]:
+    from pydantic import TypeAdapter
+
+    from ..analysis.schemas import AnalysisRequest
+    from ..legacy_models.schemas import LegacyModelRequest
+    from ..phenotyping.schemas import MeasurementRequest
+    from ..pointcloud.schemas import PointCloudRequest
+    from ..raster_regression.schemas import RasterRegressionRequest
+
     return [
         CapabilitySummary(capability_id="skill_authoring", effect="write", execution="metadata",
                           requirements=["saved_project", "valid_skill_frontmatter", "expected_revision_for_update"]),
+        CapabilitySummary(capability_id="science_extensions", effect="compute", execution="job",
+                          requirements=["explicit_saved_inputs", "task_matched_model", "declared_units", "grouped_holdout_for_regression"],
+                          input_schema=TypeAdapter(LegacyModelRequest | PointCloudRequest | RasterRegressionRequest).json_schema(),
+                          output_schema=JobView.model_json_schema()),
+        CapabilitySummary(capability_id="phenotyping", effect="compute", execution="job",
+                          requirements=["saved_raster", "saved_plots", "verified_band_semantics"],
+                          input_schema=MeasurementRequest.model_json_schema(),
+                          output_schema=JobView.model_json_schema()),
+        CapabilitySummary(capability_id="phenotype_analysis", effect="compute", execution="job",
+                          requirements=["saved_measurements", "compatible_units", "explicit_observations"],
+                          input_schema=AnalysisRequest.model_json_schema(),
+                          output_schema=JobView.model_json_schema()),
         CapabilitySummary(capability_id="data_import", effect="write", execution="job",
                           requirements=["user_authorized_source_path", "saved_project"],
                           output_schema=JobView.model_json_schema()),
@@ -70,6 +90,14 @@ def operation_key(ctx: RunContext[AgentDependencies]) -> str:
     return f"agent:{ctx.run_id or ctx.deps.run_id}:{ctx.tool_call_id}"
 
 
+def agent_job_view(job: dict) -> JobView:
+    """Keep immutable bulk input snapshots local, never in a model's tool response."""
+    return JobView.model_validate(job | {
+        "params": {key: value for key, value in job.get("params", {}).items()
+                   if not key.startswith("_")},
+    })
+
+
 def compute_tools() -> FunctionToolset[AgentDependencies]:
     tools = FunctionToolset[AgentDependencies]()
 
@@ -95,7 +123,7 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
             and job.get("params", {}).get("_agent_request_hash") == digest
         )), None)
         if existing:
-            return JobView.model_validate(existing)
+            return agent_job_view(existing)
         key = operation_key(ctx)
         await annotate_tool_effect(deps.step_store, ctx, idempotency_key=key)
         try:
@@ -143,7 +171,7 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
                 deps.step_store, ctx, idempotency_key=key,
                 effect_summary=json.dumps({"job_id": result["id"]}),
             )
-            return JobView.model_validate(result)
+            return agent_job_view(result)
         except UserError as error:
             raise ModelRetry(error.title) from error
 
@@ -151,7 +179,7 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
     def read_job(ctx: RunContext[AgentDependencies], job_id: str) -> JobView:
         """Read actual persistent Job state and result references."""
         ctx.deps.check_binding()
-        return JobView.model_validate(ctx.deps.workspace.get("job", job_id)["data"])
+        return agent_job_view(ctx.deps.workspace.get("job", job_id)["data"])
 
     @tools.tool
     async def wait_for_job(
@@ -166,7 +194,7 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
             if job["state"] in {"succeeded", "failed", "cancelled"} or (
                 asyncio.get_running_loop().time() >= deadline
             ):
-                return JobView.model_validate(job)
+                return agent_job_view(job)
             await asyncio.sleep(0.1)
 
     @tools.tool
@@ -223,7 +251,7 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
             and job.get("params", {}).get("_agent_request_hash") == request_digest
         )), None)
         if existing:
-            return JobView.model_validate(existing)
+            return agent_job_view(existing)
         key = operation_key(ctx)
         await annotate_tool_effect(ctx.deps.step_store, ctx, idempotency_key=key)
         request = NativeExecutionRequest(
@@ -236,6 +264,6 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
         )
         await annotate_tool_effect(ctx.deps.step_store, ctx, idempotency_key=key,
                                    effect_summary=json.dumps({"job_id": job["id"]}))
-        return JobView.model_validate(job)
+        return agent_job_view(job)
 
     return tools

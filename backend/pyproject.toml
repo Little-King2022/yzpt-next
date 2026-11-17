@@ -26,6 +26,9 @@ dependencies = [
   "mcp==2.3.0",
   "pypdf>=5,<7",
   "sherpa-onnx==2.0.1",
+  "scipy>=1.15,<2",
+  "python-docx>=1.1,<2",
+  "laspy[lazrs]>=2.6,<3",
 ]
 
 [dependency-groups]
@@ -38,6 +41,10 @@ dev = [
 
 [tool.uv]
 package = false
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true
 
 [tool.pytest.ini_options]
 pythonpath = [".", "backend"]

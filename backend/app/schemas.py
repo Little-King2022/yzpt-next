@@ -256,6 +256,14 @@ class JobResult(BaseModel):
     model: Json | None = None
     artifact_ids: list[str] = Field(default_factory=list)
     execution: Json | None = None
+    files: list[str] = Field(default_factory=list)
+    measurement_ids: list[str] = Field(default_factory=list)
+    algorithm_run_id: str | None = None
+    analysis_id: str | None = None
+    report_id: str | None = None
+    pointcloud_result_id: str | None = None
+    regression_id: str | None = None
+    summary: Json | None = None
 
 
 class JobRuntime(BaseModel):

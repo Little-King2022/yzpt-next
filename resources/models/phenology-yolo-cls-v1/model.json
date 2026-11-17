@@ -1,0 +1,70 @@
+{
+  "id": "phenology-yolo-cls-v1",
+  "name": "物候期三分类 V1.0",
+  "version": "1.0",
+  "task": "phenology_classification",
+  "architecture": "ultralytics-yolo",
+  "file": "model.onnx",
+  "sha256": "2663821c8da0a728eb5b05d9d2e958e4e5485598d23522f0b1c13027717be194",
+  "size_bytes": 41417804,
+  "source": "旧版 YZPT redbox/cls3-best.pt，独立原生环境转换；训练作物与视角适用性不明，农业精度未验证",
+  "input_size": [
+    224,
+    224
+  ],
+  "classes": [
+    "开花期",
+    "灌浆期",
+    "成熟期"
+  ],
+  "confidence": 0.25,
+  "iou": 0.5,
+  "preprocessing": {
+    "type": "resize_shorter_center_crop",
+    "size": 224,
+    "mean": [
+      0,
+      0,
+      0
+    ],
+    "std": [
+      1,
+      1,
+      1
+    ],
+    "output": "probabilities"
+  },
+  "provenance": {
+    "source_weight_name": "cls3-best.pt",
+    "source_weight_sha256": "81ed7fa0725b4f3cc607876a376a0131fd79200a58523e6486b8745d4cddac7b",
+    "export_versions": {
+      "torch": "2.7.1+cpu",
+      "torchvision": "0.22.1+cpu",
+      "ultralytics": "8.3.163",
+      "onnxruntime": "1.31.1",
+      "numpy": "2.4.6",
+      "onnx": "1.17.0"
+    },
+    "opset": 17,
+    "device": "cpu",
+    "parity": {
+      "input_image": "E:\\develop\\yzpt\\yzpt-next\\artifacts\\m5m6\\real-wheat-plot.png",
+      "input_image_sha256": "86c3a282a41c6344192bff489ec9c76964a0a2c05830bb1f72d1d8ecf40d4e7c",
+      "shape": [
+        1,
+        3
+      ],
+      "max_absolute_error": 1.862645149230957E-08,
+      "mean_absolute_error": 8.692343733684993E-09,
+      "finite": true,
+      "np_allclose_rtol_1e-3_atol_1e-3": true
+    },
+    "original_class_names": {
+      "0": "0",
+      "1": "1",
+      "2": "2"
+    },
+    "agricultural_accuracy": "unverified",
+    "training_crop_and_viewpoint_applicability": "unknown"
+  }
+}

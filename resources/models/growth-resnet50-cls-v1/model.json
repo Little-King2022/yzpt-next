@@ -1,0 +1,71 @@
+{
+  "id": "growth-resnet50-cls-v1",
+  "name": "生育期八分类 V1.0",
+  "version": "1.0",
+  "task": "growth_stage_classification",
+  "architecture": "resnet50-fc",
+  "file": "model.onnx",
+  "sha256": "5a6023e50452d8e27799d21c320e1e84bf400c3c5b80c67aeb520473e4ca6785",
+  "size_bytes": 105550551,
+  "source": "旧版 YZPT redbox/pheno.pth，独立原生环境转换；训练作物与视角适用性不明，农业精度未验证",
+  "input_size": [
+    512,
+    512
+  ],
+  "classes": [
+    "出苗期",
+    "分蘖期",
+    "拔节期",
+    "孕穗期",
+    "抽穗期",
+    "开花期",
+    "灌浆期",
+    "成熟期"
+  ],
+  "confidence": 0.25,
+  "iou": 0.5,
+  "preprocessing": {
+    "type": "resize",
+    "size": 512,
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "output": "logits"
+  },
+  "provenance": {
+    "source_weight_name": "pheno.pth",
+    "source_weight_sha256": "beb26d863f446d3bb524e1b073944f14c54b97f9fc27269dfee7a755a2e6e8b1",
+    "export_versions": {
+      "torch": "2.7.1+cpu",
+      "torchvision": "0.22.1+cpu",
+      "ultralytics": "8.3.163",
+      "onnxruntime": "1.31.1",
+      "numpy": "2.4.6",
+      "onnx": "1.17.0"
+    },
+    "opset": 17,
+    "device": "cpu",
+    "parity": {
+      "input_image": "E:\\develop\\yzpt\\yzpt-next\\artifacts\\m5m6\\real-wheat-plot.png",
+      "input_image_sha256": "86c3a282a41c6344192bff489ec9c76964a0a2c05830bb1f72d1d8ecf40d4e7c",
+      "shape": [
+        1,
+        8
+      ],
+      "max_absolute_error": 1.9073486328125E-06,
+      "mean_absolute_error": 8.977949619293213E-07,
+      "finite": true,
+      "np_allclose_rtol_1e-3_atol_1e-3": true
+    },
+    "original_class_names": null,
+    "agricultural_accuracy": "unverified",
+    "training_crop_and_viewpoint_applicability": "unknown"
+  }
+}

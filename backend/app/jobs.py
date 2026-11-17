@@ -21,7 +21,8 @@ from .core import UserError, inside, now, uid
 from .db import Entity, RunEvent, ToolEffect, Workspace
 from .resources import job_cache_budget
 
-IO_KINDS = {"import", "vector_import", "vector_export", "preprocess"}
+IO_KINDS = {"import", "vector_import", "vector_export", "preprocess", "phenotyping",
+            "legacy_models", "raster_regression"}
 
 
 def configure_worker_environment(kind: str, runtime: dict | None = None) -> None:
@@ -69,6 +70,27 @@ def worker(kind: str, root: str, params: dict, messages) -> None:
             from .autolabel import run
 
             result = run(Path(root), params, progress)
+        elif kind == "phenotyping":
+            from .phenotyping import run
+
+            result = run(Path(root), params, progress)
+        elif kind == "legacy_models":
+            from .legacy_models import run
+
+            result = run(Path(root), params, progress)
+        elif kind == "pointcloud_traits":
+            from .pointcloud import run
+
+            result = run(Path(root), params, progress)
+        elif kind == "raster_regression":
+            from .raster_regression import run
+
+            result = run(Path(root), params, progress)
+        elif kind in {"analysis", "report"}:
+            from .analysis import run_analysis, run_report
+
+            execute = run_analysis if kind == "analysis" else run_report
+            result = execute(Path(root), params, progress)
         elif kind == "native_exec":
             from .agent.native import NativeExecutionRequest, NativeExecutor
 
@@ -743,7 +765,34 @@ class Jobs:
                                         control,
                                     )
                                 )
-                    payload["artifact_ids"] = artifact_ids
+                    for reference in dict.fromkeys(payload.get("files", [])):
+                        artifact_ids.append(
+                            self._register_artifact(
+                                session, identifier, data, inside(root, reference), control,
+                            )
+                        )
+                    if data["type"] == "phenotyping":
+                        from .services.phenotyping import publish_measurements
+
+                        publish_measurements(self.ws, session, identifier, data, payload)
+                    elif data["type"] == "legacy_models":
+                        from .services.legacy_models import publish
+
+                        publish(self.ws, session, identifier, data, payload)
+                    elif data["type"] == "pointcloud_traits":
+                        from .services.pointcloud import publish_pointcloud
+
+                        publish_pointcloud(self.ws, session, identifier, data, payload)
+                    elif data["type"] == "raster_regression":
+                        from .services.raster_regression import publish_regression
+
+                        publish_regression(self.ws, session, identifier, data, payload)
+                    elif data["type"] in {"analysis", "report"}:
+                        from .services.analysis import publish_analysis, publish_report
+
+                        publish = publish_analysis if data["type"] == "analysis" else publish_report
+                        publish(self.ws, session, identifier, data, payload)
+                    payload["artifact_ids"] = list(dict.fromkeys(artifact_ids))
                     raster = next((item for item in datasets if item["kind"] == "raster"), None)
                     if raster:
                         payload["dataset_id"] = raster["id"]

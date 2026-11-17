@@ -95,6 +95,9 @@ def create_app(
     )
     api.state.agent_runtime = agent_runtime
     api.state.home_runtime = home_runtime
+    from .science_api import science_router
+
+    api.include_router(science_router(ws, jobs, plots, access))
     api.include_router(agent_router(active_runtime))
     api.mount(PREFIX + "/mcp", BearerProtectedApp(mcp_app, token))
     origins = os.environ.get(
@@ -503,6 +506,8 @@ def create_app(
     def auto_label(body: s.AutoLabelInput) -> dict:
         if body.model_id:
             addin = model_library.resolve(body.model_id)
+            if addin.task != "plot_segmentation":
+                raise UserError("该模型不用于数字小区分割", "model_task_mismatch")
             body = body.model_copy(
                 update={
                     "model_path": addin.path,
