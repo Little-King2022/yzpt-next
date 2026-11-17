@@ -403,6 +403,7 @@ class Workspace:
             )
             session.add(row)
             self.audit(session, "create", row.id, {"kind": kind})
+            self.hierarchy_changed(session, kind, row.id)
             session.flush()
             return self.serialize(row)
 
@@ -426,6 +427,7 @@ class Workspace:
             row.data = row.data | data
             row.code, row.name, row.updated_at = code, data.get("name", row.name), now()
             self.audit(session, "update", identifier, {"kind": kind})
+            self.hierarchy_changed(session, kind, identifier)
             return self.serialize(row)
 
     def _cascade(self, session: Session, identifier: str, stamp: str | None) -> dict:
@@ -486,7 +488,18 @@ class Workspace:
             assert row is not None
             row.deleted_at = stamp
             self.audit(session, "delete", identifier, {"kind": kind, "cascade": cascade} | summary)
+            self.hierarchy_changed(session, kind, identifier)
             return summary
+
+    def hierarchy_changed(self, session: Session, kind: str, identifier: str) -> None:
+        """Persist list invalidation with the write, shared by Classic and Agent adapters."""
+        if kind not in {"experiment", "observation", "sensor"}:
+            return
+        session.add(RunEvent(data={
+            "schema_version": 1, "at": now(), "type": "domain.changed",
+            "workspace_id": self.binding()["workspace_id"],
+            "payload": {"operation": "hierarchy.changed", "kind": kind, "id": identifier},
+        }))
 
     @staticmethod
     def audit(session: Session, action: str, target: str, detail: dict) -> None:

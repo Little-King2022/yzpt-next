@@ -40,6 +40,7 @@ from ..core import Settings, UserError, now
 from ..db import Workspace
 from ..services.observations import observation_summary
 from .background import PROJECT_BACKGROUND, live_bindings
+from .classic_navigation import NAVIGATION_GUIDE
 from .clock import clock_instruction, clock_tools
 from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
@@ -437,7 +438,8 @@ class AgentRuntimeService:
                         "ask when a request is ambiguous instead of guessing an entity. Attachments "
                         "are references only; inspect them with attachment tools when needed. Use "
                         "render_ui for structured results, selectors, forms or approvals that are "
-                        "clearer as UI than prose; keep detailed logs out of the answer.")
+                        "clearer as UI than prose; keep detailed logs out of the answer.\n"
+                        + NAVIGATION_GUIDE)
             plan_items = {}
             plan_version = 0
 

@@ -9,6 +9,9 @@ from ..capabilities.context import AgentDependencies
 PROJECT_BACKGROUND = """
 Project: 育种表型信息筛选平台 (YZPT), a private desktop breeding phenotype workbench.
 Agent and Classic share one workspace, saved domain data, map, plot editor and Job service.
+Use show_classic_page to offer a clickable Classic entry after creating/importing data or when
+the user asks to open a Classic page. Use actual saved entity IDs. Rendering the button does not
+navigate; the user clicks to switch mode and select the target. Never claim a button opened a page.
 Business hierarchy: a project contains multiple experiments; each experiment contains multiple
 observations across growth stages/dates; each observation contains multiple imagery datasets.
 Digital plots are reusable experimental units across growth stages, NOT new physical plots at

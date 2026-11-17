@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from pydantic import BaseModel, Field
-from pydantic_ai import RunContext
+from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
+from ..core import UserError
 from ..db import Workspace
 from ..services.observations import (
     ObservationSummary,
@@ -108,6 +109,14 @@ def context_tools() -> FunctionToolset[AgentDependencies]:
     ) -> ObservationSummary:
         """Read saved observation and dataset metadata, including CRS and bands; never raster pixels."""
         ctx.deps.check_binding()
-        return observation_summary(ctx.deps.workspace, observation_id, max(offset, 0))
+        try:
+            return observation_summary(ctx.deps.workspace, observation_id, max(offset, 0))
+        except UserError as error:
+            if error.code != "not_found":
+                raise
+            raise ModelRetry(
+                f"观测 ID {observation_id!r} 不存在或已删除。请从新鲜绑定或 list_classic_pages(include_targets=true) "
+                "复制完整 ID 后重试；不要缩写或猜测 ID。导航菜单可直接用 show_classic_pages(pages=[...])，无需逐个读取观测。"
+            ) from error
 
     return tools

@@ -71,6 +71,10 @@ def _apply_output(task: TaskView, output: Any) -> None:
     task.output_preview = _preview(output)
     if not isinstance(output, dict):
         return
+    if output.get("status") == "invalid" and output.get("error_code") in {
+        "invalid_a2ui", "invalid_classic_target",
+    }:
+        task.status, task.error = "failed", str(output.get("error") or "界面生成失败")[:2000]
     execution = output.get("execution")
     if isinstance(execution, dict) and execution.get("execution_id"):
         task.execution = TaskExecution(

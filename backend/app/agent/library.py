@@ -91,10 +91,13 @@ class ToolLibrary:
         self.ws, self.settings = runtime.ws, runtime.settings
 
     def entries(self, *, details: bool = False) -> list[LibraryEntry]:
+        from .a2ui import SurfaceStore, a2ui_tools
+
         switches = library_state(self.ws)
         disabled = switches.get("disabled_tools", [])
         entries = []
-        for name, tool in builtin_tools().items():
+        inventory = builtin_tools() | a2ui_tools(SurfaceStore(self.runtime.repository), self.runtime._agui).tools
+        for name, tool in inventory.items():
             entries.append(LibraryEntry(
                 id="builtin:" + name, kind="builtin", name=name, title=name,
                 description=tool.description or "", scope="builtin", enabled=name not in disabled,

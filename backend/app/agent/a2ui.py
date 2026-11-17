@@ -12,13 +12,19 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from ..core import UserError, now
+from ..core import UserError, now, uid
+from .classic_navigation import (
+    ClassicPage,
+    ClassicPageTarget,
+    resolve_classic_target,
+    select_classic_targets,
+)
 
 A2UI_VERSION = "1.0"
 CATALOG_ID = "yzpt://a2ui/catalog/v1"
@@ -52,11 +58,13 @@ CATALOG: dict[str, set[str]] = {
     "Metric": {"label", "value", "unit", "tone"},
     "DataTable": {"columns", "rows", "caption"},
     "EntityLink": {"entityType", "entityId", "label"},
+    "ClassicLink": {"page", "workspaceId", "experimentId", "observationId", "datasetId", "label"},
     "Badge": {"text", "tone"},
     "BarChart": {"data", "labelKey", "valueKey", "unit", "caption", "max"},
 }
 REF_SINGLE = {"child", "trigger", "content"}
 ENTITY_TYPES = {"experiment", "observation", "dataset", "field", "plot", "artifact", "attachment", "job", "project", "analysis", "measurement", "report", "pointcloud_result", "raster_regression"}
+CLASSIC_PAGES = {"overview", "map", "attributes", "tasks", "catalog", "table", "phenotyping"}
 
 CATALOG_GUIDE = """A2UI v1.0 (catalog yzpt://a2ui/catalog/v1). Pass a list of envelopes, each
 {"version":"1.0", <one of createSurface|updateComponents|updateDataModel|deleteSurface>: {...}}.
@@ -68,6 +76,10 @@ Templates: "children": {"path":"/rows","componentId":"row_tpl"} with relative pa
 Components: Text{text,variant:body|caption|title|heading} Badge{text,tone:neutral|success|warning|danger}
 Metric{label,value,unit?,tone?} DataTable{columns:[{key,label,unit?}],rows:@path or list,caption?}
 EntityLink{entityType:experiment|observation|dataset|field|plot|artifact|attachment|job|project|analysis|measurement|report|pointcloud_result|raster_regression,entityId,label}
+ClassicLink{page:overview|map|attributes|tasks|catalog|table|phenotyping,workspaceId,experimentId?,observationId?,datasetId?,label?}
+ClassicLink is a user-clickable local navigation button, not an Agent action or URL. Use
+show_classic_page (one) or show_classic_pages (many) instead of hand-writing navigation surfaces.
+It switches to Classic only when the user clicks.
 Row/Column{children,justify?,align?} List{children,direction?} Card{child} Tabs{tabs:[{title,child}]}
 Divider{axis?} Button{child|text,action:{event:{name,context?}},variant:default|primary|borderless}
 BarChart{data:@path or [{label,value}],labelKey?="label",valueKey?="value",unit?,caption?,max?}
@@ -76,7 +88,12 @@ ChoicePicker{label,options:[{label,value}],value:@path,variant:mutuallyExclusive
 Slider{label,value:@path,min?,max,steps?} DateTimeInput{label,value:@path,enableDate?,enableTime?}
 Image{url:"attachment:<id>"|"artifact:<id>"|"data:image/png;base64,...",description}
 Use surfaces for structured summaries, selectors, forms and approvals, not for prose. Button actions
-return to you as a new user message containing the action name and resolved context."""
+return to you as a new user message containing the action name and resolved context.
+Canonical example: {"version":"1.0","createSurface":{"surfaceId":"summary","components":[
+{"id":"root","component":"Text","text":"实际结果"}]}}.
+Use real JSON arrays for components/children/tabs, never {"item":...}. Do not add kind/type inside
+createSurface. On validation failure, follow recovery/example in the result. Do not repeat the same
+payload or create probe/test surfaces in the user's conversation."""
 
 
 class A2uiAction(BaseModel):
@@ -172,6 +189,8 @@ def validate_component(component: Any) -> dict:
             raise ValueError(f"{identifier}: Image.url must be attachment:<id>, artifact:<id> or a data:image URI")
     if kind == "EntityLink" and component.get("entityType") not in ENTITY_TYPES:
         raise ValueError(f"{identifier}: unknown entityType")
+    if kind == "ClassicLink" and component.get("page") not in CLASSIC_PAGES:
+        raise ValueError(f"{identifier}: unknown Classic page")
     if kind == "Button" and "child" not in component and "text" not in component:
         raise ValueError(f"{identifier}: Button needs child (component id) or text")
     if kind == "BarChart" and "data" not in component:
@@ -220,6 +239,19 @@ def declared_actions(components: dict[str, dict]) -> list[str]:
 ENVELOPES = ("createSurface", "updateComponents", "updateDataModel", "deleteSurface")
 
 
+def _unwrap_items(value: Any) -> Any:
+    """Unwrap provider-style list containers only at known structural array positions."""
+    for _ in range(8):
+        if not isinstance(value, dict) or set(value) != {"item"}:
+            break
+        child = value["item"]
+        # Preserve a legitimate id-keyed component called 'item' without an explicit ID.
+        if isinstance(child, dict) and "component" in child and "id" not in child:
+            break
+        value = child
+    return value
+
+
 def normalize_components(value: Any, where: str) -> list:
     """Components as a list of objects; also accepts an id-keyed object or JSON-string items."""
     if isinstance(value, str):
@@ -227,8 +259,10 @@ def normalize_components(value: Any, where: str) -> list:
             value = json.loads(value)
         except ValueError as error:
             raise ValueError(f"{where}.components must be a list of objects, not text") from error
+    value = _unwrap_items(value)
     if isinstance(value, dict):
-        value = [{"id": key} | item if isinstance(item, dict) else item for key, item in value.items()]
+        value = ([value] if "id" in value and "component" in value else
+                 [{"id": key} | item if isinstance(item, dict) else item for key, item in value.items()])
     if not isinstance(value, list):
         raise ValueError(f"{where}.components must be a list of component objects")
     result = []
@@ -241,6 +275,15 @@ def normalize_components(value: Any, where: str) -> list:
         if not isinstance(item, dict):
             raise ValueError(f"{where}.components[{position}] must be an object like "
                              f"{{\"id\": ..., \"component\": ...}}, got {type(item).__name__}")
+        item = dict(item)
+        for key in ("children", "tabs"):
+            if key not in item:
+                continue
+            raw = item[key]
+            unwrapped = _unwrap_items(raw)
+            if unwrapped is not raw:
+                # A wrapped single ID/tab is also an unambiguous one-element array.
+                item[key] = unwrapped if isinstance(unwrapped, list) else [unwrapped]
         result.append(item)
     return result
 
@@ -257,12 +300,18 @@ def normalize_envelope(envelope: Any, index: int) -> Any:
     version = envelope.pop("version", A2UI_VERSION)
     if str(version).strip() not in ("1", "1.0", "1.0.0"):
         raise ValueError(f"message {index}: unsupported A2UI version {version!r}; use \"1.0\"")
-    if not any(key in envelope for key in ENVELOPES) and "components" in envelope:
+    discriminator = envelope.get("kind")
+    if discriminator in ENVELOPES and not any(key in envelope for key in ENVELOPES):
+        envelope.pop("kind")
+        envelope = {discriminator: envelope}
+    elif not any(key in envelope for key in ENVELOPES) and "components" in envelope:
         envelope = {"createSurface": envelope}
     for key in ENVELOPES:
         if isinstance(envelope.get(key), dict):
             body = dict(envelope[key])
             body.pop("version", None)
+            if body.get("kind") == key:
+                body.pop("kind")
             if key == "createSurface" and not body.get("surfaceId"):
                 body["surfaceId"] = f"surface-{index + 1}"
             if "components" in body:
@@ -298,21 +347,28 @@ def apply_messages(surfaces: dict[str, SurfaceView], messages: list[Any], *, run
         if kind == "createSurface":
             if surface_id in working and not working[surface_id].deleted:
                 raise ValueError(f"surface {surface_id} already exists; use updateComponents")
-            if len([item for item in working.values() if not item.deleted]) >= MAX_SURFACES:
+            existing = working.get(surface_id)
+            if (existing is None or existing.deleted) and len([
+                item for item in working.values() if not item.deleted]) >= MAX_SURFACES:
                 raise ValueError("too many surfaces in this run; delete unused surfaces")
             catalog = body.get("catalogId") or CATALOG_ID
             if catalog not in (CATALOG_ID, BASIC_CATALOG_ID):
                 raise ValueError(f"catalogId must be {CATALOG_ID}")
-            if not set(body) <= {"surfaceId", "catalogId", "components", "dataModel", "title",
-                                 "sendDataModel", "metadata"}:
-                raise ValueError("createSurface has unsupported fields")
-            components = {item["id"]: item for item in map(validate_component, body.get("components", []))}
+            unsupported = set(body) - {"surfaceId", "catalogId", "components", "dataModel", "title",
+                                       "sendDataModel", "metadata"}
+            if unsupported:
+                raise ValueError(f"createSurface has unsupported fields: {sorted(unsupported)}")
+            validated = list(map(validate_component, body.get("components", [])))
+            components = {item["id"]: item for item in validated}
+            if len(components) != len(validated):
+                raise ValueError(f"surface {surface_id} has duplicate component IDs")
             data_model = body.get("dataModel", {})
             _check_value(data_model, "dataModel")
             working[surface_id] = SurfaceView(
                 surface_id=surface_id, run_id=run_id, conversation_id=conversation_id,
                 catalog_id=catalog, title=str(body.get("title") or "")[:80] or None,
                 components=components, data_model=data_model, updated_at=now(),
+                version=existing.version + 1 if existing else 1,
             )
         else:
             current = working.get(surface_id)
@@ -340,7 +396,7 @@ def apply_messages(surfaces: dict[str, SurfaceView], messages: list[Any], *, run
         missing = sorted({ref for component in surface.components.values() for ref in _refs(component)}
                          - set(surface.components))
         if missing:
-            raise ValueError(f"surface {surface_id} references unknown components {missing[:8]}")
+            raise ValueError(f"surface {surface_id} references unknown components {missing[:64]}")
         surface.actions = declared_actions(surface.components)
     surfaces.update(working)
     return [surfaces[surface_id] for surface_id in dict.fromkeys(touched)]
@@ -401,8 +457,65 @@ def action_prompt(surface: SurfaceView, action: A2uiAction) -> str:
     return "[A2UI action]\n" + json.dumps(payload, ensure_ascii=False, default=str)
 
 
+def render_recovery(error: str) -> dict:
+    """Give a concrete repair contract instead of inviting trial-and-error UI probes."""
+    repair = "Use one canonical envelope and JSON arrays for components/children/tabs."
+    if "unsupported fields" in error:
+        repair = "Remove the named unsupported fields; use version + createSurface at the envelope level."
+    elif "unknown components" in error:
+        repair = "Define every listed child ID or remove its reference. Do not invent empty placeholder results."
+    elif "does not exist" in error:
+        repair = "Only update/delete IDs listed in available_surface_ids. Failed createSurface calls created nothing."
+    return {"repair": repair,
+            "navigation": "For Classic buttons use show_classic_page/show_classic_pages with saved IDs; no A2UI is required.",
+            "example": {"version": "1.0", "createSurface": {"surfaceId": "summary", "components": [
+                {"id": "root", "component": "Column", "children": ["result"]},
+                {"id": "result", "component": "Text", "text": "<actual task result>"}]}},
+            "next_step": "Correct the actual requested surface; do not publish this example as a test."}
+
+
 def a2ui_tools(store: SurfaceStore, publish) -> FunctionToolset:
     tools = FunctionToolset(max_retries=3)
+    failures: dict[str, int] = {}
+
+    @tools.tool
+    def list_classic_pages(ctx: RunContext, include_targets: bool = False, offset: int = 0) -> dict:
+        """Read supported Classic pages and optionally actual saved targets, without rendering UI.
+
+        Page-type questions can be answered from instructions with no tool. For a menu needing
+        actual targets, include_targets=true returns experiments, observations and TABLE datasets
+        in one bounded read (50 of each per page). Use next_offset when present. No imagery scan,
+        import capability, read_observation loop or GUI/scientific validation is needed.
+        """
+        ctx.deps.check_binding()
+        pages = {"overview": "experiment_id", "map": "observation_id or dataset_id",
+                 "attributes": "observation_id", "table": "table dataset_id",
+                 "tasks": None, "catalog": None, "phenotyping": "optional experiment_id/observation_id"}
+        result = {"pages": pages, "rendered": []}
+        if not include_targets:
+            return result
+        from sqlalchemy import func, select
+
+        from ..db import Entity
+
+        ws = ctx.deps.workspace
+        experiments, observations = ws.list("experiment"), ws.list("observation")
+        offset = max(0, offset)
+        with ws.session() as session:
+            query = select(Entity).where(Entity.kind == "dataset", Entity.deleted_at.is_(None),
+                                         Entity.data["kind"].as_string() == "table")
+            table_count = session.scalar(select(func.count()).select_from(query.subquery())) or 0
+            tables = [ws.serialize(row) for row in session.scalars(query.order_by(Entity.created_at).offset(offset).limit(50))]
+        fields = ("id", "name", "parent_id")
+        result.update(
+            experiments=[{key: row[key] for key in fields} for row in experiments[offset:offset + 50]],
+            observations=[{key: row[key] for key in fields} | {"observed_at": row["data"].get("observed_at")}
+                          for row in observations[offset:offset + 50]],
+            table_datasets=[{key: row[key] for key in fields} for row in tables],
+            counts={"experiments": len(experiments), "observations": len(observations), "table_datasets": table_count},
+            next_offset=offset + 50 if offset + 50 < max(len(experiments), len(observations), table_count) else None,
+        )
+        return result
 
     @tools.tool(description="Render or update interactive UI surfaces in the user's workspace.\n"
                 + CATALOG_GUIDE)
@@ -416,12 +529,114 @@ def a2ui_tools(store: SurfaceStore, publish) -> FunctionToolset:
         except ValueError as error:
             # A rejected surface is an ordinary result the model can correct, not a tool retry:
             # retries are budgeted per tool and exhausting them would abort the whole run.
-            return {"rendered": [], "error": f"Invalid A2UI: {error}",
-                    "hint": "Fix the envelope and call render_ui again; nothing was shown."}
+            message = str(error)
+            failures[message] = failures.get(message, 0) + 1
+            return {"status": "invalid", "rendered": [], "error": f"Invalid A2UI: {message}",
+                    "error_code": "invalid_a2ui", "same_error_count": failures[message],
+                    "hint": "Nothing changed. Correct the reported field; do not resend the same payload.",
+                    "recovery": render_recovery(message),
+                    "available_surface_ids": [key for key, item in surfaces.items() if not item.deleted]}
         store.save(run_id, surfaces)
         for surface in changed:
             publish(run_id, activity_event(surface))
-        return {"rendered": [{"surfaceId": item.surface_id, "version": item.version,
-                              "deleted": item.deleted, "actions": item.actions} for item in changed]}
+        return {"status": "rendered", "rendered": [
+            {"surfaceId": item.surface_id, "version": item.version,
+             "deleted": item.deleted, "actions": item.actions} for item in changed],
+            "next_step": "UI is already published. Do not recreate it or render a second copy."}
+
+    @tools.tool
+    def show_classic_page(
+        ctx: RunContext,
+        page: ClassicPage,
+        experiment_id: str | None = None,
+        observation_id: str | None = None,
+        dataset_id: str | None = None,
+        label: str = "在 Classic 中打开",
+    ) -> dict:
+        """Offer a clickable button to a specific Classic page using actual saved entity IDs.
+
+        Use overview + experiment_id for an experiment; map/attributes + observation_id for an
+        observation; map/table + dataset_id for imagery/tables. Also supports tasks, catalog and
+        phenotyping. After creating/importing data, offer this button for user verification.
+        For several buttons use show_classic_pages once. Do not also call render_ui for navigation.
+        Success means the button is visible; finish without testing/recreating UI. Only a user click
+        navigates. This does not run a Job or send a follow-up message.
+        """
+        ctx.deps.check_binding()
+        try:
+            component = resolve_classic_target(ctx.deps.workspace, ClassicPageTarget(
+                page=page, experiment_id=experiment_id, observation_id=observation_id,
+                dataset_id=dataset_id, label=label))
+        except (UserError, ValueError) as error:
+            return {"status": "invalid", "rendered": [], "error_code": "invalid_classic_target",
+                    "error": error.title if isinstance(error, UserError) else str(error),
+                    "recovery": "Use saved IDs from fresh bindings or read_workspace_context/read_observation; correct the target, not the UI schema."}
+        return render_ui(ctx, {"version": A2UI_VERSION, "createSurface": {
+            "surfaceId": "classic-" + uid(), "catalogId": CATALOG_ID,
+            "components": [component | {"id": "root"}],
+        }})
+
+    @tools.tool
+    def show_classic_pages(
+        ctx: RunContext,
+        links: Annotated[list[ClassicPageTarget], Field(min_length=1, max_length=64)] | None = None,
+        title: str | None = None,
+        pages: Annotated[list[ClassicPage], Field(min_length=1, max_length=7)] | None = None,
+        experiment_id: str | None = None,
+    ) -> dict:
+        """Publish multiple clickable Classic buttons in ONE call, without writing A2UI JSON.
+
+        For ALL available entry buttons call with no arguments, or pages=["overview","map",
+        "attributes","tasks","catalog","table","phenotyping"]. Server resolves real saved IDs;
+        do not transcribe all IDs. Optional experiment_id restricts to that experiment.
+        Use links instead of pages only for a small explicit selection or custom labels.
+        Each links item is {page, experiment_id?, observation_id?, dataset_id?, label?}.
+        Example: links=[{page:"overview",experiment_id:"<saved ID>",label:"查看试验"},
+        {page:"map",observation_id:"<saved ID>",label:"查看观测"},{page:"tasks",label:"作业"}].
+        Use real IDs from current bindings. Includes project-level pages without entity IDs.
+        All targets are checked before publishing; invalid_index is zero-based on failure.
+        Success means all buttons are visible. Do not also call render_ui, create test surfaces
+        or recreate successful buttons. A second call replaces this run's navigation menu.
+        """
+        ctx.deps.check_binding()
+        unavailable = []
+        if links is not None and (pages is not None or experiment_id is not None):
+            return {"status": "invalid", "rendered": [], "error_code": "invalid_classic_target",
+                    "error": "links 与 pages/experiment_id 不能同时使用"}
+        if links is None:
+            try:
+                links, unavailable = select_classic_targets(ctx.deps.workspace, pages or [
+                    "overview", "map", "attributes", "tasks", "catalog", "table", "phenotyping"], experiment_id)
+            except UserError as error:
+                return {"status": "invalid", "rendered": [], "error_code": "invalid_classic_target", "error": error.title}
+            if len(links) > 64:
+                return {"status": "invalid", "rendered": [], "error_code": "invalid_classic_target",
+                        "error": "入口超过 64 个，请用 experiment_id 缩小范围或用 links 指定目标"}
+            if not links:
+                return {"status": "unavailable", "rendered": [], "unavailable_pages": unavailable,
+                        "next_step": "No saved targets for these pages. Report the missing prerequisite; do not invent IDs."}
+        components = []
+        for index, target in enumerate(links):
+            try:
+                components.append(resolve_classic_target(ctx.deps.workspace, target) | {"id": f"link-{index}"})
+            except (UserError, ValueError) as error:
+                return {"status": "invalid", "rendered": [], "error_code": "invalid_classic_target",
+                        "invalid_index": index,
+                        "error": error.title if isinstance(error, UserError) else str(error),
+                        "recovery": "Correct only the target at invalid_index using saved IDs, then call show_classic_pages again. No buttons in this batch were published."}
+        messages = []
+        previous = store.load(ctx.deps.run_id).get("classic-navigation")
+        if previous and not previous.deleted:
+            messages.append({"version": A2UI_VERSION, "deleteSurface": {"surfaceId": "classic-navigation"}})
+        messages.append({"version": A2UI_VERSION, "createSurface": {
+            "surfaceId": "classic-navigation", "catalogId": CATALOG_ID, "title": title,
+            "components": [{"id": "root", "component": "Column", "children": [
+                item["id"] for item in components]}] + components,
+        }})
+        result = render_ui(ctx, messages)
+        if result.get("status") == "rendered":
+            result["link_count"] = len(components)
+            result["unavailable_pages"] = unavailable
+        return result
 
     return tools
