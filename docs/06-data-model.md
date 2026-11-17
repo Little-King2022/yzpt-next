@@ -1,8 +1,10 @@
 # 06 · 数据模型
 
+> 2026-11-18 下一轮增量契约见 [23 §4–8](23-workflow-product-spec.md)。变量身份、几何/属性依赖、试验小区/材料映射、实测与鉴选均为待实现建议；沿用现有entity/Plot、D-20短码与D-27观测内存储，不能把概念稿当已建表或通过重建工作区实现升级。实施与兼容验收见 [24](24-workflow-implementation-plan.md)。
+
 2026-11-17 增量：`entity` 已承载 `trait_measurement`、`algorithm_run`、`phenotype_recipe`、`analysis`、`report`，不新增物理 schema 迁移。测量与Job事务发布；分析固定完整测量快照、来源ID和SHA；Recipe重绑输入。实际契约与限制见 [17](17-m5-m6-phenotyping.md)，训练快照仍属后续范围。
 
-2026-11-16：物理 schema 已增量升级到 `0002`，加入 Agent 运行、快照、控制、效果和事件表；Session / Artifact 使用现有 `entity`。迁移与恢复实测见 [交付记录](10-m1-m3-delivery.md#agent-first-delivery)。§7 的测量、Recipe、训练等仍为后续契约。沿用现有工作区与 `entity/plot`，不为 Agent 接入重建全部概念表。运行状态与控制语义引用 [13-agent-harness.md](13-agent-harness.md) §5。
+2026-11-16：物理 schema 已增量升级到 `0002`，加入 Agent 运行、快照、控制、效果和事件表；Session / Artifact 使用现有 `entity`。迁移与恢复实测见 [交付记录](10-m1-m3-delivery.md#agent-first-delivery)。§7保留当时的增量契约；测量与Recipe后来已有17/18的实现，训练仍为后续范围。沿用现有工作区与 `entity/plot`，不为 Agent 接入重建全部概念表。运行状态与控制语义引用 [13-agent-harness.md](13-agent-harness.md) §5。
 
 > M1–M3 历史落地说明（2026-11-10）：当时物理 schema 版本为 `0001`。项目/实验/观测/传感器/田块/数据集/模板/字段定义/作业/草稿/视图状态/审计以 SQLAlchemy `entity(kind, parent_id, code, name, data JSON, timestamps, deleted_at)` 存储，保留概念模型的分层与结构化字段；小区使用独立 `plot` 表及观测/田块外键、观测内短码唯一约束。实体编码另有作用域唯一索引，业务引用在服务入口校验。下文概念稿用于后续规范化扩展，不代表已建出所有 M5/M6 表。
 
@@ -172,4 +174,5 @@ Recipe 保存方法名称/版本、参数、输入类型与前提、算法/脚�
 同一地块/航次/物理小区的相关切片应按研究泛化目标成组划分，不能随机打散后宣称独立测试。跨日期或跨试验评估要记录划分依据与实际样本量。训练可复现指输入与方法可重建；涉及 GPU 非确定算子时记录限制，不承诺跨机器权重逐字节一致。
 
 候选训练完成、ONNX 导出、兼容性验证和默认模型切换是不同记录。现有 `model_library.py` 的 `plot_segmentation`、NCHW/通道/输出形状及哈希校验继续生效；扩展任务类型需要真实训练与推理链共同支持。
+
 

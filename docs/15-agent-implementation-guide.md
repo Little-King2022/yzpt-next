@@ -1,5 +1,7 @@
 # 15 · 本地 coding agent 实施指南
 
+> 2026-11-18：当前下一步任务入口改为 [24 · 工作流优化开发任务](24-workflow-implementation-plan.md)，先读 [22](22-workflow-review.md) 与 [23](23-workflow-product-spec.md)。本文保留 A0–A7 的原始任务规格、历史交付和未完成验收，不是重做已完成 A0/A4 的开工队列；新工作按 W0–W5 推进。
+
 日期：2026-11-16。任务卡仍是实施与验收依据；首轮已从 A0.1 推进到 A1 和 A2/A3，实际状态如下。不能把代码存在、受控模型通过与真实供应商模型验收混为一谈。
 
 | 任务 | 本轮状态 |
@@ -37,7 +39,7 @@ Pydantic AI Harness、自主任务规划、原生运行环境、Vue 桌面延续
 
 每次开始先查看当前分支、实际代码、未提交修改与最新工作记录，避免覆盖用户修改。下面的审阅基线是 main `09bac42c707678aaf098684191817abe95f1e581`，后续提交可能已经完成部分任务。通过真实证据更新阶段状态，不根据本文日期重复实现已有能力。提交与推送继续遵循根 AGENTS 的授权规则；本次文档提交不构成对所有未来提交的永久授权。
 
-## 2. 当前代码入口与必须保留的行为
+## 2. 代码入口与必须保留的行为（2026-11-18 校正）
 
 | 入口 | 实施切入点 |
 |---|---|
@@ -45,11 +47,11 @@ Pydantic AI Harness、自主任务规划、原生运行环境、Vue 桌面延续
 | `backend/app/api.py` | 现有业务 API，A1 提取共享入口，A2 接入 Agent 资源和控制接口 |
 | `backend/app/core.py` | 工作区/路径/设置约定；扩展模型配置引用，不将模型密钥传给 renderer |
 | `backend/app/db.py` | 当前 schema `0002`；工作区 epoch、迁移备份/恢复、Agent 持久记录已接入 |
-| `backend/app/jobs.py` | 现有五类 Job、CPU 2/GPU 1、暂存发布与取消；增加幂等、归属、事件、原生执行 |
+| `backend/app/jobs.py` | 已有多类科学/原生 Job、幂等、归属、事件、暂存发布与取消；W3 复用其执行，增量聚合批次 |
 | `backend/app/runtime.py` | 现有 ONNX/执行环境职责；不要直接覆盖为 AgentRuntime |
-| `backend/app/model_library.py` | 当前仅 `plot_segmentation` ONNX；A6 增量扩展候选/评估/模型选择 |
-| `apps/desktop/src/App.vue` | 现有应用壳、布局版本 2；提取 Classic、加入 Agent 主视图 |
-| `apps/desktop/src/stores/workbench.ts` | 唯一业务上下文、草稿与历史；调整 `finished(job)` 的隐式切换/聚焦 |
+| `backend/app/model_library.py` | 已有分割、检测/分类等ONNX推理，17/18记录适用范围；A6训练/候选/评估仍未完成 |
+| `apps/desktop/src/App.vue` | 已有Agentic/Classic共享工作台与地图；W0修正上下文与导航，不重新提取两套界面 |
+| `apps/desktop/src/stores/workbench.ts` | 共享浏览上下文、小区草稿与历史；W0补元数据编辑保护，W3明确冻结任务范围 |
 | `apps/desktop/src/app/i18n.ts`、现有主题 token | 新中文标签和样式入口；沿用 `--yz-*` |
 | `resources/tools/package_windows.mjs` | 已有独立 Python、依赖装配和 NSIS；增加 Agent/Skills 资源，不从零重写安装流程 |
 
@@ -95,7 +97,7 @@ A0 的完成证据是可运行的最小切片和版本记录。它不是完整 A
 
 ## 5. A2：完整 Harness 的第一个实用版本
 
-拟新增 `backend/app/agent/` 与 `backend/app/capabilities/`，具体文件按 13/14 的职责拆分。应用 Runtime 管理任务和持久上下文，Pydantic 负责模型与工具循环；不要在外面再写一个固定业务图。
+以下为A2初始任务规格；`backend/app/agent/` 与 `backend/app/capabilities/` 已存在，继续按13/14职责增量维护，不重新搭建。应用 Runtime 管理任务和持久上下文，Pydantic 负责模型与工具循环；不要在外面再写一个固定业务图。
 
 | 任务 | 核心实现 | 实用验收 |
 |---|---|---|
@@ -118,7 +120,7 @@ MCP 的具体传输采用锁定 SDK 支持的标准方式。桌面本机 server 
 
 A2 和 A3 可以分支并行，但必须联合验收。Agent 模式占据主要工作区，包含任务导航、会话/公开计划/活动和可并排的地图、表格、报告证据。Classic 保留完整 Ribbon 与地图编辑；不是只给现有页面加一个右下角浮窗。
 
-先提取当前 Classic 外壳，再增加模式入口；工作区状态、Job、选择、草稿和撤销放共享 store。布局分别持久化并迁移版本，模式切换不调用 `resetProject()`、`allowLeave()` 或 `dispose()`。新用户默认 Agent，既有用户升级先保留原 Classic 布局，再记忆最后使用模式。
+以下为A3初始验收规格；共享Classic外壳与模式入口已实现，后续继续保持：工作区状态、Job、选择、草稿和撤销放共享 store。布局分别持久化并迁移版本，模式切换不调用 `resetProject()`、`allowLeave()` 或 `dispose()`。新用户默认 Agent，既有用户升级先保留原 Classic 布局，再记忆最后使用模式。
 
 优先完成 Conversation/Prompt、Plan、Tool、Subagent、Artifact、Proposal 六类交互原语。用现有 Vue 组件和主题映射承载 Vercel/shadcn 交互设计，避免同时引入一套未使用的样式系统。模型正常回答和证据解释可以用完整段落；D-22 继续约束控件标签和空状态。
 
@@ -180,7 +182,7 @@ A6 以一个实际可用的标注任务完成训练，而非先建设通用 Auto
 
 每个交付记录包含：基线/提交、对应任务和功能 ID、实际改动、输入样本与环境、执行命令、观察结果、未验证事项和下一未完成任务。及时更新 08 的实际阶段状态，按日期向交付记录追加事实，不重写历史测试结论。D-42 继续生效：开发期不增加全局内存硬门槛，仍记录资源实测和具体 Job 的执行策略。
 
-## 11. 可直接交给本地 coding agent 的首轮任务
+## 11. 首轮历史指令（当前开工指令见 24 §10）
 
 ```text
 请阅读 AGENTS.md、README.md、docs/00-decisions.md 的 D-43–D-52、
@@ -202,4 +204,5 @@ Python 3.11、AI SDK Vue 与 Python adapter 组合。打通一个真实只读
 完成其他可做工作，不使用假数据伪装成功。git 提交遵循根 AGENTS 规则。
 ```
 
-后续接力时将最后一段替换为实际下一任务 ID 和上一轮交付记录即可；无需重新讨论已经确定的技术方向。
+上述指令仅留作2026-11-16首轮历史；当前接力使用 [24 §10](24-workflow-implementation-plan.md#10-可直接交给本地-coding-agent-的开工指令)，并核对上一轮实际交付。无需重新讨论已确定的技术方向。
+

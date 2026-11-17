@@ -1,5 +1,7 @@
 # 03 · 界面与 Ribbon 设计
 
+> 2026-11-18：下一轮整体信息架构、页面与任务范围规格见 [23](23-workflow-product-spec.md)，当前缺陷与证据见 [22](22-workflow-review.md)，实施见 [24](24-workflow-implementation-plan.md)。目标UI尚未实现；现有Ribbon/命令ID、双模式工作台、D-63风格和D-64的Reka原语继续复用，不按本文历史示意图重建旧布局。
+
 本文件定义 Classic 专业手动界面及共享控件。2026-11-16 起，Agent 是主任务工作区，双模式布局、任务控制、证据文档和焦点行为以 [14-agent-workbench.md](14-agent-workbench.md) 为准（D-46/D-47）。Classic 延续顶部 Ribbon、Office 扁平浅/深色与 Vue 3；不要求 Agent 工作区复制整套 Ribbon。
 
 > 2026-11-15：M1–M3 的布局与选项卡已按 [11-ux-redesign.md](11-ux-redesign.md)（D-26 – D-30）重构；本节保留为原始规格，Classic 历史实现以 11 为准；双模式与后台完成行为的新规则以 14 为准。
@@ -209,4 +211,5 @@ interface CommandDef {
 - 例外：错误详情、"关于"页版本信息；用户手册放界面之外。
 - 评审自检：删掉一段文字后界面仍可理解，就删掉。
 - 本文档里的示例文案（如 `无影像`）仅表示**风格**，具体中文文案集中在 `zh-CN` i18n 资源里统一审定。
+
 
