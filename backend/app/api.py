@@ -95,9 +95,11 @@ def create_app(
     )
     api.state.agent_runtime = agent_runtime
     api.state.home_runtime = home_runtime
+    from .demo import demo_router
     from .science_api import science_router
 
     api.include_router(science_router(ws, jobs, plots, access))
+    api.include_router(demo_router(ws, settings, jobs, agent_runtime, home_runtime))
     api.include_router(agent_router(active_runtime))
     api.mount(PREFIX + "/mcp", BearerProtectedApp(mcp_app, token))
     origins = os.environ.get(

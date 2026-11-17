@@ -312,6 +312,11 @@ class Workspace:
             self.epoch = uid()
 
     def remember(self) -> None:
+        from .demo import is_demo_session_path
+
+        if self.path and is_demo_session_path(self.settings, self.path):
+            self.settings.write({"last_workspace": str(self.path)})
+            return
         recent = self.settings.read().get("recent", [])
         self.settings.write(
             {

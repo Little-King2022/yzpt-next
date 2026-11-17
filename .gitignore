@@ -23,3 +23,5 @@ playwright-report/
 cache/
 # Local workspaces created during user trials; never source or release inputs.
 /test_projects/
+# Prepared private demo data is generated from real local projects.
+/resources/demo/

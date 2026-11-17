@@ -72,8 +72,10 @@ def check(staged: bool = False) -> list[str]:
     errors = []
     for path in paths:
         relative = path.relative_to(ROOT)
-        if any(part in SKIP for part in relative.parts) or not path.is_file():
-            if staged and any(part in SKIP for part in relative.parts):
+        private_demo = relative.parts[:2] == ("resources", "demo")
+        skipped = private_demo or any(part in SKIP for part in relative.parts)
+        if skipped or not path.is_file():
+            if staged and skipped:
                 errors.append(f"Blocked generated/private path: {relative}")
             continue
         if path.suffix.lower() in BLOCKED or path.stat().st_size > 10 * 1024 * 1024:

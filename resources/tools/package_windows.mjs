@@ -1,5 +1,5 @@
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
-import { createReadStream } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -49,6 +49,8 @@ run('uv', ['pip', 'install', '--python', join(pythonDir, 'python.exe'), '--targe
 const runtimeSmoke = join(stage, 'runtime_smoke.py')
 await writeFile(runtimeSmoke, [
   'import fastapi, uvicorn, rasterio, geopandas, onnxruntime',
+  'import scipy, docx',
+  'import laspy, lazrs',
   'from pydantic_ai import Agent',
   'from pydantic_ai.ui.vercel_ai import VercelAIAdapter',
   'from pydantic_ai_harness import Planning, Skills, StepPersistence',
@@ -61,6 +63,7 @@ await mkdir(join(appDir, 'node_modules'), { recursive: true })
 await cp(join(desktop, 'out'), join(appDir, 'out'), { recursive: true })
 await cp(await realpath(join(desktop, 'node_modules/electron-log')), join(appDir, 'node_modules/electron-log'), { recursive: true })
 const desktopPackage = JSON.parse(await readFile(join(desktop, 'package.json'), 'utf8'))
+const demoData = join(root, 'resources/demo/yancheng-v1')
 await writeFile(join(appDir, 'package.json'), JSON.stringify({
   name: desktopPackage.name,
   version: desktopPackage.version,
@@ -82,6 +85,9 @@ const config = {
     { from: join(root, 'resources/seed'), to: 'resources/seed' },
     { from: join(root, 'resources/agent-skills'), to: 'resources/agent-skills' },
     { from: models, to: 'resources/models' },
+    ...(existsSync(join(demoData, 'demo-manifest.json'))
+      ? [{ from: demoData, to: 'resources/demo/yancheng-v1', filter: ['**/*', '!**/cache/**', '!**/job-publication/**', '!**/*.db-wal', '!**/*.db-shm'] }]
+      : []),
   ],
   win: { target: [{ target: 'nsis', arch: ['x64'] }], signAndEditExecutable: false },
   nsis: { oneClick: false, perMachine: false, allowElevation: true, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false },
