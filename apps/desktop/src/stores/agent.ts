@@ -46,6 +46,8 @@ export const useAgent = defineStore('agent', () => {
     reasoningEffort = ref<ReasoningEffort>('default'),
     useSelection = ref(true),
     sort = ref<SortMode>(savedSort())
+  /** Bumped whenever a conversation is opened or a new one started; the composer takes focus. */
+  const composerFocus = ref(0)
   let pendingSubmission: components['schemas']['AgentRunCreate'] | undefined
   let pendingInputTarget: string | undefined
   let freshContext = false
@@ -193,6 +195,7 @@ export const useAgent = defineStore('agent', () => {
     const list = turns.value
     selectedId.value = list.at(-1)?.id || ''
     for (const run of list) follow(run.id)
+    composerFocus.value++
   }
   async function select(run: AgentRun) {
     await openConversation(run.conversation_id)
@@ -359,6 +362,7 @@ export const useAgent = defineStore('agent', () => {
     streamError.value = null
     references.value = []
     attachments.value = []
+    composerFocus.value++
   }
   async function reset() {
     generation++
@@ -522,6 +526,7 @@ export const useAgent = defineStore('agent', () => {
     reasoningEffort,
     useSelection,
     sort,
+    composerFocus,
     refresh,
     select,
     openConversation,

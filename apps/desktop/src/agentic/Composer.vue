@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api, unwrap } from '../api/client'
 import { Dictation, joinText } from './speech'
@@ -10,6 +10,8 @@ import Icon from '../app/Icon.vue'
 import YSelect from '../ui/YSelect.vue'
 import { submitsPrompt } from '../workbench/mode'
 import { useAgentic } from './workspace'
+import AttachmentChip from './AttachmentChip.vue'
+import VoiceScope from './VoiceScope.vue'
 
 const agent = useAgent(),
   workbench = useWorkbench(),
@@ -17,8 +19,11 @@ const agent = useAgent(),
 const prompt = ref(''),
   input = ref<HTMLTextAreaElement>(),
   composing = ref(false),
-  dragging = ref(false),
-  uploading = ref(0)
+  dragDepth = ref(0),
+  /** Files still uploading, shown as placeholder cards until their attachment arrives. */
+  pending = ref<{ key: string; name: string }[]>([])
+const dragging = computed(() => dragDepth.value > 0)
+const uploading = computed(() => pending.value.length)
 const mention = ref<{ start: number; query: string } | null>(null),
   results = ref<Reference[]>([]),
   highlight = ref(0)
@@ -130,40 +135,60 @@ function openMention() {
     detectMention()
   })
 }
-async function track<T>(work: () => Promise<T>) {
+const basename = (path: string) => path.split(/[\\/]/).pop() || path
+async function track<T>(names: string[], work: () => Promise<T>) {
   if (agent.globalConversation) return
-  uploading.value++
+  const entries = names.map((name): { key: string; name: string } => ({ key: crypto.randomUUID(), name }))
+  pending.value = [...pending.value, ...entries]
   try {
     return await workbench.perform(work)
   } finally {
-    uploading.value--
+    const done = new Set(entries.map((entry) => entry.key))
+    pending.value = pending.value.filter((entry) => !done.has(entry.key))
   }
 }
 async function pickFiles() {
   const paths = await window.yzpt.dialogs.open('attachment', true)
-  if (paths?.length) await track(() => agent.attachPaths(paths))
+  if (paths?.length) await track(paths.map(basename), () => agent.attachPaths(paths))
 }
 async function drop(event: DragEvent) {
-  dragging.value = false
+  dragDepth.value = 0
   const files = [...(event.dataTransfer?.files || [])]
   if (!files.length) return
-  const paths: string[] = []
-  for (const file of files) {
-    const path = await workbench.perform(() => window.yzpt.dialogs.dropped(file))
-    if (path) paths.push(path)
-  }
-  if (paths.length) await track(() => agent.attachPaths(paths))
+  await track(
+    files.map((file) => file.name),
+    async () => {
+      const paths: string[] = []
+      for (const file of files) {
+        const path = await window.yzpt.dialogs.dropped(file)
+        if (path) paths.push(path)
+      }
+      if (paths.length) await agent.attachPaths(paths)
+    },
+  )
 }
 async function paste(event: ClipboardEvent) {
   const images = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith('image/'))
   if (!images.length) return
   event.preventDefault()
-  for (const image of images)
-    await track(() => agent.attachBlob(image.name || `粘贴图像.${image.type.split('/')[1] || 'png'}`, image))
+  for (const image of images) {
+    const name = image.name || `粘贴图像.${image.type.split('/')[1] || 'png'}`
+    await track([name], () => agent.attachBlob(name, image))
+  }
 }
+function focusInput() {
+  void nextTick(() => {
+    const element = input.value
+    if (!element || element.disabled) return
+    element.focus({ preventScroll: true })
+    element.selectionStart = element.selectionEnd = element.value.length
+  })
+}
+watch(() => agent.composerFocus, focusInput)
+onMounted(focusInput)
 // Live dictation through the local SenseVoice-Small service; text lands at the caret.
 const speech = ref<{ available: boolean; reason?: string | null } | null>(null)
-const dictation = ref<Dictation | null>(null),
+const dictation = shallowRef<Dictation | null>(null),
   finishing = ref(false)
 onMounted(async () => {
   try {
@@ -206,12 +231,18 @@ defineExpose({ focus: () => input.value?.focus() })
 <template>
   <form
     class="composer"
-    :class="{ dragging }"
+    :class="{ dragging, thinking: agent.active }"
     @submit.prevent="send"
-    @dragover.prevent="dragging = true"
-    @dragleave="dragging = false"
+    @dragenter.prevent="dragDepth++"
+    @dragover.prevent
+    @dragleave="dragDepth = Math.max(0, dragDepth - 1)"
     @drop.prevent="drop"
   >
+    <Transition name="drop-hint">
+      <div v-if="dragging && !agent.globalConversation" class="drop-hint" aria-hidden="true">
+        <Icon name="attach" :size="18" /><span>{{ t('attachFiles') }}</span>
+      </div>
+    </Transition>
     <div v-if="mention" class="mention-picker" role="listbox" :aria-label="t('mentionEntity')">
       <button
         v-for="(item, index) in results"
@@ -229,7 +260,7 @@ defineExpose({ focus: () => input.value?.focus() })
       </button>
       <span v-if="!results.length" class="mention-empty">{{ t('noMatches') }}</span>
     </div>
-    <ul v-if="!agent.globalConversation && (selection || agent.references.length || agent.attachments.length)" class="composer-tokens">
+    <TransitionGroup v-if="!agent.globalConversation && (selection || agent.references.length || agent.attachments.length || pending.length)" tag="ul" name="token" class="composer-tokens">
       <li v-if="selection && agent.useSelection" class="token selection">
         <Icon name="layer" :size="13" /><span>{{ selection.name }}</span>
         <button type="button" :aria-label="t('remove')" @click="agent.useSelection = false"><Icon name="dismiss" :size="12" /></button>
@@ -243,12 +274,16 @@ defineExpose({ focus: () => input.value?.focus() })
         <span class="token-kind">{{ t(refLabels[item.type] || 'details') }}</span><span>{{ item.label }}</span>
         <button type="button" :aria-label="t('remove')" @click="agent.references = agent.references.filter((x) => x !== item)"><Icon name="dismiss" :size="12" /></button>
       </li>
-      <li v-for="item in agent.attachments" :key="item.id" class="token file" :title="item.summary">
-        <Icon name="document" :size="13" /><span>{{ item.name }}</span>
-        <button type="button" :aria-label="t('remove')" @click="agent.attachments = agent.attachments.filter((x) => x !== item)"><Icon name="dismiss" :size="12" /></button>
-      </li>
-      <li v-if="uploading" class="token pending"><span class="spinner small" />{{ t('uploading') }}</li>
-    </ul>
+      <AttachmentChip
+        v-for="item in agent.attachments"
+        :key="item.id"
+        :item="item"
+        :name="item.name"
+        @open="panel.openPreview({ kind: 'attachment', id: item.id })"
+        @remove="agent.attachments = agent.attachments.filter((x) => x !== item)"
+      />
+      <AttachmentChip v-for="entry in pending" :key="entry.key" :name="entry.name" />
+    </TransitionGroup>
     <textarea
       ref="input"
       v-model="prompt"
@@ -266,7 +301,8 @@ defineExpose({ focus: () => input.value?.focus() })
     <div class="composer-bar">
       <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured || agent.globalConversation" @click="pickFiles"><Icon name="attach" :size="17" /></button>
       <button type="button" class="agent-icon-button at" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured" @click="openMention">@</button>
-      <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="speech?.available === false ? speech.reason || t('voiceInput') : t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="!configured || speech?.available === false || finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else name="mic" :size="16" /><span v-if="dictation" class="voice-level" /></button>
+      <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="speech?.available === false ? speech.reason || t('voiceInput') : t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="!configured || speech?.available === false || finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else :name="dictation ? 'stop' : 'mic'" :size="16" /></button>
+      <Transition name="voice-scope"><VoiceScope v-if="dictation" :analyser="dictation.analyser" /></Transition>
       <span class="spacer" />
       <button type="button" class="model-chip" :title="t('modelConfiguration')" @click="panel.openSettings('model')">
         <span class="model-dot" :class="{ ready: configured }" />{{ configured ? model?.model_id : t('modelNotConfigured') }}

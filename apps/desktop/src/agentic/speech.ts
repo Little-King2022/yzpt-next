@@ -48,6 +48,8 @@ export class Dictation {
   private context?: AudioContext
   private stream?: MediaStream
   private node?: ScriptProcessorNode
+  /** Live waveform tap for the recording oscilloscope. */
+  analyser?: AnalyserNode
   private segment: Float32Array[] = []
   private committed = ''
   private partial = ''
@@ -65,6 +67,10 @@ export class Dictation {
     })
     this.context = new AudioContext({ sampleRate: RATE })
     const source = this.context.createMediaStreamSource(this.stream)
+    this.analyser = this.context.createAnalyser()
+    this.analyser.fftSize = 1024
+    this.analyser.smoothingTimeConstant = 0.6
+    source.connect(this.analyser)
     this.node = this.context.createScriptProcessor(FRAME, 1, 1)
     this.node.onaudioprocess = (event) => this.frame(event.inputBuffer.getChannelData(0))
     source.connect(this.node)
@@ -130,6 +136,7 @@ export class Dictation {
     if (this.stopped) return this.committed
     this.stopped = true
     this.node?.disconnect()
+    this.analyser?.disconnect()
     this.stream?.getTracks().forEach((track) => track.stop())
     if (this.length()) this.queue(true)
     await this.busy

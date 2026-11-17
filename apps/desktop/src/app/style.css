@@ -66,6 +66,8 @@
   --yz-fs-xl: 20px;
   --yz-fs-display: 26px;
   --yz-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --yz-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --yz-ease-snappy: cubic-bezier(0.25, 1, 0.5, 1);
 }
 :root[data-theme='dark'] {
   --yz-bg: #121519;
@@ -493,9 +495,10 @@ kbd {
   white-space: nowrap;
   font-weight: 500;
   transition:
-    background 0.12s,
-    border-color 0.12s,
-    box-shadow 0.12s;
+    background 140ms var(--yz-ease),
+    border-color 140ms var(--yz-ease),
+    box-shadow 140ms var(--yz-ease),
+    transform 120ms var(--yz-ease-snappy);
 }
 .button:hover:not(:disabled) {
   background: var(--yz-subtle);
@@ -504,6 +507,7 @@ kbd {
 .button:active:not(:disabled) {
   background: var(--yz-hover);
   box-shadow: none;
+  transform: scale(0.985);
 }
 .button:disabled {
   opacity: 0.5;
@@ -588,6 +592,10 @@ kbd {
   cursor: pointer;
   color: var(--yz-muted);
   white-space: nowrap;
+  transition:
+    background 160ms var(--yz-ease),
+    color 160ms var(--yz-ease),
+    box-shadow 160ms var(--yz-ease);
 }
 .segmented button:hover:not(:disabled) {
   color: var(--yz-text);
@@ -941,6 +949,7 @@ kbd {
 }
 .status-dot.online {
   background: var(--yz-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yz-accent) 18%, transparent);
 }
 .status-spacer {
   flex: 1;
@@ -996,10 +1005,17 @@ kbd {
   overflow: auto;
   background: var(--yz-panel);
   border: 1px solid var(--yz-border);
-  border-radius: var(--yz-radius);
+  border-radius: var(--yz-radius-lg);
   box-shadow: var(--yz-shadow-lg);
   z-index: 3000;
   color: var(--yz-text);
+  animation: y-pop-up 160ms var(--yz-ease-spring);
+}
+@keyframes y-pop-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
 }
 .task-popover header {
   display: flex;
@@ -1054,8 +1070,15 @@ kbd {
   padding: 36px 40px;
   background: var(--yz-panel);
   border: 1px solid var(--yz-border);
-  border-radius: var(--yz-radius-lg);
-  box-shadow: var(--yz-shadow);
+  border-radius: var(--yz-radius-xl);
+  box-shadow: var(--yz-shadow-lg);
+  animation: start-enter 320ms var(--yz-ease-spring);
+}
+@keyframes start-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
 }
 .start-panel header {
   display: flex;

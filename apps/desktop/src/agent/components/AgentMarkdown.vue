@@ -1,26 +1,155 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DOMPurify from 'dompurify'
 import { renderMarkdown } from '../markdown'
 import { t } from '../../app/i18n'
-const props = withDefaults(defineProps<{ text: string; copyable?: boolean }>(), { copyable: true })
-const rendered = ref('')
+const props = withDefaults(
+  defineProps<{ text: string; copyable?: boolean; streaming?: boolean }>(),
+  { copyable: true, streaming: false },
+)
+const bodyRef = ref<HTMLElement | null>(null)
+
+/*
+ * Streaming reveal. Network chunks arrive in bursts; the text is paced out at an adaptive rate
+ * and every newly shown run fades in. Each run remembers when it appeared, so when the last
+ * block is re-rendered the run is re-wrapped with a negative animation delay and its fade
+ * continues instead of restarting or snapping to full opacity.
+ */
+const FADE_MS = 420
+const TICK_MS = 40
+type Run = { from: number; to: number; at: number }
+
+const revealing = ref(false)
 let frame = 0
-// Coalesce token bursts; completed messages retain stable DOM while another message streams.
+let lastTick = 0
+let carry = 0
+let shown = 0
+let revealed = ''
+let renderedLength = 0
+let runs: Run[] = []
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function sanitize(raw: string): string {
+  return DOMPurify.sanitize(renderMarkdown(raw), {
+    USE_PROFILES: { html: true, mathMl: true, svg: true },
+    ADD_ATTR: ['target'],
+    FORBID_TAGS: ['img', 'style'],
+  })
+}
+
+/** Wrap rendered-text offsets [from, to) in fade spans that are already `age` ms into the fade. */
+function wrapRun(root: Node, from: number, to: number, age: number) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const hits: [Text, number, number][] = []
+  let offset = 0
+  for (let node = walker.nextNode() as Text | null; node && offset < to; node = walker.nextNode() as Text | null) {
+    const end = offset + node.length
+    if (end > from && node.data.trim() && !node.parentElement?.closest('math, svg')) {
+      hits.push([node, Math.max(from, offset) - offset, Math.min(to, end) - offset])
+    }
+    offset = end
+  }
+  for (const [node, start, stop] of hits) {
+    const target = start > 0 ? node.splitText(start) : node
+    if (stop - start < target.length) target.splitText(stop - start)
+    const span = document.createElement('span')
+    span.className = 'stream-fresh'
+    span.style.animationDelay = `${-Math.round(age)}ms`
+    target.replaceWith(span)
+    span.appendChild(target)
+  }
+}
+
+/** Keep the unchanged leading blocks (selection, layout) and replace only what differs. */
+function patch(container: HTMLElement, next: DocumentFragment) {
+  const nextChildren = Array.from(next.childNodes)
+  const prevChildren = Array.from(container.childNodes)
+  let same = 0
+  while (
+    same < prevChildren.length &&
+    same < nextChildren.length &&
+    prevChildren[same].isEqualNode(nextChildren[same])
+  ) {
+    same++
+  }
+  for (const node of prevChildren.slice(same)) node.remove()
+  container.append(...nextChildren.slice(same))
+}
+
+function render(source: string, animate: boolean) {
+  const container = bodyRef.value
+  if (!container) return
+  const tpl = document.createElement('template')
+  tpl.innerHTML = sanitize(source)
+  const length = tpl.content.textContent?.length ?? 0
+  const now = performance.now()
+  if (animate && length > renderedLength) runs.push({ from: renderedLength, to: length, at: now })
+  runs = animate ? runs.filter((run) => now - run.at < FADE_MS) : []
+  for (const run of runs) wrapRun(tpl.content, Math.min(run.from, length), Math.min(run.to, length), now - run.at)
+  renderedLength = length
+  patch(container, tpl.content)
+}
+
+/** Don't stop inside a Latin word; finish it if it ends soon. */
+function wordEnd(text: string, end: number) {
+  const word = /[A-Za-z0-9_]/
+  let next = end
+  while (next < text.length && next - end < 16 && word.test(text[next - 1] || '') && word.test(text[next])) next++
+  return next
+}
+
+function showAll() {
+  cancelAnimationFrame(frame)
+  frame = 0
+  revealing.value = false
+  shown = props.text.length
+  revealed = props.text
+  render(revealed, false)
+}
+
+function tick(now: number) {
+  frame = 0
+  const full = props.text
+  if (!full.startsWith(revealed)) {
+    shown = 0
+    revealed = ''
+    renderedLength = 0
+    runs = []
+    if (bodyRef.value) bodyRef.value.textContent = ''
+  }
+  const backlog = full.length - shown
+  if (backlog > 0 && now - lastTick >= TICK_MS) {
+    // Drain any backlog within ~0.4 s while streaming (faster once the answer is complete),
+    // but never slower than a comfortable reading pace.
+    const rate = props.streaming ? Math.max(48, backlog / 0.4) : Math.max(160, backlog / 0.25)
+    carry += (rate * Math.min(now - lastTick, 120)) / 1000
+    const step = Math.floor(carry)
+    if (step > 0) {
+      carry -= step
+      shown = wordEnd(full, Math.min(full.length, shown + step))
+      revealed = full.slice(0, shown)
+      render(revealed, true)
+    }
+    lastTick = now
+  }
+  const fading = runs.some((run) => now - run.at < FADE_MS)
+  if (shown < full.length || fading) frame = requestAnimationFrame(tick)
+  else if (!props.streaming) showAll()
+}
+
+function reveal() {
+  if (reducedMotion()) return showAll()
+  revealing.value = true
+  if (frame) return
+  lastTick = performance.now() - TICK_MS
+  frame = requestAnimationFrame(tick)
+}
+
+onMounted(() => (props.streaming ? reveal() : showAll()))
 watch(
-  () => props.text,
-  () => {
-    if (!frame)
-      frame = requestAnimationFrame(() => {
-        rendered.value = DOMPurify.sanitize(renderMarkdown(props.text), {
-          USE_PROFILES: { html: true, mathMl: true, svg: true },
-          ADD_ATTR: ['target'],
-          FORBID_TAGS: ['img', 'style'],
-        })
-        frame = 0
-      })
-  },
-  { immediate: true },
+  () => [props.text, props.streaming] as const,
+  () => (props.streaming || revealing.value ? reveal() : showAll()),
 )
 onBeforeUnmount(() => cancelAnimationFrame(frame))
 const copied = ref(false)
@@ -51,8 +180,8 @@ function openLink(event: MouseEvent) {
 }
 </script>
 <template>
-  <div class="markdown-response">
-    <div class="message-text markdown-body" @click="openLink" v-html="rendered" />
+  <div class="markdown-response" :class="{ revealing }">
+    <div ref="bodyRef" class="message-text markdown-body" @click="openLink" />
     <button
       v-if="copyable"
       class="agent-text-action copy-answer"
@@ -134,14 +263,14 @@ function openLink(event: MouseEvent) {
 }
 .markdown-body pre {
   position: relative;
-  position: relative;
-  padding: 42px 18px 16px;
+  padding: 40px 18px 16px;
   margin: 1em 0;
   border: 1px solid var(--yz-border);
   border-radius: var(--yz-radius-lg);
   overflow: auto;
   max-height: 420px;
   background: var(--yz-subtle);
+  box-shadow: var(--yz-shadow-sm);
   line-height: 1.65;
 }
 .markdown-body pre::before {
@@ -210,9 +339,9 @@ function openLink(event: MouseEvent) {
 }
 .markdown-body .code-copy {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  border: 0;
+  top: 7px;
+  right: 8px;
+  border: 1px solid var(--yz-border);
   border-radius: var(--yz-radius);
   padding: 2px 8px;
   font: inherit;
@@ -221,10 +350,30 @@ function openLink(event: MouseEvent) {
   background: var(--yz-panel);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms;
+  transition:
+    opacity 140ms var(--yz-ease),
+    background 140ms var(--yz-ease),
+    color 140ms var(--yz-ease);
+}
+.markdown-body .code-copy:hover {
+  background: var(--yz-hover);
+  color: var(--yz-text);
 }
 .markdown-body pre:hover .code-copy,
 .markdown-body .code-copy:focus-visible {
   opacity: 1;
+}
+.markdown-body .stream-fresh {
+  animation: stream-fresh-in 420ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+}
+@keyframes stream-fresh-in {
+  from {
+    opacity: 0;
+    filter: blur(1.5px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
 }
 </style>

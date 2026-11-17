@@ -17,12 +17,16 @@
   flex: none;
   color: var(--yz-muted);
   transition:
-    background 160ms,
-    color 160ms;
+    background 150ms var(--yz-ease),
+    color 150ms var(--yz-ease),
+    transform 120ms var(--yz-ease-snappy);
 }
 .agent-icon-button:hover {
   color: var(--yz-text);
   background: var(--yz-hover);
+}
+.agent-icon-button:active:not(:disabled) {
+  transform: scale(0.93);
 }
 .agent-text-action {
   border: 0;
@@ -86,22 +90,43 @@
 @keyframes agent-enter {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(8px) scale(0.988);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 @keyframes agent-breathe {
   0%,
   100% {
-    opacity: 0.35;
-    transform: scale(0.85);
+    opacity: 0.45;
+    transform: scale(0.86);
   }
   50% {
     opacity: 1;
     transform: scale(1);
+  }
+}
+@keyframes agent-halo {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ag-live, var(--yz-warning)) 45%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--ag-live, var(--yz-warning)) 0%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+/* Pair with background-size: 200%. The repeating gradient then moves exactly one tile per
+   cycle, so the band enters off the left edge, leaves off the right and the loop is seamless. */
+@keyframes agent-shimmer {
+  0% {
+    background-position: 150% 0;
+  }
+  100% {
+    background-position: -50% 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -127,7 +127,7 @@ const projectName = computed(() => workbench.workspace.project?.name)
     <div ref="scroller" class="messages selectable-text" @scroll="scroll">
       <div class="conversation-column">
         <div v-if="!agent.turns.length" class="agentic-empty">
-          <Icon name="leaf_two" :size="30" />
+          <div class="empty-emblem"><Icon name="leaf_two" :size="30" /></div>
           <h1>{{ t('agenticEmptyTitle') }}</h1>
           <span v-if="projectName" class="muted">{{ projectName }}</span>
         </div>
@@ -147,7 +147,9 @@ const projectName = computed(() => workbench.workspace.project?.name)
         <p v-if="agent.streamError" class="turn-error" role="alert"><Icon name="error_circle" :size="14" />{{ agent.streamError.message }}</p>
       </div>
     </div>
-    <button v-if="unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
+    <Transition name="jump-pill">
+      <button v-if="unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
+    </Transition>
     <Composer />
     <el-dialog v-model="budgetOpen" class="agent-dialog" :title="t('agentContinueBudget')" width="440px" append-to-body>
       <el-form label-position="top">

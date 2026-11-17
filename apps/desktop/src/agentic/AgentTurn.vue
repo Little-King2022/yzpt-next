@@ -74,7 +74,7 @@ function activityLabel(type: string) {
 const activeBlock = (blocks: Block[]) => [...blocks].reverse().find(isActive)
 function stepIcon(block: Block) {
   if (block.kind === 'tool') return toolIcon(block.name)
-  if (block.kind === 'reasoning') return 'brain_circuit'
+  if (block.kind === 'reasoning') return block.streaming ? 'thinking_orbit' : 'thinking_orbit_done'
   if (block.kind === 'subagent') return 'branch_fork'
   return 'sparkle'
 }
@@ -129,7 +129,7 @@ const working = computed(() => live.value || ['queued', 'running', 'waiting_job'
 const duration = computed(() => {
   const start = parseTime(props.run.created_at)
   const end = props.run.finished_at ? parseTime(props.run.finished_at) : working.value ? clock.value : null
-  return start === null || end === null ? '' : formatDuration(end - start)
+  return start === null || end === null ? '' : formatDuration(end - start).replace(/\.\d+/g, '')
 })
 const canEdit = computed(() => !working.value && !agent.active && !agent.streaming && !agent.submitting)
 const editing = ref(false),
@@ -208,38 +208,42 @@ const action = computed(() => {
             <span class="head-icon" :class="{ live: segment.blocks.some(isActive), failed: failedSteps(segment.blocks) }"><Icon :name="headIcon(segment.blocks)" :size="14" /></span>
             <span class="spine-title">{{ headTitle(segment.blocks) }}</span>
             <span v-if="headHint(segment.blocks)" class="spine-hint">{{ headHint(segment.blocks) }}</span>
-            <Icon :name="expanded(segment.id, segment.blocks) ? 'chevron_up' : 'chevron_down'" :size="13" />
+            <Icon name="chevron_down" :size="13" class="spine-chevron" />
           </button>
-          <ol v-show="expanded(segment.id, segment.blocks)" class="spine-steps">
-            <li v-for="block in segment.blocks" :key="block.kind + block.id" :class="['step', block.kind, 'status' in block ? block.status : '', { active: isActive(block) }]">
-              <span class="step-icon"><Icon :name="stepIcon(block)" :size="13" /></span>
-              <details v-if="block.kind === 'tool'" class="tool-activity" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
-                <summary>
-                  <span class="step-name">{{ toolLabel(block.name) }}</span>
-                  <span class="step-hint">{{ argumentHint(block.args) }}</span>
-                  <Icon v-if="block.status === 'error'" name="error_circle" :size="14" />
-                  <button type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click.prevent="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
-                </summary>
-                <div class="step-io">
-                  <span>{{ t('taskInput') }}</span><pre>{{ formatJson(block.args) }}</pre>
-                  <template v-if="block.result"><span>{{ t('taskOutput') }}</span><pre>{{ formatJson(block.result).slice(0, 4000) }}</pre></template>
-                </div>
-              </details>
-              <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="block.streaming">
-                <summary><span class="step-name">{{ t('thinking') }}</span></summary>
-                <p>{{ block.text }}</p>
-              </details>
-              <button v-else-if="block.kind === 'subagent'" type="button" class="subagent-step" @click="panel.show('subagents')">
-                <span class="step-name">{{ t('agentToolDelegate') }}</span><span class="step-hint">{{ block.name }}</span>
-              </button>
-              <span v-else-if="block.kind === 'activity'" class="step-name muted">{{ activityLabel(block.activityType) }}</span>
-            </li>
-          </ol>
+          <div class="spine-steps-wrap">
+            <div class="spine-steps-inner">
+              <ol class="spine-steps">
+                <li v-for="block in segment.blocks" :key="block.kind + block.id" :class="['step', block.kind, 'status' in block ? block.status : '', { active: isActive(block) }]">
+                  <span class="step-icon"><Icon :name="stepIcon(block)" :size="13" /></span>
+                  <details v-if="block.kind === 'tool'" class="tool-activity" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
+                    <summary>
+                      <span class="step-name">{{ toolLabel(block.name) }}</span>
+                      <span class="step-hint">{{ argumentHint(block.args) }}</span>
+                      <Icon v-if="block.status === 'error'" name="error_circle" :size="14" />
+                      <button type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click.prevent="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
+                    </summary>
+                    <div class="step-io">
+                      <span>{{ t('taskInput') }}</span><pre>{{ formatJson(block.args) }}</pre>
+                      <template v-if="block.result"><span>{{ t('taskOutput') }}</span><pre>{{ formatJson(block.result).slice(0, 4000) }}</pre></template>
+                    </div>
+                  </details>
+                  <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="block.streaming">
+                    <summary><span class="step-name">{{ t('thinking') }}</span></summary>
+                    <p>{{ block.text }}</p>
+                  </details>
+                  <button v-else-if="block.kind === 'subagent'" type="button" class="subagent-step" @click="panel.show('subagents')">
+                    <span class="step-name">{{ t('agentToolDelegate') }}</span><span class="step-hint">{{ block.name }}</span>
+                  </button>
+                  <span v-else-if="block.kind === 'activity'" class="step-name muted">{{ activityLabel(block.activityType) }}</span>
+                </li>
+              </ol>
+            </div>
+          </div>
         </section>
-        <AgentMarkdown v-else-if="segment.block.kind === 'text'" :text="segment.block.text" :copyable="false" :class="{ streaming: segment.block.streaming }" />
+        <AgentMarkdown v-else-if="segment.block.kind === 'text'" :text="segment.block.text" :copyable="false" :streaming="segment.block.streaming" :class="{ streaming: segment.block.streaming }" />
         <A2uiSurface v-else-if="segment.block.kind === 'surface'" :surface="segment.block.content" />
       </template>
-      <div v-if="live && !transcript.blocks.length" class="thinking-pulse" role="status"><span class="spine-node" />{{ t('agentWorking') }}</div>
+      <div v-if="live && !transcript.blocks.length" class="thinking-pulse" role="status"><span class="spine-node" /><span class="thinking-label">{{ t('agentWorking') }}</span></div>
       <p v-if="transcript.error || (statusTerminal && run.message)" class="turn-error" role="alert">
         <Icon name="error_circle" :size="14" />{{ transcript.error || run.message }}
       </p>
