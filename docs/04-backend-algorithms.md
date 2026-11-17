@@ -1,5 +1,7 @@
 # 04 · 后端与算法服务
 
+2026-11-17 增量：已新增 `phenotyping`、`analysis`、`report` 持久 Job、真实测量/Recipe及双模式入口。服务位于 `services/phenotyping.py`、`services/analysis.py`，REST 位于 `science_api.py`，Agent/MCP 复用同一边界。新增范围、数值口径、真实数据证据和未迁移算法以 [17](17-m5-m6-phenotyping.md) 为准；下述 2026-11-16 段落保留为历史。
+
 2026-11-16：本文包含已落地基础和待开发的算法契约，不能把整张 API/作业表当成现有能力。当前真实 Job 类型是 `import`、`vector_import`、`vector_export`、`preprocess`、`auto_label`；通用算法注册、测量、报告、训练与 Agent 仍按 A0–A7 实现。现有路由以 `backend/app/api.py` 与生成的 OpenAPI 为准。Agent 专项契约见 [13-agent-harness.md](13-agent-harness.md)。
 
 ## 1. API 总览（REST，前缀 `/api/v1`）

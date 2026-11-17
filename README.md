@@ -1,10 +1,14 @@
 # yzpt-next：育种表型信息筛选平台 · 重构工程
 
-> 状态：**M1–M4 可运行开发版（0.3.0）**。界面按“试验 → 观测 → 小区”重新组织：起始页、试验概览、资源管理器 + 检查器、网格小区、候选结果审阅。已用旧版真实航拍影像、GB 级影像和 ONNX 模型验证导入、自动标注、手动编辑与保存重开。农业准确率仍需人工真值。M4 新增预处理工具、批处理作业、小区影像产物和校正草稿界面；规格见 [docs/12-m4-preprocessing.md](docs/12-m4-preprocessing.md)。重构方案见 [docs/11-ux-redesign.md](docs/11-ux-redesign.md)，实现与实测见 [docs/10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md)。
+> 状态：**M1–M4 可运行开发版（0.3.0），已补 M5/M6 主线增量**，新增范围见 [17](docs/17-m5-m6-phenotyping.md)。界面按“试验 → 观测 → 小区”重新组织：起始页、试验概览、资源管理器 + 检查器、网格小区、候选结果审阅。已用旧版真实航拍影像、GB 级影像和 ONNX 模型验证导入、自动标注、手动编辑与保存重开。农业准确率仍需人工真值。M4 新增预处理工具、批处理作业、小区影像产物和校正草稿界面；规格见 [docs/12-m4-preprocessing.md](docs/12-m4-preprocessing.md)。重构方案见 [docs/11-ux-redesign.md](docs/11-ux-redesign.md)，实现与实测见 [docs/10-m1-m3-delivery.md](docs/10-m1-m3-delivery.md)。
 > 旧版（C# WinForms + ArcGIS Engine）位于 `..\CODE\`，**只读参考，不在其上修改**。
 > 协作约定（含 **UI Copywriting Guidelines**）见 [AGENTS.md](AGENTS.md)。
 
 ## 下一阶段：Agent 主导平台
+
+2026-11-17 第二批已完成旧学习模型 ONNX 迁移、点云结构候选和样本到栅格回归的双模式接入，并补齐 Harness 工具与技能。开发中使用真实小麦影像、现有田间 LAS、实际 Job/预测 COG 和 MiniMax 验证；模型分歧、负验证 R²、点云结构候选与 CUDA 回退均保留。详见[迁移记录与实际限制](docs/18-m5-m6-migration.md)，旧经验公式继续待标定。
+
+2026-11-17 已补充 M5/M6 主线：Classic 与 Agentic 共用表型测量、穗数 ONNX、波段公式、分区统计、Recipe、相关/回归/趋势/筛选、地图与报告。已用“2025盐城小麦实验”隔离副本和 MiniMax 验证真实数据链路，仅做定向检查。旧模型与经验指标的未迁移项、数值口径和验收限制见 [M5/M6 交付记录](docs/17-m5-m6-phenotyping.md)，不代表历史全部算法或农学精度已验收。
 
 2026-11-16 已接入首轮 **Pydantic AI Harness + 原生执行环境 + Agent / Classic 双模式** 开发实现。Python 主控可发现领域能力、加载 Skills、按需委派子任务并提交实际 Job；Vue 展示持久会话、公开计划、工具事实、产物和地图证据。Classic 保留原有操作。已使用用户本机 OpenCode 的 MiniMax-M3.1-Flash 完成真实只读工具、Vue 流式显示、自主预处理、中文路径原生脚本、跨 Run 恢复和小区名称 Proposal 验收；已补上 Markdown、差异预览、草稿/版本冲突与人工接管。模型自由文本仍需核对，SubAgent 真实业务评估、人工输入法及安装环境尚未全部通过。实测与限制见 [首轮记录](docs/10-m1-m3-delivery.md#agent-first-delivery) 、[真实模型补验](docs/10-m1-m3-delivery.md#agent-minimax-acceptance) 和 [自主计算/Proposal 补验](docs/10-m1-m3-delivery.md#agent-compute-proposals)。
 
@@ -16,6 +20,8 @@
 
 ## 开发启动
 
+地图右上角“数字底图”可切换无底图、高德地图、高德卫星和高德卫星与路网，Agentic / Classic 共用并记忆选择。在线底图需联网，数据坐标保持原样；显示转换与限制见 [GIS 与地图](docs/05-gis-map.md)。
+
 要求：Windows 10/11 x64、Node.js 24、pnpm 10.28、uv。Python 由 uv 固定为 3.11 x64。
 
 ```powershell
@@ -26,7 +32,7 @@ node apps/desktop/node_modules/electron/install.js
 pnpm dev
 ```
 
-Electron 自动拉起后端、生成随机端口与凭据，并在退出时回收进程。新建项目选择空文件夹；工作区数据与源代码分开存放。首次运行没有内置影像或演示结果。
+Electron 自动拉起后端、生成随机端口与凭据，并在退出时回收进程。新建项目选择空文件夹；工作区数据与源代码分开存放。已准备本地真实演示资源时，可从起始页或标题栏进入[演示模式](docs/19-demo-mode.md)，自由操作、重置并退出返回原项目。
 
 需要生成桌面应用的构建产物时，在项目根目录运行 `npm run build`（或 `pnpm build`）。产物位于 `apps/desktop/out/`，包含 Electron 主进程、preload 和 Vue 渲染进程；此命令不生成安装包或可搬运的 Python 环境，完整发布流程见 [docs/07-packaging-licensing.md](docs/07-packaging-licensing.md)。
 
@@ -103,6 +109,9 @@ Classic 操作流程：起始页新建项目（选空文件夹 + 行政区划）
 | [14-agent-workbench.md](docs/14-agent-workbench.md) | Agent 主导工作台、Classic 共享状态、Vercel UI 接入与交互验收 |
 | [15-agent-implementation-guide.md](docs/15-agent-implementation-guide.md) | coding agent 任务卡、接入位置、交付与验证方法 |
 | [16-agentic-workspace.md](docs/16-agentic-workspace.md) | Agentic 三栏工作区、AG-UI / A2UI、记忆、附件、@ 引用与任务视图 |
+| [17-m5-m6-phenotyping.md](docs/17-m5-m6-phenotyping.md) | M5/M6 双模式表型测量、穗数/波段公式、统计、Recipe、地图、报告与实际限制 |
+| [18-m5-m6-migration.md](docs/18-m5-m6-migration.md) | 旧学习模型、点云与栅格回归迁移、真实数据与双模式定向验收 |
+| [19-demo-mode.md](docs/19-demo-mode.md) | 真实数据自由演示、场景切换、独立副本与重置 |
 
 ## 与旧代码、旧资料的关系
 

@@ -1,5 +1,7 @@
 # 13 · Agent Harness 与原生执行规范
 
+2026-11-17：`phenotyping` 与 `phenotype_analysis` 按需工具、两项科学 Skills、测量/Recipe/分析/报告 Job 已接入，Classic / Agent / MCP 共享服务。真实数据、MiniMax 与双模式实测和未迁移范围见 [17](17-m5-m6-phenotyping.md)。Job 工具响应不携带内部几何与分析大快照；A2UI 可链接正式科学结果。下文未更新的目标状态以该交付记录为准，训练不在本轮完成范围。
+
 > 状态：**A0–A3 首轮开发实现，真实供应商模型验收待配置**（2026-11-16）。已接入 Pydantic AI/Harness、共享领域服务、持久运行与双模式工作台；本文仍包含尚未交付的目标契约，不能据此推断训练、Recipe 或全部交互已经实现。实际范围与检查结果见 [交付记录](10-m1-m3-delivery.md#agent-first-delivery)，阶段见 [08-roadmap.md](08-roadmap.md)，基础架构见 [02](02-architecture.md)，算法与数据见 [04](04-backend-algorithms.md)、[06](06-data-model.md)。
 
 ## 1. 已定方向与实现边界
@@ -75,6 +77,8 @@ A0 必须记录实际安装的 core/Harness 版本、Python 范围、provider ex
 读取影像时默认回传元数据、缩略图、窗口预览和统计；GB级像元保持在后端，不能塞入prompt、MCP响应或渲染进程。
 
 ### 3.1.1 数据导入（2026-11-17）
+
+本轮复盘增量：内置 `data-import`、适配导入的 `create-skills`，新增源目录/元数据检查与导入摘要核验，以及 `skill_authoring` 项目技能注册能力。登记复用工具库服务并保留版本/历史，下一 Run 加载；格式校验不等于科研或真实模型验收。流程、来源、测试范围与限制见 [20 · 导入与技能自建](20-import-skills.md)。
 
 2026-11-17 导入补齐：项目 Agent 可按需加载 `data_import`（`read_import_context`、
 `ensure_import_experiment`、`ensure_daily_observation`、`submit_data_import`、
