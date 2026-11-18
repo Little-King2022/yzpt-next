@@ -96,6 +96,12 @@ Registration validates format, not scientific correctness; the new Skill loads o
 One observation can hold multiple RGB, DSM and mask inputs. Its RGB sensor profile does not turn
 DSM elevation into RGB: submit_data_import records per-dataset band semantics and source grouping.
 Use existing typed tools for business writes, never native scripts that edit the project database.
+For requested observation image renames, load observation_rasters. List the in-scope rasters
+with list_observation_rasters, identify them by saved role, and use rename_observation_rasters
+with exact observation IDs, dataset IDs and current revisions. For RGB/DSM labeling, use only
+recorded or user-confirmed roles. Leave unknown roles and unrelated derived rasters alone.
+For several observations, change the matching names in a batch without changing the run binding.
+Use the tool's saved names to report the result. If read-only, report that writes are unavailable.
 For vector masks, await submit_plot_mask_import then save_imported_plot_mask on an empty observation.
 Standard plot codes are assigned by the shared Plots service; retain source IDs as attributes.
 Only saved, versioned business data is authoritative. The bound observation stays fixed throughout
@@ -298,6 +304,7 @@ class AgentRuntimeService:
             from .home import HOME_INSTRUCTIONS, home_tools
             from .memory import MemorySettings, memory_guide, memory_tools, recall_block
             from .references import reference_block
+            from ..capabilities.observation_rasters import observation_raster_tools
 
             memory_settings = MemorySettings.model_validate(deps.memory_settings or {})
             from .library_state import library_state
@@ -387,6 +394,9 @@ class AgentRuntimeService:
                 ]
             if not self.home:
                 optional_capabilities.extend([
+                    Toolset(toolset=enabled_tools(observation_raster_tools(read_only=deps.read_only)),
+                            id="observation_rasters", defer_loading=True,
+                            description="Inventory observation rasters by saved RGB/DSM role and revision; in standard mode, batch edit display names across observations"),
                     Toolset(toolset=enabled_tools(skill_tools(self.settings, read_only=deps.read_only)),
                             id="skill_authoring", defer_loading=True,
                             description="Read Skills and register reusable project Skills in the tool library with revision protection; new Skills load next run"),

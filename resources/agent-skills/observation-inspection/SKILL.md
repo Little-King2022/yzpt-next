@@ -19,3 +19,11 @@ observation, `saved_plot_count` for all project observation records, or
 not crop files, draft features or model candidates. Project totals do not deduplicate physical
 plots across observation dates. State the scope and answer directly; no geometry enumeration,
 execution-log search, planning or analysis is needed when the requested count is present.
+
+For a requested raster display-name edit, load `observation_rasters` and read
+`list_observation_rasters` for the intended observation or experiment. For RGB/DSM labels,
+use the saved role or explicit user confirmation. A one-band image could be a mask or
+another derived product. Keep existing names that already contain the matching label.
+Submit only intended edits to `rename_observation_rasters`, using exact owner IDs, dataset IDs
+and revisions. Report the saved names and any images skipped because their roles were ambiguous.
+After a revision conflict, read the affected images again before deciding whether to retry.

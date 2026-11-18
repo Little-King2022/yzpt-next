@@ -1,7 +1,34 @@
 """Deterministic raster presentation independent of worker completion order."""
 from __future__ import annotations
 
-from ..core import UserError
+from collections import defaultdict
+from typing import Annotated
+
+from pydantic import Field
+
+from ..core import UserError, now
+from ..db import Entity, RunEvent, Workspace
+from ..schemas import StrictModel
+
+
+class RasterRename(StrictModel):
+    observation_id: Annotated[str, Field(min_length=1)]
+    dataset_id: Annotated[str, Field(min_length=1)]
+    expected_revision: Annotated[str, Field(min_length=1)]
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class RasterRenameRequest(StrictModel):
+    changes: list[RasterRename] = Field(min_length=1, max_length=50)
+
+
+class RasterRenameResult(StrictModel):
+    observation_id: str
+    dataset_id: str
+    previous_name: str
+    name: str
+    revision: str
+    changed: bool
 
 
 def raster_role(data: dict) -> str:
@@ -12,6 +39,49 @@ def raster_role(data: dict) -> str:
     if {"red", "green", "blue"}.issubset(roles):
         return "rgb"
     return ""
+
+
+def rename_rasters(
+    ws: Workspace, request: RasterRenameRequest, *, run_id: str,
+) -> list[RasterRenameResult]:
+    """Save a batch of display names atomically and invalidate the affected observations."""
+    if len({item.dataset_id for item in request.changes}) != len(request.changes):
+        raise UserError("同一影像在一批重命名中只能出现一次", "duplicate_dataset")
+    results = []
+    affected: dict[str, list[str]] = defaultdict(list)
+    with ws.session() as session:
+        for item in request.changes:
+            row = session.get(Entity, item.dataset_id)
+            if row is None or row.deleted_at or row.kind != "dataset" or row.data.get("kind") != "raster":
+                raise UserError(f"影像 {item.dataset_id} 不存在、已删除或不是栅格", "raster_not_found", 404)
+            if row.parent_id != item.observation_id:
+                raise UserError(f"影像 {item.dataset_id} 不属于指定观测", "observation_mismatch", 409)
+            previous_name = row.name
+            changed = previous_name != item.name
+            if changed:
+                if row.updated_at != item.expected_revision:
+                    raise UserError(f"影像 {item.dataset_id} 已更新，整批未保存", "revision_conflict", 409)
+                row.name = item.name
+                row.data = row.data | {"name": item.name}
+                row.updated_at = now()
+                ws.audit(session, "dataset.rename", row.id, {
+                    "observation_id": item.observation_id, "run_id": run_id,
+                    "previous_name": previous_name, "name": item.name,
+                })
+                affected[item.observation_id].append(row.id)
+            results.append(RasterRenameResult(
+                observation_id=item.observation_id, dataset_id=row.id, previous_name=previous_name,
+                name=row.name, revision=row.updated_at, changed=changed,
+            ))
+        workspace_id = ws.binding()["workspace_id"] if affected else None
+        for observation_id, dataset_ids in affected.items():
+            session.add(RunEvent(run_id=run_id, data={
+                "schema_version": 1, "at": now(), "type": "domain.changed",
+                "run_id": run_id, "workspace_id": workspace_id,
+                "payload": {"run_id": run_id, "operation": "dataset.rename",
+                            "observation_id": observation_id, "dataset_ids": dataset_ids},
+            }))
+    return results
 
 
 def preview_dataset(items: list[dict]) -> str | None:

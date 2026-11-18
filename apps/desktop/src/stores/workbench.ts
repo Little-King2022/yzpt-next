@@ -244,6 +244,15 @@ export const useWorkbench = defineStore('workbench', () => {
           void perform(refreshHierarchy)
           return
         }
+        if (event.event === 'domain.changed') {
+          const { operation, observation_id } = event.data as {
+            operation?: string
+            observation_id?: string
+          }
+          if (operation === 'dataset.rename' && observation_id === observationId.value)
+            void perform(refreshData)
+          return
+        }
         if (!event.event.startsWith('job.')) return
         const job = event.data as Job
         const eventId = Number(event.id)
