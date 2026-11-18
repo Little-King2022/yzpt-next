@@ -46,8 +46,8 @@ async function action(name: string, source: string, context: Record<string, Json
     busy.value = false
   }
 }
-function entity(type: string, id: string) {
-  panel.openEntity(type, id)
+function entity(type: string, id: string, workspaceId?: string) {
+  panel.openEntity(type, id, workspaceId)
 }
 </script>
 <template>

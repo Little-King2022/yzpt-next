@@ -45,11 +45,13 @@ def science_router(workspace, jobs, plots, access=None) -> APIRouter:
     @router.get("/phenotyping/measurements", response_model=list[MeasurementView])
     def measurements(
         observation_id: str | None = None, experiment_id: str | None = None, latest: bool = True,
+        job_id: str | None = None,
     ):
         from .services.phenotyping import list_measurements
 
         return list_measurements(
             workspace, observation_id=observation_id, experiment_id=experiment_id, latest=latest,
+            job_id=job_id,
         )
 
     @router.get("/phenotyping/recipes", response_model=list[RecipeView])
@@ -89,7 +91,9 @@ def science_router(workspace, jobs, plots, access=None) -> APIRouter:
 
     @router.get("/analysis/{analysis_id}", response_model=AnalysisView)
     def analysis(analysis_id: str):
-        return workspace.get("analysis", analysis_id)["data"]
+        from .services.analysis import read_analysis
+
+        return read_analysis(workspace, analysis_id)
 
     @router.post("/reports", response_model=JobView)
     def report(body: ReportRequest, idempotency_key: str | None = Header(default=None)):

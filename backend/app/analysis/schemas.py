@@ -133,6 +133,7 @@ class InteractionResult(BaseModel):
 class AnalysisResult(BaseModel):
     traits: list[str] = Field(default_factory=list)
     units: dict[str, str] = Field(default_factory=dict)
+    trait_labels: dict[str, str] = Field(default_factory=dict)
     cells: list[CorrelationCell] = Field(default_factory=list)
     coefficients: list[Coefficient] = Field(default_factory=list)
     intercept: float | None = None
@@ -152,6 +153,12 @@ class AnalysisResult(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class AnalysisObservation(BaseModel):
+    id: str
+    name: str
+    observed_at: str
+
+
 class AnalysisView(BaseModel):
     id: str
     kind: str
@@ -162,6 +169,7 @@ class AnalysisView(BaseModel):
     created_at: str
     measurement_job_ids: list[str]
     measurement_ids: list[str]
+    observations: list[AnalysisObservation] = Field(default_factory=list)
     snapshot_sha256: str
     files: list[str]
 

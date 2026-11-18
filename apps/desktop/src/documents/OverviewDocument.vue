@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useWorkbench, dataValue, type RecordView } from '../stores/workbench'
 import { useCommands } from '../app/commands'
@@ -9,6 +9,7 @@ import { formatDate, shortDate, daysBetween } from '../app/time'
 import { thumbnail } from '../app/thumbnails'
 import Icon from '../app/Icon.vue'
 import { showContextMenu } from '../app/contextMenu'
+import { useMetadataDraft } from '../app/metadataDraft'
 
 const store = useWorkbench(),
   commands = useCommands()
@@ -111,8 +112,7 @@ const sections: { title: TextKey; fields: DesignField[] }[] = [
 ]
 const design = reactive<Record<string, string | number | undefined>>({}),
   name = ref(''),
-  saving = ref(false),
-  baseline = ref('')
+  saving = ref(false)
 const experiment = computed(() => store.activeExperiment)
 const observations = computed(() => store.experimentObservations)
 const sensorName = (record: RecordView) =>
@@ -125,7 +125,6 @@ const plotCount = computed(() =>
 const rasterCount = computed(() =>
   observations.value.reduce((sum, item) => sum + (store.stats[item.id]?.rasters || 0), 0),
 )
-const dirty = computed(() => JSON.stringify({ ...design, name: name.value }) !== baseline.value)
 function observationMenu(event: MouseEvent, record: RecordView) {
   showContextMenu(
     event,
@@ -174,24 +173,30 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
     record.name,
   )
 }
-function read(record: RecordView | undefined) {
-  Object.keys(design).forEach((key) => delete design[key])
-  if (!record) return
-  name.value = record.name
+function read(record: RecordView) {
+  const fields: typeof design = {}
   for (const field of sections.flatMap((section) => section.fields)) {
     const [head, tail] = field.key.split('.')
     const value = tail
       ? (record.data[head] as Record<string, unknown> | undefined)?.[tail]
       : record.data[head]
-    design[field.key] =
+    fields[field.key] =
       value === null || value === undefined ? undefined : (value as string | number)
   }
-  baseline.value = JSON.stringify({ ...design, name: name.value })
+  return { name: record.name, fields }
 }
-watch(experiment, read, { immediate: true })
+const draft = useMetadataDraft('experiment', () => experiment.value,
+  () => ({ name: name.value, fields: { ...design } }),
+  (value) => {
+    for (const key of Object.keys(design)) delete design[key]
+    Object.assign(design, value.fields)
+    name.value = value.name
+  }, read)
+const { dirty, conflict } = draft
 async function saveDesign() {
   const record = experiment.value
-  if (!record) return
+  if (!record || conflict.value) return
+  const [key, submitted] = draft.capture()
   saving.value = true
   await store.perform(async () => {
     const body: Record<string, any> = {
@@ -219,15 +224,16 @@ async function saveDesign() {
       else if (head === 'field_count') body[head] = value ?? 1
       else body[head] = value ?? ''
     }
-    unwrap(
+    const updated = unwrap(
       await api().PUT('/api/v1/experiments/{identifier}', {
         params: { path: { identifier: record.id } },
+        headers: { 'If-Match': draft.revision.value },
         body: body as never,
       }),
     )
-    await store.refresh()
-    read(store.activeExperiment)
-    ElMessage.success(`${t('saved')}「${name.value}」`)
+    draft.saved(key, submitted, updated)
+    await store.refreshHierarchy()
+    ElMessage.success(`${t('saved')}「${updated.name}」`)
   })
   saving.value = false
 }
@@ -376,8 +382,9 @@ const experimentSummary = (record: RecordView) => {
         <div class="section-head">
           <h2>{{ t('trialDesign') }}</h2>
           <div v-if="dirty" class="button-row">
-            <button class="button" @click="read(experiment)">{{ t('reset') }}</button>
-            <button class="button primary" :disabled="saving" @click="saveDesign">
+            <span v-if="conflict" role="status">{{ t('metadataConflict') }}</span>
+            <button class="button" :disabled="saving" @click="draft.reset()">{{ t('reset') }}</button>
+            <button class="button primary" :disabled="saving || conflict" @click="saveDesign">
               {{ t('save') }}
             </button>
           </div>

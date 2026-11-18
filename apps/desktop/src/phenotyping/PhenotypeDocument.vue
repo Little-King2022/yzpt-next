@@ -51,8 +51,9 @@ const context = computed(
         <h1>{{ pt('title') }}</h1>
         <div class="ph-subtitle">
           <span>{{ context }}</span
-          ><span v-if="workbench.activeObservation">/</span
-          ><span>{{ workbench.activeObservation?.name }}</span>
+          ><template v-if="!['analysis', 'results'].includes(view.tab) && workbench.activeObservation">
+            <span>/</span><span>{{ workbench.activeObservation.name }}</span>
+          </template>
         </div>
       </div>
       <div class="ph-header-actions">
@@ -72,7 +73,7 @@ const context = computed(
         role="tab"
         :aria-selected="view.tab === tab.id"
         :class="{ active: view.tab === tab.id }"
-        @click="view.tab = tab.id"
+        @click="view.tab === tab.id || view.show(tab.id)"
       >
         <Icon :name="tab.icon" :size="15" />{{ tab.label
         }}<span v-if="tab.id === 'results' && data.measurements.length" class="ph-count">{{

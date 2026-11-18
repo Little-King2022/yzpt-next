@@ -7,9 +7,11 @@ import YNumber from '../ui/YNumber.vue'
 import { useWorkbench } from '../stores/workbench'
 import { usePhenotyping, type Algorithm } from './data'
 import { numberLabel, pt } from './zh-CN'
+import { usePhenotypeView } from './state'
 
 const workbench = useWorkbench(),
-  data = usePhenotyping()
+  data = usePhenotyping(),
+  view = usePhenotypeView()
 const selected = ref<string[]>([])
 const inputs = reactive<Record<string, string>>({})
 const algorithms = ref<Algorithm['id'][]>(['coverage', 'exg'])
@@ -34,6 +36,9 @@ const recipeName = ref(''),
   savingRecipe = ref(false)
 const submittedObservations = new Set<string>()
 const selectedRecipe = computed(() => data.recipes.find((recipe) => recipe.id === recipeId.value))
+watch(() => [view.tab, view.analysisId], () => {
+  if (view.tab === 'measure' && view.analysisId) recipeId.value = view.analysisId
+}, { immediate: true })
 const requiredBands = computed(
   () =>
     selectedRecipe.value?.required_bands || [

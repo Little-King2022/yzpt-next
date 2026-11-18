@@ -1,14 +1,23 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useWorkbench, type Job, type Collection } from '../stores/workbench'
 import { api, unwrap } from '../api/client'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
+import { openEntityPage } from '../app/classicNavigation'
+import { jobOutputTarget } from '../app/jobOutput'
+import { useAgentic } from '../agentic/workspace'
+import { useWorkbenchMode } from '../stores/mode'
 
 const store = useWorkbench()
 const tab = ref<'tasks' | 'logs'>('tasks'),
   logs = ref<string[]>([])
-const items = computed(() => [...store.jobs].reverse())
+const items = computed(() => store.focusedJobId
+  ? store.jobs.filter((job) => job.id === store.focusedJobId)
+  : [...store.jobs].reverse())
+const mode = useWorkbenchMode()
+const agentic = useAgentic()
+watch(() => store.focusedJobId, (id) => { if (id) tab.value = 'tasks' })
 const observationName = (id: unknown) =>
   store.observations.find((item) => item.id === id)?.name || '—'
 async function showLogs() {
@@ -23,13 +32,18 @@ async function cancel(job: Job) {
   )
 }
 async function review(job: Job) {
+  const output = jobOutputTarget(job)
+  if (output && !job.result?.pending)
+    return void (await openEntityPage(output.type, output.id,
+      (page) => mode.mode === 'agentic' ? agentic.showDocument(page) : store.openDocument(page)))
   const target = String(job.params.target_observation_id || job.params.observation_id || '')
   if (target && target !== store.observationId && !(await store.switchObservation(target))) return
   if (target === store.observationId) {
     if (job.result?.pending) store.pending = job.result.pending as Collection
     const id = job.result?.dataset_id || job.result?.dataset_ids?.[0]
     if (id && store.datasets.some((item) => item.id === id)) store.datasetId = id
-    store.openDocument('map')
+    if (mode.mode === 'agentic') agentic.showDocument('map')
+    else store.openDocument('map')
     await nextTick()
     store.mapAction(job.result?.pending ? 'pendingExtent' : 'extent')
   }
@@ -43,6 +57,9 @@ const time = (value: string | null | undefined) =>
       <button :class="{ active: tab === 'tasks' }" @click="tab = 'tasks'">{{ t('tasks') }}</button>
       <button :class="{ active: tab === 'logs' }" @click="store.perform(showLogs)">
         {{ t('logs') }}
+      </button>
+      <button v-if="store.focusedJobId" class="button small" @click="store.focusedJobId = ''">
+        {{ t('allTasks') }}
       </button>
     </div>
     <pre v-if="tab === 'logs'" class="log-view">{{ logs.join('') }}</pre>
@@ -98,9 +115,7 @@ const time = (value: string | null | undefined) =>
             </button>
             <button
               v-if="
-                (job.result?.pending ||
-                  job.result?.dataset_id ||
-                  job.result?.dataset_ids?.length) &&
+                (job.result?.pending || jobOutputTarget(job)) &&
                 job.state === 'succeeded'
               "
               class="button small"

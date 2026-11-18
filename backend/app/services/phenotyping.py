@@ -3,12 +3,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import rasterio
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core import UserError, inside, now, uid
 from ..db import Entity, Workspace
 from ..phenotyping import signature
 from ..phenotyping.catalog import ALGORITHMS, VERSION, catalog
+from ..phenotyping.identity import latest_complete_jobs, measurement_identity
 from ..phenotyping.schemas import MeasurementRequest, RecipeReplayRequest, RecipeView
 from ..plots import Plots
 
@@ -67,12 +69,23 @@ def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementReq
             from ..phenotyping.expression import validate_expression
 
             expression_bands = validate_expression(body.expression, source.count)
+            bands = {band["index"]: band for band in meta.get("bands", [])}
+            band_semantics = {
+                str(index): {
+                    "role": bands.get(index, {}).get("role"),
+                    "unit": bands.get(index, {}).get("unit"),
+                    "scale": source.scales[index - 1],
+                    "offset": source.offsets[index - 1],
+                }
+                for index in expression_bands
+            }
     prepared = body.model_dump() | {"band_map": selected, "_plots": collection,
         "_observation": observation,
         "_input": {"dataset_id": dataset["id"], "dataset_revision": dataset["updated_at"],
                    "path_rel": dataset["data"]["path_rel"], "file_signature": signature(path)}}
     if expression_bands:
         prepared["_expression_bands"] = expression_bands
+        prepared["_band_semantics"] = band_semantics
     if "panicle_count" in body.algorithms:
         from ..model_library import resolve
 
@@ -130,7 +143,8 @@ def publish_measurements(
 
 
 def list_measurements(workspace: Workspace, observation_id: str | None = None,
-                      experiment_id: str | None = None, latest: bool = True) -> list[dict]:
+                      experiment_id: str | None = None, latest: bool = True,
+                      job_id: str | None = None) -> list[dict]:
     with workspace.lock:
         if observation_id:
             workspace.get("observation", observation_id)
@@ -138,26 +152,38 @@ def list_measurements(workspace: Workspace, observation_id: str | None = None,
             workspace.get("experiment", experiment_id)
         observations = {item["id"]: item for item in workspace.list("observation")}
         datasets = {item["id"]: item for item in workspace.list("dataset")}
-        rows = workspace.list("trait_measurement", observation_id)
+        if job_id:
+            job = workspace.get("job", job_id)["data"]
+            if job["state"] != "succeeded":
+                raise UserError("该作业尚未发布测量记录", "measurement_missing", 404)
+            with workspace.session() as session:
+                stored = session.scalars(select(Entity).where(
+                    Entity.kind == "trait_measurement",
+                    Entity.data["job_id"].as_string() == job_id,
+                ).order_by(Entity.created_at, Entity.id))
+                rows = [workspace.serialize(row) for row in stored]
+        else:
+            rows = workspace.list("trait_measurement", observation_id)
         output = []
         for row in rows:
             data = row["data"]
             observation = observations.get(data["observation_id"])
-            if observation is None or (experiment_id and data["experiment_id"] != experiment_id):
+            if observation_id and data["observation_id"] != observation_id:
+                continue
+            if job_id and data["job_id"] != job_id:
+                continue
+            if (not job_id and observation is None) or (
+                experiment_id and data["experiment_id"] != experiment_id
+            ):
                 continue
             flags = list(data["qc"])
-            if observation["data"].get("plot_revision", 0) != data["plot_revision"]:
+            if not observation or observation["data"].get("plot_revision", 0) != data["plot_revision"]:
                 flags.append("stale_geometry")
             if data["dataset_id"] not in datasets:
                 flags.append("source_deleted")
-            output.append(data | {"qc": flags, "created_at": row["created_at"]})
-        if latest:
-            latest_jobs = {}
-            for data in output:
-                latest_jobs[(data["observation_id"], data["trait"])] = data["job_id"]
-            output = [data for data in output if data["job_id"] == latest_jobs[
-                (data["observation_id"], data["trait"])]]
-        return output
+            output.append(data | measurement_identity(data)
+                          | {"qc": flags, "created_at": row["created_at"]})
+        return latest_complete_jobs(output, "analysis_key") if latest and not job_id else output
 
 
 def list_recipes(workspace: Workspace) -> list[dict]:

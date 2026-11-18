@@ -24,7 +24,9 @@ test('real demo scenes, free edits, reset and exit share an isolated workspace',
   const before = await digest()
   const app = await electron.launch({
     args: [resolve('.')],
-    env: { ...process.env, ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173', YZPT_USER_DATA: directory },
+    env: { ...process.env,
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
+      YZPT_USER_DATA: directory },
   })
   const page = await app.firstWindow()
   const errors: string[] = []

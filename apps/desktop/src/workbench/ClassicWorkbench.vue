@@ -53,6 +53,11 @@ const components: Record<DocumentType, string> = {
   phenotyping: 'phenotyping',
 }
 function addDocument(type: DocumentType) {
+  if (type === 'table') {
+    const dataset = store.activeDataset
+    if (store.workspace.path && dataset?.data.kind === 'table')
+      store.tableDocument = { id: dataset.id, name: dataset.name, workspace: store.workspace.path }
+  }
   if (!dock) return
   const existing = dock.getPanel(type)
   if (existing) {

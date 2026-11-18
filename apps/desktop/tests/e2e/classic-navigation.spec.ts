@@ -95,7 +95,7 @@ test('metadata writes sync into Classic; Agent buttons navigate without another 
     args: [resolve('.')],
     env: {
       ...process.env,
-      ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173',
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
       YZPT_USER_DATA: fixture.settings,
     },
   })

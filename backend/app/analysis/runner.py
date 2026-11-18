@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import csv
 import json
+from collections import Counter
 from pathlib import Path
 
 from ..core import UserError, inside, now, uid
 from .schemas import AnalysisRequest, AnalysisView, ReportRequest, ReportView
-from .statistics import calculate
+from .statistics import analysis_trait, calculate
 
 
 def _write_json(path: Path, value: dict) -> None:
@@ -43,6 +44,20 @@ def _safe_cell(value):
     return value
 
 
+def _trait_labels(rows: list[dict]) -> dict[str, str]:
+    definitions = {analysis_trait(row): row for row in rows}
+    labels = {key: row.get("trait_label") or row["trait"] for key, row in definitions.items()}
+    counts = Counter(labels.values())
+    for key, row in definitions.items():
+        if counts[labels[key]] < 2:
+            continue
+        formula = row.get("params", {}).get("expression") if row["trait"] == "band_math" else ""
+        signature = row.get("method_signature") or key
+        detail = " · ".join(part for part in (formula, signature[:8]) if part)
+        labels[key] = f"{labels[key]} · {detail}"
+    return labels
+
+
 def run_analysis(root: Path, params: dict, progress) -> dict:
     from ..services.analysis import TITLES, _digest
 
@@ -53,6 +68,7 @@ def run_analysis(root: Path, params: dict, progress) -> dict:
     job_id = params["_job_id"]
     progress(0.1, "读取测量快照")
     result = calculate(request, snapshot["measurements"], snapshot["observations"])
+    result.trait_labels = _trait_labels(snapshot["measurements"])
     progress(0.65, "保存统计结果")
     base = f"results/analyses/{job_id}"
     staging = inside(root, f"cache/{job_id}/analysis")
@@ -63,6 +79,7 @@ def run_analysis(root: Path, params: dict, progress) -> dict:
         request=request, result=result, created_at=now(),
         measurement_job_ids=params["measurement_job_ids"],
         measurement_ids=[row["id"] for row in snapshot["measurements"]],
+        observations=snapshot["observations"],
         snapshot_sha256=params["snapshot_sha256"], files=files,
     )
     _write_json(staging / "analysis.json", view.model_dump())

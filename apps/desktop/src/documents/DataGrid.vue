@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { AgGridVue } from 'ag-grid-vue3'
 import { AG_GRID_LOCALE_CN } from '@ag-grid-community/locale'
 import {
@@ -34,6 +34,13 @@ const search = ref(''),
   catalog = ref<RecordView[]>([])
 const offset = ref(0),
   total = ref(0)
+const table = computed(() =>
+  props.type === 'table' && store.tableDocument?.workspace === store.workspace.path
+    ? store.tableDocument
+    : null,
+)
+let tableRequest = 0
+onUnmounted(() => { tableRequest++ })
 const hidden = new Set([
   '_key',
   'bbox',
@@ -238,10 +245,12 @@ function changed(event: CellEditRequestEvent) {
 }
 async function openRecord(record: Record<string, any>) {
   if (props.type === 'catalog' && record.parent_id) {
-    await store.openObservation(record.parent_id)
+    if (!(await store.switchObservation(record.parent_id))) return
+    if (!store.datasets.some((item) => item.id === record.id)) return
     store.datasetId = record.id
     store.inspectorFocus = 'layer'
     if (record.kind === 'table') store.openDocument('table')
+    else store.openDocument('map')
     if (record.kind === 'plot_crop' && !store.panels.inspector) store.togglePanel('inspector')
   }
 }
@@ -303,29 +312,46 @@ function cellMenu(event: CellContextMenuEvent) {
   else showContextMenu(mouse, [copyValue])
 }
 async function loadTable() {
-  if (props.type !== 'table' || !store.datasetId || store.activeDataset?.data.kind !== 'table')
-    return
-  const result = unwrap(
-    await api().GET('/api/v1/datasets/{identifier}/rows', {
+  const target = table.value
+  const request = ++tableRequest
+  const pageOffset = offset.value
+  if (!target) return
+  try {
+    const response = await api().GET('/api/v1/datasets/{identifier}/rows', {
       params: {
-        path: { identifier: store.datasetId },
-        query: { offset: offset.value, limit: 500 },
+        path: { identifier: target.id },
+        query: { offset: pageOffset, limit: 500 },
       },
-    }),
-  )
-  tableRows.value = result.rows
-  total.value = result.total
+    })
+    if (request !== tableRequest || target.id !== table.value?.id || target.workspace !== table.value.workspace) return
+    const result = unwrap(response)
+    tableRows.value = result.rows
+    total.value = result.total
+  } catch (error) {
+    if (request === tableRequest && target.id === table.value?.id && target.workspace === table.value.workspace) throw error
+  }
 }
 async function loadCatalog() {
-  if (props.type === 'catalog') catalog.value = unwrap(await api().GET('/api/v1/datasets'))
+  if (props.type !== 'catalog') return
+  const workspace = store.workspace
+  const response = await api().GET('/api/v1/datasets')
+  if (store.workspace === workspace) catalog.value = unwrap(response)
 }
 watch(() => store.selectedIds, syncSelection, { deep: true })
 watch(
-  () => store.datasetId,
+  [() => table.value?.workspace, () => table.value?.id],
   () => {
     offset.value = 0
+    tableRows.value = []
+    total.value = 0
+    search.value = ''
+    if (props.type === 'table') {
+      grid.value?.resetColumnState()
+      grid.value?.setFilterModel(null)
+    }
     void store.perform(loadTable)
   },
+  { immediate: true },
 )
 watch(
   () => store.dialog,
@@ -334,12 +360,12 @@ watch(
   },
 )
 watch(
-  () => store.stats,
+  [() => store.stats, () => store.workspace],
   () => void store.perform(loadCatalog),
 )
 function turnPage(delta: number) {
   offset.value = Math.max(0, offset.value + delta)
-  void store.perform(loadTable)
+  tableRows.value = []
 }
 onMounted(() => {
   void store.perform(loadTable)
@@ -367,6 +393,7 @@ onMounted(() => {
         </button>
       </template>
       <template v-if="type === 'table'">
+        <strong v-if="table">{{ table.name }}</strong>
         <button class="button small" :disabled="offset === 0" @click="turnPage(-500)">
           {{ t('prevPage') }}
         </button>
@@ -380,7 +407,7 @@ onMounted(() => {
           >{{ format('countSelected', store.selectedIds.length) }} /
         </template>
         <template v-if="type === 'table'"
-          >{{ offset + 1 }}–{{ offset + rows.length }} / {{ total }}</template
+          >{{ rows.length ? offset + 1 : 0 }}–{{ rows.length ? offset + rows.length : 0 }} / {{ total }}</template
         >
         <template v-else>{{ rows.length.toLocaleString() }} {{ t('count') }}</template>
       </span>

@@ -11,7 +11,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import JSON, Integer, String, create_engine, delete, event, select
+from sqlalchemy import JSON, Integer, String, create_engine, delete, event, literal_column, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import NullPool
 
@@ -356,7 +356,8 @@ class Workspace:
             if parent_id:
                 query = query.where(Entity.parent_id == parent_id)
             return [
-                self.serialize(row) for row in session.scalars(query.order_by(Entity.created_at))
+                self.serialize(row)
+                for row in session.scalars(query.order_by(Entity.created_at, literal_column("entity.rowid")))
             ]
 
     def add(
@@ -407,12 +408,14 @@ class Workspace:
             session.flush()
             return self.serialize(row)
 
-    def update(self, kind: str, identifier: str, data: dict) -> dict:
+    def update(self, kind: str, identifier: str, data: dict, *, revision: str | None = None) -> dict:
         with self.session() as session:
             data = {key: value for key, value in data.items() if key != "code" or value is not None}
             self.get(kind, identifier)
             row = session.get(Entity, identifier)
             assert row is not None
+            if revision is not None and row.updated_at != revision:
+                raise UserError("记录已更新，草稿尚未保存", "revision_conflict", 409)
             code = data.get("code", row.code)
             if code and session.scalar(
                 select(Entity).where(

@@ -27,6 +27,7 @@ from .parameters import layer_params
 from .plots import Plots, template, valid_crs
 from .preprocess.tools import Request as PreprocessRequest
 from .runtime import gpu_info
+from .services.entity_navigation import EntityTarget, EntityType, ProjectLocation, resolve_entity
 
 PREFIX = "/api/v1"
 
@@ -210,6 +211,19 @@ def create_app(
     def experiments() -> list:
         return ws.list("experiment")
 
+    @api.get(PREFIX + "/navigation/{kind}/{identifier}", response_model=EntityTarget)
+    def navigation(kind: EntityType, identifier: str, workspace_id: str | None = None):
+        return resolve_entity(ws, kind, identifier, workspace_id)
+
+    @api.get(PREFIX + "/navigation/project", response_model=ProjectLocation)
+    def project_location(identifier: str):
+        from .agent.home import recent_projects
+
+        for item in recent_projects(settings):
+            if item["available"] and identifier in (item.get("id"), item["path"]):
+                return ProjectLocation(path=item["path"])
+        raise UserError("最近项目中没有可用的目标", "reference_not_found", 404)
+
     @api.post(PREFIX + "/experiments", response_model=s.Record)
     def add_experiment(body: s.ExperimentInput) -> dict:
         return ws.add(
@@ -217,8 +231,9 @@ def create_app(
         )
 
     @api.put(PREFIX + "/experiments/{identifier}", response_model=s.Record)
-    def update_experiment(identifier: str, body: s.ExperimentInput) -> dict:
-        return ws.update("experiment", identifier, body.model_dump())
+    def update_experiment(identifier: str, body: s.ExperimentInput,
+                          if_match: str | None = Header(default=None)) -> dict:
+        return ws.update("experiment", identifier, body.model_dump(), revision=if_match)
 
     @api.delete(PREFIX + "/experiments/{identifier}", response_model=s.DeleteSummary)
     def delete_experiment(identifier: str, cascade: bool = False) -> dict:
@@ -242,12 +257,13 @@ def create_app(
         return ws.add("observation", body.model_dump(), body.experiment_id)
 
     @api.put(PREFIX + "/observations/{identifier}", response_model=s.Record)
-    def update_observation(identifier: str, body: s.ObservationInput) -> dict:
+    def update_observation(identifier: str, body: s.ObservationInput,
+                           if_match: str | None = Header(default=None)) -> dict:
         current = ws.get("observation", identifier)
         if current["parent_id"] != body.experiment_id:
             raise UserError("观测不能移动到其他实验", "parent_immutable")
         ws.get("sensor", body.sensor_profile_id)
-        return ws.update("observation", identifier, body.model_dump())
+        return ws.update("observation", identifier, body.model_dump(), revision=if_match)
 
     @api.delete(PREFIX + "/observations/{identifier}", response_model=s.DeleteSummary)
     def delete_observation(identifier: str, cascade: bool = False) -> dict:

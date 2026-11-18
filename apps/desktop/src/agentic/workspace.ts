@@ -1,14 +1,15 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
-import { useWorkbench } from '../stores/workbench'
+import { nextTick, ref, watch } from 'vue'
+import { useWorkbench, type DocumentType } from '../stores/workbench'
 import { useWorkbenchMode } from '../stores/mode'
 import { useSettingsDialog, type SettingsTab } from '../stores/settings'
-import { usePhenotypeView } from '../phenotyping/state'
+import { openEntityPage } from '../app/classicNavigation'
+import { api, unwrap } from '../api/client'
 
 export type PanelTab =
   'artifacts' | 'progress' | 'files' | 'subagents' | 'map' | 'preview' | 'projects'
 /** Shared Classic documents hosted inside the Agentic panel's workbench view. */
-export type DockDocument = 'map' | 'overview' | 'tasks' | 'phenotyping'
+export type DockDocument = DocumentType
 export type PreviewTarget =
   | { kind: 'artifact'; id: string }
   | { kind: 'attachment'; id: string }
@@ -74,7 +75,9 @@ export const useAgentic = defineStore('agentic-workspace', () => {
   function showDocument(next: DockDocument) {
     document.value = next
     show('map')
-    requestAnimationFrame(() => useWorkbench().openDocument(next))
+    void nextTick(() => {
+      if (document.value === next && tab.value === 'map') useWorkbench().openDocument(next)
+    })
   }
   function togglePanel() {
     panelOpen.value = !panelOpen.value
@@ -89,32 +92,19 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     show('progress')
   }
   /** Context-aware routing of entity links from answers, references and A2UI surfaces. */
-  function openEntity(type: string, id: string) {
+  function openEntity(type: string, id: string, workspaceId?: string) {
     const workbench = useWorkbench()
     if (type === 'artifact' || type === 'attachment') return openPreview({ kind: type, id })
-    if (type === 'project') return void workbench.perform(() => workbench.openRecentWorkspace(id))
-    if (type === 'experiment')
-      return void workbench.perform(async () => {
-        await workbench.refreshHierarchy()
-        if (await workbench.selectExperiment(id)) showDocument('overview')
-      })
-    if (type === 'observation')
-      return void workbench.perform(async () => {
-        if (await workbench.switchObservation(id)) showDocument('map')
-      })
-    if (type === 'dataset' || type === 'plot' || type === 'field') return showDocument('map')
-    if (type === 'job') return showDocument('tasks')
-    if (type === 'pointcloud_result' || type === 'raster_regression') {
-      usePhenotypeView().show(type === 'pointcloud_result' ? 'pointcloud' : 'rasterRegression', id)
-      return showDocument('phenotyping')
-    }
-    if (type === 'analysis' || type === 'measurement' || type === 'report') {
-      usePhenotypeView().show(
-        type === 'measurement' ? 'results' : 'analysis',
-        type === 'analysis' ? id : '',
-      )
-      return showDocument('phenotyping')
-    }
+    if (type === 'project') return void workbench.perform(async () => {
+      if (workbench.workspace.project?.id === id) return showDocument('overview')
+      // Older cards use an explicitly registered folder path.
+      if (/^(?:[A-Za-z]:[\\/]|[\\/]{2}|\/)/.test(id)) return workbench.openRecentWorkspace(id)
+      const target = unwrap(await api().GET('/api/v1/navigation/project', {
+        params: { query: { identifier: id } },
+      }))
+      return workbench.openRecentWorkspace(target.path)
+    })
+    return void workbench.perform(() => openEntityPage(type, id, showDocument, workspaceId))
   }
   function openSettings(next: SettingsTab = 'model') {
     useSettingsDialog().show(next)

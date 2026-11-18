@@ -74,7 +74,8 @@ def phenotyping_tools(*, read_only: bool = False) -> FunctionToolset[AgentDepend
         ctx: RunContext[AgentDependencies], observation_id: str | None = None,
         offset: int = 0, latest: bool = True,
     ) -> MeasurementPage:
-        """Read 100 saved measurements with QC and provenance. Null is missing, not zero; paginate for more."""
+        """Read 100 saved measurements with QC and provenance. Paginate for more. Pass analysis_key
+        as the analysis trait selector to choose the exact variable and method. Null means missing."""
         from ..services.phenotyping import list_measurements
 
         deps = ctx.deps

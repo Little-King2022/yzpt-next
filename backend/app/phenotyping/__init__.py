@@ -80,6 +80,9 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
                     "value": stats["mean"], **stats,
                     "job_id": job_id, "algorithm_run_id": algorithm_run_id,
                     "algorithm_version": VERSION, "plot_revision": collection["revision"],
+                    **({"model": detector.model} if trait == "panicle_count" and detector else {}),
+                    **({"band_semantics": params.get("_band_semantics", {})}
+                       if trait == "band_math" else {}),
                     "dataset_id": params["dataset_id"], "input_sha256": digest,
                     "geometry_sha256": hashlib.sha256(json.dumps(feature["geometry"],
                         sort_keys=True).encode()).hexdigest(), "params": public_params,
@@ -178,6 +181,10 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
             "unit": params["expression_unit"], "source": params["formula_source"],
             "bands": params["_expression_bands"],
             "band_values": "GDAL band scale and offset applied; mask intersection; non-finite is missing"}
+    from .identity import measurement_identity
+
+    for measurement in result["measurements"]:
+        measurement.update(measurement_identity(measurement))
     for suffix in ("json", "csv"):
         temporary = staging / ("measurements." + suffix)
         relative = f"results/phenotyping/{job_id}/measurements.{suffix}"
@@ -188,7 +195,8 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
         else:
             columns = ["plot_code", "trait", "trait_label", "value", "unit", "min", "max", "std",
                        "count", "valid_pixel_count", "vegetation_pixel_count", "qc",
-                       "observation_id", "plot_id", "job_id", "algorithm_run_id", "input_sha256"]
+                       "observation_id", "plot_id", "job_id", "algorithm_run_id", "input_sha256",
+                       "variable_id", "method_signature", "analysis_key"]
             with temporary.open("w", encoding="utf-8-sig", newline="") as stream:
                 writer = csv.DictWriter(stream, fieldnames=columns, extrasaction="ignore")
                 writer.writeheader()

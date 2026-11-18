@@ -9,12 +9,16 @@ import rasterio
 from rasterio.transform import from_origin
 from shapely.geometry import box, mapping
 
+from app.analysis import run_analysis
+from app.analysis.schemas import AnalysisRequest
+from app.analysis.statistics import calculate
 from app.core import UserError, now
 from app.db import Entity
 from app.phenotyping import run
 from app.phenotyping.detection import PanicleDetector, decode, letterbox
 from app.phenotyping.kernel import summarize_plot
 from app.phenotyping.schemas import MeasurementRequest, RecipeReplayRequest
+from app.services.analysis import prepare_analysis
 from app.services.phenotyping import (
     list_measurements,
     list_recipes,
@@ -293,3 +297,35 @@ def test_custom_band_formula_compute_and_provenance(measurement_source):
     assert "custom_formula_unvalidated" in measured["qc"]
     assert output["algorithm_run"]["definitions"]["band_math"]["expression"] == request.expression
     assert output["datasets"][0]["meta"]["bands"][0]["name"] == "差异指数"
+
+
+def test_same_name_formulas_and_whole_job_versions_remain_selectable(measurement_source):
+    workspace, _, plots, request, _ = measurement_source
+    for job_id, expression, source in [
+        ("first", "b2 - b1", "A"),
+        ("second", "b2 + b1", "A"),
+        ("recompute", " b2-b1 ", "A"),
+        ("different-method", "b2-b1", "B"),
+    ]:
+        body = request.model_copy(update={"algorithms": ["band_math"], "expression": expression,
+                                          "formula_source": source})
+        params = prepare_measurement(workspace, plots, body) | {"_job_id": job_id}
+        output = run(workspace.require(), params, lambda *_: None)
+        with workspace.session() as session:
+            publish_measurements(workspace, session, job_id, {}, output)
+    latest = list_measurements(workspace, request.observation_id)
+    assert [row["job_id"] for row in latest] == ["second", "recompute", "different-method"]
+    assert len({row["variable_id"] for row in latest}) == 2
+    assert len({row["method_signature"] for row in latest}) == 3
+    assert len({row["trait_label"] for row in latest}) == 1
+    keys = [row["analysis_key"] for row in latest[:2]]
+    request = AnalysisRequest(kind="correlation", observation_ids=[request.observation_id], traits=keys)
+    prepared = prepare_analysis(workspace, request)
+    snapshot = prepared["_snapshot"]
+    assert calculate(request, snapshot["measurements"], snapshot["observations"]).traits == keys
+    analysis = run_analysis(workspace.require(), prepared | {"_job_id": "compare-formulas"},
+                            lambda *_: None)["analysis"]
+    assert len(set(analysis["result"]["trait_labels"].values())) == 2
+    with pytest.raises(UserError) as error:
+        prepare_analysis(workspace, request.model_copy(update={"traits": ["band_math", "exg"]}))
+    assert error.value.code == "ambiguous_measurement_method"

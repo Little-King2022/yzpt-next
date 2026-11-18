@@ -76,6 +76,9 @@ class MeasurementView(BaseModel):
     plot_properties: dict[str, Any] = Field(default_factory=dict)
     trait: str
     trait_label: str
+    variable_id: str | None = None
+    method_signature: str | None = None
+    analysis_key: str | None = None
     unit: str
     value: float | None
     value_text: str | None = None

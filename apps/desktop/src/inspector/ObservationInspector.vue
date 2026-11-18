@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import YSelect from '../ui/YSelect.vue'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useWorkbench, dataValue } from '../stores/workbench'
+import { useWorkbench, dataValue, type RecordView } from '../stores/workbench'
 import { useCommands } from '../app/commands'
 import { api, unwrap } from '../api/client'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import { isoDay } from '../app/time'
+import { useMetadataDraft } from '../app/metadataDraft'
 
 const store = useWorkbench(),
   commands = useCommands()
-const form = reactive({
+const defaults = {
   name: '',
   observed_at: '',
   sensor_profile_id: '',
@@ -20,16 +21,13 @@ const form = reactive({
   height_m: undefined as number | undefined,
   overlap_percent: undefined as number | undefined,
   speed_mps: undefined as number | undefined,
-})
-const baseline = ref(''),
-  saving = ref(false)
-const dirty = computed(() => JSON.stringify(form) !== baseline.value)
+}
+const form = reactive({ ...defaults })
+const saving = ref(false)
 const stats = computed(() => store.stats[store.observationId])
-function read() {
-  const record = store.activeObservation
-  if (!record) return
+function read(record: RecordView) {
   const flight = (record.data.flight || {}) as Record<string, number | undefined>
-  Object.assign(form, {
+  return {
     name: record.name,
     observed_at: isoDay(dataValue(record, 'observed_at')),
     sensor_profile_id: String(dataValue(record, 'sensor_profile_id') || ''),
@@ -38,21 +36,24 @@ function read() {
     height_m: flight.height_m,
     overlap_percent: flight.overlap_percent,
     speed_mps: flight.speed_mps,
-  })
-  baseline.value = JSON.stringify(form)
+  }
 }
-watch(() => store.activeObservation, read, { immediate: true })
+const draft = useMetadataDraft('observation', () => store.activeObservation,
+  () => ({ ...form }), (value) => Object.assign(form, defaults, value), read)
+const { dirty, conflict } = draft
 async function save() {
   const record = store.activeObservation
-  if (!record) return
+  if (!record || conflict.value) return
+  const [key, submitted] = draft.capture()
   saving.value = true
   await store.perform(async () => {
     const flight: Record<string, number> = {}
     for (const key of ['height_m', 'overlap_percent', 'speed_mps'] as const)
       if (typeof form[key] === 'number') flight[key] = form[key] as number
-    unwrap(
+    const updated = unwrap(
       await api().PUT('/api/v1/observations/{identifier}', {
         params: { path: { identifier: record.id } },
+        headers: { 'If-Match': draft.revision.value },
         body: {
           experiment_id: record.parent_id || store.experimentId,
           code: record.code,
@@ -66,9 +67,9 @@ async function save() {
         },
       }),
     )
-    await store.refresh()
-    read()
-    ElMessage.success(`${t('saved')}「${form.name}」`)
+    draft.saved(key, submitted, updated)
+    await store.refreshHierarchy()
+    ElMessage.success(`${t('saved')}「${updated.name}」`)
   })
   saving.value = false
 }
@@ -171,8 +172,9 @@ async function save() {
       /></label>
     </div>
     <div v-if="dirty" class="button-row end">
-      <button class="button" @click="read">{{ t('reset') }}</button>
-      <button class="button primary" :disabled="saving" @click="save">{{ t('save') }}</button>
+      <span v-if="conflict" role="status">{{ t('metadataConflict') }}</span>
+      <button class="button" :disabled="saving" @click="draft.reset()">{{ t('reset') }}</button>
+      <button class="button primary" :disabled="saving || conflict" @click="save">{{ t('save') }}</button>
     </div>
   </section>
   <section class="inspector-section">

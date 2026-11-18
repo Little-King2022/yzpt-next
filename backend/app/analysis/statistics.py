@@ -16,10 +16,15 @@ EXCLUDED_QC = {
 }
 
 
+def analysis_trait(row: dict) -> str:
+    return row.get("analysis_trait", row["trait"])
+
+
 def _method_warnings(rows: list[dict], traits: list[str]) -> list[str]:
     warnings = []
-    for trait in traits:
-        subset = [row for row in rows if row["trait"] == trait]
+    for key in traits:
+        subset = [row for row in rows if analysis_trait(row) == key]
+        trait = subset[0]["trait"]
         versions = {row.get("algorithm_version") for row in subset}
         if len(versions) > 1:
             warnings.append(f"指标 {trait} 使用不同算法版本，跨作业数值的可比性尚未确认")
@@ -101,10 +106,11 @@ def _matrix(rows: list[dict], traits: list[str]) -> list[dict]:
     plots = {}
     seen = set()
     for row in rows:
-        if row["trait"] not in traits:
+        trait = analysis_trait(row)
+        if trait not in traits:
             continue
         key = (row["observation_id"], row["plot_code"])
-        marker = (*key, row["trait"])
+        marker = (*key, trait)
         if marker in seen:
             raise UserError("同一小区存在重复指标，请明确选择一次解析作业", "duplicate_measurement")
         seen.add(marker)
@@ -123,7 +129,7 @@ def _matrix(rows: list[dict], traits: list[str]) -> list[dict]:
             raise UserError("同一观测的小区指标引用不同几何版本，不能配对；请使用同一小区版本重新解析",
                             "measurement_geometry_mismatch", 409)
         value = row.get("value", row.get("mean"))
-        plot["values"][row["trait"]] = (
+        plot["values"][trait] = (
             float(value) if value is not None and math.isfinite(value)
             and not EXCLUDED_QC.intersection(row.get("qc", [])) else None
         )
@@ -149,7 +155,7 @@ def calculate(request: AnalysisRequest, rows: list[dict], observations: list[dic
     traits = selected_traits(request)
     units = {}
     for trait in traits:
-        available = {row.get("unit", "") for row in rows if row["trait"] == trait}
+        available = {row.get("unit", "") for row in rows if analysis_trait(row) == trait}
         if not available:
             raise UserError(f"所选观测没有指标：{trait}", "measurement_missing")
         if len(available) > 1:

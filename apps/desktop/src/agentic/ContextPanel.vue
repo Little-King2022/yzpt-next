@@ -36,7 +36,7 @@ const tabs = computed(() =>
   allTabs.filter((item) => (home.value ? HOME_TABS.includes(item.id) : item.id !== 'projects')),
 )
 const documentLabel = computed<TextKey>(() =>
-  panel.document === 'phenotyping' ? 'phenotyping' : panel.document === 'overview' ? 'overview' : panel.document === 'tasks' ? 'navJobs' : 'panelMap',
+  panel.document === 'tasks' ? 'navJobs' : panel.document === 'map' ? 'panelMap' : panel.document,
 )
 const documentIcon = computed(() =>
   panel.document === 'phenotyping' ? 'data_area' : panel.document === 'overview' ? 'beaker' : panel.document === 'tasks' ? 'task_list_square_ltr' : 'map',
@@ -146,6 +146,16 @@ const statusKey: Record<string, TextKey> = {
   failed: 'failed',
   cancelled: 'cancelled',
 }
+const jobStates = computed(() => new Map(workbench.jobs.map((job) => [job.id, job.state])))
+function taskState(task: Task) {
+  return (task.job_id && jobStates.value.get(task.job_id)) || task.status
+}
+function taskStateLabel(task: Task) {
+  const state = taskState(task)
+  if (task.job_id && !jobStates.value.has(task.job_id) && task.status === 'succeeded')
+    return t('toolAccepted')
+  return t(statusKey[state] || state as TextKey)
+}
 </script>
 <template>
   <aside class="context-panel" :class="{ maximized: panel.panelMaximized }" :aria-label="t('contextPanel')">
@@ -170,16 +180,16 @@ const statusKey: Record<string, TextKey> = {
           <ol v-if="topTasks.length" class="task-list">
             <li v-for="task in topTasks" :key="task.id">
               <button class="ag-task" :class="task.status" :data-task="task.id" @click="panel.openTask(task.run_id, task.id)">
-                <span class="task-state" :class="task.status"><span v-if="task.status === 'running'" class="spinner small" /><Icon v-else :name="task.status === 'succeeded' ? 'checkmark' : task.status === 'cancelled' ? 'dismiss' : 'error_circle'" :size="12" /></span>
+                <span class="task-state" :class="taskState(task)"><span v-if="['running', 'queued'].includes(taskState(task))" class="spinner small" /><Icon v-else :name="taskState(task) === 'succeeded' ? 'checkmark' : taskState(task) === 'cancelled' ? 'dismiss' : 'error_circle'" :size="12" /></span>
                 <span class="task-name">{{ task.kind === 'subagent' ? task.title || t('agentToolDelegate') : toolLabel(task.tool_name) }}</span>
-                <span class="task-time">{{ elapsed(task) }}</span>
+                <span class="task-time">{{ task.job_id ? taskStateLabel(task) : elapsed(task) }}</span>
               </button>
               <ol v-if="childTasks(task.id).length" class="task-children">
                 <li v-for="child in childTasks(task.id)" :key="child.id">
                   <button class="ag-task" :class="child.status" @click="panel.openTask(child.run_id, child.id)">
-                    <span class="task-state" :class="child.status"><span v-if="child.status === 'running'" class="spinner small" /><Icon v-else :name="child.status === 'succeeded' ? 'checkmark' : 'error_circle'" :size="12" /></span>
+                    <span class="task-state" :class="taskState(child)"><span v-if="['running', 'queued'].includes(taskState(child))" class="spinner small" /><Icon v-else :name="taskState(child) === 'succeeded' ? 'checkmark' : 'error_circle'" :size="12" /></span>
                     <span class="task-name">{{ child.kind === 'subagent' ? child.title : toolLabel(child.tool_name) }}</span>
-                    <span class="task-time">{{ elapsed(child) }}</span>
+                    <span class="task-time">{{ child.job_id ? taskStateLabel(child) : elapsed(child) }}</span>
                   </button>
                 </li>
               </ol>
@@ -211,7 +221,7 @@ const statusKey: Record<string, TextKey> = {
             <p v-if="run.message">{{ run.message }}</p>
             <ol v-if="tasks.some((task) => task.run_id === run.id)" class="task-children">
               <li v-for="task in tasks.filter((item) => item.run_id === run.id)" :key="task.id">
-                <button class="ag-task" :class="task.status" @click="panel.openTask(task.run_id, task.id)"><span class="task-name">{{ toolLabel(task.tool_name) }}</span><span class="task-time">{{ t(statusKey[task.status]) }}</span></button>
+                <button class="ag-task" :class="taskState(task)" @click="panel.openTask(task.run_id, task.id)"><span class="task-name">{{ toolLabel(task.tool_name) }}</span><span class="task-time">{{ taskStateLabel(task) }}</span></button>
               </li>
             </ol>
           </li>

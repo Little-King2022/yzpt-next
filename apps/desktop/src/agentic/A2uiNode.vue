@@ -24,7 +24,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update', path: string, value: Json): void
   (e: 'action', name: string, source: string, context: Record<string, Json>): void
-  (e: 'entity', type: string, id: string): void
+  (e: 'entity', type: string, id: string, workspaceId?: string): void
 }>()
 const node = computed(() => props.components[props.id])
 const kind = computed(() => (node.value && CATALOG.has(String(node.value.component)) ? String(node.value.component) : ''))
@@ -118,23 +118,23 @@ const cell = (value: Json) =>
       <span class="a2-metric-label">{{ text('label') }}</span>
     </div>
     <div v-else-if="kind === 'Row' || kind === 'Column' || kind === 'List'" class="a2-flex" :class="[kind.toLowerCase(), String(node.direction || ''), `justify-${node.justify || 'start'}`, `align-${node.align || 'stretch'}`]">
-      <A2uiNode v-for="(child, index) in children" :key="child.id + index" v-bind="{ id: child.id, components, scope: child.scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i) => emit('entity', t, i)" />
+      <A2uiNode v-for="(child, index) in children" :key="child.id + index" v-bind="{ id: child.id, components, scope: child.scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i, w) => emit('entity', t, i, w)" />
     </div>
     <section v-else-if="kind === 'Card'" class="a2-card">
-      <A2uiNode v-bind="{ id: String(node.child), components, scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i) => emit('entity', t, i)" />
+      <A2uiNode v-bind="{ id: String(node.child), components, scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i, w) => emit('entity', t, i, w)" />
     </section>
     <div v-else-if="kind === 'Tabs'" class="a2-tabs">
       <div class="a2-tablist" role="tablist">
         <button v-for="(item, index) in (node.tabs as { title: Json; child: string }[])" :key="index" role="tab" :aria-selected="tab === index" :class="{ active: tab === index }" @click="tab = index">{{ resolveValue(item.title, scope) }}</button>
       </div>
-      <A2uiNode v-if="(node.tabs as { child: string }[])[tab]" v-bind="{ id: (node.tabs as { child: string }[])[tab].child, components, scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i) => emit('entity', t, i)" />
+      <A2uiNode v-if="(node.tabs as { child: string }[])[tab]" v-bind="{ id: (node.tabs as { child: string }[])[tab].child, components, scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i, w) => emit('entity', t, i, w)" />
     </div>
     <div v-else-if="kind === 'Modal'" class="a2-modal">
       <div role="button" tabindex="0" @click="modalOpen = true" @keydown.enter="modalOpen = true">
-        <A2uiNode v-bind="{ id: String(node.trigger), components, scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i) => emit('entity', t, i)" />
+        <A2uiNode v-bind="{ id: String(node.trigger), components, scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i, w) => emit('entity', t, i, w)" />
       </div>
       <el-dialog v-model="modalOpen" append-to-body width="520px" class="agent-dialog">
-        <A2uiNode v-bind="{ id: String(node.content), components, scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i) => emit('entity', t, i)" />
+        <A2uiNode v-bind="{ id: String(node.content), components, scope, disabled }" @update="(p, x) => emit('update', p, x)" @action="(n, s, c) => emit('action', n, s, c)" @entity="(t, i, w) => emit('entity', t, i, w)" />
       </el-dialog>
     </div>
     <hr v-else-if="kind === 'Divider'" class="a2-divider" :class="String(node.axis || 'horizontal')" />
@@ -177,7 +177,7 @@ const cell = (value: Json) =>
       :label="text('label')"
       :disabled="disabled"
     />
-    <button v-else-if="kind === 'EntityLink'" type="button" class="a2-entity" @click="emit('entity', String(node.entityType), text('entityId'))">{{ text('label') }}</button>
+    <button v-else-if="kind === 'EntityLink'" type="button" class="a2-entity" @click="emit('entity', String(node.entityType), text('entityId'), text('workspaceId') || undefined)">{{ text('label') }}</button>
     <figure v-else-if="kind === 'BarChart'" class="a2-bars" role="img" :aria-label="text('caption') || undefined">
       <figcaption v-if="node.caption">{{ text('caption') }}</figcaption>
       <div v-for="(bar, index) in bars" :key="index" class="a2-bar">

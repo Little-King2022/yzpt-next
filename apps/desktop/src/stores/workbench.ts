@@ -1,6 +1,6 @@
 import { confirmAction } from '../app/confirm'
 import { defineStore } from 'pinia'
-import { computed, reactive, ref, shallowRef } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api, connect, eventStream, unwrap } from '../api/client'
 import type { components } from '../api/schema'
@@ -86,6 +86,7 @@ export const useWorkbench = defineStore('workbench', () => {
   let streamController: AbortController | undefined
   let jobSubscriptionGeneration = 0
   let hierarchyRequest = 0
+  let contextRequest = 0
   const jobEventVersions = new Map<string, number>()
   let lifecycle = 0
   const theme = ref<'light' | 'dark'>('light'),
@@ -107,6 +108,12 @@ export const useWorkbench = defineStore('workbench', () => {
   const inspectorFocus = ref<'auto' | 'layer' | 'plotLayer'>('auto')
   const mapAction = shallowRef<(name: string, params?: unknown) => void>(() => {})
   const openDocument = shallowRef<(type: DocumentType) => void>(() => {})
+  const tableDocument = shallowRef<{ id: string; name: string; workspace: string } | null>(null)
+  const focusedJobId = ref('')
+  watch(workspace, () => {
+    tableDocument.value = null
+    focusedJobId.value = ''
+  }, { flush: 'sync' })
   const resetLayout = shallowRef<() => void>(() => {})
   const coordinate = ref(''),
     scale = ref(''),
@@ -400,7 +407,8 @@ export const useWorkbench = defineStore('workbench', () => {
     if (generation !== lifecycle || id !== observationId.value) return
     datasets.value = result.sort((a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0))
   }
-  async function allowLeave() {
+  async function allowLeave(current = () => true) {
+    if (!current()) return false
     if (!dirty.value && !pending.value) return true
     try {
       await confirmAction(t('discardEdits'), t('unsaved'), {
@@ -411,20 +419,25 @@ export const useWorkbench = defineStore('workbench', () => {
     } catch {
       return false
     }
+    if (!current()) return false
     if (observationId.value && dirty.value) {
-      collection.value = collectionOnly(
+      const previous = collectionOnly(
         unwrap(
           await api().GET('/api/v1/plots', {
             params: { query: { observation_id: observationId.value } },
           }),
         ),
       )
+      if (!current()) return false
       unwrap(
         await api().PUT('/api/v1/drafts/{observation_id}', {
           params: { path: { observation_id: observationId.value } },
-          body: { collection: collection.value },
+          body: { collection: previous },
         }),
       )
+      if (!current()) return false
+      clearTimeout(draftTimer)
+      collection.value = previous
       dirty.value = false
       resetHistory()
     }
@@ -467,62 +480,72 @@ export const useWorkbench = defineStore('workbench', () => {
     resetObservationState()
     experimentId.value = ''
   }
-  async function switchObservation(id: string) {
+  async function switchObservation(id: string, guard = () => true) {
+    const request = ++contextRequest
+    if (!guard()) return false
     if (id === observationId.value) return true
-    if (!(await allowLeave())) return false
-    resetObservationState()
     const generation = lifecycle
-    observationId.value = id
-    experimentId.value = observations.value.find((item) => item.id === id)?.parent_id || ''
-    const [plotResult, fieldResult] = await Promise.all([
+    const current = () => request === contextRequest && generation === lifecycle && guard()
+    const experiment = observations.value.find((item) => item.id === id)?.parent_id
+    if (!experiment) throw new Error(t('classicTargetUnavailable'))
+    const [plotResult, fieldResult, datasetResult, draftResult] = await Promise.all([
       api().GET('/api/v1/plots', { params: { query: { observation_id: id } } }),
       api().GET('/api/v1/fields', { params: { query: { observation_id: id } } }),
-    ])
-    if (generation !== lifecycle) return false
-    collection.value = collectionOnly(unwrap(plotResult))
-    fields.value = unwrap(fieldResult)
-    fieldId.value = fields.value[0]?.id || ''
-    const draft = unwrap(
-      await api().GET('/api/v1/drafts/{observation_id}', {
+      api().GET('/api/v1/datasets', { params: { query: { observation_id: id } } }),
+      api().GET('/api/v1/drafts/{observation_id}', {
         params: { path: { observation_id: id } },
       }),
-    )
-    if (draft && JSON.stringify(draft.features) !== JSON.stringify(collection.value.features)) {
+    ])
+    if (!current()) return false
+    const saved = collectionOnly(unwrap(plotResult))
+    const nextFields = unwrap(fieldResult)
+    const nextDatasets = unwrap(datasetResult)
+      .sort((a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0))
+    const draft = unwrap(draftResult)
+    let restore = false
+    if (draft && JSON.stringify(draft.features) !== JSON.stringify(saved.features)) {
       try {
         await confirmAction(t('draftFound'), t('draft'), {
           confirmButtonText: t('restoreDraft'),
           cancelButtonText: t('discard'),
         })
-        collection.value = collectionOnly(draft)
-        dirty.value = true
+        restore = true
       } catch {
-        unwrap(
-          await api().PUT('/api/v1/drafts/{observation_id}', {
-            params: { path: { observation_id: id } },
-            body: { collection: collection.value },
-          }),
-        )
+        // Declining the restore leaves the destination draft available on a later visit.
       }
     }
+    if (!(await allowLeave(current)) || !current()) return false
+    resetObservationState()
+    const committed = lifecycle
+    observationId.value = id
+    experimentId.value = experiment
+    fields.value = nextFields
+    fieldId.value = nextFields[0]?.id || ''
+    datasets.value = nextDatasets
+    collection.value = restore && draft ? collectionOnly(draft) : saved
+    dirty.value = restore
     resetHistory()
-    await refreshData()
     datasetId.value =
       stats.value[id]?.thumbnail_dataset_id ||
       datasets.value.find((item) => item.data.kind === 'raster')?.id ||
       ''
-    await persistView()
-    return true
+    void perform(persistView)
+    return guard() && committed === lifecycle
   }
   async function openObservation(id: string) {
     if (await switchObservation(id)) openDocument.value('map')
   }
-  async function selectExperiment(id: string) {
+  async function selectExperiment(id: string, guard = () => true, show = true) {
+    const request = ++contextRequest
+    const generation = lifecycle
+    const current = () => request === contextRequest && generation === lifecycle && guard()
+    if (!current()) return false
     if (experimentId.value === id && !observationId.value) return true
-    if (!(await allowLeave())) return false
+    if (!(await allowLeave(current)) || !current()) return false
     resetProject()
     experimentId.value = id
-    await persistView()
-    openDocument.value('overview')
+    void perform(persistView)
+    if (show) openDocument.value('overview')
     return true
   }
   async function ensureField(crs = collection.value.crs) {
@@ -882,6 +905,8 @@ export const useWorkbench = defineStore('workbench', () => {
     vectorStyle,
     mapAction,
     openDocument,
+    tableDocument,
+    focusedJobId,
     resetLayout,
     coordinate,
     scale,

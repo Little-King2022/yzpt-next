@@ -42,9 +42,11 @@ def main():
         experiment = ensure_experiment(ws, ExperimentInput(name="三期显示回归", crop="小麦"))
         sensor = ws.list("sensor")[0]["id"]
         result["experiment"] = experiment["id"]
-        for index, observed_on in enumerate([date(2025, 3, 20), date(2025, 4, 2), date(2025, 5, 10)]):
+        context_test = "--workflow-context" in sys.argv
+        dates = [date(2025, 3, 20), date(2025, 4, 2), date(2025, 5, 10)]
+        for index, observed_on in enumerate(dates[:2] if context_test else dates):
             obs = ensure_observation(ws, experiment["id"], observed_on, sensor)
-            roles = ["dsm", "rgb"] if index == 1 else ["rgb", "dsm"]
+            roles = ["rgb"] if context_test else ["dsm", "rgb"] if index == 1 else ["rgb", "dsm"]
             images = {}
             for role in roles:
                 path = directory / f"{observed_on}-{role}.tif"
@@ -69,6 +71,16 @@ def main():
             ctx = SimpleNamespace(deps=AgentDependencies(ws, "fixture", None, lambda: None, plots=Plots(ws)),
                                   run_id="fixture")
             import_tools().tools["save_imported_plot_mask"].function(ctx, job["id"], "测试田块")
+            if context_test:
+                label = ("甲", "乙")[index]
+                table = directory / f"{label}期设计表.csv"
+                table.write_text(f"材料\n{label}期材料\n", encoding="utf-8-sig")
+                job = submit_import(ws, app.state.jobs, ImportInput(
+                    path=str(table), observation_id=obs["id"], kind="table",
+                ))
+                finished = wait_job(client, job["id"])
+                assert finished["state"] == "succeeded", finished
+                images["table"] = finished["result"]["dataset_ids"][0]
             result["observations"].append({"id": obs["id"], "date": observed_on.isoformat(), **images})
     print(json.dumps(result, ensure_ascii=False))
 

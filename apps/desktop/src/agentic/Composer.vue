@@ -50,6 +50,13 @@ const refLabels: Record<string, TextKey> = {
   sensor: 'refSensor',
   attachment: 'refAttachment',
   artifact: 'refArtifact',
+  analysis: 'phenotyping',
+  report: 'refReport',
+  recipe: 'refRecipe',
+  job: 'navJobs',
+  measurement: 'refMeasurement',
+  pointcloud_result: 'refPointcloudResult',
+  raster_regression: 'refRasterRegression',
 }
 const efforts = ['default', 'off', 'low', 'medium', 'high'] as const
 const effortOptions = computed(() => efforts.map((value) => ({ value, label: t(effortLabels[value]) })))

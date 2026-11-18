@@ -4,7 +4,7 @@ import Icon from '../app/Icon.vue'
 import YSelect from '../ui/YSelect.vue'
 import YNumber from '../ui/YNumber.vue'
 import { useWorkbench } from '../stores/workbench'
-import { usePhenotyping, type Analysis, type AnalysisRequest } from './data'
+import { usePhenotyping, traitKey, type Analysis, type AnalysisRequest } from './data'
 import { usePhenotypeView } from './state'
 import { numberLabel, pt } from './zh-CN'
 import { downloadCsv, downloadChartPng } from './export'
@@ -15,6 +15,9 @@ import TrendChart from './TrendChart.vue'
 import DistributionChart from './DistributionChart.vue'
 import { useAgentic } from '../agentic/workspace'
 import { useWorkbenchMode } from '../stores/mode'
+import { openEntityPage } from '../app/classicNavigation'
+import { t } from '../app/i18n'
+import { api, unwrap } from '../api/client'
 
 const workbench = useWorkbench(),
   data = usePhenotyping(),
@@ -37,6 +40,8 @@ const pendingJob = ref(''),
   selectedBeforeSubmit = ref('')
 const formOpen = ref(true),
   chartCard = ref<HTMLElement>()
+const screenPage = ref(0)
+const screenPageSize = 75
 const types: { value: AnalysisRequest['kind']; label: string; icon: string }[] = [
   { value: 'correlation', label: pt('correlation'), icon: 'grid' },
   { value: 'regression', label: pt('regression'), icon: 'data_area' },
@@ -50,15 +55,52 @@ const observedMeasurements = computed(() =>
   data.measurements.filter((row) => selectedObservations.value.includes(row.observation_id)),
 )
 const traits = computed(() => {
-  const available = new Set(observedMeasurements.value.map((row) => row.trait))
-  return data.traitOptions.filter((option) => available.has(option.value))
+  const available = new Map<string, Set<string>>()
+  for (const row of observedMeasurements.value) {
+    const key = traitKey(row)
+    if (!available.has(key)) available.set(key, new Set())
+    available.get(key)!.add(row.observation_id)
+  }
+  return data.traitOptions.filter((option) => selectedObservations.value.every(
+    (id) => available.get(option.value)?.has(id),
+  ))
 })
 const selectedResult = computed(
-  () =>
-    data.relevantAnalyses.find((analysis) => analysis.id === view.analysisId) ||
-    data.relevantAnalyses.filter((analysis) => analysis.kind === kind.value).at(-1),
+  () => view.reportId ? undefined : view.analysisId
+    ? data.analyses.find((analysis) => analysis.id === view.analysisId)
+    : data.relevantAnalyses.filter((analysis) => analysis.kind === kind.value).at(-1),
 )
 const result = computed(() => selectedResult.value?.result)
+const resultLabels = computed(() => ({ ...data.labels, ...result.value?.trait_labels }))
+const legacyObservations = ref<NonNullable<Analysis['observations']>>([])
+watch(selectedResult, (analysis, _, cleanup) => {
+  legacyObservations.value = []
+  if (!analysis || analysis.observations?.length) return
+  let active = true
+  cleanup(() => { active = false })
+  void workbench.perform(async () => {
+    const response = await api().GET('/api/v1/analysis/{analysis_id}', {
+      params: { path: { analysis_id: analysis.id } },
+    })
+    if (active && selectedResult.value?.id === analysis.id)
+      legacyObservations.value = unwrap(response).observations || []
+  })
+}, { immediate: true })
+const historicalNames = computed(() => Object.fromEntries(
+  (selectedResult.value?.observations?.length
+    ? selectedResult.value.observations
+    : legacyObservations.value).map((item) => [item.id, item.name]),
+))
+const frozenScope = computed(() => selectedResult.value?.request.observation_ids
+  .map((id) => historicalNames.value[id] || id.slice(0, 8)).join(' · '))
+const scopedReports = computed(() => view.reportId
+  ? data.reports.filter((report) => report.id === view.reportId)
+  : [...data.relevantReports].reverse())
+const visibleScreenRows = computed(() => (result.value?.selected || []).slice(
+  screenPage.value * screenPageSize, (screenPage.value + 1) * screenPageSize,
+))
+const formScope = computed(() => data.observations
+  .filter((item) => selectedObservations.value.includes(item.id)).map((item) => item.name).join(' · '))
 const historyOptions = computed(() =>
   data.relevantAnalyses
     .map((analysis) => ({
@@ -125,7 +167,7 @@ const canAnalyze = computed(() => {
 watch(
   selectedResult,
   (analysis) => {
-    if (analysis && view.analysisId !== analysis.id) view.analysisId = analysis.id
+    screenPage.value = 0
     if (analysis && types.some((type) => type.value === analysis.kind))
       kind.value = analysis.kind as AnalysisRequest['kind']
     formOpen.value = !analysis
@@ -138,10 +180,13 @@ watch(
     selectedObservations.value = workbench.observationId
       ? [workbench.observationId]
       : data.observations.map((observation) => observation.id)
-    if (previous !== undefined) view.analysisId = ''
     reportIds.value = []
+    if (previous !== undefined) {
+      view.analysisId = ''
+      view.reportId = ''
+    }
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 watch(
   traits,
@@ -165,6 +210,7 @@ watch(kind, (value) => {
 })
 function chooseKind(value: AnalysisRequest['kind']) {
   kind.value = value
+  view.reportId = ''
   view.analysisId =
     data.relevantAnalyses.filter((analysis) => analysis.kind === value).at(-1)?.id || ''
 }
@@ -237,11 +283,9 @@ async function generateReport() {
   }
 }
 async function locate(plotId: string, observationId: string) {
-  if (!(await workbench.switchObservation(observationId))) return
-  workbench.selectedIds = [plotId]
-  showMap()
-  await nextTick()
-  workbench.mapAction('fitPlots', 'selection')
+  await openEntityPage('plot', plotId, () => {
+    if (workbench.observationId === observationId) showMap()
+  })
 }
 function showMap() {
   if (useWorkbenchMode().mode === 'agentic') useAgentic().showDocument('map')
@@ -336,7 +380,7 @@ function exportAnalysis(analysis: Analysis) {
 </script>
 <template>
   <div class="ph-stack">
-    <div class="ph-analysis-layout" :class="{ collapsed: !formOpen }">
+    <div v-if="!view.reportId" class="ph-analysis-layout" :class="{ collapsed: !formOpen }">
       <nav class="ph-analysis-menu" :aria-label="pt('analysis')">
         <button
           v-for="item in types"
@@ -352,6 +396,7 @@ function exportAnalysis(analysis: Analysis) {
         <header>
           <Icon :name="types.find((item) => item.value === kind)?.icon || 'beaker'" :size="16" />
           <h2>{{ typeLabel(kind) }}</h2>
+          <small>{{ pt('analysisScope') }} · {{ formScope || '—' }}</small>
           <button
             class="button small ph-spacer"
             :aria-expanded="formOpen"
@@ -364,6 +409,10 @@ function exportAnalysis(analysis: Analysis) {
         <div v-show="formOpen" class="ph-card-content ph-stack">
           <div class="ph-field">
             <span>{{ pt('observations') }}</span>
+            <button v-if="workbench.observationId" class="button small"
+              @click="selectedObservations = [workbench.observationId]">
+              {{ pt('currentObservation') }} · {{ workbench.activeObservation?.name }}
+            </button>
             <div class="ph-trait-list">
               <label
                 v-for="observation in data.observations"
@@ -492,7 +541,7 @@ function exportAnalysis(analysis: Analysis) {
         </div>
       </section>
     </div>
-    <div v-if="data.relevantAnalyses.length" class="ph-result-toolbar">
+    <div v-if="historyOptions.length && !view.reportId" class="ph-result-toolbar">
       <YSelect
         v-model="view.analysisId"
         :options="historyOptions"
@@ -524,6 +573,9 @@ function exportAnalysis(analysis: Analysis) {
         >
           <Icon name="image" :size="14" />{{ pt('exportPng') }}
         </button>
+      </div>
+      <div class="ph-result-toolbar">
+        <strong>{{ pt('frozenScope') }}</strong><span>{{ frozenScope }}</span>
       </div>
       <div class="ph-stat-grid">
         <article class="ph-stat accent">
@@ -568,7 +620,7 @@ function exportAnalysis(analysis: Analysis) {
         <CorrelationChart
           v-if="selectedResult.kind === 'correlation'"
           :traits="result.traits || []"
-          :labels="data.labels"
+          :labels="resultLabels"
           :cells="result.cells || []"
         />
         <ScatterChart
@@ -590,18 +642,19 @@ function exportAnalysis(analysis: Analysis) {
                 <th>{{ pt('plotCode') }}</th>
                 <th>{{ pt('observation') }}</th>
                 <th v-for="trait in result.traits || []" :key="trait" class="numeric">
-                  {{ data.labels[trait] || trait }}
+                  {{ resultLabels[trait] || trait }}
                 </th>
               </tr>
             </thead>
             <tbody>
               <tr
-                v-for="plot in (result.selected || []).slice(0, 200)"
+                v-for="plot in visibleScreenRows"
                 :key="`${plot.observation_id}:${plot.plot_id}`"
               >
                 <td>
                   <button
                     class="ph-plot-link mono"
+                    :title="pt('currentPlot')"
                     @click="workbench.perform(() => locate(plot.plot_id, plot.observation_id))"
                   >
                     {{ plot.plot_code }}
@@ -609,7 +662,7 @@ function exportAnalysis(analysis: Analysis) {
                 </td>
                 <td>
                   {{
-                    data.observations.find((item) => item.id === plot.observation_id)?.name ||
+                    historicalNames[plot.observation_id] ||
                     plot.observation_id
                   }}
                 </td>
@@ -619,6 +672,12 @@ function exportAnalysis(analysis: Analysis) {
               </tr>
             </tbody>
           </table>
+          <footer v-if="(result.selected || []).length > screenPageSize" class="ph-pagination">
+            <button class="button small" :disabled="screenPage === 0" @click="screenPage--">{{ pt('previous') }}</button>
+            <span>{{ screenPage + 1 }} / {{ Math.ceil((result.selected || []).length / screenPageSize) }}</span>
+            <button class="button small" :disabled="(screenPage + 1) * screenPageSize >= (result.selected || []).length"
+              @click="screenPage++">{{ pt('next') }}</button>
+          </footer>
         </div>
         <div v-else class="ph-table-scroll">
           <table class="ph-table">
@@ -632,14 +691,14 @@ function exportAnalysis(analysis: Analysis) {
             </thead>
             <tbody>
               <tr v-for="factor in result.factors || []" :key="factor.factor">
-                <td>{{ data.labels[factor.factor] || factor.factor }}</td>
+                <td>{{ resultLabels[factor.factor] || factor.factor }}</td>
                 <td class="numeric">{{ numberLabel(factor.q) }}</td>
                 <td class="numeric">{{ factor.n }}</td>
                 <td class="numeric">{{ factor.strata_count }}</td>
               </tr>
               <tr v-for="factor in result.interactions || []" :key="factor.factors.join(':')">
                 <td>
-                  {{ factor.factors.map((trait) => data.labels[trait] || trait).join(' ∩ ') }}
+                  {{ factor.factors.map((trait) => resultLabels[trait] || trait).join(' ∩ ') }}
                 </td>
                 <td class="numeric">{{ numberLabel(factor.q) }}</td>
                 <td class="numeric">{{ factor.n }}</td>
@@ -667,7 +726,7 @@ function exportAnalysis(analysis: Analysis) {
                 <td class="numeric">{{ numberLabel(result.intercept, 6) }}</td>
               </tr>
               <tr v-for="coefficient in result.coefficients || []" :key="coefficient.trait">
-                <td>{{ data.labels[coefficient.trait] || coefficient.trait }}</td>
+                <td>{{ resultLabels[coefficient.trait] || coefficient.trait }}</td>
                 <td class="numeric">{{ numberLabel(coefficient.coefficient, 6) }}</td>
               </tr>
             </tbody>
@@ -694,14 +753,15 @@ function exportAnalysis(analysis: Analysis) {
     <section v-else class="ph-card ph-empty">
       <Icon name="data_area" :size="34" /><strong>{{ pt('noAnalysis') }}</strong>
     </section>
-    <section v-if="data.relevantAnalyses.length" class="ph-card">
+    <section v-if="data.relevantAnalyses.length || view.reportId" class="ph-card">
       <header>
         <Icon name="document" :size="15" />
-        <h2>{{ pt('exportReport') }}</h2>
-        <span class="ph-count">{{ data.relevantReports.length }}</span>
+        <h2>{{ view.reportId ? pt('reportHistory') : pt('exportReport') }}</h2>
+        <span class="ph-count">{{ scopedReports.length }}</span>
+        <button v-if="view.reportId" class="button small ph-spacer" @click="view.reportId = ''">{{ t('close') }}</button>
       </header>
       <div class="ph-card-content ph-stack">
-        <label class="ph-field"
+        <template v-if="!view.reportId"><label class="ph-field"
           ><span>{{ pt('reportTitle') }}</span
           ><input v-model="reportTitle" type="text" maxlength="120" :aria-label="pt('reportTitle')"
         /></label>
@@ -727,10 +787,10 @@ function exportAnalysis(analysis: Analysis) {
           <Icon name="document_add" :size="15" />{{
             reporting ? pt('computing') : pt('exportReport')
           }}
-        </button>
-        <div v-if="data.relevantReports.length">
+        </button></template>
+        <div v-if="scopedReports.length">
           <article
-            v-for="report in [...data.relevantReports].reverse()"
+            v-for="report in scopedReports"
             :key="report.id"
             class="ph-report-item"
           >
@@ -739,7 +799,7 @@ function exportAnalysis(analysis: Analysis) {
               <strong>{{ report.title }}</strong>
               <div>
                 <button
-                  v-for="file in report.files.filter((file) => file.endsWith('.docx'))"
+                  v-for="file in report.files"
                   :key="file"
                   class="ph-file"
                   @click="workbench.perform(() => showFile(file))"

@@ -143,21 +143,29 @@ def create_report(path: Path, title: str, project: str, analyses: list[AnalysisV
     for index, analysis in enumerate(analyses, 1):
         document.add_heading(f"{index}  {analysis.title}", 1)
         result = analysis.result
+        labels = result.trait_labels
+        if analysis.observations:
+            paragraph("观测：" + "、".join(
+                f"{item.name}（{item.observed_at[:10]}）" for item in analysis.observations
+            ))
         paragraph("指标：" + "、".join(
-            f"{trait}（{result.units.get(trait) or '无量纲'}）" for trait in result.traits
+            f"{labels.get(trait, trait)}（{result.units.get(trait) or '无量纲'}）" for trait in result.traits
         ))
         count_label = "小区记录数" if analysis.kind in {"correlation", "distribution"} else "结果样本数"
         paragraph(f"{count_label}：{result.n}；缺失或质量排除：{result.excluded_count}")
         if analysis.kind == "correlation":
             paragraph(f"方法：{analysis.request.method}；缺失值按指标对排除。")
             table(["指标 X", "指标 Y", "相关系数", "p 值", "配对数"], [
-                [cell.x, cell.y, cell.r, cell.p, cell.n] for cell in result.cells
+                [labels.get(cell.x, cell.x), labels.get(cell.y, cell.y), cell.r, cell.p, cell.n]
+                for cell in result.cells
                 if result.traits.index(cell.x) < result.traits.index(cell.y)
             ])
         elif analysis.kind == "regression":
-            paragraph(f"方法：{analysis.request.method}；因变量：{analysis.request.target}")
+            target = analysis.request.target or ""
+            paragraph(f"方法：{analysis.request.method}；因变量：{labels.get(target, target)}")
             table(["拟合样本", "R²", "RMSE", "截距"], [[result.n, result.r2, result.rmse, result.intercept]])
-            table(["自变量", "系数"], [[row.trait, row.coefficient] for row in result.coefficients])
+            table(["自变量", "系数"], [[labels.get(row.trait, row.trait), row.coefficient]
+                                    for row in result.coefficients])
             paragraph("以上指标为样本内拟合结果，未执行独立留出测试。岭回归对自变量标准化后拟合，系数已还原到原始单位。")
             table(["小区编码", "实测值", "拟合值", "残差"], [
                 [row.plot_code, row.actual, row.predicted, row.residual] for row in result.points
@@ -175,15 +183,20 @@ def create_report(path: Path, title: str, project: str, analyses: list[AnalysisV
             ])
         elif analysis.kind == "screen":
             paragraph(f"已评估 {result.evaluated_count} 个完整样本，筛选得到 {result.n} 个小区。边界值包含在区间内。")
-            table(["指标", "下限", "上限"], [[row.trait, row.minimum, row.maximum] for row in analysis.request.filters])
+            table(["指标", "下限", "上限"], [[labels.get(row.trait, row.trait), row.minimum, row.maximum]
+                                         for row in analysis.request.filters])
             table(["小区编码", "观测 ID"], [[row.plot_code, row.observation_id] for row in result.selected])
         elif analysis.kind == "geodetector":
-            paragraph(f"因变量：{analysis.request.target}；分位数分层数：{analysis.request.strata_bins}")
+            target = analysis.request.target or ""
+            paragraph(f"因变量：{labels.get(target, target)}；分位数分层数：{analysis.request.strata_bins}")
             table(["因子", "q 值", "样本数", "实际分层数"], [
-                [row.factor, row.q, row.n, row.strata_count] for row in result.factors
+                [labels.get(row.factor, row.factor), row.q, row.n, row.strata_count] for row in result.factors
             ])
             if result.interactions:
-                table(["交互因子", "q 值", "样本数"], [[" × ".join(row.factors), row.q, row.n] for row in result.interactions])
+                table(["交互因子", "q 值", "样本数"], [
+                    [" × ".join(labels.get(key, key) for key in row.factors), row.q, row.n]
+                    for row in result.interactions
+                ])
         if result.warnings:
             document.add_heading("质量与解释边界", 2)
             for warning in result.warnings:

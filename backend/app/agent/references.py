@@ -17,10 +17,14 @@ from ..db import Entity, Plot, Workspace
 
 ReferenceType = Literal[
     "experiment", "observation", "dataset", "field", "plot", "sensor", "attachment", "artifact",
+    "analysis", "report", "recipe", "job", "measurement", "pointcloud_result", "raster_regression",
 ]
 REFERENCE_KINDS: dict[str, str] = {
     "experiment": "experiment", "observation": "observation", "dataset": "dataset",
     "field": "field", "sensor": "sensor", "attachment": "agent_attachment", "artifact": "artifact",
+    "analysis": "analysis", "report": "report", "recipe": "phenotype_recipe", "job": "job",
+    "measurement": "trait_measurement", "pointcloud_result": "pointcloud_result",
+    "raster_regression": "raster_regression",
 }
 
 
@@ -57,6 +61,8 @@ def _describe(ws: Workspace, kind: str, row: dict, names: dict[str, str]) -> Ref
     elif kind == "artifact":
         detail = data.get("kind", "")
         parent = None
+    elif kind == "measurement":
+        detail = " · ".join(item for item in (data.get("plot_code"), data.get("observed_at")) if item)
     return ReferenceView(
         type=kind, id=row["id"], label=row.get("name") or data.get("name") or row.get("code") or row["id"],
         detail=detail, parent_id=parent, parent_label=names.get(parent or ""),
@@ -75,10 +81,22 @@ def search_references(ws: Workspace, query: str = "", types: list[str] | None = 
     for kind in wanted:
         if kind == "plot":
             continue
-        rows = ws.list(REFERENCE_KINDS[kind])
+        if kind == "measurement":
+            if not query:
+                continue
+            with ws.session() as session:
+                matches = session.scalars(select(Entity).where(
+                    Entity.kind == "trait_measurement", Entity.deleted_at.is_(None),
+                    or_(Entity.id == query, Entity.name.ilike(f"%{query}%"),
+                        Entity.data["plot_code"].as_string().ilike(f"%{query}%")),
+                ).order_by(Entity.created_at.desc()).limit(limit)).all()
+                rows = [ws.serialize(row) for row in reversed(matches)]
+        else:
+            rows = ws.list(REFERENCE_KINDS[kind])
         for row in reversed(rows):
             view = _describe(ws, kind, row, names)
-            haystack = " ".join((view.label, view.detail, view.parent_label or "", row.get("code", ""))).lower()
+            haystack = " ".join((view.label, view.detail, view.parent_label or "",
+                                 row.get("code", ""), view.id)).lower()
             if not query or query in haystack:
                 results.append(view)
     if "plot" in wanted and query:

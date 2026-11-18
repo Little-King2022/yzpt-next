@@ -1298,6 +1298,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/navigation/{kind}/{identifier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Navigation */
+        get: operations["navigation_api_v1_navigation__kind___identifier__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/navigation/project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Location */
+        get: operations["project_location_api_v1_navigation_project_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experiments/{identifier}": {
         parameters: {
             query?: never;
@@ -2461,6 +2495,15 @@ export interface components {
              */
             available: boolean;
         };
+        /** AnalysisObservation */
+        AnalysisObservation: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Observed At */
+            observed_at: string;
+        };
         /** AnalysisRequest */
         AnalysisRequest: {
             /**
@@ -2513,6 +2556,10 @@ export interface components {
             traits?: string[];
             /** Units */
             units?: {
+                [key: string]: string;
+            };
+            /** Trait Labels */
+            trait_labels?: {
                 [key: string]: string;
             };
             /** Cells */
@@ -2580,6 +2627,8 @@ export interface components {
             measurement_job_ids: string[];
             /** Measurement Ids */
             measurement_ids: string[];
+            /** Observations */
+            observations?: components["schemas"]["AnalysisObservation"][];
             /** Snapshot Sha256 */
             snapshot_sha256: string;
             /** Files */
@@ -3135,9 +3184,47 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "experiment" | "observation" | "dataset" | "field" | "plot" | "sensor" | "attachment" | "artifact";
+            type: "experiment" | "observation" | "dataset" | "field" | "plot" | "sensor" | "attachment" | "artifact" | "analysis" | "report" | "recipe" | "job" | "measurement" | "pointcloud_result" | "raster_regression";
             /** Id */
             id: string;
+        };
+        /** EntityTarget */
+        EntityTarget: {
+            /** Workspace Id */
+            workspace_id: string;
+            /**
+             * Page
+             * @enum {string}
+             */
+            page: "overview" | "map" | "table" | "tasks" | "phenotyping";
+            /** Experiment Id */
+            experiment_id?: string | null;
+            /** Observation Id */
+            observation_id?: string | null;
+            /** Dataset Id */
+            dataset_id?: string | null;
+            /** Plot Id */
+            plot_id?: string | null;
+            /** Field Id */
+            field_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Phenotype Tab */
+            phenotype_tab?: ("measure" | "results" | "analysis" | "pointcloud" | "rasterRegression") | null;
+            /** Result Id */
+            result_id?: string | null;
+            /** Report Id */
+            report_id?: string | null;
+            /**
+             * Source Unavailable
+             * @default false
+             */
+            source_unavailable: boolean;
+            /** Measurements */
+            measurements?: components["schemas"]["MeasurementView"][];
+            plot_snapshot?: components["schemas"]["PlotCollection"] | null;
+            /** Files */
+            files?: string[];
         };
         /** ExperimentInput */
         ExperimentInput: {
@@ -3834,6 +3921,12 @@ export interface components {
             trait: string;
             /** Trait Label */
             trait_label: string;
+            /** Variable Id */
+            variable_id?: string | null;
+            /** Method Signature */
+            method_signature?: string | null;
+            /** Analysis Key */
+            analysis_key?: string | null;
             /** Unit */
             unit: string;
             /** Value */
@@ -4508,6 +4601,11 @@ export interface components {
             /** Detail */
             detail?: string | null;
         };
+        /** ProjectLocation */
+        ProjectLocation: {
+            /** Path */
+            path: string;
+        };
         /** ProjectUpdate */
         ProjectUpdate: {
             /** Name */
@@ -4907,7 +5005,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "experiment" | "observation" | "dataset" | "field" | "plot" | "sensor" | "attachment" | "artifact";
+            type: "experiment" | "observation" | "dataset" | "field" | "plot" | "sensor" | "attachment" | "artifact" | "analysis" | "report" | "recipe" | "job" | "measurement" | "pointcloud_result" | "raster_regression";
             /** Id */
             id: string;
             /** Label */
@@ -5588,6 +5686,7 @@ export interface operations {
                 observation_id?: string | null;
                 experiment_id?: string | null;
                 latest?: boolean;
+                job_id?: string | null;
             };
             header?: {
                 authorization?: string;
@@ -13834,10 +13933,188 @@ export interface operations {
             };
         };
     };
+    navigation_api_v1_navigation__kind___identifier__get: {
+        parameters: {
+            query?: {
+                workspace_id?: string | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                kind: "experiment" | "observation" | "dataset" | "plot" | "field" | "job" | "measurement" | "measurement_job" | "analysis" | "report" | "recipe" | "pointcloud_result" | "raster_regression";
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityTarget"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    project_location_api_v1_navigation_project_get: {
+        parameters: {
+            query: {
+                identifier: string;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectLocation"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     update_experiment_api_v1_experiments__identifier__put: {
         parameters: {
             query?: never;
             header?: {
+                "if-match"?: string | null;
                 authorization?: string;
             };
             path: {
@@ -14281,6 +14558,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "if-match"?: string | null;
                 authorization?: string;
             };
             path: {

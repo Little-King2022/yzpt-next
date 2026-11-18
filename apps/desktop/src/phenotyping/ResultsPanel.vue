@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { api, unwrap } from '../api/client'
+import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import YSelect from '../ui/YSelect.vue'
 import { useWorkbench } from '../stores/workbench'
-import { usePhenotyping, type Measurement } from './data'
+import { usePhenotyping, traitChoices, traitKey, type Measurement } from './data'
 import { numberLabel, pt, qcLabel } from './zh-CN'
 import { downloadCsv } from './export'
 import { usePhenotypeView } from './state'
 import { useAgentic } from '../agentic/workspace'
 import { useWorkbenchMode } from '../stores/mode'
+import FrozenBoundary from './FrozenBoundary.vue'
 
 const data = usePhenotyping(),
   workbench = useWorkbench(),
@@ -19,9 +22,27 @@ const query = ref(''),
   quality = ref('all'),
   page = ref(0)
 const pageSize = 75
+const jobRows = ref<Measurement[]>([])
+const rows = computed(() => view.evidence
+  ? (view.evidence.jobId ? jobRows.value : view.evidence.rows)
+  : data.measurements)
+watch(() => view.evidence, (evidence, _, cleanup) => {
+  jobRows.value = []
+  query.value = trait.value = observation.value = ''
+  quality.value = 'all'
+  if (!evidence?.jobId) return
+  let active = true
+  cleanup(() => { active = false })
+  void workbench.perform(async () => {
+    const response = await api().GET('/api/v1/phenotyping/measurements', {
+      params: { query: { job_id: evidence.jobId } },
+    })
+    if (active && view.evidence === evidence) jobRows.value = unwrap(response)
+  })
+}, { immediate: true })
 const filtered = computed(() =>
-  data.measurements.filter((row) => {
-    if (trait.value && row.trait !== trait.value) return false
+  rows.value.filter((row) => {
+    if (trait.value && traitKey(row) !== trait.value) return false
     if (observation.value && row.observation_id !== observation.value) return false
     if (quality.value === 'flagged' && !row.qc.length) return false
     if (quality.value === 'passed' && (row.qc.length || (row.value === null && !row.value_text)))
@@ -36,15 +57,15 @@ const visible = computed(() =>
   filtered.value.slice(page.value * pageSize, (page.value + 1) * pageSize),
 )
 const plotCount = computed(
-  () => new Set(data.measurements.map((row) => `${row.experiment_id}:${row.plot_code}`)).size,
+  () => new Set(filtered.value.map((row) => `${row.observation_id}:${row.plot_id}`)).size,
 )
-const flagged = computed(() => data.measurements.filter((row) => row.qc.length).length)
+const flagged = computed(() => filtered.value.filter((row) => row.qc.length).length)
 const observationOptions = computed(() => [
   { value: '', label: pt('observations') },
   ...data.observations.map((record) => ({ value: record.id, label: record.name })),
 ])
-const traitOptions = computed(() => [{ value: '', label: pt('traits') }, ...data.allTraitOptions])
-watch([query, trait, observation, quality, () => data.revision], () => {
+const traitOptions = computed(() => [{ value: '', label: pt('traits') }, ...traitChoices(rows.value)])
+watch([query, trait, observation, quality, rows], () => {
   page.value = 0
 })
 function observationName(id: string) {
@@ -52,6 +73,10 @@ function observationName(id: string) {
 }
 async function locate(row: Measurement) {
   if (!(await workbench.switchObservation(row.observation_id))) return
+  if (workbench.dirty || workbench.collection.revision !== row.plot_revision ||
+      !workbench.datasets.some((item) => item.id === row.dataset_id))
+    throw new Error(pt('historicalSource'))
+  workbench.datasetId = row.dataset_id
   workbench.selectedIds = [row.plot_id]
   showMap()
   await nextTick()
@@ -62,12 +87,15 @@ function showMap() {
   else workbench.openDocument('map')
 }
 async function thematicMap() {
-  const observationId = observation.value || workbench.observationId
+  const observationId = observation.value
   if (!trait.value || !observationId) return
-  const rows = data.measurements.filter(
-    (row) => row.observation_id === observationId && row.trait === trait.value,
+  const rows = filtered.value.filter(
+    (row) => row.observation_id === observationId && traitKey(row) === trait.value,
   )
   if (!rows.length || !(await workbench.switchObservation(observationId))) return
+  if (workbench.dirty || rows.some((row) => row.plot_revision !== workbench.collection.revision ||
+      row.qc.includes('source_deleted'))) throw new Error(pt('historicalSource'))
+  workbench.datasetId = rows[0].dataset_id
   view.thematic = {
     observationId,
     trait: trait.value,
@@ -97,6 +125,8 @@ function exportCsv() {
       pt('sourceJob'),
       pt('revision'),
       'SHA-256',
+      pt('variableId'),
+      pt('methodSignature'),
     ],
     ...filtered.value.map((row) => [
       row.plot_code,
@@ -112,12 +142,26 @@ function exportCsv() {
       row.job_id,
       row.plot_revision,
       row.input_sha256,
+      row.variable_id,
+      row.method_signature,
     ]),
   ])
+}
+async function reveal(file: string) {
+  if (workbench.workspace.path)
+    await window.yzpt.shell.show(`${workbench.workspace.path}\\${file.replaceAll('/', '\\')}`)
 }
 </script>
 <template>
   <div class="ph-stack">
+    <div v-if="view.evidence" class="ph-result-toolbar">
+      <strong>{{ pt('frozenEvidence') }}</strong>
+      <span v-if="view.evidence.sourceUnavailable" class="ph-quality warning">{{ pt('sourceUnavailable') }}</span>
+      <button v-for="file in view.evidence.files" :key="file" class="button small"
+        @click="workbench.perform(() => reveal(file))">{{ file.split('/').at(-1) }}</button>
+      <button class="button small ph-spacer" @click="view.evidence = null">{{ t('close') }}</button>
+    </div>
+    <FrozenBoundary v-if="view.evidence?.plotSnapshot" :snapshot="view.evidence.plotSnapshot" />
     <div class="ph-stat-grid">
       <article class="ph-stat">
         <span>{{ pt('plots') }}</span
@@ -125,20 +169,20 @@ function exportCsv() {
       </article>
       <article class="ph-stat accent">
         <span>{{ pt('traits') }}</span
-        ><strong>{{ numberLabel(data.allTraitOptions.length, 0) }}</strong>
+        ><strong>{{ numberLabel(new Set(filtered.map(traitKey)).size, 0) }}</strong>
       </article>
       <article class="ph-stat">
         <span>{{ pt('records') }}</span
-        ><strong>{{ numberLabel(data.measurements.length, 0) }}</strong>
+        ><strong>{{ numberLabel(filtered.length, 0) }}</strong>
       </article>
       <article class="ph-stat">
         <span>{{ pt('qcCount') }}</span
         ><strong>{{ numberLabel(flagged, 0) }}</strong>
       </article>
     </div>
-    <section v-if="!data.measurements.length" class="ph-card ph-empty">
+    <section v-if="!rows.length" class="ph-card ph-empty">
       <Icon name="leaf_two" :size="36" /><strong>{{ pt('noMeasurements') }}</strong
-      ><button class="button primary" @click="view.show('measure')">
+      ><button v-if="!view.evidence" class="button primary" @click="view.show('measure')">
         <Icon name="beaker" :size="14" />{{ pt('compute') }}
       </button>
     </section>
@@ -169,7 +213,7 @@ function exportCsv() {
         />
         <button
           class="button"
-          :disabled="!trait || !(observation || workbench.observationId)"
+          :disabled="!!view.evidence || !trait || !observation"
           @click="workbench.perform(thematicMap)"
         >
           <Icon name="map" :size="14" />{{ pt('openMap') }}
@@ -201,6 +245,7 @@ function exportCsv() {
                   <button
                     class="ph-plot-link mono"
                     :aria-label="`${pt('locate')} ${row.plot_code}`"
+                    :disabled="!!view.evidence || row.qc.includes('stale_geometry') || row.qc.includes('source_deleted')"
                     @click="workbench.perform(() => locate(row))"
                   >
                     {{ row.plot_code }}</button
@@ -241,6 +286,7 @@ function exportCsv() {
                     <small>{{ pt('revision') }} · {{ row.plot_revision }}</small
                     ><small>{{ pt('algorithmVersion') }} · {{ row.algorithm_version }}</small
                     ><small class="mono">SHA-256 · {{ row.input_sha256 }}</small>
+                    <small v-if="row.method_signature" class="mono">{{ pt('methodSignature') }} · {{ row.method_signature.slice(0, 12) }}</small>
                     <small
                       v-for="probability in row.class_probabilities"
                       :key="probability.class_id"

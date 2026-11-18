@@ -52,16 +52,16 @@ def recent_projects(settings: Settings, limit: int = 10) -> list[dict]:
         entry = {"path": str(path), "available": database.is_file(), "name": Path(path).name}
         if entry["available"]:
             try:
-                with sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True) as connection:
+                with sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True) as connection:
                     row = connection.execute(
-                        "SELECT name FROM entity WHERE kind='project' AND deleted_at IS NULL LIMIT 1",
+                        "SELECT id, name FROM entity WHERE kind='project' AND deleted_at IS NULL LIMIT 1",
                     ).fetchone()
                     counts = connection.execute(
                         "SELECT kind, COUNT(*) FROM entity WHERE kind IN ('experiment','observation')"
                         " AND deleted_at IS NULL GROUP BY kind",
                     ).fetchall()
                 if row:
-                    entry["name"] = row[0]
+                    entry["id"], entry["name"] = row
                 entry |= {f"{kind}_count": count for kind, count in counts}
             except sqlite3.DatabaseError:
                 entry["available"] = False

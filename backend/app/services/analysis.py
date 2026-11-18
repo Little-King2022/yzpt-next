@@ -7,6 +7,7 @@ from ..analysis.schemas import AnalysisRequest, AnalysisView, ReportRequest, Rep
 from ..analysis.statistics import selected_traits
 from ..core import UserError, now, uid
 from ..db import Entity, Workspace
+from ..phenotyping.identity import latest_complete_jobs, measurement_identity, measurement_unit
 
 TITLES = {
     "correlation": "相关性分析", "regression": "回归分析", "trend": "生长趋势",
@@ -32,34 +33,45 @@ def prepare_analysis(workspace: Workspace, body: AnalysisRequest) -> dict:
                 "revision": record["updated_at"],
             })
         traits = selected_traits(body)
-        records = [row for row in workspace.list("trait_measurement")
-                   if row["data"]["observation_id"] in body.observation_ids
-                   and row["data"]["trait"] in traits]
+        if len({row["experiment_id"] for row in observations}) != 1:
+            raise UserError("请选择同一试验内的观测", "mixed_experiments")
+        records = [row["data"] | measurement_identity(row["data"])
+                   | {"id": row["id"], "created_at": row["created_at"]}
+                   for row in workspace.list("trait_measurement")
+                   if row["data"]["observation_id"] in body.observation_ids]
         if body.measurement_job_ids:
             for job_id in body.measurement_job_ids:
                 job = workspace.get("job", job_id)["data"]
                 if job["state"] != "succeeded":
                     raise UserError("只能分析已完成的解析作业", "measurement_job_unfinished")
-            records = [row for row in records if row["data"]["job_id"] in body.measurement_job_ids]
-        else:
-            # Pick complete job versions, rather than combining per-plot latest values.
-            latest = {}
-            for row in records:
-                key = (row["data"]["observation_id"], row["data"]["trait"])
-                marker = (row["created_at"], row["data"]["job_id"])
-                if key not in latest or marker > latest[key]:
-                    latest[key] = marker
-            records = [row for row in records if row["data"]["job_id"] == latest[
-                (row["data"]["observation_id"], row["data"]["trait"])
-            ][1]]
+            records = [row for row in records if row["job_id"] in body.measurement_job_ids]
+        selector_rows = []
+        selected_keys = set()
+        for trait in traits:
+            exact = [row for row in records if row["analysis_key"] == trait]
+            compatible = exact or [row for row in records if row["trait"] == trait]
+            keys = {row["analysis_key"] for row in compatible}
+            if len(keys) > 1:
+                raise UserError("所选指标包含不同变量或方法，请选择明确的指标方法",
+                                "ambiguous_measurement_method", 409)
+            if keys & selected_keys:
+                raise UserError("同一个指标方法被重复选择", "duplicate_measurement_method")
+            selected_keys.update(keys)
+            if any(not measurement_unit(row) for row in compatible):
+                raise UserError("所选指标缺少单位", "measurement_unit_missing")
+            selector_rows.extend(row | {"analysis_trait": trait, "unit": measurement_unit(row)}
+                                 for row in compatible)
+        records = selector_rows
+        if not body.measurement_job_ids:
+            records = latest_complete_jobs(records, "analysis_trait")
         if not records:
             raise UserError("所选观测尚无表型测量结果", "measurement_missing")
         if len(records) > 100000:
             raise UserError("本次测量数量过多，请减少观测或指标范围", "analysis_too_large")
-        rows = [row["data"] | {"id": row["id"]} for row in records]
+        rows = records
         for observation in observations:
             observation_rows = [row for row in rows if row["observation_id"] == observation["id"]]
-            available = {row["trait"] for row in observation_rows}
+            available = {row["analysis_trait"] for row in observation_rows}
             if set(traits) - available:
                 raise UserError(f"观测“{observation['name']}”缺少所选指标", "measurement_missing")
             if not body.measurement_job_ids and any(
@@ -92,10 +104,28 @@ def list_analyses(workspace: Workspace) -> list[AnalysisView]:
     return [AnalysisView.model_validate(row["data"]) for row in workspace.list("analysis")]
 
 
+def read_analysis(workspace: Workspace, identifier: str) -> AnalysisView:
+    view = AnalysisView.model_validate(workspace.get("analysis", identifier)["data"])
+    if view.observations:
+        return view
+    try:
+        job = workspace.get("job", view.job_id)["data"]
+    except UserError as error:
+        if error.status != 404:
+            raise
+        return view
+    snapshot = job.get("params", {}).get("_snapshot") or {}
+    if not snapshot or _digest(snapshot) != view.snapshot_sha256:
+        return view
+    return AnalysisView.model_validate(view.model_dump() | {
+        "observations": snapshot.get("observations", []),
+    })
+
+
 def prepare_report(workspace: Workspace, body: ReportRequest) -> dict:
     with workspace.lock:
-        analyses = [AnalysisView.model_validate(workspace.get("analysis", identifier)["data"])
-                    .model_dump() for identifier in dict.fromkeys(body.analysis_ids)]
+        analyses = [read_analysis(workspace, identifier).model_dump()
+                    for identifier in dict.fromkeys(body.analysis_ids)]
         return {"request": body.model_dump(), "_analyses": analyses,
                 "_project": workspace.list("project")[0]["name"]}
 

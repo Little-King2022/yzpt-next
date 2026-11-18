@@ -11,6 +11,21 @@ export type MeasurementRequest = components['schemas']['MeasurementRequest']
 export type AnalysisRequest = components['schemas']['AnalysisRequest']
 export type Analysis = components['schemas']['AnalysisView']
 export type Report = components['schemas']['ReportView']
+export const traitKey = (item: Measurement) => item.analysis_key || item.trait
+
+export function traitChoices(rows: Measurement[]) {
+  const methods = new Map<string, Measurement>()
+  for (const row of rows) methods.set(traitKey(row), row)
+  const labelCounts = new Map<string, number>()
+  for (const row of methods.values())
+    labelCounts.set(row.trait_label, (labelCounts.get(row.trait_label) || 0) + 1)
+  return Array.from(methods, ([value, row]) => {
+    const sameLabel = (labelCounts.get(row.trait_label) || 0) > 1
+    const expression = row.trait === 'band_math' ? String(row.params.expression || '') : ''
+    const detail = sameLabel ? [expression, row.method_signature?.slice(0, 8)].filter(Boolean) : []
+    return { value, unit: row.unit, label: [row.trait_label, ...detail].join(' · ') }
+  })
+}
 
 export const usePhenotyping = defineStore('phenotyping-data', () => {
   const workbench = useWorkbench()
@@ -28,22 +43,20 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
   const observations = computed(() =>
     workbench.experimentId ? workbench.experimentObservations : workbench.observations,
   )
-  const allTraitOptions = computed(() => {
-    const traits = new Map<string, { value: string; label: string; unit: string }>()
-    for (const item of measurements.value)
-      traits.set(item.trait, { value: item.trait, label: item.trait_label, unit: item.unit })
-    return [...traits.values()]
-  })
+  const allTraitOptions = computed(() => traitChoices(measurements.value))
   const traitOptions = computed(() => {
     const numeric = new Set(
       measurements.value
         .filter((row) => row.value !== null && Number.isFinite(row.value))
-        .map((row) => row.trait),
+        .map(traitKey),
     )
     return allTraitOptions.value.filter((option) => numeric.has(option.value))
   })
   const labels = computed(() =>
-    Object.fromEntries(allTraitOptions.value.map((item) => [item.value, item.label])),
+    Object.fromEntries([
+      ...measurements.value.map((item) => [item.trait, item.trait_label]),
+      ...allTraitOptions.value.map((item) => [item.value, item.label]),
+    ]),
   )
   const relevantAnalyses = computed(() => {
     const ids = new Set(observations.value.map((observation) => observation.id))
@@ -56,7 +69,9 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
     return reports.value.filter((report) => report.analysis_ids.some((id) => ids.has(id)))
   })
   async function refresh() {
-    if (!workbench.workspace.path) return
+    const workspace = workbench.workspace
+    const scope = context.value
+    if (!workspace.path) return
     const current = ++generation
     loading.value = true
     try {
@@ -71,7 +86,7 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
         api().GET('/api/v1/analysis').then(unwrap),
         api().GET('/api/v1/reports').then(unwrap),
       ])
-      if (current !== generation) return
+      if (current !== generation || workspace !== workbench.workspace || scope !== context.value) return
       algorithms.value = catalog
       measurements.value = rows
       recipes.value = methods
@@ -84,6 +99,7 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
   }
   async function loadDatasets() {
     const boundContext = context.value
+    const workspace = workbench.workspace
     const entries = await Promise.all(
       observations.value.map(async (observation) => {
         const records = unwrap(
@@ -94,7 +110,8 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
         return [observation.id, records.filter((item) => item.data.kind === 'raster')] as const
       }),
     )
-    if (context.value === boundContext) datasets.value = Object.fromEntries(entries)
+    if (context.value === boundContext && workbench.workspace === workspace)
+      datasets.value = Object.fromEntries(entries)
   }
   function operationKey(body: unknown): string {
     const signature = JSON.stringify({ context: context.value, body })
@@ -164,10 +181,11 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
     return job
   }
   watch(
-    context,
+    [() => workbench.workspace, () => workbench.experimentId],
     () => {
       generation++
       measurements.value = []
+      recipes.value = []
       analyses.value = []
       reports.value = []
       datasets.value = {}

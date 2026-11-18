@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { useWorkbench } from '../stores/workbench'
+import type { components } from '../api/schema'
 
 export type PhenotypeTab =
   'measure' | 'results' | 'analysis' | 'models' | 'pointcloud' | 'rasterRegression'
@@ -14,10 +16,29 @@ export interface MeasurementThematic {
 export const usePhenotypeView = defineStore('phenotype-view', () => {
   const tab = ref<PhenotypeTab>('measure')
   const analysisId = ref('')
+  const reportId = ref('')
+  const evidence = ref<{
+    rows: components['schemas']['MeasurementView'][]
+    jobId: string
+    files: string[]
+    sourceUnavailable: boolean
+      plotSnapshot: components['schemas']['PlotCollection'] | null
+  } | null>(null)
   const thematic = ref<MeasurementThematic | null>(null)
   function show(next: PhenotypeTab, id = '') {
     tab.value = next
-    if (id) analysisId.value = id
+    analysisId.value = id
+    reportId.value = ''
+    evidence.value = null
   }
-  return { tab, analysisId, thematic, show }
+  const workbench = useWorkbench()
+  watch(
+    () => workbench.workspace,
+    () => {
+      show('measure')
+      thematic.value = null
+    },
+    { flush: 'sync' },
+  )
+  return { tab, analysisId, reportId, evidence, thematic, show }
 })
