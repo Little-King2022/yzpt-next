@@ -11,7 +11,9 @@ import Icon from '../app/Icon.vue'
 import { useAgentic } from './workspace'
 import { useCommands } from '../app/commands'
 import { showContextMenu, type MenuEntry } from '../app/contextMenu'
+import { useDeveloper } from '../stores/developer'
 
+const developer = useDeveloper()
 const agent = useAgent(),
   runState = useRuns(),
   workbench = useWorkbench(),
@@ -139,6 +141,12 @@ function sessionMenu(event: MouseEvent, entry: Entry) {
             run: () => command(id, title, 'move:' + folder.id),
           }))),
     { label: t('remove'), icon: 'delete', shortcut: 'Delete', danger: true, divided: true, run: () => command(id, title, 'delete') },
+    developer.enabled && {
+      label: t('devCopySessionId'),
+      icon: 'copy',
+      divided: true,
+      run: () => navigator.clipboard.writeText(id),
+    },
   ]
   showContextMenu(event, items, title)
 }

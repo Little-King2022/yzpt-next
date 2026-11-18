@@ -8,6 +8,7 @@ import WorkbenchModeSwitch from './WorkbenchModeSwitch.vue'
 import { useRuns } from '../stores/runs'
 import { useAgent } from '../stores/agent'
 import { useSettingsDialog } from '../stores/settings'
+import { useDeveloper } from '../stores/developer'
 import { useDemo } from '../demo/store'
 import { dt } from '../demo/i18n'
 
@@ -16,7 +17,8 @@ const store = useWorkbench(),
 const runs = useRuns(),
   agent = useAgent()
 const quick = ['plot.save', 'plot.undo', 'plot.redo']
-const settings = useSettingsDialog()
+const settings = useSettingsDialog(),
+  developer = useDeveloper()
 const demo = useDemo()
 </script>
 <template>
@@ -42,6 +44,16 @@ const demo = useDemo()
         @click="settings.show()"
       >
         <Icon name="settings" :size="16" />
+      </button>
+      <button
+        v-if="developer.enabled"
+        data-testid="developer-title"
+        :class="{ active: developer.open }"
+        :title="`${t('developer')}  Ctrl+Shift+D`"
+        :aria-label="t('developer')"
+        @click="developer.toggle()"
+      >
+        <Icon name="bug" :size="16" />
       </button>
       <template v-if="store.workspace.path">
         <button

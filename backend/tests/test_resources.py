@@ -162,3 +162,19 @@ def test_budget_is_computed_when_slot_becomes_available(client, observation, mon
         "env_override": False,
     }
     assert job["params"]["_runtime"] == job["runtime"]
+
+
+def test_backend_log_tail(client, tmp_path):
+    from pathlib import Path
+
+    directory = tmp_path / "settings" / "logs"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "backend-2000-01-01.log").write_text("old\n", encoding="utf-8")
+    (directory / "backend-2099-01-01.log").write_text(
+        "".join(f"行 {index}\n" for index in range(30)), encoding="utf-8"
+    )
+    body = client.get("/api/v1/logs", params={"limit": 5}).json()
+    assert body["file"] == "backend-2099-01-01.log"
+    assert body["lines"] == [f"行 {index}\n" for index in range(25, 30)]
+    assert Path(body["directory"]) == directory
+    assert len(client.get("/api/v1/logs", params={"limit": 0}).json()["lines"]) == 1

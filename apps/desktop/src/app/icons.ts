@@ -112,6 +112,11 @@ import icon109 from '@fluentui/svg-icons/icons/arrow_sort_24_regular.svg?raw'
 import icon110 from '@fluentui/svg-icons/icons/panel_left_contract_24_regular.svg?raw'
 import icon111 from '@fluentui/svg-icons/icons/panel_right_contract_24_regular.svg?raw'
 import icon112 from '@fluentui/svg-icons/icons/more_vertical_24_regular.svg?raw'
+import icon113 from '@fluentui/svg-icons/icons/bug_24_regular.svg?raw'
+import icon114 from '@fluentui/svg-icons/icons/window_dev_tools_24_regular.svg?raw'
+import icon115 from '@fluentui/svg-icons/icons/pause_24_regular.svg?raw'
+import icon116 from '@fluentui/svg-icons/icons/play_24_regular.svg?raw'
+import icon117 from '@fluentui/svg-icons/icons/data_usage_24_regular.svg?raw'
 export const icons: Record<string, string> = {
   'document': icon0,
   'subtract': icon1,
@@ -226,4 +231,9 @@ export const icons: Record<string, string> = {
   'panel_left_contract': icon110,
   'panel_right_contract': icon111,
   'more_vertical': icon112,
+  'bug': icon113,
+  'window_dev_tools': icon114,
+  'pause': icon115,
+  'play': icon116,
+  'data_usage': icon117,
 }

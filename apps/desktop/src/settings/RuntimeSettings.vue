@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, unwrap } from '../api/client'
 import { useWorkbench } from '../stores/workbench'
 import { t } from '../app/i18n'
+import Icon from '../app/Icon.vue'
 import {
   cacheDisplay,
   validCacheValue,
@@ -11,8 +12,12 @@ import {
 } from '../app/settings'
 import YSegmented from '../ui/YSegmented.vue'
 import YNumber from '../ui/YNumber.vue'
+import YSwitch from '../ui/YSwitch.vue'
+import { useDeveloper } from '../stores/developer'
+import { useSettingsDialog } from '../stores/settings'
 
-const store = useWorkbench()
+const store = useWorkbench(),
+  developer = useDeveloper()
 const resources = ref<SystemResources | null>(null),
   mode = ref<CacheMode>('auto')
 const manual = ref<number>(),
@@ -29,6 +34,10 @@ const modes = computed(() => [
   { value: 'auto', label: t('cacheAuto') },
   { value: 'manual', label: t('cacheManual') },
 ])
+function openDeveloper() {
+  useSettingsDialog().open = false
+  developer.show()
+}
 const gb = (mb: number) => (mb / 1024).toFixed(1)
 
 async function load() {
@@ -130,9 +139,43 @@ onMounted(() => store.perform(load))
         </span>
       </div>
     </div>
+    <h3>{{ t('developer') }}</h3>
+    <div class="settings-group">
+      <div class="settings-row">
+        <span>{{ t('developerMode') }}</span>
+        <span class="developer-settings">
+          <button
+            v-if="developer.enabled"
+            class="button small"
+            data-testid="developer-open"
+            @click="openDeveloper"
+          >
+            <Icon name="bug" :size="14" />{{ t('developer') }}<kbd>Ctrl+Shift+D</kbd>
+          </button>
+          <YSwitch
+            v-model="developer.enabled"
+            :aria-label="t('developerMode')"
+            data-testid="developer-mode"
+          />
+        </span>
+      </div>
+    </div>
   </div>
 </template>
 <style scoped>
+.developer-settings {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.developer-settings .button {
+  gap: 6px;
+}
+.developer-settings kbd {
+  font-family: var(--yz-mono);
+  font-size: 10px;
+  color: var(--yz-faint);
+}
 .memory-summary {
   display: flex;
   align-items: center;

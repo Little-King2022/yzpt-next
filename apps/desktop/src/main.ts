@@ -10,6 +10,11 @@ import './app/style.css'
 import './ui/ui.css'
 import './ui/element.css'
 import App from './App.vue'
+import DeveloperWindow from './developer/DeveloperWindow.vue'
+import { isDeveloperWindow } from './stores/developer'
 import { applyAppearance, cachedAppearance } from './app/appearance'
 void applyAppearance(cachedAppearance())
-createApp(App).use(createPinia()).use(ElementPlus, { locale: zhCn }).mount('#app')
+createApp(isDeveloperWindow() ? DeveloperWindow : App)
+  .use(createPinia())
+  .use(ElementPlus, { locale: zhCn })
+  .mount('#app')

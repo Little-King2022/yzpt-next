@@ -15,8 +15,11 @@ import { formatDuration, parseTime, useNow } from './time'
 import { useAgent } from '../stores/agent'
 import { useWorkbench } from '../stores/workbench'
 import { useAgentic } from './workspace'
+import DevTurnMeta from './DevTurnMeta.vue'
+import { useDeveloper } from '../stores/developer'
 
 const props = defineProps<{ run: AgentRun; transcript: Transcript }>()
+const developer = useDeveloper()
 const panel = useAgentic(),
   agent = useAgent(),
   workbench = useWorkbench()
@@ -257,12 +260,13 @@ const action = computed(() => {
       <div v-if="officeArtifacts.length" class="office-deliverables">
         <OfficeArtifact v-for="item in officeArtifacts" :key="String(item.id)" :artifact="item" />
       </div>
-      <footer v-if="(!live && answer) || duration" class="turn-actions">
+      <footer v-if="(!live && answer) || duration || developer.enabled" class="turn-actions">
         <button v-if="!live && answer" type="button" class="agent-icon-button" :aria-label="t(copied ? 'copied' : 'copy')" :title="t(copied ? 'copied' : 'copy')" @click="copyAnswer">
           <Icon :name="copied ? 'checkmark' : 'copy'" :size="15" />
         </button>
         <span v-if="statusTerminal && !live" class="status-tag" :class="run.status">{{ t(run.status as TextKey) }}</span>
         <span v-if="duration" class="turn-elapsed" :class="{ live: working }"><Icon name="history" :size="13" />{{ format('elapsedTime', duration) }}</span>
+        <DevTurnMeta v-if="developer.enabled" :run="run" />
       </footer>
     </div>
   </article>
