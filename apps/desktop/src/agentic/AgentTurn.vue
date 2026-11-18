@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { AgentRun } from '../stores/agent'
+import type { AgentRun, Attachment } from '../stores/agent'
 import type { Block, Transcript } from './agui'
 import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import AgentMarkdown from '../agent/components/AgentMarkdown.vue'
 import A2uiSurface from './A2uiSurface.vue'
 import UserMessageActions from './UserMessageActions.vue'
+import AttachmentChip from './AttachmentChip.vue'
+import OfficeArtifact from './OfficeArtifact.vue'
+import { useRuns } from '../stores/runs'
 import { argumentHint, formatJson, toolIcon, toolLabel } from './toolNames'
 import { formatDuration, parseTime, useNow } from './time'
 import { useAgent } from '../stores/agent'
@@ -18,6 +21,10 @@ const panel = useAgentic(),
   agent = useAgent(),
   workbench = useWorkbench()
 const clock = useNow()
+const runs = useRuns()
+const officeArtifacts = computed(() => runs.artifacts.filter((item) =>
+  item.run_id === props.run.id && /\.(docx|xlsx|pdf)$/i.test(String(item.path_rel || item.name || '')),
+))
 
 type Segment = { kind: 'steps'; id: string; blocks: Block[] } | { kind: 'block'; block: Block }
 /** Consecutive reasoning/tool/sub-agent blocks form one step group on the run spine. */
@@ -163,7 +170,7 @@ const action = computed(() => {
 </script>
 <template>
   <article class="turn" :data-run="run.id">
-    <div class="user-block" :class="{ editing }">
+    <div class="user-block" :class="{ editing, 'has-attachments': run.attachments?.length, 'single-attachment': run.attachments?.length === 1 }">
     <div class="user-bubble agent-message user" :class="{ action: userText.startsWith('[A2UI action]'), editing }">
       <div v-if="editing" class="user-edit">
         <el-input v-model="draft" type="textarea" :autosize="{ minRows: 2, maxRows: 10 }" :aria-label="t('edit')" @keydown.escape="editing = false" />
@@ -177,17 +184,17 @@ const action = computed(() => {
         <span v-for="item in action.values" :key="item" class="action-value">{{ item }}</span>
       </p>
       <p v-else class="user-text">{{ userText }}</p>
-      <ul v-if="run.references?.length || run.attachments?.length" class="turn-context">
+      <ul v-if="run.references?.length" class="turn-context">
         <li v-for="item in run.references" :key="String(item.type) + item.id">
           <button type="button" class="context-token" @click="panel.openEntity(String(item.type), String(item.id))">
             <span>{{ t(refTypes[String(item.type)] || 'details') }}</span>{{ item.label }}
           </button>
         </li>
-        <li v-for="item in run.attachments" :key="String(item.id)">
-          <button type="button" class="context-token file" @click="panel.openPreview({ kind: 'attachment', id: String(item.id) })">
-            <Icon name="document" :size="13" />{{ item.name }}
-          </button>
-        </li>
+      </ul>
+      <ul v-if="run.attachments?.length" class="turn-attachments">
+        <AttachmentChip v-for="item in run.attachments" :key="String(item.id)"
+          :item="{ id: String(item.id), name: String(item.name), kind: item.kind as Attachment['kind'], size_bytes: Number(item.size_bytes || 0), summary: String(item.summary || '') }"
+          :name="String(item.name)" readonly @open="panel.openPreview({ kind: 'attachment', id: String(item.id) })" />
       </ul>
     </div>
     <UserMessageActions v-if="!editing" :time="run.created_at" :text="userText" :editable="!action" :can-edit="canEdit" @edit="startEdit" />
@@ -247,6 +254,9 @@ const action = computed(() => {
       <p v-if="transcript.error || (statusTerminal && run.message)" class="turn-error" role="alert">
         <Icon name="error_circle" :size="14" />{{ transcript.error || run.message }}
       </p>
+      <div v-if="officeArtifacts.length" class="office-deliverables">
+        <OfficeArtifact v-for="item in officeArtifacts" :key="String(item.id)" :artifact="item" />
+      </div>
       <footer v-if="(!live && answer) || duration" class="turn-actions">
         <button v-if="!live && answer" type="button" class="agent-icon-button" :aria-label="t(copied ? 'copied' : 'copy')" :title="t(copied ? 'copied' : 'copy')" @click="copyAnswer">
           <Icon :name="copied ? 'checkmark' : 'copy'" :size="15" />

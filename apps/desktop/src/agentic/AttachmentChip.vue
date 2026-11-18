@@ -5,8 +5,10 @@ import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import AuthorizedImage from './AuthorizedImage.vue'
 
-/** Composer attachment card; without `item` it is the placeholder of a file still uploading. */
-const props = defineProps<{ item?: Attachment; name: string }>()
+/** Shared attachment card; without `item` it is the placeholder of a file still uploading. */
+type AttachmentCard = Pick<Attachment, 'id' | 'name'> &
+  Partial<Pick<Attachment, 'kind' | 'size_bytes' | 'summary'>>
+const props = defineProps<{ item?: AttachmentCard; name: string; readonly?: boolean }>()
 defineEmits<{ remove: []; open: [] }>()
 
 const ICONS: Record<string, string> = {
@@ -44,11 +46,22 @@ const size = computed(() => {
       </span>
       <span class="attachment-text">
         <span class="attachment-name">{{ name }}</span>
-        <span v-if="item" class="attachment-meta">{{ [extension, size].filter(Boolean).join(' · ') }}</span>
-        <span v-else class="attachment-progress" role="progressbar" :aria-label="t('uploading')"><span /></span>
+        <span v-if="item" class="attachment-meta">{{
+          [extension, size].filter(Boolean).join(' · ')
+        }}</span>
+        <span v-else class="attachment-progress" role="progressbar" :aria-label="t('uploading')"
+          ><span
+        /></span>
       </span>
     </button>
-    <button v-if="item" type="button" class="attachment-remove" :aria-label="t('remove')" :title="t('remove')" @click="$emit('remove')">
+    <button
+      v-if="item && !readonly"
+      type="button"
+      class="attachment-remove"
+      :aria-label="t('remove')"
+      :title="t('remove')"
+      @click="$emit('remove')"
+    >
       <Icon name="dismiss" :size="11" />
     </button>
   </li>

@@ -31,6 +31,7 @@ export const useRuns = defineStore('agent-runs', () => {
     else runs.value[index] = run
   }
   function dropHome() {
+    artifacts.value = artifacts.value.filter((item) => !homeScope.runs.has(String(item.run_id)))
     runs.value = runs.value.filter((item) => !homeScope.runs.has(item.id))
     sessionRecords.value = sessionRecords.value.filter((item) => !homeScope.sessions.has(item.id))
     homeScope.runs.clear()
@@ -52,6 +53,7 @@ export const useRuns = defineStore('agent-runs', () => {
     for (const item of incoming) homeScope.runs.add(item.id)
     for (const item of snapshot.sessions || []) homeScope.sessions.add(item.id)
     homeSessionIds.value = [...homeScope.sessions]
+    artifacts.value = [...artifacts.value, ...(snapshot.artifacts || [])]
     if (incoming.some((item) => ACTIVE.includes(item.status)))
       homeTimer = setTimeout(() => void syncHome(generation).catch(() => undefined), 2000)
   }

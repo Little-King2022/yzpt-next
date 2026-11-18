@@ -1,5 +1,6 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
+import { pdfAssets } from './pdf-assets'
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
@@ -16,7 +17,7 @@ export default defineConfig({
   },
   renderer: {
     root: '.',
-    plugins: [vue()],
+    plugins: [vue(), pdfAssets()],
     build: { rollupOptions: { input: 'index.html' } },
     server: { host: '127.0.0.1' },
   },

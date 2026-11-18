@@ -9,7 +9,8 @@ import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import AgentPlan from '../agent/components/AgentPlan.vue'
 import AgentArtifact from '../agent/components/AgentArtifact.vue'
-import AuthorizedImage from './AuthorizedImage.vue'
+import AttachmentPreview from './AttachmentPreview.vue'
+import OfficeArtifact from './OfficeArtifact.vue'
 import TaskDetail from './TaskDetail.vue'
 import ProjectLauncher from '../shell/ProjectLauncher.vue'
 import { toolLabel } from './toolNames'
@@ -121,21 +122,24 @@ const previewArtifact = computed(() =>
 )
 watch(
   () => panel.preview,
-  (target) => {
+  (target, _, onCleanup) => {
+    let active = true
+    onCleanup(() => { active = false })
     previewAttachment.value = null
     if (target?.kind === 'attachment')
       void workbench.perform(async () => {
-        previewAttachment.value = unwrap(
+        const attachment = unwrap(
           await api().GET('/api/v1/agent/attachments/{attachment_id}', {
             params: { path: { attachment_id: target.id } },
           }),
         )
+        if (active) previewAttachment.value = attachment
       })
   },
   { immediate: true },
 )
 const size = (bytes: number) =>
-  bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`
+  bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`
 const statusKey: Record<string, TextKey> = {
   running: 'running',
   succeeded: 'completed',
@@ -220,14 +224,15 @@ const statusKey: Record<string, TextKey> = {
       <section v-show="panel.tab === 'preview'" class="panel-view">
         <template v-if="previewAttachment">
           <header class="preview-head"><strong>{{ previewAttachment.name }}</strong><span class="muted">{{ size(previewAttachment.size_bytes) }}</span></header>
-          <AuthorizedImage v-if="['image', 'raster'].includes(previewAttachment.kind)" class="preview-image" :src="`/api/v1/agent/attachments/${previewAttachment.id}/preview.png?max_side=1024`" :alt="previewAttachment.name" />
-          <dl class="task-facts">
+          <AttachmentPreview :key="previewAttachment.id" :item="previewAttachment" />
+          <details><summary>{{ t('details') }}</summary><dl class="task-facts">
             <template v-for="(value, key) in previewAttachment.metadata" :key="key">
               <dt>{{ key }}</dt><dd>{{ typeof value === 'object' ? JSON.stringify(value) : value }}</dd>
             </template>
             <template v-if="(previewAttachment.members?.length || 0) > 1"><dt>files</dt><dd>{{ (previewAttachment.members || []).map((m) => m.name).join(', ') }}</dd></template>
-          </dl>
+          </dl></details>
         </template>
+        <OfficeArtifact v-else-if="previewArtifact && /\.(docx|xlsx|pdf)$/i.test(String(previewArtifact.path_rel || previewArtifact.name || ''))" :artifact="previewArtifact" preview />
         <AgentArtifact v-else-if="previewArtifact" :artifact="previewArtifact" />
         <div v-else class="panel-empty"><Icon name="eye" :size="22" /><span>{{ t('emptyPreview') }}</span></div>
       </section>

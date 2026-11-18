@@ -5,6 +5,7 @@ import { useAgentic } from '../../agentic/workspace'
 import { t } from '../../app/i18n'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
+import OfficeArtifact from '../../agentic/OfficeArtifact.vue'
 const props = defineProps<{ artifact: Record<string, unknown> }>()
 const workbench = useWorkbench(),
   panel = useAgentic()
@@ -40,7 +41,8 @@ async function open() {
 }
 </script>
 <template>
-  <article class="agent-artifact">
+  <OfficeArtifact v-if="/\.(docx|xlsx|pdf)$/i.test(path)" :artifact="artifact" />
+  <article v-else class="agent-artifact">
     <header>
       <strong>{{ path.split(/[\\/]/).pop() }}</strong
       ><button v-if="datasetId" class="button small" @click="workbench.perform(open)">

@@ -456,6 +456,15 @@
   max-width: min(78%, 620px);
   min-width: 0;
 }
+.user-block.has-attachments {
+  width: min(78%, 496px);
+}
+.user-block.single-attachment {
+  width: min(78%, 268px);
+}
+.user-block.has-attachments > .user-bubble {
+  width: 100%;
+}
 .user-block.editing {
   width: min(78%, 620px);
 }
@@ -553,6 +562,25 @@
 .supplemental-input .status-tag {
   float: right;
   margin-left: 8px;
+}
+.turn-attachments {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+}
+.single-attachment .turn-attachments {
+  grid-template-columns: minmax(0, 1fr);
+}
+.turn-attachments > .attachment-chip {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+.turn-attachments .attachment-open {
+  width: 100%;
 }
 .turn-context {
   justify-content: flex-end;
