@@ -6,7 +6,7 @@
 
 ## 当前开发入口：真实表型鉴选工作流
 
-2026-11-18 已完成针对 `main@cd3e391` 的源码与文档审查。现有多期解析、Recipe、QC、统计、筛选和报告继续复用；下一轮建议优先修复对象导航、分析范围、编辑保护和科学变量身份，再贯通试验布局、材料分配、质量复核与材料鉴选。此次交付仅为文档指导，W0–W5 尚未实现，软件版本与既有验收状态不变。
+2026-11-18 已在 `main@cb7cbb5` 基础上接入 W0 和 W1.1 的首个增量。Classic 与 Agentic 共用精确成果导航，表格绑定数据集，试验和观测草稿跨切换保留。表型分析按变量和方法选择完整作业结果，历史成果保留原始证据。当前交付及后续任务见 [24 · 本轮交付](docs/24-workflow-implementation-plan.md#workflow-first-delivery)。
 
 | 文档 | 用途 |
 |---|---|
@@ -14,7 +14,7 @@
 | [23 · 产品与领域契约](docs/23-workflow-product-spec.md) | 整体导航/页面、对象身份、变量/版本、质量、范围与鉴选语义 |
 | [24 · 开发任务与验收](docs/24-workflow-implementation-plan.md) | W0–W5 任务卡、源码入口、依赖、兼容迁移、验收与开工指令 |
 
-本地 Coding Agent 从 24 的 W0 和 W1 首个薄切片开始，先核对最新源码是否已完成。A0–A7 保留能力分组，当前工作顺序见 [08](docs/08-roadmap.md)；[15](docs/15-agent-implementation-guide.md)保留 Harness 初始任务与未完成验收，不再作为重做 A0/A4 的开工队列。
+本地 Coding Agent 按 24 的实际交付和剩余验收继续推进。A0–A7 的能力分组见 [08](docs/08-roadmap.md)，Harness 初始任务与未完成验收见 [15](docs/15-agent-implementation-guide.md)。
 
 ## 已有 Agentic 与科学能力
 
