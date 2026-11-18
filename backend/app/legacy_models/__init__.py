@@ -18,6 +18,7 @@ from shapely.geometry import Polygon, shape
 from ..core import UserError, inside, now
 from ..phenotyping import file_hash, signature
 from ..phenotyping.kernel import windows
+from ..plot_dependencies import sampling_dependency
 from .catalog import ALGORITHMS, MEASUREMENT_LABELS
 from .inference import RuntimeModel, to_rgb
 from .lodging import grayscale_threshold
@@ -83,7 +84,9 @@ def run(root: Path, params: dict, progress) -> dict:
                 "algorithm_version": VERSION, "plot_revision": collection["revision"],
                 "dataset_id": params["dataset_id"], "input_sha256": digest, "params": public_params,
                 "model": runtime.model if runtime else None, "input_resolution": list(source.res),
-                "input_crs": source.crs.to_string(), "severity": None}
+                "input_crs": source.crs.to_string(), "severity": None,
+                "source_dependency": params.get("_source_dependency"),
+                **sampling_dependency(feature, collection["crs"], geometry, source.crs.to_string())}
             try:
                 extent = geometry_window(source, [geometry])
             except WindowError:

@@ -96,8 +96,9 @@ def calculate(source, window: Window, params: dict) -> dict[str, tuple[np.ndarra
     return output
 
 
-def summarize_plot(source, feature: dict, crs: str, params: dict) -> dict:
-    geometry = transform_geom(crs, source.crs, feature["geometry"])
+def summarize_plot(source, feature: dict, crs: str, params: dict, *, geometry: dict | None = None) -> dict:
+    if geometry is None:
+        geometry = transform_geom(crs, source.crs, feature["geometry"])
     raster_footprint = Polygon([source.transform * corner for corner in [
         (0, 0), (source.width, 0), (source.width, source.height), (0, source.height)]])
     partial_coverage = not raster_footprint.buffer(min(source.res) * 1e-7).covers(shape(geometry))

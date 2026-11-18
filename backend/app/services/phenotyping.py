@@ -12,6 +12,7 @@ from ..phenotyping import signature
 from ..phenotyping.catalog import ALGORITHMS, VERSION, catalog
 from ..phenotyping.identity import latest_complete_jobs, measurement_identity
 from ..phenotyping.schemas import MeasurementRequest, RecipeReplayRequest, RecipeView
+from ..plot_dependencies import content_version, geometry_issue, geometry_version
 from ..plots import Plots
 
 if TYPE_CHECKING:
@@ -19,6 +20,23 @@ if TYPE_CHECKING:
 
 __all__ = ["catalog", "submit_measurement", "list_measurements", "list_recipes", "save_recipe",
            "replay_recipe", "publish_measurements"]
+
+
+def observation_geometry(workspace: Workspace, observation_id: str) -> tuple[int, dict]:
+    collection = Plots(workspace).collection(observation_id)
+    versions = {str(feature["id"]): geometry_version(feature["geometry"], collection["crs"])
+                for feature in collection["features"]}
+    return collection["revision"], versions
+
+
+def current_source(workspace: Workspace, dataset: dict) -> dict:
+    data = dataset["data"]
+    path = inside(workspace.require(), data["path_rel"]) if data.get("path_rel") else None
+    meta = data.get("meta", {})
+    return {"file": signature(path) if path and path.is_file() else None,
+            "semantics": content_version({key: meta.get(key) for key in (
+                "bands", "data_role", "crs", "vertical_unit", "vertical_datum",
+            )})}
 
 
 def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementRequest) -> dict:
@@ -32,6 +50,7 @@ def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementReq
     ):
         raise UserError("高程或掩膜数据不能作为植被指数波段", "invalid_spectral_input")
     collection = plots.collection(observation["id"])
+    expected_plot_count = len(collection["features"])
     if body.plot_ids:
         collection["features"] = [feature for feature in collection["features"]
                                   if str(feature["id"]) in body.plot_ids]
@@ -80,6 +99,8 @@ def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementReq
                 for index in expression_bands
             }
     prepared = body.model_dump() | {"band_map": selected, "_plots": collection,
+        "_expected_plot_count": expected_plot_count,
+        "_source_dependency": current_source(workspace, dataset),
         "_observation": observation,
         "_input": {"dataset_id": dataset["id"], "dataset_revision": dataset["updated_at"],
                    "path_rel": dataset["data"]["path_rel"], "file_signature": signature(path)}}
@@ -165,6 +186,8 @@ def list_measurements(workspace: Workspace, observation_id: str | None = None,
         else:
             rows = workspace.list("trait_measurement", observation_id)
         output = []
+        geometries: dict[str, tuple[int, dict]] = {}
+        sources: dict[str, dict] = {}
         for row in rows:
             data = row["data"]
             observation = observations.get(data["observation_id"])
@@ -177,10 +200,21 @@ def list_measurements(workspace: Workspace, observation_id: str | None = None,
             ):
                 continue
             flags = list(data["qc"])
-            if not observation or observation["data"].get("plot_revision", 0) != data["plot_revision"]:
+            if observation and data.get("geometry_version") and observation["id"] not in geometries:
+                geometries[observation["id"]] = observation_geometry(workspace, observation["id"])
+            revision, versions = geometries.get(data["observation_id"], (
+                (observation or {}).get("data", {}).get("plot_revision", 0), {},
+            ))
+            if not observation or geometry_issue(data, revision, versions.get(data.get("plot_id"))):
                 flags.append("stale_geometry")
             if data["dataset_id"] not in datasets:
                 flags.append("source_deleted")
+            elif data.get("source_dependency"):
+                dataset_id = data["dataset_id"]
+                if dataset_id not in sources:
+                    sources[dataset_id] = current_source(workspace, datasets[dataset_id])
+                if sources[dataset_id] != data["source_dependency"]:
+                    flags.append("source_changed")
             output.append(data | measurement_identity(data)
                           | {"qc": flags, "created_at": row["created_at"]})
         return latest_complete_jobs(output, "analysis_key") if latest and not job_id else output
@@ -221,19 +255,23 @@ def save_recipe(workspace: Workspace, job_id: str, name: str) -> dict:
         return recipe
 
 
+def recipe_parameters(workspace: Workspace, recipe_id: str) -> dict:
+    recipe = workspace.get("phenotype_recipe", recipe_id)["data"]
+    if recipe["version"] != VERSION:
+        raise UserError("方法算法版本不可用", "recipe_version_unavailable")
+    if any(not inside(workspace.require(), path).is_file() for path in recipe["files"]):
+        raise UserError("方法来源产物缺失", "recipe_artifact_missing")
+    if recipe.get("model_ref"):
+        from ..model_library import resolve
+
+        current_model = resolve(recipe["model_ref"]["id"])
+        if current_model.sha256 != recipe["model_ref"]["sha256"]:
+            raise UserError("方法引用的穗数模型版本已改变", "recipe_model_changed", 409)
+    return recipe["params"]
+
+
 def replay_recipe(workspace: Workspace, jobs: Jobs, plots: Plots, recipe_id: str,
                   body: RecipeReplayRequest, **options) -> dict:
     with workspace.lock:
-        recipe = workspace.get("phenotype_recipe", recipe_id)["data"]
-        if recipe["version"] != VERSION:
-            raise UserError("方法算法版本不可用", "recipe_version_unavailable")
-        if any(not inside(workspace.require(), path).is_file() for path in recipe["files"]):
-            raise UserError("方法来源产物缺失", "recipe_artifact_missing")
-        if recipe.get("model_ref"):
-            from ..model_library import resolve
-
-            current_model = resolve(recipe["model_ref"]["id"])
-            if current_model.sha256 != recipe["model_ref"]["sha256"]:
-                raise UserError("方法引用的穗数模型版本已改变", "recipe_model_changed", 409)
-        request = MeasurementRequest.model_validate(recipe["params"] | body.model_dump())
+        request = MeasurementRequest.model_validate(recipe_parameters(workspace, recipe_id) | body.model_dump())
         return submit_measurement(workspace, jobs, plots, request, **options)

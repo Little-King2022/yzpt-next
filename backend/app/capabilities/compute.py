@@ -186,7 +186,10 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
     def read_job(ctx: RunContext[AgentDependencies], job_id: str) -> JobView:
         """Read actual persistent Job state and result references."""
         ctx.deps.check_binding()
-        return agent_job_view(ctx.deps.workspace.get("job", job_id)["data"])
+        try:
+            return agent_job_view(ctx.deps.workspace.get("job", job_id)["data"])
+        except UserError as error:
+            raise ModelRetry("请传入已受理作业的 Job ID：" + error.title) from error
 
     @tools.tool
     async def wait_for_job(

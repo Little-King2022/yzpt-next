@@ -77,6 +77,7 @@ class ObservationInput(StrictModel):
     code: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
     name: str = Field(min_length=1, max_length=120)
     observed_at: str
+    growth_stage: str | None = Field(default=None, max_length=80)
     location: str = ""
     sensor_profile_id: str
     flight: Json = Field(default_factory=dict)
@@ -176,6 +177,7 @@ class PlotSave(PlotCollection):
     observation_id: str
     field_id: str
     ignore_overlaps: bool = False
+    recode: dict[str, int] = Field(default_factory=dict)
 
 
 class PlotResult(PlotCollection):

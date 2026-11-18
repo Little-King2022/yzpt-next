@@ -24,6 +24,8 @@ class AnalysisRequest(BaseModel):
     kind: Literal["correlation", "regression", "trend", "distribution", "screen", "geodetector"]
     observation_ids: list[str] = Field(min_length=1, max_length=100)
     measurement_job_ids: list[str] = Field(default_factory=list, max_length=100)
+    result_set_id: str | None = None
+    preflight_token: str | None = None
     traits: list[str] = Field(default_factory=list, max_length=30)
     target: str | None = None
     predictors: list[str] = Field(default_factory=list, max_length=20)
@@ -36,6 +38,8 @@ class AnalysisRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_kind(self):
+        if self.result_set_id and self.measurement_job_ids:
+            raise ValueError("成果集合和解析作业只能选择一种")
         if len(set(self.observation_ids)) != len(self.observation_ids):
             raise ValueError("观测不能重复")
         if self.kind == "correlation" and len(set(self.traits)) < 2:
@@ -176,8 +180,15 @@ class AnalysisView(BaseModel):
 
 class ReportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    analysis_ids: list[str] = Field(min_length=1, max_length=30)
+    analysis_ids: list[str] = Field(default_factory=list, max_length=30)
+    selection_ids: list[str] = Field(default_factory=list, max_length=10)
     title: str = Field(default="表型分析报告", min_length=1, max_length=120)
+
+    @model_validator(mode="after")
+    def sources(self):
+        if not self.analysis_ids and not self.selection_ids:
+            raise ValueError("至少选择一项分析或鉴选清单")
+        return self
 
 
 class ReportView(BaseModel):
@@ -185,5 +196,6 @@ class ReportView(BaseModel):
     title: str
     job_id: str
     analysis_ids: list[str]
+    selection_ids: list[str] = Field(default_factory=list)
     created_at: str
     files: list[str]

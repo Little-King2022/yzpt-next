@@ -10,6 +10,7 @@ from ..core import UserError, inside, now
 from ..db import Entity, Plot, Workspace
 from ..pointcloud.loading import signature
 from ..pointcloud.schemas import PointCloudInputView, PointCloudRequest, PointCloudResult
+from .phenotyping import current_source, observation_geometry
 
 
 def inspect_pointcloud(workspace: Workspace, dataset_id: str) -> PointCloudInputView:
@@ -94,6 +95,8 @@ def prepare_pointcloud(workspace: Workspace, body: PointCloudRequest) -> dict:
                         "geometry": row.geom, "crs": row.crs,
                         "geometry_sha256": hashlib.sha256(json.dumps(row.geom, sort_keys=True)
                                                           .encode()).hexdigest()}
+            _, versions = observation_geometry(workspace, body.observation_id)
+            plot["geometry_version"] = versions[body.plot_id]
             source_crs = None
             if source.suffix.lower() in {".las", ".laz"}:
                 import laspy
@@ -116,6 +119,7 @@ def prepare_pointcloud(workspace: Workspace, body: PointCloudRequest) -> dict:
                 if not polygon.intersects(extent):
                     raise UserError("点云范围与所选小区没有空间交集", "pointcloud_plot_no_overlap")
                 plot["clip_geometry"] = mapping(polygon)
+                plot["sampling_crs"] = source_crs.to_string()
                 plot["association"] = "spatially_cropped"
             elif body.association_source == "user_confirmed":
                 plot["association"] = "user_confirmed_unverified"
@@ -128,7 +132,7 @@ def prepare_pointcloud(workspace: Workspace, body: PointCloudRequest) -> dict:
             "_observation": {"id": observation["id"], "experiment_id": observation["parent_id"],
                              "observed_at": observation["data"]["observed_at"],
                              "plot_revision": observation["data"].get("plot_revision", 0)},
-            "_plot": plot,
+            "_plot": plot, "_source_dependency": current_source(workspace, dataset),
         }
 
 

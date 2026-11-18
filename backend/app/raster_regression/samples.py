@@ -4,8 +4,11 @@ import csv
 import hashlib
 import json
 import math
+from collections import defaultdict
+from datetime import date
 from itertools import islice
 from pathlib import Path
+from statistics import fmean
 
 import geopandas as gpd
 from pyproj import CRS, Transformer
@@ -13,6 +16,7 @@ from shapely.geometry import shape
 
 from ..core import UserError, inside
 from ..phenotyping import file_hash, signature
+from ..plot_dependencies import geometry_issue, geometry_version
 
 
 def digest(value) -> str:
@@ -97,10 +101,11 @@ def freeze_samples(workspace, plots, body) -> dict:
         for item in measurements:
             measurement = item["data"]
             feature = features.get(measurement["plot_id"])
-            if not feature or measurement["plot_revision"] != collection["revision"]:
+            current = geometry_version(feature["geometry"], collection["crs"]) if feature else None
+            if not feature or geometry_issue(measurement, collection["revision"], current):
                 raise UserError("响应测量的小区版本已变化，请重新解析", "stale_measurements", 409)
             expected = measurement.get("geometry_sha256")
-            if expected and expected != hashlib.sha256(json.dumps(feature["geometry"],
+            if not measurement.get("geometry_version") and expected and expected != hashlib.sha256(json.dumps(feature["geometry"],
                     sort_keys=True).encode()).hexdigest():
                 raise UserError("响应测量与当前小区几何不一致", "stale_measurements", 409)
             value = numeric(measurement.get("value"))
@@ -118,6 +123,8 @@ def freeze_samples(workspace, plots, body) -> dict:
                 "y": center.y, "crs": collection["crs"], "response": value,
                 "geometry": feature["geometry"], "group": group,
                 "split": properties.get(source.split_field) if source.split_field else None})
+    elif source.kind == "field_book":
+        rows, excluded, metadata, unit = field_book_samples(workspace, plots, body)
     else:
         if source.kind == "csv":
             path = Path(source.csv_path).expanduser()
@@ -203,3 +210,64 @@ def freeze_samples(workspace, plots, body) -> dict:
         row |= {"longitude": longitude, "latitude": latitude}
     return {"rows": rows, "excluded": excluded, "source": metadata,
             "response_name": response_name, "unit": unit}
+
+
+def field_book_samples(workspace, plots, body) -> tuple[list, list, dict, str]:
+    source = body.samples
+    observation = workspace.get("observation", body.observation_id)
+    book = workspace.get("field_book", source.field_book_id)
+    if book["parent_id"] != observation["parent_id"]:
+        raise UserError("田间实测表不属于该试验", "mixed_experiments")
+    layout_id = book["data"]["layout_id"]
+    if not layout_id:
+        raise UserError("实测表缺少已验证的小区布局", "layout_required")
+    layout = workspace.get("trial_layout", layout_id)["data"]
+    links = {row["trial_plot_uid"]: row for row in layout["links"] if
+             row["state"] == "matched" and row["observation_id"] == observation["id"]}
+    collection = plots.collection(observation["id"])
+    features = {str(feature["id"]): feature for feature in collection["features"]}
+    observed = date.fromisoformat(observation["data"]["observed_at"][:10])
+    values = defaultdict(lambda: defaultdict(list))
+    excluded = []
+    for row in book["data"]["records"]:
+        if row["raw"]["variable_id"] != source.response_field:
+            continue
+        if row["observation_unit_type"] != "plot" or row["value"] is None:
+            excluded.append({"id": str(row["row"]), "reason": "not_plot_or_missing"})
+            continue
+        if abs((date.fromisoformat(row["observed_at"]) - observed).days) > (source.tolerance_days or 0):
+            excluded.append({"id": str(row["row"]), "reason": "outside_date_window"})
+            continue
+        values[row["trial_plot_uid"]][row["observed_at"]].append(row)
+    rows, methods, units = [], set(), set()
+    for trial_uid, days in values.items():
+        link = links.get(trial_uid)
+        feature = features.get(link["plot_id"]) if link else None
+        if not feature or link["geometry_version"] != geometry_version(feature["geometry"], collection["crs"]):
+            excluded.append({"id": trial_uid, "reason": "plot_link_or_geometry_changed"})
+            continue
+        ranked = sorted((abs((date.fromisoformat(day) - observed).days), day) for day in days)
+        if len(ranked) > 1 and ranked[0][0] == ranked[1][0]:
+            excluded.append({"id": trial_uid, "reason": "no_unique_date"})
+            continue
+        _, day = ranked[0]
+        records = days[day]
+        methods.update((row["raw"]["method"], row.get("sample_level") or row["raw"]["sample_level"])
+                       for row in records)
+        units.update(row["unit"] for row in records)
+        geom = shape(feature["geometry"])
+        center = geom.centroid
+        rows.append({"id": trial_uid, "plot_code": feature["properties"]["plot_code"],
+            "x": center.x, "y": center.y, "crs": collection["crs"],
+            "response": fmean(row["value"] for row in records),
+            "geometry": feature["geometry"], "group": trial_uid, "split": None,
+            "field_date": day, "source_rows": [row["row"] for row in records],
+            "geometry_version": link["geometry_version"]})
+    if len(methods) > 1 or len(units) > 1:
+        raise UserError("田间实测的测量方法、样本层级或单位不一致", "response_method_mismatch")
+    actual_unit = next(iter(units), "")
+    if body.response_unit and actual_unit and body.response_unit != actual_unit:
+        raise UserError("响应单位与规范化实测单位不一致", "response_unit_mismatch")
+    return rows, excluded, {"kind": "field_book", "field_book_id": book["id"], "layout_id": layout_id,
+                           "source": book["data"]["source"], "methods": sorted(methods),
+                           "tolerance_days": source.tolerance_days or 0}, actual_unit

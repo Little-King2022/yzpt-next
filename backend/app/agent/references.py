@@ -18,6 +18,7 @@ from ..db import Entity, Plot, Workspace
 ReferenceType = Literal[
     "experiment", "observation", "dataset", "field", "plot", "sensor", "attachment", "artifact",
     "analysis", "report", "recipe", "job", "measurement", "pointcloud_result", "raster_regression",
+    "selection_set", "plot_comparison", "measurement_batch", "trial_plot", "material",
 ]
 REFERENCE_KINDS: dict[str, str] = {
     "experiment": "experiment", "observation": "observation", "dataset": "dataset",
@@ -25,13 +26,16 @@ REFERENCE_KINDS: dict[str, str] = {
     "analysis": "analysis", "report": "report", "recipe": "phenotype_recipe", "job": "job",
     "measurement": "trait_measurement", "pointcloud_result": "pointcloud_result",
     "raster_regression": "raster_regression",
+    "selection_set": "selection_set", "plot_comparison": "plot_comparison", "measurement_batch": "measurement_batch",
 }
+TRIAL_REFERENCE_KINDS = {"trial_plot", "material"}
 
 
 class EntityReference(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: ReferenceType
     id: str = Field(min_length=1, max_length=128)
+    experiment_id: str | None = None
 
 
 class ReferenceView(BaseModel):
@@ -41,6 +45,40 @@ class ReferenceView(BaseModel):
     detail: str = ""
     parent_id: str | None = None
     parent_label: str | None = None
+
+
+def trial_references(ws: Workspace, kind: str) -> list[ReferenceView]:
+    from ..services.trial_design import latest
+
+    results = []
+    for experiment in ws.list("experiment"):
+        parent = {"parent_id": experiment["id"], "parent_label": experiment["name"]}
+        if kind == "trial_plot":
+            layout = latest(ws, "trial_layout", experiment["id"])
+            for plot in (layout or {}).get("data", {}).get("plots", []):
+                results.append(ReferenceView(type=kind, id=plot["uid"], label=plot["code"],
+                                             detail=plot.get("field_code") or "", **parent))
+        else:
+            assignment = latest(ws, "trial_assignment", experiment["id"])
+            records = {row["material_id"]: row for row in
+                       (assignment or {}).get("data", {}).get("records", [])}
+            for identifier, material in records.items():
+                external = material["raw"]["material_id"]
+                results.append(ReferenceView(type=kind, id=identifier,
+                                             label=material["material_name"] or external,
+                                             detail=external, **parent))
+    return results
+
+
+def resolve_trial_reference(ws: Workspace, kind: str, identifier: str,
+                            experiment_id: str | None = None) -> ReferenceView:
+    matches = [row for row in trial_references(ws, kind) if row.id == identifier
+               and (not experiment_id or row.parent_id == experiment_id)]
+    if len(matches) > 1:
+        raise UserError("该材料用于多个试验，请先选择试验", "ambiguous_material", 409)
+    if not matches:
+        raise UserError("引用的试验小区或材料不存在", "reference_not_found", 404)
+    return matches[0]
 
 
 def _describe(ws: Workspace, kind: str, row: dict, names: dict[str, str]) -> ReferenceView:
@@ -72,14 +110,19 @@ def _describe(ws: Workspace, kind: str, row: dict, names: dict[str, str]) -> Ref
 def search_references(ws: Workspace, query: str = "", types: list[str] | None = None,
                       limit: int = 30) -> list[ReferenceView]:
     query = query.strip().lower()
-    wanted = [item for item in (types or list(REFERENCE_KINDS) + ["plot"])
-              if item in REFERENCE_KINDS or item == "plot"]
+    wanted = [item for item in (types or list(REFERENCE_KINDS) + ["plot", "material", "trial_plot"])
+              if item in REFERENCE_KINDS or item in TRIAL_REFERENCE_KINDS or item == "plot"]
     limit = max(1, min(limit, 100))
     names = {row["id"]: row["name"] for kind in ("experiment", "observation")
              for row in ws.list(kind)}
     results: list[ReferenceView] = []
     for kind in wanted:
         if kind == "plot":
+            continue
+        if kind in TRIAL_REFERENCE_KINDS:
+            if query:
+                results.extend(row for row in trial_references(ws, kind) if query in (
+                    f"{row.label} {row.detail} {row.id}".lower()))
             continue
         if kind == "measurement":
             if not query:
@@ -118,9 +161,9 @@ def resolve_references(ws: Workspace, references: list[EntityReference]) -> list
     """Validate and expand references; unknown or deleted entities are rejected explicitly."""
     names = {row["id"]: row["name"] for kind in ("experiment", "observation") for row in ws.list(kind)}
     resolved: list[dict] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, str | None]] = set()
     for reference in references:
-        key = (reference.type, reference.id)
+        key = (reference.type, reference.id, reference.experiment_id)
         if key in seen:
             continue
         seen.add(key)
@@ -136,6 +179,8 @@ def resolve_references(ws: Workspace, references: list[EntityReference]) -> list
                                      detail=(plot.data or {}).get("name") or "",
                                      parent_id=plot.observation_id,
                                      parent_label=names.get(plot.observation_id))
+        elif reference.type in TRIAL_REFERENCE_KINDS:
+            view = resolve_trial_reference(ws, reference.type, reference.id, reference.experiment_id)
         else:
             try:
                 row = ws.get(REFERENCE_KINDS[reference.type], reference.id)

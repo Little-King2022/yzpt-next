@@ -97,6 +97,10 @@ class MeasurementView(BaseModel):
     algorithm_run_id: str
     algorithm_version: str
     plot_revision: int
+    geometry_version: str | None = None
+    sampling_geometry: dict | None = None
+    sampling_crs: str | None = None
+    plot_properties_version: str | None = None
     dataset_id: str
     input_sha256: str
     params: dict[str, Any]

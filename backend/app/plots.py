@@ -163,6 +163,8 @@ class Plots:
                     select(Plot).where(Plot.observation_id == request.observation_id)
                 )
             }
+            if request.recode.keys() - existing.keys():
+                raise UserError("编码调整包含其他观测的小区", "plot_id_mismatch")
             geometries = []
             prepared: list[dict[str, Any]] = []
             used_ids: set[str] = set()
@@ -205,6 +207,12 @@ class Plots:
                     raise UserError("田块不属于当前观测", "field_mismatch")
                 if old:
                     sequence, code = old.plot_seq, old.plot_code
+                    if identifier in request.recode:
+                        sequence = request.recode[identifier]
+                        code = code_for(old.data.get("region_code", project["data"]["region_code"]),
+                                        old.data.get("experiment_code", experiment["code"]),
+                                        field["code"], sequence)
+                        sequences[field_id] = max(sequences.get(field_id, 0), sequence)
                 else:
                     imported = feature.properties
                     same_scope = (
@@ -248,8 +256,11 @@ class Plots:
                         "bbox",
                         "centroid_lon",
                         "centroid_lat",
+                        "_copied_from_plot",
                     }
                 }
+                if old and "_copied_from_plot" in old.data:
+                    props["_copied_from_plot"] = old.data["_copied_from_plot"]
                 for field_def in definitions:
                     value = props.get(field_def["key"])
                     if value is None or value == "":
@@ -308,6 +319,8 @@ class Plots:
                 )
                 geometries.append(geom)
             warnings = []
+            if request.recode.keys() - used_ids:
+                raise UserError("编码调整须包含对应的小区", "invalid_plot_selection")
             tree = STRtree(geometries)
             for index, geom in enumerate(geometries):
                 for other in tree.query(geom, predicate="intersects"):
@@ -328,7 +341,7 @@ class Plots:
                 session,
                 "plots.save",
                 request.observation_id,
-                {"count": len(prepared), "overlap_ignored": request.ignore_overlaps,
+                {"count": len(prepared), "overlap_ignored": request.ignore_overlaps, "recode": request.recode,
                  "actor": actor, "run_id": run_id, "base_revision": request.revision,
                  "revision": request.revision + 1},
             )
@@ -390,7 +403,7 @@ class Plots:
                         plot_seq=row.plot_seq,
                         geom=row.geom,
                         crs=row.crs,
-                        data=row.data,
+                        data=row.data | {"_copied_from_plot": row.id},
                         created_at=now(),
                         updated_at=now(),
                     )

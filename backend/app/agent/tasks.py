@@ -46,6 +46,8 @@ class TaskView(BaseModel):
     error: str | None = None
     execution: TaskExecution | None = None
     job_id: str | None = None
+    batch_id: str | None = None
+    job_ids: list[str] = Field(default_factory=list)
     artifact_ids: list[str] = Field(default_factory=list)
 
 
@@ -71,6 +73,10 @@ def _apply_output(task: TaskView, output: Any) -> None:
     task.output_preview = _preview(output)
     if not isinstance(output, dict):
         return
+    data = output.get("data")
+    if isinstance(data, dict) and data.get("kind") == "measurement_batch":
+        task.batch_id = output.get("id")
+        task.job_ids = [item["job_id"] for item in data.get("items", []) if item.get("job_id")]
     if output.get("status") == "invalid" and output.get("error_code") in {
         "invalid_a2ui", "invalid_classic_target",
     }:

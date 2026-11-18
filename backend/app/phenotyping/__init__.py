@@ -15,6 +15,7 @@ from rasterio.warp import transform_geom
 from rasterio.windows import Window
 
 from ..core import UserError, inside, now
+from ..plot_dependencies import sampling_dependency
 from .catalog import ALGORITHMS, VERSION
 from .kernel import calculate, summarize_plot, windows
 
@@ -58,7 +59,9 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
         if source.crs is None:
             raise UserError("输入影像缺少坐标系", "missing_georeference")
         for index, feature in enumerate(collection["features"]):
-            summaries = summarize_plot(source, feature, collection["crs"], params)
+            geometry = transform_geom(collection["crs"], source.crs, feature["geometry"])
+            dependency = sampling_dependency(feature, collection["crs"], geometry, source.crs.to_string())
+            summaries = summarize_plot(source, feature, collection["crs"], params, geometry=geometry)
             if detector is not None:
                 detection, boxes = detector.plot(source, feature, collection["crs"],
                     lambda value, message: progress(0.05 + (index + value) /
@@ -77,7 +80,8 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
                     "trait": trait,
                     "trait_label": params["expression_name"] if trait == "band_math" else ALGORITHMS[trait]["name"],
                     "unit": params["expression_unit"] if trait == "band_math" else ALGORITHMS[trait]["unit"],
-                    "value": stats["mean"], **stats,
+                    "value": stats["mean"], **stats, **dependency,
+                    "source_dependency": params.get("_source_dependency"),
                     "job_id": job_id, "algorithm_run_id": algorithm_run_id,
                     "algorithm_version": VERSION, "plot_revision": collection["revision"],
                     **({"model": detector.model} if trait == "panicle_count" and detector else {}),

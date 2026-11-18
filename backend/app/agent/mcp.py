@@ -31,6 +31,18 @@ from ..raster_regression.schemas import RasterRegressionRequest
 from ..schemas import JobView
 from ..services.observations import ObservationSummary, list_observations, observation_summary
 from ..services.preprocessing import submit_preprocessing as shared_submit_preprocessing
+from ..workflow_models import (
+    BatchRequest,
+    DecisionRequest,
+    LayoutRequest,
+    PairingRequest,
+    ReadinessItem,
+    ResultSetRequest,
+    ReviewRequest,
+    SelectionRequest,
+    TableMapping,
+    VersionedView,
+)
 from .native import NativeExecutionRequest, native_environment
 from .private_paths import is_private_artifact_record
 from .repository import payload_hash
@@ -318,6 +330,127 @@ def create_mcp_server(
                 for item in workspace.list("artifact", job_id)[:100]
                 if not is_private_artifact_record(workspace.require(), item)
             ]
+
+    @server.tool()
+    @_expected_errors
+    def preflight_phenotype_batch(request: BatchRequest, binding: MCPWorkspaceBinding) -> list[ReadinessItem]:
+        from ..services.workflow_results import batch_preflight
+
+        with workspace.lock:
+            check_binding(binding)
+            return batch_preflight(workspace, plots, request)[0]
+
+    @server.tool()
+    @_expected_errors
+    def submit_phenotype_batch(request: BatchRequest, binding: MCPWorkspaceBinding,
+                               operation_key: str) -> VersionedView:
+        from ..services.workflow_results import submit_batch
+
+        with workspace.lock:
+            check_binding(binding)
+            return submit_batch(workspace, jobs, plots, request, key=check_operation_key(operation_key))
+
+    @server.tool()
+    @_expected_errors
+    def read_phenotype_batch(batch_id: str, binding: MCPWorkspaceBinding) -> VersionedView:
+        from ..services.workflow_results import read_batch
+
+        with workspace.lock:
+            check_binding(binding)
+            return read_batch(workspace, batch_id)
+
+    @server.tool()
+    @_expected_errors
+    def preflight_phenotype_analysis(request: AnalysisRequest, binding: MCPWorkspaceBinding) -> dict:
+        from ..services.analysis import analysis_readiness
+
+        with workspace.lock:
+            check_binding(binding)
+            return analysis_readiness(workspace, request)
+
+    @server.tool()
+    @_expected_errors
+    def review_phenotype_measurement(measurement_id: str, request: ReviewRequest,
+                                     binding: MCPWorkspaceBinding) -> VersionedView:
+        from ..services.workflow_results import save_review
+
+        with workspace.lock:
+            check_binding(binding)
+            return save_review(workspace, measurement_id, request, "mcp")
+
+    @server.tool()
+    @_expected_errors
+    def apply_trial_layout(request: LayoutRequest, binding: MCPWorkspaceBinding, commit: bool = False) -> dict:
+        """Preview or save an explicit same-trial layout using the returned preview token."""
+        from ..services.trial_design import trial_layout
+
+        with workspace.lock:
+            check_binding(binding)
+            result = trial_layout(workspace, request, commit=commit)
+            if commit:
+                return {"id": result["id"], "counts": result["data"]["counts"]}
+            return {"token": result["token"], "counts": result["counts"],
+                    "issues": [row for row in result["links"] if row["state"] != "matched"][:100]}
+
+    @server.tool()
+    @_expected_errors
+    def import_trial_table(request: TableMapping, binding: MCPWorkspaceBinding,
+                           field_observations: bool = False, commit: bool = False) -> dict:
+        """Validate column mappings and save a table version with the exact preview token."""
+        from ..services.trial_design import map_trial_table
+
+        with workspace.lock:
+            check_binding(binding)
+            kind = "field_book" if field_observations else "trial_assignment"
+            result = map_trial_table(workspace, request, kind, commit=commit)
+            if commit:
+                return {"id": result["id"], "rows": len(result["data"]["records"])}
+            return {"token": result["token"], "blocked": result["blocked"],
+                    "issues": [row for row in result["records"] if row["issues"]][:50]}
+
+    @server.tool()
+    @_expected_errors
+    def save_phenotype_result_set(request: ResultSetRequest, binding: MCPWorkspaceBinding) -> dict:
+        from ..services.workflow_results import create_result_set
+
+        with workspace.lock:
+            check_binding(binding)
+            result = create_result_set(workspace, request)
+            return {"id": result["id"], "coverage": result["data"]["coverage"],
+                    "overlaps": len(result["data"]["conflicts"])}
+
+    @server.tool()
+    @_expected_errors
+    def pair_field_observations(request: PairingRequest, binding: MCPWorkspaceBinding) -> dict:
+        from ..services.selection import field_pairing
+
+        with workspace.lock:
+            check_binding(binding)
+            result = field_pairing(workspace, request)
+            return {"id": result["id"], **{key: result["data"][key] for key in (
+                "n", "bias", "mae", "rmse", "r2", "independent_plots",
+            )}, "excluded": len(result["data"]["excluded"])}
+
+    @server.tool()
+    @_expected_errors
+    def save_trial_selection(request: SelectionRequest, binding: MCPWorkspaceBinding) -> dict:
+        from ..services.selection import build_selection
+
+        with workspace.lock:
+            check_binding(binding)
+            result = build_selection(workspace, request)
+            return {"id": result["id"], "entries": len(result["data"]["entries"]),
+                    "scope": result["data"]["scope"]}
+
+    @server.tool()
+    @_expected_errors
+    def decide_trial_selection(selection_id: str, request: DecisionRequest,
+                               binding: MCPWorkspaceBinding) -> VersionedView:
+        from ..services.selection import save_decision
+
+        with workspace.lock:
+            check_binding(binding)
+            return save_decision(workspace, selection_id, request, "mcp")
 
     @server.tool()
     @_expected_errors

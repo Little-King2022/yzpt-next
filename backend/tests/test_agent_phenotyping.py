@@ -120,8 +120,12 @@ def test_harness_progressive_skills_measurement_analysis_report_jobs(
 def test_read_only_science_tools_and_real_library_metadata(client):
     assert set(phenotyping_tools(read_only=True).tools) == {
         "read_phenotype_algorithms", "read_measurements", "read_phenotype_recipes",
+        "preflight_phenotype_batch", "read_phenotype_batch",
     }
-    assert set(analysis_tools(read_only=True).tools) == {"read_phenotype_analysis"}
+    assert set(analysis_tools(read_only=True).tools) == {
+        "read_phenotype_analysis", "preflight_phenotype_analysis", "read_trial_workflow",
+        "read_trial_selection", "preview_trial_layout", "preview_trial_table",
+    }
     entries = client.get("/api/v1/agent/library").json()
     if isinstance(entries, dict):
         entries = entries.get("entries", [])
@@ -138,7 +142,8 @@ def test_mcp_science_discovery_has_typed_contract_without_creating_jobs(client):
     assert listed.status_code == 200, listed.text
     tools = {item["name"]: item for item in listed.json()["result"]["tools"]}
     assert {"submit_phenotype_measurement", "read_measurements", "submit_phenotype_analysis",
-            "read_phenotype_analysis", "submit_phenotype_report"} <= tools.keys()
+            "read_phenotype_analysis", "submit_phenotype_report", "preflight_phenotype_batch",
+            "submit_phenotype_batch", "save_trial_selection"} <= tools.keys()
     schema = tools["submit_phenotype_measurement"]["inputSchema"]
     assert "request" in schema["properties"] and "binding" in schema["properties"]
     response = client.post("/api/v1/mcp/", headers=headers, json={

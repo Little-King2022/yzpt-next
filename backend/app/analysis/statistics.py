@@ -8,6 +8,7 @@ from itertools import combinations
 import numpy as np
 
 from ..core import UserError
+from ..plot_dependencies import same_measurement_geometry
 from .schemas import AnalysisRequest, AnalysisResult
 
 EXCLUDED_QC = {
@@ -109,29 +110,38 @@ def _matrix(rows: list[dict], traits: list[str]) -> list[dict]:
         trait = analysis_trait(row)
         if trait not in traits:
             continue
-        key = (row["observation_id"], row["plot_code"])
+        key = (row["observation_id"], row["plot_id"])
         marker = (*key, trait)
         if marker in seen:
             raise UserError("同一小区存在重复指标，请明确选择一次解析作业", "duplicate_measurement")
         seen.add(marker)
         plot = plots.setdefault(key, {
-            "plot_id": row["plot_id"], "plot_code": row["plot_code"],
+            "plot_id": row["plot_id"], "plot_code": row.get("analysis_plot_code", row["plot_code"]),
+            "trial_plot_uid": row.get("trial_plot_uid"),
             "observation_id": row["observation_id"], "experiment_id": row["experiment_id"],
             "date": row.get("observed_at", "")[:10],
-            "properties": row.get("plot_properties", {}), "values": {},
+            "properties": row.get("analysis_properties", row.get("plot_properties", {})), "values": {},
             "plot_revision": row.get("plot_revision"),
             "geometry_sha256": row.get("geometry_sha256"),
+            "geometry_version": row.get("geometry_version"),
+            "contains_current_values": False,
         })
-        if plot["plot_id"] != row["plot_id"] or plot["plot_revision"] != row.get("plot_revision") or (
-            plot["geometry_sha256"] and row.get("geometry_sha256")
-            and plot["geometry_sha256"] != row["geometry_sha256"]
+        included = row.get("analysis_included", not EXCLUDED_QC.intersection(row.get("qc", [])))
+        if plot["plot_id"] != row["plot_id"] or (
+            plot["contains_current_values"] and included and not same_measurement_geometry(plot, row)
         ):
             raise UserError("同一观测的小区指标引用不同几何版本，不能配对；请使用同一小区版本重新解析",
                             "measurement_geometry_mismatch", 409)
+        if included and not plot["contains_current_values"]:
+            for field in ("plot_revision", "geometry_sha256", "geometry_version"):
+                plot[field] = row.get(field)
+            plot["contains_current_values"] = True
+        if row.get("analysis_properties"):
+            plot["properties"] = row["analysis_properties"]
         value = row.get("value", row.get("mean"))
         plot["values"][trait] = (
             float(value) if value is not None and math.isfinite(value)
-            and not EXCLUDED_QC.intersection(row.get("qc", [])) else None
+            and included else None
         )
     return sorted(plots.values(), key=lambda row: (row["date"], row["observation_id"], row["plot_code"]))
 
@@ -172,9 +182,11 @@ def calculate(request: AnalysisRequest, rows: list[dict], observations: list[dic
     if any(row.get("qc") for row in rows):
         result.warnings.append("来源测量包含质量标记，须结合解析结果复核")
     revisions = {row["id"]: row.get("plot_revision") for row in observations}
-    if any(row.get("plot_revision") != revisions.get(row["observation_id"]) for row in rows):
+    if any("stale_geometry" in row.get("qc", []) or (
+        not row.get("geometry_version") and row.get("plot_revision") != revisions.get(row["observation_id"])
+    ) for row in rows):
         result.warnings.append("部分测量引用历史小区几何版本")
-    physical_keys = [(row["experiment_id"], row["plot_code"]) for row in plots]
+    physical_keys = [(row["experiment_id"], row.get("trial_plot_uid") or row["plot_code"]) for row in plots]
     geometries = defaultdict(set)
     for row in rows:
         if row.get("geometry_sha256"):
@@ -252,9 +264,12 @@ def calculate(request: AnalysisRequest, rows: list[dict], observations: list[dic
         trait = traits[0]
         groups = defaultdict(list)
         series = defaultdict(list)
+        codes = {}
         for row in plots:
             value = row["values"].get(trait)
-            series[(row["experiment_id"], row["plot_code"])].append({
+            physical = (row["experiment_id"], row.get("trial_plot_uid") or row["plot_code"])
+            codes.setdefault(physical, row["plot_code"])
+            series[physical].append({
                 "date": row["date"], "observation_id": row["observation_id"], "value": value,
             })
             if value is not None:
@@ -265,7 +280,7 @@ def calculate(request: AnalysisRequest, rows: list[dict], observations: list[dic
             for key, values in groups.items()
         ]
         result.series = [
-            {"experiment_id": key[0], "plot_code": key[1], "values": values}
+            {"experiment_id": key[0], "plot_code": codes[key], "values": values}
             for key, values in series.items()
         ]
         dates = [(row["experiment_id"], row.get("observed_at", "")[:10]) for row in observations]

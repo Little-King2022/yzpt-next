@@ -63,7 +63,7 @@ CATALOG: dict[str, set[str]] = {
     "BarChart": {"data", "labelKey", "valueKey", "unit", "caption", "max"},
 }
 REF_SINGLE = {"child", "trigger", "content"}
-ENTITY_TYPES = {"experiment", "observation", "dataset", "field", "plot", "artifact", "attachment", "job", "project", "analysis", "measurement", "report", "recipe", "pointcloud_result", "raster_regression"}
+ENTITY_TYPES = {"experiment", "observation", "dataset", "field", "plot", "artifact", "attachment", "job", "project", "analysis", "measurement", "report", "recipe", "pointcloud_result", "raster_regression", "selection_set", "plot_comparison", "measurement_batch", "trial_plot", "material"}
 CLASSIC_PAGES = {"overview", "map", "attributes", "tasks", "catalog", "table", "phenotyping"}
 
 CATALOG_GUIDE = """A2UI v1.0 (catalog yzpt://a2ui/catalog/v1). Pass a list of envelopes, each
@@ -75,7 +75,7 @@ Values: literal JSON, {"@path":"/json/pointer"}, or {"@call":"formatNumber","arg
 Templates: "children": {"path":"/rows","componentId":"row_tpl"} with relative paths inside.
 Components: Text{text,variant:body|caption|title|heading} Badge{text,tone:neutral|success|warning|danger}
 Metric{label,value,unit?,tone?} DataTable{columns:[{key,label,unit?}],rows:@path or list,caption?}
-EntityLink{entityType:experiment|observation|dataset|field|plot|artifact|attachment|job|project|analysis|measurement|report|recipe|pointcloud_result|raster_regression,entityId,label,workspaceId?}
+EntityLink{entityType:experiment|observation|dataset|field|plot|artifact|attachment|job|project|analysis|measurement|report|recipe|pointcloud_result|raster_regression|selection_set|plot_comparison|measurement_batch|trial_plot|material,entityId,label,workspaceId?}
 ClassicLink{page:overview|map|attributes|tasks|catalog|table|phenotyping,workspaceId,experimentId?,observationId?,datasetId?,label?}
 ClassicLink is a user-clickable local navigation button, not an Agent action or URL. Use
 show_classic_page (one) or show_classic_pages (many) instead of hand-writing navigation surfaces.

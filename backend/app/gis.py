@@ -51,15 +51,19 @@ def import_data(root: Path, params: dict, progress: Callable) -> dict:
                 readable = preview
             else:
                 readable = source
-            with readable.open(encoding="utf-8-sig", newline="") as stream:
-                reader = csv.DictReader(
-                    stream, delimiter="\t" if source.suffix.lower() == ".tsv" else ","
-                )
-                meta["columns"] = reader.fieldnames
-                count = 0
-                for _ in reader:
-                    count += 1
-                meta["row_count"] = count
+            for encoding in ("utf-8-sig", "gb18030"):
+                try:
+                    with readable.open(encoding=encoding, newline="") as stream:
+                        reader = csv.DictReader(
+                            stream, delimiter="\t" if source.suffix.lower() == ".tsv" else ","
+                        )
+                        meta["columns"] = reader.fieldnames
+                        meta["row_count"] = sum(1 for _ in reader)
+                        meta["encoding"] = encoding
+                    break
+                except UnicodeError as error:
+                    if encoding == "gb18030":
+                        raise UserError("表格编码须为 UTF-8 或 GB18030", "invalid_table_encoding") from error
         elif source.suffix.lower() not in (".las", ".laz", ".txt", ".xyz"):
             raise UserError("点云格式须为 LAS、LAZ、TXT 或 XYZ", "unsupported_pointcloud")
         shutil.copyfile(source, destination)

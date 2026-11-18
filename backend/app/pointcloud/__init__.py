@@ -122,6 +122,9 @@ def run(root: Path, params: dict, progress) -> dict:
                 "job_id": job_id, "algorithm_run_id": result.id, "algorithm_version": METHOD_VERSION,
                 "plot_revision": params["_observation"]["plot_revision"], "dataset_id": request.dataset_id,
                 "input_sha256": digest, "geometry_sha256": plot["geometry_sha256"],
+                "geometry_version": plot.get("geometry_version"),
+                "sampling_geometry": plot.get("clip_geometry"), "sampling_crs": plot.get("sampling_crs"),
+                "source_dependency": params.get("_source_dependency"),
                 "params": request.model_dump(), "sample_unit": "leaf_candidate",
             })
     progress(0.95, "登记点云成果")

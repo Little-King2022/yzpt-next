@@ -28,6 +28,7 @@ from .plots import Plots, template, valid_crs
 from .preprocess.tools import Request as PreprocessRequest
 from .runtime import gpu_info
 from .services.entity_navigation import EntityTarget, EntityType, ProjectLocation, resolve_entity
+from .workflow_api import workflow_router
 
 PREFIX = "/api/v1"
 
@@ -212,8 +213,9 @@ def create_app(
         return ws.list("experiment")
 
     @api.get(PREFIX + "/navigation/{kind}/{identifier}", response_model=EntityTarget)
-    def navigation(kind: EntityType, identifier: str, workspace_id: str | None = None):
-        return resolve_entity(ws, kind, identifier, workspace_id)
+    def navigation(kind: EntityType, identifier: str, workspace_id: str | None = None,
+                   experiment_id: str | None = None):
+        return resolve_entity(ws, kind, identifier, workspace_id, experiment_id)
 
     @api.get(PREFIX + "/navigation/project", response_model=ProjectLocation)
     def project_location(identifier: str):
@@ -263,7 +265,10 @@ def create_app(
         if current["parent_id"] != body.experiment_id:
             raise UserError("观测不能移动到其他实验", "parent_immutable")
         ws.get("sensor", body.sensor_profile_id)
-        return ws.update("observation", identifier, body.model_dump(), revision=if_match)
+        data = body.model_dump()
+        if "growth_stage" not in body.model_fields_set:
+            data.pop("growth_stage")
+        return ws.update("observation", identifier, data, revision=if_match)
 
     @api.delete(PREFIX + "/observations/{identifier}", response_model=s.DeleteSummary)
     def delete_observation(identifier: str, cascade: bool = False) -> dict:
@@ -406,7 +411,7 @@ def create_app(
         if data["kind"] != "table" or offset < 0 or not 1 <= limit <= 5000:
             raise UserError("表格查询参数无效", "invalid_table_query")
         with inside(ws.require(), data["meta"].get("preview_rel", data["path_rel"])).open(
-            encoding="utf-8-sig", newline=""
+            encoding=data["meta"].get("encoding", "utf-8-sig"), newline=""
         ) as stream:
             reader = csv.DictReader(stream, delimiter="\t" if data["format"] == "tsv" else ",")
             return {
@@ -754,4 +759,5 @@ def create_app(
             lines = list(deque(stream, maxlen=min(max(limit, 1), 5000)))
         return {"lines": lines, "file": paths[-1].name, "directory": str(directory)}
 
+    api.include_router(workflow_router(ws, jobs, plots), prefix=PREFIX)
     return api

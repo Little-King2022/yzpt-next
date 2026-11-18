@@ -20,7 +20,8 @@ def _wrap_reference(value: str, width: int = 32) -> str:
     ), value)
 
 
-def create_report(path: Path, title: str, project: str, analyses: list[AnalysisView]) -> None:
+def create_report(path: Path, title: str, project: str, analyses: list[AnalysisView],
+                  selections: list[dict] | None = None, *, selection_chart: Path | None = None) -> None:
     """Create an evidence-led report; prose never invents scientific conclusions."""
     from docx import Document
     from docx.enum.table import WD_ALIGN_VERTICAL
@@ -206,8 +207,35 @@ def create_report(path: Path, title: str, project: str, analyses: list[AnalysisV
         reference("来源解析作业：\n" + "\n".join(analysis.measurement_job_ids))
         reference("输入快照 SHA-256：\n" + analysis.snapshot_sha256[:32] + "\n" + analysis.snapshot_sha256[32:])
         reference("成果文件：\n" + "\n".join(analysis.files))
+    decision_labels = {"candidate": "候选", "keep": "保留", "reject": "淘汰", "review": "待复查"}
+    for selection in selections or []:
+        data = selection["data"]
+        document.add_heading(data["name"], 1)
+        by_stage = data["comparison_axis"] == "growth_stage_and_treatment"
+        paragraph("描述统计按生育期与处理分层。同一小区在同一生育期的多次测量先取均值。"
+                  if by_stage else "描述统计按观测与处理分层。")
+        paragraph("标准差采用样本标准差，清单保存了规则结果、人工决定与各小区测量。")
+        for observation in data["snapshot"]["observations"]:
+            paragraph(f'{observation["name"]}（{observation["observed_at"][:10]}）')
+        rows = []
+        for entry in data["entries"]:
+            decision = selection["decisions"].get(entry["id"], {}).get("data", {})
+            for trait, summary in entry["traits"].items():
+                rows.append([entry["label"], entry.get("growth_stage") if by_stage else entry["date"][:10], entry["treatment"],
+                             data.get("labels", {}).get(trait, trait), summary["mean"], summary["n"],
+                             decision_labels[decision.get("decision", entry["decision"])]])
+        table(["材料或小区", "生育期" if by_stage else "日期", "处理", "指标", "均值", "有效小区", "决定"], rows)
+        reference(f'鉴选清单 ID：{selection["id"]}\n快照 SHA-256：{data["snapshot_sha256"]}')
+    if selection_chart:
+        document.add_heading("决定分布", 2)
+        document.add_picture(str(selection_chart), width=Inches(6.6))
+        paragraph("图中从上到下依次为候选、保留、淘汰及待复查。")
     document.add_heading("复现与证据", 1)
-    paragraph("报告同目录的 evidence.json 保存全部分析参数、结果、测量记录 ID、来源作业和快照校验值。每项分析的 inputs.json 固化原测量快照，values.csv 提供可复核数据；原始影像与数字小区不由本报告修改。")
+    paragraph("报告同目录的 evidence.json 保存结果快照、来源作业、测量记录和文件校验值。")
+    if analyses:
+        paragraph("每项分析的 inputs.json 固化原测量快照，values.csv 提供可复核数据。")
+    if selections:
+        paragraph("selection.csv 保存完整鉴选清单，plots.geojson 保存对应的冻结边界和测量来源。")
     document.core_properties.title = title
     document.core_properties.subject = project
     document.core_properties.author = "育种表型信息筛选平台"

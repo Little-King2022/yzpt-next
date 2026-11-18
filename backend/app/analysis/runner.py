@@ -97,7 +97,68 @@ def run_analysis(root: Path, params: dict, progress) -> dict:
     }
 
 
+def _selection_map(selections: list[dict]) -> dict:
+    from rasterio.warp import transform_geom
+
+    features = []
+    for selection in selections:
+        data = selection["data"]
+        observations = {row["id"]: row for row in data["snapshot"]["observations"]}
+        geometry = {(row["id"], plot["id"]): plot for row in observations.values()
+                    for plot in row.get("selection_plots", [])}
+        for entry in data["entries"]:
+            values = {}
+            for trait, summary in entry["traits"].items():
+                for row in summary["rows"]:
+                    values.setdefault((row.get("observation_id", entry["observation_id"]), row["plot_id"]), {})[trait] = {
+                        key: row[key] for key in ("value", "measurement_id", "included", "reasons")
+                    }
+            revision = selection["decisions"].get(entry["id"], {})
+            for (observation_id, plot_id), measurements in values.items():
+                plot = geometry.get((observation_id, plot_id))
+                if not plot:
+                    continue
+                features.append({"type": "Feature",
+                    "geometry": transform_geom(observations[observation_id]["plot_crs"], "EPSG:4326",
+                                               plot["geometry"]),
+                    "properties": {
+                        "selection_id": selection["id"], "entry_id": entry["id"], "label": entry["label"],
+                        "plot_id": plot_id, "plot_code": plot["code"], "observation_id": observation_id,
+                        "geometry_version": plot["geometry_version"], "date": observations[observation_id]["observed_at"],
+                        "growth_stage": entry.get("growth_stage"),
+                        "rule_decision": entry["decision"], "decision_revision": revision.get("id"),
+                        "decision": revision.get("data", {}).get("decision", entry["decision"]),
+                        "measurements": measurements,
+                    }})
+    return {"type": "FeatureCollection", "features": features}
+
+
+def _selection_chart(path: Path, selections: list[dict]) -> None:
+    from PIL import Image, ImageDraw, ImageFont
+
+    counts = Counter()
+    for selection in selections:
+        for entry in selection["data"]["entries"]:
+            decision = selection["decisions"].get(entry["id"], {}).get("data", {}).get("decision", entry["decision"])
+            counts[decision] += 1
+    categories = [("candidate", "#64748b"), ("keep", "#25846e"), ("reject", "#b4534b"), ("review", "#a46916")]
+    image = Image.new("RGB", (940, 280), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=22)
+    maximum = max(counts.values(), default=1)
+    for index, (category, color) in enumerate(categories):
+        y = 27 + index * 60
+        length = round(640 * counts[category] / maximum)
+        draw.text((15, y + 5), category, fill="#243243", font=font)
+        if length:
+            draw.rounded_rectangle((155, y, 155 + length, y + 37), radius=5, fill=color)
+        draw.text((169 + length, y + 5), str(counts[category]), fill="#243243", font=font)
+    image.save(path)
+
+
 def run_report(root: Path, params: dict, progress) -> dict:
+    from ..phenotyping import file_hash
+    from ..plot_dependencies import content_version
     from .report import create_report
 
     request = ReportRequest.model_validate(params["request"])
@@ -107,17 +168,52 @@ def run_report(root: Path, params: dict, progress) -> dict:
     staging = inside(root, f"cache/{job_id}/report")
     staging.mkdir(parents=True, exist_ok=True)
     progress(0.15, "整理分析证据")
-    create_report(staging / "report.docx", request.title, params["_project"], analyses)
+    selections = params.get("_selections", [])
+    for item in selections:
+        data = item["data"]
+        if content_version(data["snapshot"]) != data["snapshot_sha256"]:
+            raise UserError("鉴选快照校验失败", "snapshot_hash_mismatch")
+    outputs = ["report.docx"]
+    if selections:
+        outputs.extend(["selection.csv", "plots.geojson", "decisions.png"])
+        _write_json(staging / "plots.geojson", _selection_map(selections))
+        _selection_chart(staging / "decisions.png", selections)
+        with (staging / "selection.csv").open("w", encoding="utf-8-sig", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["selection_id", "entry_id", "label", "observation_ids", "date", "growth_stage", "treatment",
+                             "trait", "unit", "mean", "sd", "n", "independent_replicates", "missing",
+                             "excluded", "control_delta", "control_relative", "rule_decision", "rule_reasons",
+                             "decision", "decision_revision", "reason", "evidence"])
+            for selection in selections:
+                for entry in selection["data"]["entries"]:
+                    revision = selection["decisions"].get(entry["id"], {})
+                    decision = revision.get("data", {})
+                    for trait, summary in entry["traits"].items():
+                        writer.writerow(map(_safe_cell, [
+                            selection["id"], entry["id"], entry["label"],
+                            entry.get("observation_ids", [entry["observation_id"]]),
+                            entry["date"], entry.get("growth_stage"), entry["treatment"], trait,
+                            selection["data"]["units"].get(trait),
+                            *[summary[key] for key in ("mean", "sd", "n", "independent_replicates", "missing",
+                                                       "excluded", "control_delta", "control_relative")],
+                            entry["decision"], entry["reasons"], decision.get("decision", entry["decision"]),
+                            revision.get("id"), decision.get("reason"), summary["rows"],
+                        ]))
+    create_report(staging / "report.docx", request.title, params["_project"], analyses, selections,
+                  selection_chart=staging / "decisions.png" if selections else None)
     _write_json(staging / "evidence.json", {
         "title": request.title, "project": params["_project"],
         "generated_at": now(), "analyses": [row.model_dump() for row in analyses],
+        "selections": selections, "sha256": {name: file_hash(staging / name) for name in outputs},
     })
+    outputs.append("evidence.json")
     view = ReportView(id=uid(), title=request.title, job_id=job_id,
                       analysis_ids=[row.id for row in analyses], created_at=now(),
-                      files=[f"{base}/report.docx", f"{base}/evidence.json"])
+                      selection_ids=[row["id"] for row in selections],
+                      files=[f"{base}/{name}" for name in outputs])
     progress(0.95, "发布报告")
     return {
         "report": view.model_dump(), "files": view.files,
         "staged": {(staging / name).relative_to(root).as_posix(): f"{base}/{name}"
-                   for name in ("report.docx", "evidence.json")},
+                   for name in outputs},
     }

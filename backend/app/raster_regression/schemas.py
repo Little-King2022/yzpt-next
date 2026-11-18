@@ -16,11 +16,13 @@ class RasterFactor(StrictModel):
 
 
 class RegressionSamples(StrictModel):
-    kind: Literal["measurement", "vector", "table", "csv"]
+    kind: Literal["measurement", "field_book", "vector", "table", "csv"]
     dataset_id: str | None = None
     csv_path: str | None = None
     trait: str | None = None
     measurement_job_id: str | None = None
+    field_book_id: str | None = None
+    tolerance_days: int | None = Field(default=None, ge=0, le=365)
     response_field: str = Field(default="", max_length=80)
     x_field: str = Field(default="x", max_length=80)
     y_field: str = Field(default="y", max_length=80)
@@ -36,6 +38,8 @@ class RegressionSamples(StrictModel):
             raise ValueError("请选择样本数据集")
         if self.kind == "csv" and not self.csv_path:
             raise ValueError("请选择 CSV 样本文件")
+        if self.kind == "field_book" and not self.field_book_id:
+            raise ValueError("请选择已保存的田间实测表")
         if self.kind != "measurement" and not self.response_field:
             raise ValueError("请选择响应值字段")
         if self.kind in {"table", "csv"} and (not self.crs or not self.x_field or not self.y_field):
@@ -61,6 +65,10 @@ class RasterRegressionRequest(StrictModel):
 
     @model_validator(mode="after")
     def validate_request(self):
+        if self.samples and self.samples.kind == "field_book" and self.split_mode != "group_holdout":
+            raise ValueError("田间实测须按试验小区分组验证")
+        if self.samples and self.samples.kind == "field_book" and self.grouping != "plot":
+            raise ValueError("田间实测须使用试验小区身份分组")
         if not self.samples and not self.reuse_model_id:
             raise ValueError("请选择训练样本或已保存模型")
         identities = [(item.dataset_id, item.band) for item in self.factors]
@@ -68,7 +76,8 @@ class RasterRegressionRequest(StrictModel):
             raise ValueError("因子栅格及波段不能重复")
         if self.samples and self.split_mode == "explicit_holdout" and not self.samples.split_field:
             raise ValueError("独立验证须声明训练 / 验证划分字段")
-        if self.samples and self.samples.kind != "measurement" and self.grouping == "plot" and not self.samples.group_field:
+        if (self.samples and self.samples.kind not in {"measurement", "field_book"}
+                and self.grouping == "plot" and not self.samples.group_field):
             raise ValueError("点样本须声明小区分组字段，或选择空间分组")
         if self.samples and self.grouping == "source" and not self.samples.group_field:
             raise ValueError("请选择样本分组字段")

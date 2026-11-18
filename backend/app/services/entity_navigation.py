@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from ..agent.references import EntityReference, resolve_references
+from ..agent.references import EntityReference, resolve_references, resolve_trial_reference
 from ..core import UserError
 from ..db import Entity, Workspace
 from ..phenotyping.identity import measurement_identity
@@ -14,6 +14,7 @@ from ..schemas import PlotCollection
 EntityType = Literal[
     "experiment", "observation", "dataset", "plot", "field", "job", "measurement",
     "measurement_job", "analysis", "report", "recipe", "pointcloud_result", "raster_regression",
+    "selection_set", "plot_comparison", "measurement_batch", "trial_plot", "material",
 ]
 
 
@@ -26,7 +27,9 @@ class EntityTarget(BaseModel):
     plot_id: str | None = None
     field_id: str | None = None
     job_id: str | None = None
-    phenotype_tab: Literal["measure", "results", "analysis", "pointcloud", "rasterRegression"] | None = None
+    phenotype_tab: Literal[
+        "measure", "results", "analysis", "pointcloud", "rasterRegression", "trialDesign", "workflowQc", "selection",
+    ] | None = None
     result_id: str | None = None
     report_id: str | None = None
     source_unavailable: bool = False
@@ -40,15 +43,16 @@ class ProjectLocation(BaseModel):
 
 
 def resolve_entity(ws: Workspace, kind: EntityType, identifier: str,
-                   workspace_id: str | None = None) -> EntityTarget:
+                   workspace_id: str | None = None, experiment_id: str | None = None) -> EntityTarget:
     with ws.lock:
         project = ws.list("project")[0]
         if workspace_id and project["id"] != workspace_id:
             raise UserError("目标属于其他项目，请先打开该项目", "wrong_workspace", 409)
-        return _resolve(ws, kind, identifier, project["id"])
+        return _resolve(ws, kind, identifier, project["id"], experiment_id)
 
 
-def _resolve(ws: Workspace, kind: EntityType, identifier: str, project: str) -> EntityTarget:
+def _resolve(ws: Workspace, kind: EntityType, identifier: str, project: str,
+             experiment_id: str | None = None) -> EntityTarget:
     target = EntityTarget(workspace_id=project, page="phenotyping")
     if kind == "plot":
         reference = resolve_references(ws, [EntityReference(type="plot", id=identifier)])[0]
@@ -112,6 +116,22 @@ def _resolve(ws: Workspace, kind: EntityType, identifier: str, project: str) -> 
                 raise UserError("作业缺少来源观测", "missing_observation", 404)
         target.phenotype_tab = "results"
         target.files = (job.get("result") or {}).get("files", [])
+    elif kind in {"trial_plot", "material"}:
+        try:
+            reference = resolve_trial_reference(ws, kind, identifier, experiment_id)
+        except UserError as error:
+            if error.status != 404 or not experiment_id:
+                raise
+            reference = resolve_trial_reference(ws, kind, identifier)
+        target.experiment_id = reference.parent_id
+        target.result_id = identifier
+        target.phenotype_tab = "trialDesign"
+    elif kind in {"selection_set", "plot_comparison", "measurement_batch"}:
+        row = ws.get(kind, identifier)
+        target.experiment_id = row["parent_id"]
+        target.result_id = identifier
+        target.phenotype_tab = {"selection_set": "selection", "plot_comparison": "trialDesign",
+                                "measurement_batch": "workflowQc"}[kind]
     elif kind in {"analysis", "report", "recipe"}:
         entity = "phenotype_recipe" if kind == "recipe" else kind
         data = ws.get(entity, identifier)["data"]
@@ -126,6 +146,18 @@ def _resolve(ws: Workspace, kind: EntityType, identifier: str, project: str) -> 
                 if ids:
                     target.observation_id = ids[0]
                     break
+            if not target.observation_id and data.get("selection_ids"):
+                try:
+                    selection = ws.get("selection_set", data["selection_ids"][0])
+                    ws.get("experiment", selection["parent_id"])
+                except UserError as error:
+                    if error.status != 404:
+                        raise
+                    target.source_unavailable = True
+                else:
+                    target.experiment_id = selection["parent_id"]
+                    target.result_id = selection["id"]
+                    target.phenotype_tab = "selection"
         elif kind == "analysis":
             target.observation_id = data["request"]["observation_ids"][0]
         target.files = data.get("files", [])
