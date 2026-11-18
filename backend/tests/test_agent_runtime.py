@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 
@@ -17,8 +18,12 @@ def configure(client):
     assert result.status_code == 200, result.text
 
 
+# Hosted CI runners are several times slower than a workstation.
+TIMEOUT_SCALE = 3 if os.environ.get("CI") else 1
+
+
 def wait_run(client, run_id, timeout=8):
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout * TIMEOUT_SCALE
     while time.monotonic() < deadline:
         response = client.get("/api/v1/agent/runs/" + run_id)
         assert response.status_code == 200, response.text
