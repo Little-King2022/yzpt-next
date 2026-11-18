@@ -33,7 +33,7 @@ function stream(text: string, chunk = 97) {
 describe('AG-UI client', () => {
   it('validates and reduces the real Harness stream into ordered blocks', () => {
     const transcript = emptyTranscript('run')
-    for (const frame of fixture.split('\n\n')) {
+    for (const frame of fixture.split(/\r?\n\r?\n/)) {
       const { data } = parseFrame(frame)
       if (!data) continue
       const event = parseEvent(data)

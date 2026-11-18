@@ -1,1 +1,4 @@
 resources/models/**/*.onnx filter=lfs diff=lfs merge=lfs -text
+
+# SSE fixtures are split on blank lines; keep LF on Windows runners
+*.sse text eol=lf
