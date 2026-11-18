@@ -238,7 +238,6 @@ class AgentRuntimeService:
         if getattr(self, "_titles", None) is None:
             self._titles = TitleService(
                 Conversations(self.ws), lambda config: self.model_factory(config),
-                lambda run_id, session: self._emit(run_id, "session.updated", session),
             )
         return self._titles
 

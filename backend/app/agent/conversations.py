@@ -6,13 +6,11 @@ same workspace database, so organisation travels with the project and needs no m
 
 from __future__ import annotations
 
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from ..core import UserError, now, uid
-from ..db import Entity, Workspace
+from ..db import Entity, RunEvent, Workspace
 
 ACTIVE = {"queued", "running", "waiting_job"}
 
@@ -43,9 +41,6 @@ class SessionPatch(BaseModel):
 class TitleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: str = Field(min_length=1, max_length=128)
-
-
-TitleSource = Literal["prompt", "auto", "manual"]
 
 
 def _clean(name: str, limit: int) -> str:
@@ -142,16 +137,27 @@ class Conversations:
         with self.ws.session() as session:
             return self._session(session, session_id).data
 
-    def set_title(self, session_id: str, title: str, source: TitleSource,
-                  *, only_if_not_manual: bool = True) -> dict | None:
-        """Persist a generated title unless the user named the conversation meanwhile."""
+    def set_generated_title(
+        self, session_id: str, title: str, *, workspace_epoch: str,
+        manual_revision: str | None = None,
+    ) -> dict | None:
+        """Save a generated title and publish its update in the current workspace."""
         title = " ".join(title.split()).strip(" \"'“”‘’。.")[:60]
         if not title:
             return None
         with self.ws.session() as session:
+            if self.ws.epoch != workspace_epoch:
+                raise UserError("会话所属项目已切换", "workspace_changed", 409)
             row = self._session(session, session_id)
-            if only_if_not_manual and row.data.get("title_source") == "manual":
+            if row.data.get("title_source") == "manual" and (
+                manual_revision is None or row.data.get("updated_at") != manual_revision
+            ):
                 return None
-            row.data = row.data | {"title": title, "title_source": source, "updated_at": now()}
-            row.name = title
+            stamp = now()
+            row.data = row.data | {"title": title, "title_source": "auto", "updated_at": stamp}
+            row.name, row.updated_at = title, stamp
+            session.add(RunEvent(data={
+                "schema_version": 1, "at": stamp, "workspace_id": self.ws.binding()["workspace_id"],
+                "conversation_id": session_id, "type": "session.updated", "payload": row.data,
+            }))
             return row.data

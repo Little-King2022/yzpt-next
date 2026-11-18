@@ -127,15 +127,14 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     async def regenerate_title(session_id: str):
         from ..core import UserError
 
-        session = conversations().get(session_id)
-        candidates = [run for run in runtime.repository.list_runs()
-                      if run["conversation_id"] == session_id and not run.get("parent_run_id")]
-        if not candidates:
-            raise UserError("会话还没有任务", "conversation_empty", 409)
-        first = min(candidates, key=lambda item: item["created_at"])
-        if session.get("title_source") == "manual":
-            conversations().set_title(session_id, session["title"], "prompt", only_if_not_manual=False)
-        task = runtime.titles.schedule(first, None, force=True)
+        with runtime.ws.lock:
+            conversations().get(session_id)
+            candidates = [run for run in runtime.repository.list_runs()
+                          if run["conversation_id"] == session_id and not run.get("parent_run_id")]
+            if not candidates:
+                raise UserError("会话还没有任务", "conversation_empty", 409)
+            first = min(candidates, key=lambda item: item["created_at"])
+            task = runtime.titles.schedule(first, None, force=True)
         return {"scheduled": task is not None}
 
     @router.get("/references", response_model=list[ReferenceView])
