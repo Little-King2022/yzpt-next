@@ -98,7 +98,9 @@ class ToolLibrary:
         switches = library_state(self.ws)
         disabled = switches.get("disabled_tools", [])
         entries = []
-        inventory = builtin_tools() | a2ui_tools(SurfaceStore(self.runtime.repository), self.runtime._agui).tools
+        # Inventory only reads tool schemas; skill tools build this library without a full runtime.
+        surfaces = SurfaceStore(getattr(self.runtime, "repository", None))
+        inventory = builtin_tools() | a2ui_tools(surfaces, getattr(self.runtime, "_agui", None)).tools
         for name, tool in inventory.items():
             entries.append(LibraryEntry(
                 id="builtin:" + name, kind="builtin", name=name, title=name,

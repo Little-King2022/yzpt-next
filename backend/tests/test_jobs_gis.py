@@ -132,7 +132,10 @@ def test_sse_event_replay(client):
     events = client.app.state.events
     for count in range(4):
         events.emit("job.updated", {"id": str(count)})
-    assert [item["id"] for item in events.after(2)] == [3, 4]
+    replayed = [item for item in events.after(0) if item["event"] == "job.updated"]
+    assert [item["data"]["id"] for item in replayed] == ["0", "1", "2", "3"]
+    cursor = replayed[1]["id"]
+    assert [item["id"] for item in events.after(cursor)] == [item["id"] for item in replayed[2:]]
 
 
 def test_running_job_cancellation_cleans_stage(client, observation, raster):

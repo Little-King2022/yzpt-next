@@ -608,7 +608,12 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(page.locator('.shared-evidence .map-canvas')).toBeAttached()
     await shot(page, 'agentic-light')
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
+    const viewSaved = page.waitForResponse(
+      (response) => response.url().includes('/view-state') && response.request().method() === 'PUT',
+    )
     await page.locator('.explorer .observation-row', { hasText: '第二次飞行' }).click()
+    await expect(page.locator('.explorer .observation-row.active')).toContainText('第二次飞行')
+    await viewSaved
 
     // Backend crash recovery keeps the session.
     await page.reload()

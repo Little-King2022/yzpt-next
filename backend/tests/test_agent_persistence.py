@@ -320,12 +320,14 @@ def test_events_survive_backend_restart(tmp_path):
     events = Events()
     events.attach(ws)
     events.emit("job.updated", {"id": "real-record", "state": "running"})
-    cursor = events.after(0)[0]["id"]
+    cursor = events.after(0)[-1]["id"]
     ws.close()
     ws.open(root)
     restored = Events()
     restored.attach(ws)
-    assert restored.after(0)[0]["data"]["id"] == "real-record"
+    persisted = [item for item in restored.after(0) if item["event"] == "job.updated"]
+    assert [item["data"]["id"] for item in persisted] == ["real-record"]
+    assert persisted[0]["id"] == cursor
     assert not restored.after(cursor)
     ws.close()
 

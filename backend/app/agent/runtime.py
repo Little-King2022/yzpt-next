@@ -299,12 +299,12 @@ class AgentRuntimeService:
                 conversation_id=run["conversation_id"],
                 memory_settings=self.settings.read().get("agent_memory") or {},
             )
+            from ..capabilities.observation_rasters import observation_raster_tools
             from .a2ui import SurfaceStore, a2ui_tools
             from .attachments import attachment_tools
             from .home import HOME_INSTRUCTIONS, home_tools
             from .memory import MemorySettings, memory_guide, memory_tools, recall_block
             from .references import reference_block
-            from ..capabilities.observation_rasters import observation_raster_tools
 
             memory_settings = MemorySettings.model_validate(deps.memory_settings or {})
             from .library_state import library_state

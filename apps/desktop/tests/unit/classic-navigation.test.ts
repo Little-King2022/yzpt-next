@@ -36,7 +36,7 @@ describe('Classic navigation', () => {
       true,
     )
     expect(mocks.store.refreshHierarchy).toHaveBeenCalledOnce()
-    expect(mocks.store.switchObservation).toHaveBeenCalledWith('june')
+    expect(mocks.store.switchObservation).toHaveBeenCalledWith('june', expect.any(Function))
     expect(mocks.store.datasetId).toBe('rgb')
     expect(mocks.change).toHaveBeenCalledWith('classic')
     expect(mocks.store.openDocument).toHaveBeenLastCalledWith('map')
