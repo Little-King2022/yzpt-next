@@ -975,3 +975,27 @@ Esc 取消未完成草图，无草图时退出量测，普通地图右键菜单�
 ## Classic 入口 Harness 恢复优化（2026-11-18）
 
 只读复盘真实 Run `01M7N0PBSKDJPDJH0J4C2EN34A`：单个按钮首次成功，随后自由生成整组 A2UI 产生 28 次 render_ui、17 次错误，耗时约 312 秒。已加入类型化批量入口、服务端页面选择器、分页导航目录、结构数组归一化、字段级错误恢复、技能与每轮提示词；不存在的观测 ID 返回可恢复重试。最终真实 MiniMax 同场景复验生成 27 个入口，只用 2 次模型请求、1 次工具调用、零错误，约 10.47 秒；源项目与副本业务数据不变。自动化范围、两次探测暴露的额外问题及证据路径详见 [21 · 导航 Harness](21-navigation-harness.md)。未构建 Vue、未提交/推送。
+
+## 附件图片读取、统一卡片与第三方预览（2026-11-18）
+
+只读复盘用户最近的附件 Run：`view_attachment_image` 原先将 PNG 放在工具返回值里，Harness `ToolOutputLimits` 把它序列化为约 150 万字符的 Base64 后截断，模型未收到图片。现改用 `ToolReturn.content` 传递多模态输入，工具返回值只保留摘要。大图片受控回归和当前 MiniMax 的真实图片文字读取分别通过，公开 AG-UI 不再包含图片 Base64；PDF 页面也可通过视觉工具按页读取。
+
+用户气泡与输入框共用 `AttachmentChip`，共享缩略图、格式与大小，历史消息不显示删除按钮。预览目标切换和图片请求增加过期响应保护。
+
+按用户要求采用 GitHub 现有组件，不自行实现 Office/PDF 渲染器：
+
+- [vue-office](https://github.com/501351981/vue-office)：`@vue-office/docx@1.6.3`、`@vue-office/excel@1.7.14`，显式使用 Vue 3 ESM 入口，Word 保留文档呈现，Excel 使用组件自带只读表格与工作表切换。
+- 初次接入 [vue-pdf-embed](https://github.com/hrynko/vue-pdf-embed) `2.1.2` 与 `pdfjs-dist@4.10.38`；后续已按下节改用 PDF.js 官方连续阅读组件，移除该 Vue 包与自制翻页按钮。worker、CMap、标准字体继续本地提供，不依赖 CDN。
+- TXT/Markdown/CSV/TSV/JSON 等按文本显示，保留 UTF-8、UTF-16、GB18030 解码。音视频使用 Chromium 原生控件。后端仅提供鉴权后的附件内容，单文件预览上限 25 MB；大栅格仍走原有降采样图像预览。新增的原生 Office 文本抽取仅服务模型工具，不作为界面渲染器。
+
+验证：相关后端 20 项通过、1 项真实模型门控默认跳过；开启门控后真实 MiniMax 1 项单独通过。前端单测 203 项、typecheck、lint、源码卫生检查通过。默认浅色单窗口 Electron E2E 通过，覆盖 Word 内容、Excel 工作表切换、PDF 文字/翻页、本地 CMap、WAV 元数据、两处附件卡片以及阻断外网后的预览；未构建 Vue、未生成安装包或验证干净机器。开发服务可用 `YZPT_E2E_PORT` 隔离测试端口及 Vite 缓存。
+
+限制：旧版 `.doc`、加密 PDF 暂不支持；XLS 已按上游要求启用对应解析选项，但本轮桌面 E2E 使用 XLSX。音视频的具体编码兼容性取决于 Chromium，本轮实测 WAV。扩展检查中 `test_events_survive_backend_restart` 仍失败：它假定首个事件是手工发出的 `job.updated`，当前工作区创建时已有事件；本轮未修改该测试及其事件持久化实现。真实项目数据未改动，未提交/推送。
+
+### 2026-11-18 · PDF 复制、连续滚动与预览容器重排修复
+
+按用户实际反馈补验：之前仅检查 PDF DOM 中存在文字，没有验证真实拖选与系统剪贴板；应用 `body { user-select: none }` 阻止文字选择。现使用 [PDF.js](https://github.com/mozilla/pdf.js) 官方 `PDFViewer` 连续阅读组件，启用文字层与选择样式，移除自制分页按钮及 `vue-pdf-embed` 依赖。多页渲染、滚动、选择/复制及页面缩放由官方查看器处理；容器宽度变化重新应用 `page-width`，保留连续阅读结构。
+
+Excel 仍使用 vue-office 的只读组件。通过 `ResizeObserver` 将容器尺寸变化转发给该组件已有的 resize 重排处理，原地更新画布，不重建工作簿；保留当前工作表。PDF 的 observer 在切换附件时释放，异步加载和销毁均处理失效状态。
+
+默认浅色、默认窗口下 Electron E2E 通过：侧栏调整与最大化/还原后 Excel/PDF 实际画布宽度随之变化，Excel 当前工作表保持；PDF 两页连续滚动，无自制翻页按钮；真实鼠标拖选后 Ctrl+C 并核对 Windows 系统剪贴板内容。另对用户之前上传的真实 PDF 副本验证选择和 Ctrl+C，原文件只读、未改动。typecheck、lint、源码卫生检查、203 项前端单测通过。未运行 Vue 构建、未提交或推送；前节列出的既有持久化测试失败未在本次修改范围内。

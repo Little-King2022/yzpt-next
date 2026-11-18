@@ -32,6 +32,8 @@
 
 ## 开发启动
 
+Agent 已新增 [办公文档能力](docs/25-office-documents.md)：内置 Word/Excel/PDF Skills、原生生成与文件检查，对话流文档卡片支持预览、另存为、资源管理器定位及默认应用打开。已有运行需重启加载；结构检查、网页预览和外部 Office 排版/重算的验收范围分别记录。
+
 地图右上角“数字底图”可切换无底图、高德地图、高德卫星和高德卫星与路网，Agentic / Classic 共用并记忆选择。在线底图需联网，数据坐标保持原样；显示转换与限制见 [GIS 与地图](docs/05-gis-map.md)。
 
 要求：Windows 10/11 x64、Node.js 24、pnpm 10.28、uv。Python 由 uv 固定为 3.11 x64。
