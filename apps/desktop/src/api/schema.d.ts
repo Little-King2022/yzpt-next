@@ -3685,6 +3685,10 @@ export interface components {
         LogLines: {
             /** Lines */
             lines: string[];
+            /** File */
+            file?: string | null;
+            /** Directory */
+            directory?: string | null;
         };
         /** LogPage */
         LogPage: {
@@ -18931,7 +18935,9 @@ export interface operations {
     };
     log_lines_api_v1_logs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+            };
             header?: {
                 authorization?: string;
             };

@@ -727,13 +727,15 @@ def create_app(
         return ws.add("plot_field_def", body.model_dump())["data"]
 
     @api.get(PREFIX + "/logs", response_model=s.LogLines)
-    def log_lines() -> dict:
+    def log_lines(limit: int = 200) -> dict:
         from collections import deque
 
-        paths = sorted((settings.directory / "logs").glob("backend-*.log"))
+        directory = settings.directory / "logs"
+        paths = sorted(directory.glob("backend-*.log"))
         if not paths:
-            return {"lines": []}
+            return {"lines": [], "file": None, "directory": str(directory)}
         with paths[-1].open(encoding="utf-8", errors="replace") as stream:
-            return {"lines": list(deque(stream, maxlen=200))}
+            lines = list(deque(stream, maxlen=min(max(limit, 1), 5000)))
+        return {"lines": lines, "file": paths[-1].name, "directory": str(directory)}
 
     return api

@@ -1,5 +1,22 @@
 export {}
 declare global {
+  interface DeveloperSelection {
+    tab?: string
+    runId?: string
+  }
+  interface DeveloperInfo {
+    app: string
+    electron: string
+    chrome: string
+    node: string
+    platform: string
+    packaged: boolean
+    userData: string
+    mainLog: string
+    backendLogs: string
+    backendUrl: string
+    backendPid: number | null
+  }
   interface Window {
     yzpt: {
       backend(): Promise<{ baseUrl: string; token: string }>
@@ -13,6 +30,18 @@ declare global {
         artifact(id: string, action: 'open' | 'show' | 'save', scope?: string): Promise<void>
         show(path: string): Promise<void>
         openExternal(url: string): Promise<void>
+      }
+      dev?: {
+        setMode(enabled: boolean): Promise<void>
+        toggleTools(): Promise<boolean>
+        mainLog(limit: number): Promise<{ lines: string[]; file: string }>
+        openLogs(which: 'main' | 'backend'): Promise<void>
+        info(): Promise<DeveloperInfo | null>
+        openWindow(selection: DeveloperSelection): Promise<boolean>
+        takeSelection(): Promise<DeveloperSelection>
+        detached(): Promise<boolean>
+        onDetached(listener: (open: boolean) => void): () => void
+        onSelect(listener: (selection: DeveloperSelection) => void): () => void
       }
       app: {
         theme(theme: string): Promise<void>

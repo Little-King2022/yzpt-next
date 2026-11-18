@@ -115,6 +115,11 @@ const names = [
   'panel_left_contract',
   'panel_right_contract',
   'more_vertical',
+  'bug',
+  'window_dev_tools',
+  'pause',
+  'play',
+  'data_usage',
 ]
 const imports = [],
   items = []

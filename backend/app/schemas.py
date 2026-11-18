@@ -410,6 +410,8 @@ class About(BaseModel):
 
 class LogLines(BaseModel):
     lines: list[str]
+    file: str | None = None
+    directory: str | None = None
 
 
 class PlotFieldInput(StrictModel):

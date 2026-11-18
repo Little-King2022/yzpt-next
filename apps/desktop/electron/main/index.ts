@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from 'electron'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { readFile, copyFile, realpath, stat } from 'node:fs/promises'
 import log from 'electron-log/main'
 import { Backend } from './backend'
@@ -12,6 +12,7 @@ if (!app.isPackaged && process.env.YZPT_USER_DATA)
 const selected = new Set<string>()
 let window: BrowserWindow | undefined
 let exiting = false
+let developer = false
 log.initialize()
 app.setAppUserModelId('org.yzpt.desktop')
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -49,6 +50,146 @@ else {
         if (url !== window?.webContents.getURL()) event.preventDefault()
       })
       ipcMain.handle('backend:credentials', () => backend.credentials)
+      const devShortcuts = (target: BrowserWindow) =>
+        target.webContents.on('before-input-event', (event, input) => {
+          if (!developer || input.type !== 'keyDown') return
+          const key = input.key.toUpperCase()
+          if (key === 'F12' || (input.control && input.shift && key === 'I')) {
+            event.preventDefault()
+            target.webContents.toggleDevTools()
+          }
+        })
+      devShortcuts(window)
+      // Detached developer panel: same renderer and preload, mounted on the #developer route.
+      let devWindow: BrowserWindow | undefined
+      let devSelection: { tab?: string; runId?: string } = {}
+      const sendDetached = () => window?.webContents.send('developer:detached', !!devWindow)
+      window.on('closed', () => devWindow?.close())
+      const openDevWindow = async () => {
+        if (devWindow) {
+          if (devWindow.isMinimized()) devWindow.restore()
+          devWindow.focus()
+          devWindow.webContents.send('developer:select', devSelection)
+          return
+        }
+        const target = new BrowserWindow({
+          width: 1280,
+          height: 820,
+          minWidth: 720,
+          minHeight: 480,
+          title: '开发者 — 育种表型信息筛选平台',
+          backgroundColor: '#f4f6f5',
+          autoHideMenuBar: true,
+          webPreferences: {
+            preload: join(import.meta.dirname, '../preload/index.cjs'),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        })
+        devWindow = target
+        target.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+        target.webContents.on('will-navigate', (event) => event.preventDefault())
+        devShortcuts(target)
+        target.on('closed', () => {
+          devWindow = undefined
+          sendDetached()
+        })
+        sendDetached()
+        if (process.env.ELECTRON_RENDERER_URL)
+          await target.loadURL(`${process.env.ELECTRON_RENDERER_URL}#developer`)
+        else
+          await target.loadFile(join(import.meta.dirname, '../renderer/index.html'), {
+            hash: 'developer',
+          })
+      }
+      ipcMain.handle('dev:window', async (_event, selection: unknown) => {
+        if (!developer) return false
+        const value = (selection && typeof selection === 'object' ? selection : {}) as Record<
+          string,
+          unknown
+        >
+        devSelection = {
+          tab: typeof value.tab === 'string' ? value.tab : undefined,
+          runId: typeof value.runId === 'string' ? value.runId.slice(0, 200) : undefined,
+        }
+        await openDevWindow()
+        return true
+      })
+      ipcMain.handle('dev:takeSelection', () => {
+        const value = devSelection
+        devSelection = {}
+        return value
+      })
+      ipcMain.handle('dev:detached', () => !!devWindow)
+      ipcMain.handle('dev:mode', (_event, enabled: unknown) => {
+        developer = enabled === true
+        if (!developer) {
+          window?.webContents.closeDevTools()
+          devWindow?.close()
+        }
+      })
+      ipcMain.handle('dev:tools', () => {
+        if (!developer || !window) return false
+        const contents = window.webContents
+        if (contents.isDevToolsOpened()) contents.closeDevTools()
+        else contents.openDevTools({ mode: 'detach' })
+        return contents.isDevToolsOpened()
+      })
+      const logDirectories = () => {
+        const main = log.transports.file.getFile().path
+        return {
+          main,
+          mainDirectory: dirname(main),
+          backendDirectory: join(app.getPath('userData'), 'logs'),
+        }
+      }
+      ipcMain.handle('dev:mainLog', async (_event, limit: unknown) => {
+        if (!developer) return { lines: [], file: '' }
+        const count = Math.min(Math.max(Number(limit) || 200, 1), 5000)
+        const { main } = logDirectories()
+        let text = ''
+        try {
+          const content = await readFile(main)
+          // Tail by bytes first so a long-lived log never loads entirely.
+          const start = Math.max(0, content.length - count * 400)
+          text = content.subarray(start).toString('utf8')
+          if (start > 0) text = text.slice(text.indexOf('\n') + 1)
+        } catch {
+          /* No main-process log has been written yet. */
+        }
+        const lines = text
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .slice(-count)
+          .map((line) => `${line}\n`)
+        return { lines, file: main }
+      })
+      ipcMain.handle('dev:openLogs', async (_event, which: unknown) => {
+        if (!developer) return
+        const paths = logDirectories()
+        const error = await shell.openPath(
+          which === 'main' ? paths.mainDirectory : paths.backendDirectory,
+        )
+        if (error) throw new Error('无法打开日志目录')
+      })
+      ipcMain.handle('dev:info', () => {
+        if (!developer) return null
+        const paths = logDirectories()
+        return {
+          app: app.getVersion(),
+          electron: process.versions.electron,
+          chrome: process.versions.chrome,
+          node: process.versions.node,
+          platform: `${process.platform} ${process.arch}`,
+          packaged: app.isPackaged,
+          userData: app.getPath('userData'),
+          mainLog: paths.main,
+          backendLogs: paths.backendDirectory,
+          backendUrl: backend.credentials.baseUrl,
+          backendPid: backend.child?.pid ?? null,
+        }
+      })
       const filters: Record<string, { name: string; extensions: string[] }[]> = {
         raster: [{ name: 'GeoTIFF / IMG', extensions: ['tif', 'tiff', 'img', 'png', 'jpg'] }],
         vector: [{ name: 'Vector', extensions: ['shp', 'gpkg', 'geojson', 'json'] }],

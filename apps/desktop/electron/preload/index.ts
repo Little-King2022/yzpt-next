@@ -17,6 +17,28 @@ contextBridge.exposeInMainWorld('yzpt', {
     show: (path: string) => ipcRenderer.invoke('shell:show', path),
     openExternal: (url: string) => ipcRenderer.invoke('shell:external', url),
   },
+  dev: {
+    setMode: (enabled: boolean) => ipcRenderer.invoke('dev:mode', enabled),
+    toggleTools: () => ipcRenderer.invoke('dev:tools'),
+    mainLog: (limit: number) => ipcRenderer.invoke('dev:mainLog', limit),
+    openLogs: (which: 'main' | 'backend') => ipcRenderer.invoke('dev:openLogs', which),
+    info: () => ipcRenderer.invoke('dev:info'),
+    openWindow: (selection: { tab?: string; runId?: string }) =>
+      ipcRenderer.invoke('dev:window', selection),
+    takeSelection: () => ipcRenderer.invoke('dev:takeSelection'),
+    detached: () => ipcRenderer.invoke('dev:detached'),
+    onDetached: (listener: (open: boolean) => void) => {
+      const callback = (_event: unknown, open: boolean) => listener(open)
+      ipcRenderer.on('developer:detached', callback)
+      return () => ipcRenderer.removeListener('developer:detached', callback)
+    },
+    onSelect: (listener: (selection: { tab?: string; runId?: string }) => void) => {
+      const callback = (_event: unknown, selection: { tab?: string; runId?: string }) =>
+        listener(selection)
+      ipcRenderer.on('developer:select', callback)
+      return () => ipcRenderer.removeListener('developer:select', callback)
+    },
+  },
   app: {
     theme: (theme: string) => ipcRenderer.invoke('app:theme', theme),
     chrome: (colors: { overlay: string; symbol: string; background: string }) =>

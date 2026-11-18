@@ -7,6 +7,8 @@ import Ribbon from './ribbon/Ribbon.vue'
 import Dialogs from './dialogs/Dialogs.vue'
 import ContextMenu from './shell/ContextMenu.vue'
 import SettingsDialog from './settings/SettingsDialog.vue'
+import DeveloperPanel from './developer/DeveloperPanel.vue'
+import { useDeveloper } from './stores/developer'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 import DemoBar from './demo/DemoBar.vue'
 import { useSettingsDialog } from './stores/settings'
@@ -24,7 +26,8 @@ import {
 const store = useWorkbench(),
   mode = useWorkbenchMode(),
   initializing = ref(true)
-const settings = useSettingsDialog()
+const settings = useSettingsDialog(),
+  developer = useDeveloper()
 watch(
   () => mode.mode,
   (next) => {
@@ -37,6 +40,15 @@ function globalKeys(event: KeyboardEvent) {
   if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key === ',') {
     event.preventDefault()
     settings.toggle()
+  } else if (
+    developer.enabled &&
+    event.ctrlKey &&
+    event.shiftKey &&
+    !event.altKey &&
+    event.key.toUpperCase() === 'D'
+  ) {
+    event.preventDefault()
+    developer.toggle()
   }
 }
 watch(
@@ -97,6 +109,7 @@ onUnmounted(() => {
       <Dialogs />
       <ContextMenu />
       <SettingsDialog />
+      <DeveloperPanel v-if="developer.enabled" />
       <ConfirmDialog />
     </main>
   </el-config-provider>
