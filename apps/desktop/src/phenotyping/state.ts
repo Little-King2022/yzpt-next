@@ -4,7 +4,8 @@ import { useWorkbench } from '../stores/workbench'
 import type { components } from '../api/schema'
 
 export type PhenotypeTab =
-  'measure' | 'results' | 'analysis' | 'models' | 'pointcloud' | 'rasterRegression'
+  'measure' | 'results' | 'analysis' | 'models' | 'pointcloud' | 'rasterRegression' |
+  'trialDesign' | 'workflowQc' | 'selection'
 export interface MeasurementThematic {
   observationId: string
   trait: string
@@ -17,6 +18,7 @@ export const usePhenotypeView = defineStore('phenotype-view', () => {
   const tab = ref<PhenotypeTab>('measure')
   const analysisId = ref('')
   const reportId = ref('')
+  const referenceType = ref('')
   const evidence = ref<{
     rows: components['schemas']['MeasurementView'][]
     jobId: string
@@ -29,6 +31,7 @@ export const usePhenotypeView = defineStore('phenotype-view', () => {
     tab.value = next
     analysisId.value = id
     reportId.value = ''
+    referenceType.value = ''
     evidence.value = null
   }
   const workbench = useWorkbench()
@@ -40,5 +43,5 @@ export const usePhenotypeView = defineStore('phenotype-view', () => {
     },
     { flush: 'sync' },
   )
-  return { tab, analysisId, reportId, evidence, thematic, show }
+  return { tab, analysisId, reportId, referenceType, evidence, thematic, show }
 })

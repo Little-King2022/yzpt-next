@@ -2,12 +2,16 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import Icon from '../app/Icon.vue'
+import { api, unwrap } from '../api/client'
+import type { components } from '../api/schema'
 import YSelect from '../ui/YSelect.vue'
 import YNumber from '../ui/YNumber.vue'
 import { useWorkbench } from '../stores/workbench'
 import { usePhenotyping, type Algorithm } from './data'
-import { numberLabel, pt } from './zh-CN'
+import { pt } from './zh-CN'
 import { usePhenotypeView } from './state'
+import { openWorkflowEntity } from './workflow-ui'
+import { wf } from './workflow-i18n'
 
 const workbench = useWorkbench(),
   data = usePhenotyping(),
@@ -15,7 +19,7 @@ const workbench = useWorkbench(),
 const selected = ref<string[]>([])
 const inputs = reactive<Record<string, string>>({})
 const algorithms = ref<Algorithm['id'][]>(['coverage', 'exg'])
-const bandMap = reactive<Record<string, number>>({})
+const bandMaps = reactive<Record<string, Record<string, number>>>({})
 const threshold = ref(0),
   shadow = ref(0),
   minPixels = ref(10),
@@ -34,7 +38,11 @@ const scope = ref('all'),
 const recipeName = ref(''),
   recipeJob = ref(''),
   savingRecipe = ref(false)
-const submittedObservations = new Set<string>()
+const preflight = ref<components['schemas']['ReadinessItem'][]>([])
+const previewSignature = ref('')
+const batchId = ref('')
+const pendingKey = ref('')
+const useSavedBoundary = ref(false)
 const selectedRecipe = computed(() => data.recipes.find((recipe) => recipe.id === recipeId.value))
 watch(() => [view.tab, view.analysisId], () => {
   if (view.tab === 'measure' && view.analysisId) recipeId.value = view.analysisId
@@ -74,6 +82,7 @@ const sourceJobs = computed(() => [
 const canCompute = computed(
   () =>
     selected.value.length > 0 &&
+    !!workbench.experimentId &&
     selected.value.every((id) => !!inputs[id]) &&
     (recipeId.value || algorithms.value.length > 0) &&
     (!!recipeId.value ||
@@ -84,6 +93,7 @@ const canCompute = computed(
         selected.value[0] === workbench.observationId &&
         workbench.selectedIds.length > 0)) &&
     !busy.value &&
+    (!workbench.dirty || !selected.value.includes(workbench.observationId) || useSavedBoundary.value) &&
     !submitted.value,
 )
 const signature = computed(() =>
@@ -91,7 +101,7 @@ const signature = computed(() =>
     selected: selected.value,
     inputs,
     algorithms: algorithms.value,
-    bandMap,
+    bandMaps,
     threshold: threshold.value,
     shadow: shadow.value,
     minPixels: minPixels.value,
@@ -104,26 +114,39 @@ const signature = computed(() =>
     expressionUnit: expressionUnit.value,
     formulaSource: formulaSource.value,
     scope: scope.value,
-    plots: workbench.selectedIds,
+    plots: scope.value === 'selected' ? workbench.selectedIds : [],
     recipe: recipeId.value,
   }),
 )
 watch(signature, () => {
   submitted.value = false
-  submittedObservations.clear()
+  preflight.value = []
+  previewSignature.value = ''
+  pendingKey.value = ''
 })
 watch(recipeId, () => {
-  for (const role of Object.keys(bandMap)) delete bandMap[role]
+  for (const id of Object.keys(bandMaps)) delete bandMaps[id]
 })
 watch(
-  () => `${workbench.workspace.path}:${workbench.experimentId}:${workbench.observationId}`,
+  () => `${workbench.workspace.path}:${workbench.experimentId}`,
   () => {
     selected.value = workbench.observationId ? [workbench.observationId] : []
     scope.value = 'all'
+    batchId.value = ''
+    useSavedBoundary.value = false
     for (const key of Object.keys(inputs)) delete inputs[key]
+    for (const key of Object.keys(bandMaps)) delete bandMaps[key]
   },
   { immediate: true },
 )
+watch(() => workbench.observationId, (id) => {
+  useSavedBoundary.value = false
+  if (!selected.value.length && id) selected.value = [id]
+})
+watch(() => workbench.collection.revision, () => {
+  previewSignature.value = ''
+  preflight.value = []
+})
 watch(
   () => data.datasets,
   (datasets) => {
@@ -159,11 +182,9 @@ async function submit() {
     datasetId: inputs[observationId],
   }))
   const boundRecipe = recipeId.value
-  const roles = Object.fromEntries(Object.entries(bandMap).filter(([, value]) => value > 0))
   const plots = scope.value === 'selected' ? [...workbench.selectedIds] : undefined
   const params = {
     algorithms: [...algorithms.value],
-    band_map: roles,
     plot_ids: plots,
     threshold: threshold.value,
     shadow_threshold: shadow.value,
@@ -180,29 +201,46 @@ async function submit() {
   }
   try {
     await workbench.perform(async () => {
-      for (const { observationId, datasetId } of jobs) {
-        if (boundPath !== workbench.workspace.path) return
-        if (submittedObservations.has(observationId)) continue
-        if (boundRecipe)
-          await data.replay(boundRecipe, {
-            observation_id: observationId,
-            dataset_id: datasetId,
-            plot_ids: plots,
-            band_map: roles,
-          })
-        else
-          await data.measure({
-            observation_id: observationId,
-            dataset_id: datasetId,
-            ...params,
-          })
-        if (boundSignature === signature.value) submittedObservations.add(observationId)
+      const items = jobs.map(({ observationId, datasetId }) => ({
+        observation_id: observationId, dataset_id: datasetId, ...params,
+        band_map: Object.fromEntries(Object.entries(bandMaps[datasetId] || {}).filter(([, value]) => value > 0)),
+      }))
+      const body: components['schemas']['BatchRequest'] = {
+        experiment_id: workbench.experimentId, recipe_id: boundRecipe || null, items,
       }
-      if (boundSignature === signature.value) submitted.value = true
+      if (previewSignature.value !== boundSignature) {
+        const result = unwrap(await api().POST('/api/v1/workflow/batch/preflight', { body }))
+        if (boundPath === workbench.workspace.path && boundSignature === signature.value) {
+          preflight.value = result
+          previewSignature.value = boundSignature
+        }
+        return
+      }
+      if (!pendingKey.value) pendingKey.value = crypto.randomUUID()
+      const result = unwrap(await api().POST('/api/v1/workflow/batch', {
+        body: { ...body, tokens: Object.fromEntries(preflight.value.filter((row) => row.token)
+          .map((row) => [row.observation_id, row.token!])) },
+        params: { header: { 'idempotency-key': pendingKey.value } },
+      }))
+      if (boundPath !== workbench.workspace.path || boundSignature !== signature.value) return
+      batchId.value = result.id
+      submitted.value = true
+      pendingKey.value = ''
     })
   } finally {
     busy.value = false
   }
+}
+function setBand(dataset: string, role: string, value: number) {
+  if (!bandMaps[dataset]) bandMaps[dataset] = {}
+  bandMaps[dataset][role] = value
+}
+function bandOptions(observation: string) {
+  const source = data.datasets[observation]?.find((row) => row.id === inputs[observation])
+  return [{ value: 0, label: pt('auto') },
+    ...Array.from({ length: Number(source?.data.meta?.count || 0) }, (_, index) => ({
+      value: index + 1, label: String(index + 1),
+    }))]
 }
 async function saveRecipe() {
   if (!recipeJob.value || !recipeName.value.trim()) return
@@ -248,6 +286,7 @@ async function saveRecipe() {
                 (data.datasets[observation.id] || []).map((record) => ({
                   value: record.id,
                   label: record.name,
+                  badge: record.data.meta?.data_role === 'rgb' ? 'RGB' : record.data.meta?.data_role === 'dsm' ? 'DSM' : undefined,
                   hint: `${record.data.meta?.count || 0} B`,
                 }))
               "
@@ -468,18 +507,14 @@ async function saveRecipe() {
           </template>
           <details v-if="requiredBands.length" class="ph-formula">
             <summary>{{ pt('bandMapping') }}</summary>
-            <div class="ph-stack" style="margin-top: 12px">
+            <div v-for="id in selected.filter((item) => inputs[item])" :key="id" class="ph-stack" style="margin-top: 12px">
+              <strong>{{ data.observations.find((row) => row.id === id)?.name }}</strong>
               <label v-for="band in requiredBands" :key="band" class="ph-field"
                 ><span>{{ bandLabels[band] || band }}</span
                 ><YSelect
-                  v-model="bandMap[band]"
-                  :options="[
-                    { value: 0, label: pt('auto') },
-                    ...Array.from({ length: 12 }, (_, index) => ({
-                      value: index + 1,
-                      label: String(index + 1),
-                    })),
-                  ]"
+                  :model-value="bandMaps[inputs[id]]?.[band] || 0"
+                  :options="bandOptions(id)"
+                  @update:model-value="setBand(inputs[id], band, Number($event))"
                   :placeholder="pt('auto')"
                   :aria-label="bandLabels[band] || band"
                   :disabled="busy"
@@ -487,19 +522,28 @@ async function saveRecipe() {
               /></label>
             </div>
           </details>
-          <button class="button primary ph-submit" :disabled="!canCompute" @click="submit">
+          <div v-if="workbench.dirty && selected.includes(workbench.observationId)" class="wf-actions">
+            <label class="ph-check"><input v-model="useSavedBoundary" type="checkbox" />{{ wf.savedBoundary }} · {{ workbench.collection.revision }}</label>
+            <button class="button small" @click="workbench.perform(() => workbench.savePlots())">{{ wf.saveBoundary }}</button>
+          </div>
+          <div v-for="item in preflight" :key="item.observation_id" class="wf-actions">
+            <strong>{{ data.observations.find((row) => row.id === item.observation_id)?.name }}</strong>
+            <span>{{ item.reason || wf.ready }}</span>
+            <span v-if="item.plot_revision !== null">{{ wf.scopeRevision }} {{ item.plot_revision }}</span>
+            <span>{{ item.available }} / {{ item.expected }}</span>
+          </div>
+          <button class="button primary ph-submit"
+            :disabled="!canCompute || (!!preflight.length && preflight.every((row) => row.state === 'blocked'))"
+            @click="submit">
             <Icon :name="busy ? 'arrow_sync' : submitted ? 'checkmark' : 'beaker'" :size="16" />{{
-              busy ? pt('computing') : pt('compute')
+              busy ? pt('computing') : (previewSignature !== signature ? wf.preview : pt('compute'))
             }}
           </button>
           <button
-            v-if="submitted || submittedObservations.size"
+            v-if="batchId"
             class="button ph-submit"
-            @click="workbench.openDocument('tasks')"
-          >
-            <Icon name="task_list_square_ltr" :size="15" />{{ pt('viewJobs') }} ·
-            {{ numberLabel(submittedObservations.size, 0) }}
-          </button>
+            @click="openWorkflowEntity('measurement_batch', batchId)"
+          >{{ wf.batch }}</button>
         </div>
       </section>
       <section v-if="sourceJobs.length" class="ph-card">

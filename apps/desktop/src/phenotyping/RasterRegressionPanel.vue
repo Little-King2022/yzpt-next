@@ -16,6 +16,8 @@ import ScatterChart from './ScatterChart.vue'
 import { downloadChartPng } from './export'
 import { usePhenotypeView } from './state'
 import { useDemo } from '../demo/store'
+import { useWorkflowRecords } from './workflow-ui'
+import { wf } from './workflow-i18n'
 
 type Request = components['schemas']['RasterRegressionRequest']
 type Result = components['schemas']['RasterRegressionView']
@@ -29,6 +31,8 @@ const results = ref<Result[]>([]),
   busy = ref(false),
   loading = ref(false)
 const sourceKind = ref<Source['kind'] | 'model'>('measurement')
+const { history: workflow } = useWorkflowRecords()
+const tolerance = ref(0)
 const sourceId = ref(''),
   csvPath = ref(''),
   trait = ref(''),
@@ -101,6 +105,8 @@ const canSubmit = computed(
       ? !!modelId.value
       : sourceKind.value === 'measurement'
         ? !!trait.value
+        : sourceKind.value === 'field_book'
+          ? !!sourceId.value && !!responseField.value.trim()
         : !!responseField.value &&
           !!responseUnit.value &&
           (sourceKind.value === 'csv' ? !!csvPath.value : !!sourceId.value) &&
@@ -111,6 +117,7 @@ const canSubmit = computed(
     (sourceKind.value === 'model' ||
       grouping.value === 'spatial' ||
       sourceKind.value === 'measurement' ||
+      sourceKind.value === 'field_book' ||
       !!groupField.value) &&
     !busy.value,
 )
@@ -133,7 +140,8 @@ watch(
 )
 watch(sourceKind, (kind) => {
   sourceId.value = ''
-  grouping.value = kind === 'measurement' ? 'plot' : 'spatial'
+  grouping.value = kind === 'measurement' || kind === 'field_book' ? 'plot' : 'spatial'
+  if (kind === 'field_book') splitMode.value = 'group_holdout'
   responseUnit.value =
     kind === 'measurement'
       ? currentMeasurements.value.find((row) => row.trait === trait.value)?.unit || '1'
@@ -235,7 +243,9 @@ async function submit() {
       ? undefined
       : {
           kind: sourceKind.value,
-          dataset_id: sourceId.value || undefined,
+          dataset_id: sourceKind.value !== 'field_book' ? sourceId.value || undefined : undefined,
+          field_book_id: sourceKind.value === 'field_book' ? sourceId.value : undefined,
+          tolerance_days: sourceKind.value === 'field_book' ? tolerance.value : undefined,
           csv_path: csvPath.value || undefined,
           trait: trait.value || undefined,
           response_field: responseField.value,
@@ -334,10 +344,9 @@ async function exportPng() {
               ><YSelect
                 v-model="sourceKind"
                 :options="
-                  ['measurement', 'vector', 'table', 'csv', 'model'].map((value) => ({
-                    value,
-                    label: rt(value as 'measurement' | 'vector' | 'table' | 'csv' | 'model'),
-                  }))
+                  [...(['measurement', 'vector', 'table', 'csv', 'model'] as const)
+                    .map((value) => ({ value, label: rt(value) })),
+                    { value: 'field_book', label: wf.fieldBook }]
                 "
                 :aria-label="rt('source')"
                 width="100%"
@@ -364,6 +373,17 @@ async function exportPng() {
                   :aria-label="rt('modelName')"
                   width="100%" /></label
             ></template>
+            <template v-else-if="sourceKind === 'field_book'">
+              <label class="ph-field"><span>{{ wf.fieldBook }}</span>
+                <YSelect v-model="sourceId" :options="(workflow.field_book || [])
+                  .map((row) => ({ value: row.id, label: fullTime(row.created_at) }))"
+                  :aria-label="wf.fieldBook" width="100%" />
+              </label>
+              <label class="ph-field"><span>{{ wf.variable_id }}</span><input v-model="responseField" /></label>
+              <label class="ph-field"><span>{{ wf.tolerance }}</span>
+                <YNumber v-model="tolerance" :min="0" :max="365" :step="1" :aria-label="wf.tolerance" width="100%" />
+              </label>
+            </template>
             <template v-else>
               <label v-if="sourceKind !== 'csv'" class="ph-field"
                 ><span>{{ rt('response') }}</span
@@ -417,7 +437,7 @@ async function exportPng() {
                     :aria-label="rt('crs')" /></label
               ></template>
             </template>
-            <label class="ph-field"
+            <label v-if="sourceKind !== 'field_book'" class="ph-field"
               ><span>{{ rt('unit') }}</span
               ><input
                 v-model="responseUnit"
@@ -522,6 +542,7 @@ async function exportPng() {
                   { value: 'group_holdout', label: rt('grouped') },
                   { value: 'explicit_holdout', label: rt('explicit') },
                 ]"
+                :disabled="sourceKind === 'field_book'"
                 :aria-label="rt('splitMode')"
                 width="100%" /></label
             ><label class="ph-field"
@@ -533,6 +554,7 @@ async function exportPng() {
                   { value: 'spatial', label: rt('spatial') },
                   { value: 'source', label: rt('sourceGroup') },
                 ]"
+                :disabled="sourceKind === 'field_book'"
                 :aria-label="rt('grouping')"
                 width="100%" /></label
             ><label v-if="grouping === 'spatial'" class="ph-field"
@@ -544,7 +566,7 @@ async function exportPng() {
                 :aria-label="rt('blockSize')"
                 width="100%" /></label
             ><label
-              v-if="grouping === 'source' || (grouping === 'plot' && sourceKind !== 'measurement')"
+              v-if="grouping === 'source' || (grouping === 'plot' && !['measurement', 'field_book'].includes(sourceKind))"
               class="ph-field"
               ><span>{{ rt('groupField') }}</span
               ><input

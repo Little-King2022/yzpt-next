@@ -236,7 +236,10 @@ export const useAgent = defineStore('agent', () => {
                   type: item.type as Reference['type'],
                   id: String(item.id),
                 }))
-              : references.value.map((item) => ({ type: item.type, id: item.id })),
+              : references.value.map((item) => ({
+                  type: item.type, id: item.id,
+                  experiment_id: item.type === 'material' ? item.parent_id : undefined,
+                })),
           attachment_ids: globalConversation.value
             ? []
             : replay

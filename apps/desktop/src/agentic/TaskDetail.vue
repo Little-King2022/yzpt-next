@@ -22,6 +22,9 @@ const logs = ref<Record<'stdout' | 'stderr', { text: string; next: number | null
 const execution = computed(() => props.task.execution)
 const job = computed(() => workbench.jobs.find((item) => item.id === props.task.job_id))
 const output = computed(() => job.value && jobOutputTarget(job.value))
+const batchJobs = computed(() => (props.task.job_ids || []).map((id) => ({
+  id, job: workbench.jobs.find((item) => item.id === id),
+})))
 async function load(which: 'stdout' | 'stderr', more = false) {
   if (!execution.value) return
   const current = logs.value[which]
@@ -68,7 +71,7 @@ const statusKey: Record<string, TextKey> = {
     <header>
       <button class="agent-icon-button small" :aria-label="t('close')" @click="$emit('close')"><Icon name="arrow_left" :size="15" /></button>
       <strong>{{ task.kind === 'subagent' ? t('agentToolDelegate') : toolLabel(task.tool_name) }}</strong>
-      <span class="status-tag" :class="task.status === 'succeeded' ? 'completed' : task.status">{{ t(task.job_id && task.status === 'succeeded' ? 'toolAccepted' : statusKey[task.status]) }}</span>
+      <span class="status-tag" :class="task.status === 'succeeded' ? 'completed' : task.status">{{ t((task.job_id || task.batch_id) && task.status === 'succeeded' ? 'toolAccepted' : statusKey[task.status]) }}</span>
     </header>
     <dl class="task-facts">
       <dt>{{ t('startedAt') }}</dt><dd>{{ time(task.started_at) }}</dd>
@@ -85,6 +88,17 @@ const statusKey: Record<string, TextKey> = {
           <span v-if="job" class="status-tag" :class="job.state">{{ t(job.state as TextKey) }}</span>
           <button v-if="output" class="button small" @click="panel.openEntity(output.type, output.id)">{{ t('viewResult') }}</button>
           <p v-if="job?.message">{{ job.message }}</p>
+        </dd>
+      </template>
+      <template v-if="task.batch_id">
+        <dt>{{ t('refMeasurementBatch') }}</dt>
+        <dd><button class="button small" @click="panel.openEntity('measurement_batch', task.batch_id!)">{{ t('viewResult') }}</button></dd>
+        <dt v-if="batchJobs.length">{{ t('navJobs') }}</dt>
+        <dd v-if="batchJobs.length" class="ph-stack">
+          <div v-for="item in batchJobs" :key="item.id">
+            <button class="button small" @click="panel.openEntity('job', item.id)">{{ item.job?.title || item.id }}</button>
+            <span v-if="item.job" class="status-tag" :class="item.job.state">{{ t(item.job.state as TextKey) }}</span>
+          </div>
         </dd>
       </template>
     </dl>

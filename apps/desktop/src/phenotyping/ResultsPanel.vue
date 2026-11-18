@@ -73,7 +73,9 @@ function observationName(id: string) {
 }
 async function locate(row: Measurement) {
   if (!(await workbench.switchObservation(row.observation_id))) return
-  if (workbench.dirty || workbench.collection.revision !== row.plot_revision ||
+  if (workbench.dirty || (row.geometry_version ? row.qc.includes('stale_geometry') :
+      workbench.collection.revision !== row.plot_revision) ||
+      row.qc.includes('source_changed') ||
       !workbench.datasets.some((item) => item.id === row.dataset_id))
     throw new Error(pt('historicalSource'))
   workbench.datasetId = row.dataset_id

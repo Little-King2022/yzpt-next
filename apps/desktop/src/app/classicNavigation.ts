@@ -22,6 +22,11 @@ const entityKinds = new Set<string>([
   'recipe',
   'pointcloud_result',
   'raster_regression',
+  'selection_set',
+  'plot_comparison',
+  'measurement_batch',
+  'trial_plot',
+  'material',
 ] satisfies EntityKind[])
 let navigation = 0
 
@@ -40,7 +45,7 @@ export async function openEntityPage(
     await api().GET('/api/v1/navigation/{kind}/{identifier}', {
       params: {
         path: { kind: type as EntityKind, identifier: id },
-        query: { workspace_id: workspaceId || project.project?.id },
+        query: { workspace_id: workspaceId || project.project?.id, experiment_id: store.experimentId || undefined },
       },
     }),
   )
@@ -63,6 +68,7 @@ export async function openEntityPage(
   if (target.phenotype_tab) {
     const view = usePhenotypeView()
     view.show(target.phenotype_tab, target.result_id || '')
+    view.referenceType = type
     view.reportId = target.report_id || ''
     if (target.phenotype_tab === 'results')
       view.evidence = {

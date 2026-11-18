@@ -18,6 +18,8 @@ import { useWorkbenchMode } from '../stores/mode'
 import { openEntityPage } from '../app/classicNavigation'
 import { t } from '../app/i18n'
 import { api, unwrap } from '../api/client'
+import { useWorkflowRecords } from './workflow-ui'
+import { wf } from './workflow-i18n'
 
 const workbench = useWorkbench(),
   data = usePhenotyping(),
@@ -42,6 +44,10 @@ const formOpen = ref(true),
   chartCard = ref<HTMLElement>()
 const screenPage = ref(0)
 const screenPageSize = 75
+const { context: workflowContext, history: workflowHistory } = useWorkflowRecords()
+const resultSetId = ref('')
+const readiness = ref<{ signature: string; token: string; count: number; usable: number }>()
+watch(workflowContext, () => { resultSetId.value = ''; readiness.value = undefined })
 const types: { value: AnalysisRequest['kind']; label: string; icon: string }[] = [
   { value: 'correlation', label: pt('correlation'), icon: 'grid' },
   { value: 'regression', label: pt('regression'), icon: 'data_area' },
@@ -243,26 +249,39 @@ function toggleObservation(value: string) {
     ? selectedObservations.value.filter((item) => item !== value)
     : [...selectedObservations.value, value]
 }
-async function analyze() {
+function analysisBody(): AnalysisRequest {
+  return {
+    kind: kind.value,
+    observation_ids: [...selectedObservations.value],
+    traits: [...selectedTraits.value],
+    target: target.value || undefined,
+    predictors: [...predictors.value],
+    method: method.value as AnalysisRequest['method'],
+    group_by: groupBy.value,
+    filters: kind.value === 'screen' ? filters.value : [],
+    ridge_alpha: alpha.value,
+    strata_bins: bins.value,
+    result_set_id: resultSetId.value || null,
+    title: '',
+  }
+}
+const analysisSignature = computed(() => JSON.stringify([workflowContext.value, analysisBody()]))
+async function analyze(previewOnly = false) {
   if (!canAnalyze.value) return
   busy.value = true
   try {
     await workbench.perform(async () => {
-      const body: AnalysisRequest = {
-        kind: kind.value,
-        observation_ids: [...selectedObservations.value],
-        traits: [...selectedTraits.value],
-        target: target.value || undefined,
-        predictors: [...predictors.value],
-        method: method.value as AnalysisRequest['method'],
-        group_by: groupBy.value,
-        filters: kind.value === 'screen' ? filters.value : [],
-        ridge_alpha: alpha.value,
-        strata_bins: bins.value,
-        title: '',
+      const body = analysisBody()
+      const signature = analysisSignature.value
+      if (previewOnly || readiness.value?.signature !== signature) {
+        const result = unwrap(await api().POST('/api/v1/workflow/analysis/preflight', { body }))
+        if (signature !== analysisSignature.value) return
+        readiness.value = { signature, token: String(result.token), count: Number(result.measurement_count),
+          usable: Number(result.usable) }
       }
+      if (previewOnly || signature !== analysisSignature.value || !readiness.value) return
       selectedBeforeSubmit.value = view.analysisId
-      pendingJob.value = (await data.analyze(body)).id
+      pendingJob.value = (await data.analyze({ ...body, preflight_token: readiness.value.token })).id
     })
   } finally {
     busy.value = false
@@ -527,7 +546,16 @@ function exportAnalysis(analysis: Analysis) {
                   width="100%"
               /></label>
             </div>
-            <button class="button primary ph-submit" :disabled="!canAnalyze" @click="analyze">
+            <label v-if="workflowHistory.phenotype_result_set?.length" class="ph-field">
+              <span>{{ wf.resultSet }}</span>
+              <YSelect v-model="resultSetId" :options="[
+                { value: '', label: '—' },
+                ...workflowHistory.phenotype_result_set.map((row) => ({ value: row.id, label: row.created_at.slice(0, 19) })),
+              ]" :aria-label="wf.resultSet" width="100%" />
+            </label>
+            <button class="button ph-submit" :disabled="!canAnalyze" @click="analyze(true)">{{ wf.preview }}</button>
+            <span v-if="readiness?.signature === analysisSignature" class="ph-count">{{ wf.valid }} {{ readiness.usable }} / {{ readiness.count }}</span>
+            <button class="button primary ph-submit" :disabled="!canAnalyze" @click="analyze()">
               <Icon name="beaker" :size="15" />{{ busy ? pt('computing') : pt('runAnalysis') }}
             </button>
             <button

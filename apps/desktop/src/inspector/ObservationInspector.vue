@@ -15,6 +15,7 @@ const store = useWorkbench(),
 const defaults = {
   name: '',
   observed_at: '',
+  growth_stage: '',
   sensor_profile_id: '',
   location: '',
   remark: '',
@@ -30,6 +31,7 @@ function read(record: RecordView) {
   return {
     name: record.name,
     observed_at: isoDay(dataValue(record, 'observed_at')),
+    growth_stage: String(dataValue(record, 'growth_stage') || ''),
     sensor_profile_id: String(dataValue(record, 'sensor_profile_id') || ''),
     location: String(dataValue(record, 'location') || ''),
     remark: String(dataValue(record, 'remark') || ''),
@@ -59,6 +61,7 @@ async function save() {
           code: record.code,
           name: form.name.trim() || record.name,
           observed_at: new Date(`${form.observed_at}T00:00:00`).toISOString(),
+          growth_stage: form.growth_stage.trim() || null,
           sensor_profile_id: form.sensor_profile_id,
           location: form.location,
           remark: form.remark,
@@ -112,6 +115,10 @@ async function save() {
           value-format="YYYY-MM-DD"
           :clearable="false"
           :aria-label="t('observedAt')"
+      /></label>
+      <label class="form-row"
+        ><span>{{ t('growthStage') }}</span
+        ><el-input v-model="form.growth_stage" :aria-label="t('growthStage')" maxlength="80"
       /></label>
       <label class="form-row"
         ><span>{{ t('sensor') }}</span

@@ -682,7 +682,7 @@ export const useWorkbench = defineStore('workbench', () => {
     dirty.value = true
     scheduleDraft()
   }
-  async function savePlots(ignoreOverlaps = false): Promise<void> {
+  async function savePlots(ignoreOverlaps = false, recode?: Record<string, number>): Promise<void> {
     await ensureField()
     const result = await api().POST('/api/v1/plots:batch', {
       body: {
@@ -690,6 +690,7 @@ export const useWorkbench = defineStore('workbench', () => {
         observation_id: observationId.value,
         field_id: fieldId.value,
         ignore_overlaps: ignoreOverlaps,
+        recode,
       },
     })
     if (result.error) {
@@ -704,7 +705,7 @@ export const useWorkbench = defineStore('workbench', () => {
         } catch {
           return
         }
-        return savePlots(true)
+        return savePlots(true, recode)
       }
     }
     collection.value = collectionOnly(unwrap(result))

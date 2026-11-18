@@ -11,6 +11,10 @@ import AnalysisPanel from './AnalysisPanel.vue'
 import LegacyModelsPanel from './LegacyModelsPanel.vue'
 import PointCloudPanel from './PointCloudPanel.vue'
 import RasterRegressionPanel from './RasterRegressionPanel.vue'
+import TrialDesignPanel from './TrialDesignPanel.vue'
+import WorkflowQualityPanel from './WorkflowQualityPanel.vue'
+import SelectionPanel from './SelectionPanel.vue'
+import { wf } from './workflow-i18n'
 import './phenotyping.css'
 
 const workbench = useWorkbench(),
@@ -32,7 +36,10 @@ watch(
   },
 )
 const tabs = [
+  { id: 'trialDesign' as const, label: wf.design, icon: 'grid_dots' },
   { id: 'measure' as const, label: pt('measure'), icon: 'beaker' },
+  { id: 'workflowQc' as const, label: wf.qc, icon: 'task_list_square_ltr' },
+  { id: 'selection' as const, label: wf.selection, icon: 'leaf_two' },
   { id: 'models' as const, label: pt('modelAnalysis'), icon: 'cube' },
   { id: 'pointcloud' as const, label: pt('pointcloudAnalysis'), icon: 'grid_dots' },
   { id: 'results' as const, label: pt('results'), icon: 'table' },
@@ -51,7 +58,7 @@ const context = computed(
         <h1>{{ pt('title') }}</h1>
         <div class="ph-subtitle">
           <span>{{ context }}</span
-          ><template v-if="!['analysis', 'results'].includes(view.tab) && workbench.activeObservation">
+          ><template v-if="['models', 'pointcloud', 'rasterRegression'].includes(view.tab) && workbench.activeObservation">
             <span>/</span><span>{{ workbench.activeObservation.name }}</span>
           </template>
         </div>
@@ -93,7 +100,10 @@ const context = computed(
         /><RasterRegressionPanel
           v-else-if="view.tab === 'rasterRegression'"
           :result-id="view.analysisId || undefined"
-        /><AnalysisPanel v-else />
+        /><TrialDesignPanel v-else-if="view.tab === 'trialDesign'" />
+        <WorkflowQualityPanel v-else-if="view.tab === 'workflowQc'" />
+        <SelectionPanel v-else-if="view.tab === 'selection'" />
+        <AnalysisPanel v-else />
       </KeepAlive>
     </div>
   </main>
