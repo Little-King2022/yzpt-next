@@ -6,7 +6,7 @@
 
 ## 当前开发入口：真实表型鉴选工作流
 
-2026-11-18 已在 `main@cb7cbb5` 基础上接入 W0 和 W1.1 的首个增量。Classic 与 Agentic 共用精确成果导航，表格绑定数据集，试验和观测草稿跨切换保留。表型分析按变量和方法选择完整作业结果，历史成果保留原始证据。当前交付及后续任务见 [24 · 本轮交付](docs/24-workflow-implementation-plan.md#workflow-first-delivery)。
+Classic 与 Agentic 共用「表型分析」工作台，可保存试验布局和田间设计、预检并执行多期解析、复核质量、匹配实测及生成鉴选清单。已保存成果可回到精确作业、决定版本和证据文件。实施范围与盐城隔离副本验收见 [24 · 实施记录](docs/24-workflow-implementation-plan.md#trial-workflow-delivery)。
 
 | 文档 | 用途 |
 |---|---|

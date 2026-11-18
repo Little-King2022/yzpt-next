@@ -251,4 +251,30 @@ DSM-DTM/明确地面参考单独定义方法、网格、单位、基准、掩膜
 - Electron 的三条定向用例在本工作树独立 Vite 端口 5189 下通过。用 `pnpm --filter @yzpt/desktop test:e2e classic-navigation.spec.ts demo.spec.ts workflow-context.spec.ts` 复现，运行前设置 `YZPT_E2E_PORT=5189`，真实演示项设置 `YZPT_DEMO_SEED` 指向已准备的隔离种子。分别覆盖受控 Agent 导航、盐城演示实际按钮、迟到表格响应、观测草稿冲突与重开恢复。Playwright 复用 Vite 的默认端口时可能命中另外的工作树，独立端口记录为本轮证据。
 - 盐城真实航拍隔离副本内，用同一观测的 RGB 重算两个同名、不同公式的表型量。两次作业共发布 12 条测量，6 个小区成功配对并生成相关分析和 DOCX 报告，测量链接返回原小区快照。复现脚本与输出在本机 `artifacts/workflow-real-smoke.py` 和 `artifacts/workflow-real-smoke.log`。
 
-W1.2 的几何与属性独立依赖、W2–W5 的材料主布局、批次与质量处置、实测匹配和正式鉴选清单继续按任务依赖推进。真实模型重新生成交互、人工作物真值和后续安装仍待相应验收。历史影像通过保留的证据文件追溯，冻结边界在测量页面独立展示。
+历史影像通过保留的证据文件追溯，冻结边界在测量页面独立展示。后续工作流增量见下节。
+
+<a id="trial-workflow-delivery"></a>
+
+## 12. W1.2 与 W2–W5 实施记录
+
+工作树基线为 `aaa0569`。新增流程位于 Classic 和 Agentic 共用的「表型分析」文档。两个模式可通过「试验设计」「参数解析」「批次与质控」「材料鉴选」打开同一份项目成果。REST、Agent 工具和 MCP 适配复用后端领域校验，批次继续由原 Job 队列执行。
+
+| 阶段 | 可操作结果与代码入口 |
+|---|---|
+| W1.2 | 像元、模型和点云测量保存含 CRS 的几何版本与取样依据。覆盖度等数值与属性依赖分离。新分组读取现行属性和材料分配，历史测量保留原属性。几何变更按相关测量标记，旧记录沿用观测修订校验。编码调整沿用保存锁。见 `plot_dependencies.py`、`plots.py`、`services/phenotyping.py` 与 `services/analysis.py`。 |
+| W2 | 「试验设计」提供参考观测、映射预检、试验小区和观测记录计数、显式新增或调整映射、设计表列绑定与逐行问题。跨期证据并列展示同一小区的指定影像、边界及测量入口，核验记录绑定几何版本。见 `services/trial_design.py` 和 `services/plot_comparison.py`。 |
+| W3 | 多观测解析逐项预检，按实际输入设置波段，冻结提交版本。批次可恢复并重试失败项，结果矩阵显示预期、请求、有效、缺失和排除。显式成果集合指定完整作业来源及重叠策略，质量处置按测量和用途追加。田间实测保留来源行、原值、单位转换和样本层级，可做日期容差配对，也可作为按物理小区分组验证的栅格回归响应。见 `workflow_api.py`、`services/workflow_results.py`、`services/selection.py` 与 `raster_regression/samples.py`。 |
+| W4 | 保存按材料或小区的规则清单。描述汇总按观测或已登记生育期与处理分层，提供原重复值、独立重复数、缺失、样本标准差及指定对照差。同一小区的同阶段记录先取均值。人工决定按理由及前一版本追加。DOCX、CSV、冻结小区 GeoJSON、决定分布图和校验清单由同一快照发布。见 `services/selection.py`、`analysis/runner.py` 与 `services/entity_navigation.py`。 |
+| W5 | 在盐城演示种子的隔离副本，通过 Classic 按钮创建布局、提交两期 RGB 作业，发布 24 条测量，保存含 12 个小区项的清单、人工决定和报告。真实配置的 MiniMax-M3.1-Flash 读取同一清单并提交第二份报告。退出重开后从任务中心「查看结果」定位原清单和精确报告。用例校验源数据库哈希。 |
+
+### 复现与兼容
+
+- 后端定向检查 51 项通过，1 项随包 ONNX 冒烟从本次范围排除。OpenAPI 生成、Vue 类型检查、定向 ESLint、Ruff 和 `git diff --check` 均通过。
+- 后端运行 `uv run --project backend pytest backend/tests/test_trial_workflow.py backend/tests/test_analysis.py backend/tests/test_phenotyping.py backend/tests/test_entity_navigation.py backend/tests/test_pointcloud.py backend/tests/test_raster_regression.py backend/tests/test_agent_phenotyping.py backend/tests/test_science_extensions_tools.py -q -k 'not bundled_panicle_onnx_cpu_smoke'`。受控夹具覆盖 211 项完整分页、真实零值、物理重复、零对照、样本归并、局部重算/单项重试、旧版报告和几何与材料的独立依赖。真实地块数值和受控样本各自保留来源。
+- Electron 运行 `pnpm --filter @yzpt/desktop test:e2e trial-workflow.spec.ts workflow-context.spec.ts classic-navigation.spec.ts`。三条通过，真实模型链路在独立端口 5196 复验通过。设置独立 `YZPT_E2E_PORT`，`YZPT_DEMO_SEED` 指向本机盐城演示种子目录，有真实模型配置时设置 `YZPT_E2E_REAL_AGENT_CONFIG` 指向现有配置目录。该测试在临时设置中复用对应受保护凭据，退出清理临时副本。
+- 兼容采用既有 SQLite 实体表中的增量版本记录。存量小区、测量和报告按原 ID 保留，主布局由显式预览和保存建立。实测表与材料分配保存逻辑来源和文件 SHA-256。失败预检保留原因，过期预检需重新获取，失败批次重试保留旧作业。
+
+### 有待进一步验收
+
+- 盐城副本目前可验证两期真实 RGB 的小区级闭环。该样本的两期短码没有经确认的同小区对应，也缺乏已绑定的正式种植清单、人工真值和可信地面参考。跨期同一小区、材料重复、对照及实测配对使用受控数据验证。W3.5 的真实冠层高度与株高继续等待 DSM、DTM 与垂直基准证据。
+- 生育期汇总使用明确登记的生育期和已核对小区身份，目前以同阶段的受控两期记录核验独立小区数。多区组估计和独立农学验证沿原路线图推进。

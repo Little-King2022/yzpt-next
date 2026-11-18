@@ -1,6 +1,6 @@
 # 23 · 表型鉴选产品与领域契约
 
-日期：2026-11-18。状态：**下一轮开发规格，尚未实现**。事实依据见 [22](22-workflow-review.md)，任务与验收见 [24](24-workflow-implementation-plan.md)。本文规定建议的目标行为；现有实现状态仍以源码及 10/17/18/21 的实际证据为准。
+日期为 2026-11-18。本文记录目标契约。审查依据见 [22](22-workflow-review.md)，实施状态、定向验收和数据限制见 [24](24-workflow-implementation-plan.md#trial-workflow-delivery)。
 
 保留 Electron/Vue、Python/FastAPI、SQLite、Pydantic AI Harness、原生运行、Agentic/Classic、AG-UI/A2UI、现有 Job 和发布事务。保留 D-20 短码、D-27 观测内小区存储和 D-21 的校正/配准 stub。下述实体可渐进扩展现有 entity/Plot，不要求整体重建数据库或更换组件库。
 
