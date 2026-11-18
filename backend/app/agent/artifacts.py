@@ -37,6 +37,28 @@ class ArtifactPreview(BaseModel):
     limit: int = Field(ge=1, le=65536)
 
 
+class ArtifactLocalFile(BaseModel):
+    path: str
+    name: str
+
+
+def office_artifact_path(workspace, artifact_id: str) -> Path:
+    from ..core import inside
+    from .office import OFFICE_TYPES
+
+    artifact = artifact_view(workspace, artifact_id)
+    if not artifact.path_rel:
+        raise UserError("文档文件不可用", "artifact_missing", 404)
+    path = inside(workspace.require(), artifact.path_rel)
+    if is_private_agent_path(path):
+        raise UserError("该文件不支持公开访问", "private_agent_file", 403)
+    if path.suffix.lower() not in OFFICE_TYPES:
+        raise UserError("仅支持 DOCX、XLSX 和 PDF", "office_format", 415)
+    if not path.is_file():
+        raise UserError("文档文件不存在", "artifact_missing", 404)
+    return path
+
+
 def artifact_view(workspace, artifact_id: str) -> ArtifactView:
     record = workspace.get("artifact", artifact_id)
     if is_private_artifact_record(workspace.require(), record):

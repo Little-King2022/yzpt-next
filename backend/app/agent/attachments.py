@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from pydantic_ai import BinaryContent, ModelRetry, RunContext
+from pydantic_ai import BinaryContent, ModelRetry, RunContext, ToolReturn
 from pydantic_ai.toolsets import FunctionToolset
 
 from ..core import UserError, inside, now, uid
@@ -34,6 +34,7 @@ SUFFIX_KIND: dict[str, AttachmentKind] = {
     ".geojson": "geojson", ".shp": "shapefile", ".gpkg": "vector", ".kml": "vector",
     ".csv": "table", ".tsv": "table", ".xlsx": "table", ".txt": "text", ".md": "text",
     ".json": "text", ".log": "text", ".xml": "text", ".yaml": "text", ".yml": "text",
+    ".docx": "text", ".xls": "table", ".ini": "text", ".toml": "text",
     ".webm": "audio", ".wav": "audio", ".mp3": "audio", ".m4a": "audio", ".ogg": "audio",
 }
 BLOCKED_SUFFIXES = {".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".msi", ".scr", ".lnk", ".com"}
@@ -142,6 +143,14 @@ def inspect_metadata(path: Path, kind: AttachmentKind) -> tuple[dict, str]:
             }
             return metadata, f"{info.get('geometry_type') or '矢量'} · {metadata['features']} 要素"
         if kind in ("text", "table"):
+            if path.suffix.lower() == ".docx":
+                return {"format": "DOCX"}, "Word"
+            if path.suffix.lower() == ".xls":
+                import xlrd
+
+                with xlrd.open_workbook(path, on_demand=True) as workbook:
+                    sheets = workbook.sheet_names()
+                return {"sheets": sheets}, f"Excel {len(sheets)} 个工作表"
             if path.suffix.lower() == ".xlsx":
                 from openpyxl import load_workbook
 
@@ -267,7 +276,8 @@ class Attachments:
         metadata, summary = inspect_metadata(target, kind)
         view = AttachmentView(
             id=identifier, name=name, kind=kind,
-            media_type=body.media_type or mimetypes.guess_type(name)[0] or "application/octet-stream",
+            media_type=(body.media_type if body.media_type != "application/octet-stream" else None)
+                       or mimetypes.guess_type(name)[0] or "application/octet-stream",
             size_bytes=len(raw), storage="copied",
             path_rel=target.relative_to(self.ws.require()).as_posix(),
             sha256=hashlib.sha256(raw).hexdigest(),
@@ -369,11 +379,16 @@ def attachment_tools(*, vision: bool) -> FunctionToolset:
     @tools.tool
     def read_attachment_text(ctx: RunContext, attachment_id: str, page_start: int = 1,
                              page_end: int | None = None, offset: int = 0, limit: int = 12000) -> dict:
-        """Read bounded text: PDF pages (1-based, at most 10 pages per call) or a byte window of a
-        text/CSV file. Use for the parts you need, not whole documents."""
+        """Read bounded text: PDF pages (1-based, at most 10 per call), Word DOCX, Excel XLS/XLSX,
+        or a byte window of a text/CSV file. Office offsets are characters or rows respectively.
+        Use for the parts you need, not whole documents."""
         store, view = load(ctx, attachment_id)
         path = store.path(view)
         limit = max(256, min(limit, 32000))
+        if path.suffix.lower() in (".docx", ".xlsx", ".xls"):
+            from .attachment_readers import read_office_text
+
+            return read_office_text(path, offset)
         if view.kind == "pdf":
             from pypdf import PdfReader
 
@@ -392,15 +407,6 @@ def attachment_tools(*, vision: bool) -> FunctionToolset:
             return {"text": raw.decode("utf-8", errors="replace"), "offset": offset,
                     "next_offset": offset + len(raw) if offset + len(raw) < size else None,
                     "size_bytes": size}
-        if path.suffix.lower() == ".xlsx":
-            from openpyxl import load_workbook
-
-            workbook = load_workbook(path, read_only=True, data_only=True)
-            sheet = workbook.worksheets[0]
-            rows = [[None if cell is None else str(cell)[:200] for cell in row]
-                    for _, row in zip(range(max(offset, 0) + 200), sheet.iter_rows(values_only=True))]
-            workbook.close()
-            return {"sheet": sheet.title, "rows": rows[offset:offset + 200]}
         raise ModelRetry("This attachment kind has no text form; use inspect_attachment or a domain tool.")
 
     @tools.tool
@@ -420,16 +426,33 @@ def attachment_tools(*, vision: bool) -> FunctionToolset:
                 "offset": offset, "returned": len(rows)}
 
     @tools.tool
-    def view_attachment_image(ctx: RunContext, attachment_id: str, max_side: int = 1024):
-        """Look at an image or a downscaled raster preview with the vision model. Only for visual
+    def view_attachment_image(ctx: RunContext, attachment_id: str, max_side: int = 2048,
+                              page: int = 1):
+        """Look at an image, raster preview or PDF page (1-based) with the vision model. Only for visual
         interpretation; numeric analysis must use domain tools."""
         store, view = load(ctx, attachment_id)
         if not vision:
             raise ModelRetry("The configured model has no vision input enabled; use metadata or "
                              "domain tools instead.")
-        if view.kind not in ("image", "raster"):
+        if view.kind not in ("image", "raster", "pdf"):
             raise ModelRetry("Not an image attachment.")
-        png = render_preview(store.path(view), view.kind, max_side)
-        return [f"{view.name} preview (downscaled)", BinaryContent(data=png, media_type="image/png")]
+        try:
+            if view.kind == "pdf":
+                from .attachment_readers import pdf_page
+
+                png = pdf_page(store.path(view), page, max_side)
+            else:
+                png = render_preview(store.path(view), view.kind, max_side)
+        except UserError as error:
+            raise ModelRetry(error.title) from error
+        except (OSError, ValueError) as error:
+            raise ModelRetry("无法读取该图片，文件可能损坏") from error
+        # Keep binary input outside the tool result: Harness ToolOutputLimits serializes and
+        # truncates oversized return values, destroying their multimodal content.
+        return ToolReturn(
+            return_value={"name": view.name, "max_side": max_side, "status": "image_loaded"},
+            content=[f"{view.name} preview (downscaled)",
+                     BinaryContent(data=png, media_type="image/png")],
+        )
 
     return tools

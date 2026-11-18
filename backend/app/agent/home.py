@@ -71,7 +71,8 @@ def recent_projects(settings: Settings, limit: int = 10) -> list[dict]:
 
 HOME_INSTRUCTIONS = """No project is open. You are on the Agentic home page.
 You can answer general questions, inspect attached files, use memory, and help the user choose a
-project. Project data, plots, imagery Jobs and Proposals are unavailable until a project is open.
+project. You can create DOCX/XLSX/PDF with office_documents without opening a project.
+Project data, plots, imagery Jobs and Proposals are unavailable until a project is open.
 Use list_recent_projects to see recent projects and get_project to read one project's metadata.
 create_project makes a new empty project (ask the user for the name and 6-digit region code) and
 opens it; open_project opens an existing one; delete_project removes one after the user confirms

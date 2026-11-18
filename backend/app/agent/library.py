@@ -76,12 +76,13 @@ def builtin_tools() -> dict:
     from ..capabilities.context import context_tools
     from ..capabilities.files import file_tools
     from ..capabilities.importing import import_tools
+    from ..capabilities.office import office_tools
     from ..capabilities.phenotyping import analysis_tools, phenotyping_tools
     from ..capabilities.proposals import proposal_tools
     from ..capabilities.science_extensions import science_extension_tools
     from .script_tools import script_tools
     from .skill_tools import skill_tools
-    return {name: tool for factory in (context_tools, compute_tools, file_tools, import_tools, proposal_tools, script_tools, skill_tools, phenotyping_tools, analysis_tools, science_extension_tools)
+    return {name: tool for factory in (context_tools, compute_tools, file_tools, import_tools, office_tools, proposal_tools, script_tools, skill_tools, phenotyping_tools, analysis_tools, science_extension_tools)
             for name, tool in factory().tools.items()}
 
 

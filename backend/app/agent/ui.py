@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Header, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from .a2ui import A2uiAction, SurfaceStore, action_prompt
-from .artifacts import ArtifactPreview, ArtifactView, artifact_preview, artifact_view
+from .artifacts import (
+    ArtifactLocalFile,
+    ArtifactPreview,
+    ArtifactView,
+    artifact_preview,
+    artifact_view,
+    office_artifact_path,
+)
 from .attachments import AttachmentRegister, Attachments, AttachmentUpload, AttachmentView
 from .conversations import Conversations, FolderCreate, FolderView, SessionPatch
 from .library import (
@@ -156,6 +163,26 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     def attachment_preview(attachment_id: str, max_side: int = 512):
         return Response(Attachments(runtime.ws).thumbnail(attachment_id, max_side),
                         media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+    @router.get("/attachments/{attachment_id}/content")
+    def attachment_content(attachment_id: str):
+        from ..core import UserError
+
+        store = Attachments(runtime.ws)
+        view = store.get(attachment_id)
+        path = store.path(view)
+        if path.suffix.lower() not in {
+            ".pdf", ".docx", ".xlsx", ".xls", ".txt", ".md", ".csv", ".tsv", ".json",
+            ".geojson", ".log", ".xml", ".yaml", ".yml", ".ini", ".toml",
+            ".mp3", ".wav", ".m4a", ".ogg", ".webm", ".mp4", ".mov",
+        }:
+            raise UserError("暂不支持此格式预览", "preview_unavailable", 415)
+        if not path.is_file():
+            raise UserError("附件文件不存在", "attachment_missing", 404)
+        if path.stat().st_size > 25 * 1024 * 1024:
+            raise UserError("附件超过 25 MB，无法预览", "preview_too_large", 413)
+        return FileResponse(path, media_type=view.media_type, filename=view.name,
+                            headers={"Cache-Control": "no-store"})
 
     @router.get("/memory/settings", response_model=MemorySettings)
     def memory_settings():
@@ -323,6 +350,22 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     @router.get("/artifacts/{artifact_id}", response_model=ArtifactView)
     def artifact(artifact_id: str):
         return artifact_view(runtime.ws, artifact_id)
+
+    @router.get("/artifacts/{artifact_id}/local-file", response_model=ArtifactLocalFile)
+    def artifact_local_file(artifact_id: str):
+        path = office_artifact_path(runtime.ws, artifact_id)
+        return ArtifactLocalFile(path=str(path), name=path.name)
+
+    @router.get("/artifacts/{artifact_id}/content")
+    def artifact_content(artifact_id: str):
+        from ..core import UserError
+        from .office import OFFICE_TYPES
+
+        path = office_artifact_path(runtime.ws, artifact_id)
+        if path.stat().st_size > 25 * 1024 * 1024:
+            raise UserError("文档超过 25 MB，无法预览", "preview_too_large", 413)
+        return FileResponse(path, media_type=OFFICE_TYPES[path.suffix.lower()], filename=path.name,
+                            headers={"Cache-Control": "no-store"})
 
     @router.get("/artifacts/{artifact_id}/preview", response_model=ArtifactPreview)
     def preview(artifact_id: str, offset: int = 0, limit: int = 16384):
