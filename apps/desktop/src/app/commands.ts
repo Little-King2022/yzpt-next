@@ -498,11 +498,21 @@ function createRegistry(store: Store) {
     run: dialog('export'),
   })
 
+  const preprocessIcons: Record<string, string> = {
+    plot_split: 'grid',
+    mosaic: 'image_multiple',
+    convert: 'arrow_swap',
+    standardize: 'ruler',
+    clip: 'cut',
+    reproject: 'globe',
+    resample: 'arrow_maximize',
+    stack: 'layer',
+  }
   for (const [id, definition] of Object.entries(tools))
     add({
       id: `preprocess.${id}`,
       title: definition.title,
-      icon: id === 'plot_split' ? 'grid_dots' : 'image',
+      icon: preprocessIcons[id] ?? 'image',
       featureId: definition.featureId,
       when:
         id === 'plot_split'
@@ -510,34 +520,37 @@ function createRegistry(store: Store) {
           : 'workspace.open && observation.open',
       run: dialog(`preprocess:${id}`),
     })
-  for (const [id, featureId, flag] of [
-    ['radiometric', 'F-PRE-05', 'stub'],
-    ['geometric', 'F-PRE-06', 'stub'],
-    ['registration', 'F-PRE-07', 'stub'],
-    ['atmospheric', 'F-GIS-14', 'wip'],
+  for (const [id, featureId, flag, icon] of [
+    ['radiometric', 'F-PRE-05', 'stub', 'color'],
+    ['geometric', 'F-PRE-06', 'stub', 'frame'],
+    ['registration', 'F-PRE-07', 'stub', 'target'],
+    ['atmospheric', 'F-GIS-14', 'wip', 'weather_sunny'],
   ] as const)
     add({
       id: `correction.${id}`,
       title: id,
-      icon: 'settings',
+      icon,
       featureId,
       flag,
       when: 'workspace.open && observation.open',
       run: dialog(`correction:${id}`),
     })
-  for (const [id, title, tab, featureId] of [
-    ['measure', 'phenotypeMeasure', 'measure', 'F-ANA-15'],
-    ['results', 'phenotypeResults', 'results', 'F-ANA-16'],
-    ['analysis', 'phenotypeAnalysis', 'analysis', 'F-SEL-01'],
-    ['models', 'phenotypeModels', 'models', 'F-ANA-02'],
-    ['pointcloud', 'phenotypePointcloud', 'pointcloud', 'F-ANA-03'],
-    ['rasterRegression', 'phenotypeRasterRegression', 'rasterRegression', 'F-SEL-02'],
+  for (const [id, title, tab, icon, featureId] of [
+    ['design', 'phenotypeDesign', 'trialDesign', 'grid_dots', undefined],
+    ['measure', 'phenotypeMeasure', 'measure', 'beaker', 'F-ANA-15'],
+    ['qc', 'phenotypeQuality', 'workflowQc', 'task_list_square_ltr', undefined],
+    ['selection', 'phenotypeSelection', 'selection', 'leaf_two', undefined],
+    ['models', 'phenotypeModels', 'models', 'cube', 'F-ANA-02'],
+    ['pointcloud', 'phenotypePointcloud', 'pointcloud', 'grid_dots', 'F-ANA-03'],
+    ['results', 'phenotypeResults', 'results', 'table', 'F-ANA-16'],
+    ['analysis', 'phenotypeAnalysis', 'analysis', 'data_area', 'F-SEL-01'],
+    ['rasterRegression', 'phenotypeRasterRegression', 'rasterRegression', 'data_area', 'F-SEL-02'],
   ] as const)
     add({
       id: `phenotype.${id}`,
       title,
-      icon: id === 'measure' ? 'beaker' : id === 'results' ? 'table' : 'data_area',
-      featureId,
+      icon,
+      ...(featureId && { featureId }),
       when: 'workspace.open',
       run: () => {
         usePhenotypeView().show(tab)
