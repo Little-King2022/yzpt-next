@@ -139,7 +139,11 @@ test('configures independent provider profiles and imports a real HTTP model cat
     const picker = page.getByRole('combobox', { name: '选择模型' })
     await expect(picker).toContainText('catalog-vision')
     await picker.click()
-    await page.getByRole('option', { name: 'catalog-text · 本地供应商' }).click()
+    const localGroup = page.getByRole('group', { name: '本地供应商' })
+    const backupGroup = page.getByRole('group', { name: '备用供应商' })
+    await expect(localGroup.getByRole('option', { name: 'catalog-vision' })).toBeVisible()
+    await expect(backupGroup.getByRole('option', { name: 'manual-model' })).toBeVisible()
+    await localGroup.getByRole('option', { name: 'catalog-text' }).click()
     await expect(picker).toContainText('catalog-text')
     const send = async () => {
       await page.getByRole('textbox', { name: '任务目标' }).fill('核对本轮模型')
@@ -149,7 +153,9 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await send()
     await expect.poll(() => calls.at(0)).toEqual({ model: 'catalog-text', authorized: true })
     await picker.click()
-    await page.getByRole('option', { name: 'manual-model · 备用供应商' }).click()
+    const backupModel = page.getByRole('group', { name: '备用供应商' }).getByRole('option', { name: 'manual-model' })
+    await backupModel.focus()
+    await page.keyboard.press('Enter')
     await expect(picker).toContainText('manual-model')
     await send()
     await expect

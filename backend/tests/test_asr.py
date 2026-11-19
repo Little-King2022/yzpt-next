@@ -32,6 +32,16 @@ def test_asr_transcribes_chinese_speech(client, monkeypatch):
     body = result.json()
     assert "早上" in body["text"] and "下午" in body["text"]
     assert 5 < body["seconds"] < 6 and body["decode_ms"] < 5000
+    # Devices may report 48 kHz even when a lower AudioContext rate was requested.
+    import numpy as np
+    from scipy.signal import resample_poly
+
+    upsampled = resample_poly(np.frombuffer(pcm, dtype="<i2").astype(np.float32), 3, 1)
+    high_rate_pcm = np.clip(upsampled, -32768, 32767).astype("<i2").tobytes()
+    high_rate = client.post("/api/v1/asr/transcribe", json={
+        "pcm16_base64": base64.b64encode(high_rate_pcm).decode(), "sample_rate": 48000})
+    assert high_rate.status_code == 200, high_rate.text
+    assert "早上" in high_rate.json()["text"] and "下午" in high_rate.json()["text"]
     # A partial (first half) decodes independently, as live dictation does.
     half = client.post("/api/v1/asr/transcribe", json={
         "pcm16_base64": base64.b64encode(pcm[: len(pcm) // 2]).decode()}).json()
@@ -41,3 +51,10 @@ def test_asr_transcribes_chinese_speech(client, monkeypatch):
     assert silence["text"] == ""
     odd = client.post("/api/v1/asr/transcribe", json={"pcm16_base64": base64.b64encode(b"\0").decode()})
     assert odd.status_code == 400
+
+
+def test_asr_accepts_valid_48khz_segment_size():
+    from app.asr import AsrRequest
+
+    pcm = base64.b64encode(b'\0\0' * (48000 * 25)).decode()
+    assert AsrRequest(pcm16_base64=pcm, sample_rate=48000).sample_rate == 48000

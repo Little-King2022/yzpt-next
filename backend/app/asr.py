@@ -1,6 +1,6 @@
 """Local speech recognition with SenseVoice-Small through sherpa-onnx.
 
-Audio never leaves the machine. The renderer streams 16 kHz mono PCM segments; each request
+Audio never leaves the machine. The renderer streams mono PCM segments at the actual device rate; each request
 decodes one segment (SenseVoice is non-autoregressive, so re-decoding a growing segment for live
 partial text is cheap). The model is installed by resources/tools/setup_asr.py.
 """
@@ -32,7 +32,7 @@ class AsrStatus(BaseModel):
 
 
 class AsrRequest(BaseModel):
-    pcm16_base64: str = Field(min_length=1, max_length=MAX_SECONDS * SAMPLE_RATE * 2 * 4 // 3 + 16)
+    pcm16_base64: str = Field(min_length=1, max_length=MAX_SECONDS * 48000 * 2 * 4 // 3 + 16)
     sample_rate: int = Field(default=SAMPLE_RATE, ge=8000, le=48000)
     language: str = Field(default="auto", pattern="^(auto|zh|en|ja|ko|yue)$")
 
@@ -81,8 +81,9 @@ class SpeechRecognizer:
         return self._recognizers[language]
 
     def transcribe(self, body: AsrRequest) -> AsrResult:
-        if not self.status().available:
-            raise UserError("语音模型未安装", "asr_unavailable", 409)
+        status = self.status()
+        if not status.available:
+            raise UserError(status.reason or "语音识别不可用", "asr_unavailable", 409)
         try:
             raw = base64.b64decode(body.pcm16_base64, validate=True)
         except ValueError as error:

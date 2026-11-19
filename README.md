@@ -48,6 +48,14 @@ npm run dev
 ```
 
 开发启动会检查并在缺失时安装 Electron 运行文件，首次安装需要联网。
+
+Agentic 听写使用本地 SenseVoice 模型。语音按钮提示模型未安装时，在项目根目录运行以下命令，下载并校验模型；安装后回到应用即可自动刷新状态：
+
+```powershell
+uv run --project backend python resources/tools/setup_asr.py
+```
+
+Windows 打包会校验并包含已安装的语音模型；未安装时生成的安装包不包含该模型。
 Windows 使用 ONNX Runtime GPU，macOS 使用 ONNX Runtime CPU；CUDA 仍只在支持的 Windows 环境中启用。macOS 开发支持尚未完成完整业务验收。
 
 Electron 自动拉起后端、生成随机端口与凭据，并在退出时回收进程。新建项目选择空文件夹；工作区数据与源代码分开存放。已准备本地真实演示资源时，可从起始页或标题栏进入[演示模式](docs/19-demo-mode.md)，自由操作、重置并退出返回原项目。

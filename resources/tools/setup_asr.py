@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import tarfile
 import tempfile
 import urllib.request
@@ -33,10 +34,20 @@ def digest(path: Path) -> str:
     return value.hexdigest()
 
 
+def default_config_directory() -> Path:
+    if os.getenv("YZPT_CONFIG"):
+        return Path(os.environ["YZPT_CONFIG"])
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "YZPT"
+    if os.name == "nt":
+        return Path(os.getenv("APPDATA", Path.home() / "AppData" / "Roaming")) / "YZPT"
+    return Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "YZPT"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config-directory", type=Path,
-                        default=Path(os.getenv("YZPT_CONFIG", Path.home() / ".yzpt")))
+                        default=default_config_directory())
     parser.add_argument("--archive", type=Path, help="already downloaded release archive")
     args = parser.parse_args()
     target = args.config_directory / "models" / "asr" / "sense-voice-small"

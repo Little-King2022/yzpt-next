@@ -33,11 +33,12 @@ const configured = computed(() => !!agent.composerModel)
 const model = computed(() => agent.composerModel?.model)
 const modelOptions = computed(() => agent.modelChoices.map((item) => ({
   value: modelKey(item),
-  label: `${item.model_id} · ${item.profile_name}`,
+  label: item.model_id,
+  group: { key: item.profile_id, label: item.profile_name },
 })))
 const selection = computed(() => workbench.activeObservation)
 const canSend = computed(
-  () => configured.value && !!prompt.value.trim() && !agent.submitting && uploading.value === 0,
+  () => configured.value && !!prompt.value.trim() && !agent.submitting && uploading.value === 0 && !dictation.value && !finishing.value,
 )
 const usage = computed(() => agent.selected?.context_usage || {})
 const contextRatio = computed(() => {
@@ -206,12 +207,19 @@ onMounted(focusInput)
 const speech = ref<{ available: boolean; reason?: string | null } | null>(null)
 const dictation = shallowRef<Dictation | null>(null),
   finishing = ref(false)
-onMounted(async () => {
+let composerUnmounted = false
+async function refreshSpeech() {
   try {
     speech.value = unwrap(await api().GET('/api/v1/asr/status'))
   } catch {
     speech.value = { available: false }
   }
+}
+let speechTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  void refreshSpeech()
+  speechTimer = setInterval(() => { if (!speech.value?.available) void refreshSpeech() }, 15000)
+  window.addEventListener('focus', refreshSpeech)
 })
 async function toggleVoice() {
   if (dictation.value) {
@@ -228,19 +236,32 @@ async function toggleVoice() {
   const element = input.value
   const caret = element?.selectionStart ?? prompt.value.length
   const before = prompt.value.slice(0, caret),
-    after = prompt.value.slice(caret)
+    after = prompt.value.slice(element?.selectionEnd ?? caret)
   const session = new Dictation({
     onText: (committed, partial) => {
+      if (composerUnmounted) return
       prompt.value = before + joinText(committed, partial) + after
     },
     onError: (error) => ElMessage.error(error.message),
   })
-  await session.start()
-  dictation.value = session
+  finishing.value = true
+  try {
+    await session.start()
+    if (composerUnmounted) {
+      await session.stop()
+      return
+    }
+    dictation.value = session
+  } finally {
+    finishing.value = false
+  }
 }
 onBeforeUnmount(() => {
+  composerUnmounted = true
   void dictation.value?.stop()
   clearTimeout(searchTimer)
+  clearInterval(speechTimer)
+  window.removeEventListener('focus', refreshSpeech)
 })
 defineExpose({ focus: () => input.value?.focus() })
 </script>
@@ -307,6 +328,7 @@ defineExpose({ focus: () => input.value?.focus() })
       :aria-label="t('agentPrompt')"
       :placeholder="t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
       :disabled="!configured"
+      :readonly="!!dictation || finishing"
       @keydown="keydown"
       @input="detectMention"
       @click="detectMention"

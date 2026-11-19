@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import {
   SelectContent,
   SelectIcon,
+  SelectGroup,
+  SelectLabel,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -19,6 +21,7 @@ import { popoverHost } from './layers'
 export interface SelectOption<V = string> {
   value: V
   label: string
+  group?: { key: string; label: string }
   icon?: string
   /** Secondary text on the right of the option, such as an architecture or unit. */
   hint?: string
@@ -58,6 +61,19 @@ const selected = computed(() =>
   props.modelValue === null || props.modelValue === undefined ? undefined : key(props.modelValue),
 )
 const current = computed(() => props.options.find((option) => key(option.value) === selected.value))
+const groups = computed(() => {
+  const result: { key: string; label?: string; options: SelectOption<string | number>[] }[] = []
+  for (const option of props.options) {
+    const groupKey = option.group ? `group:${option.group.key}` : 'ungrouped'
+    let group = result.find((item) => item.key === groupKey)
+    if (!group) {
+      group = { key: groupKey, label: option.group?.label, options: [] }
+      result.push(group)
+    }
+    group.options.push(option)
+  }
+  return result
+})
 function choose(value: unknown) {
   const option = props.options.find((item) => key(item.value) === value)
   if (!option || option.value === props.modelValue) return
@@ -96,22 +112,25 @@ onMounted(() => (host.value = popoverHost(wrap.value)))
           align="start"
         >
           <SelectViewport class="y-select-viewport">
-            <SelectItem
-              v-for="option in options"
-              :key="key(option.value)"
-              :value="key(option.value)"
-              :disabled="option.disabled"
-              class="y-menu-item"
-            >
-              <Icon v-if="option.icon" :name="option.icon" :size="15" />
-              <i v-if="option.ramp" class="ramp y-menu-ramp" :class="option.ramp" />
-              <SelectItemText>{{ option.label }}</SelectItemText>
-              <span v-if="option.badge" class="y-menu-badge">{{ option.badge }}</span>
-              <span v-if="option.hint" class="y-menu-hint">{{ option.hint }}</span>
-              <SelectItemIndicator class="y-menu-check">
-                <Icon name="checkmark" :size="14" />
-              </SelectItemIndicator>
-            </SelectItem>
+            <SelectGroup v-for="group in groups" :key="group.key" class="y-select-group">
+              <SelectLabel v-if="group.label" class="y-select-group-label">{{ group.label }}</SelectLabel>
+              <SelectItem
+                v-for="option in group.options"
+                :key="key(option.value)"
+                :value="key(option.value)"
+                :disabled="option.disabled"
+                class="y-menu-item"
+              >
+                <Icon v-if="option.icon" :name="option.icon" :size="15" />
+                <i v-if="option.ramp" class="ramp y-menu-ramp" :class="option.ramp" />
+                <SelectItemText>{{ option.label }}</SelectItemText>
+                <span v-if="option.badge" class="y-menu-badge">{{ option.badge }}</span>
+                <span v-if="option.hint" class="y-menu-hint">{{ option.hint }}</span>
+                <SelectItemIndicator class="y-menu-check">
+                  <Icon name="checkmark" :size="14" />
+                </SelectItemIndicator>
+              </SelectItem>
+            </SelectGroup>
             <div v-if="!options.length" class="y-menu-empty">—</div>
           </SelectViewport>
         </SelectContent>

@@ -212,6 +212,18 @@
   color: var(--yz-accent);
   font-size: var(--yz-fs-xs);
 }
+.y-select-group + .y-select-group:has(.y-select-group-label) {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--yz-border);
+}
+.y-select-group-label {
+  padding: 7px 10px 4px;
+  color: var(--yz-faint);
+  font-size: var(--yz-fs-xs);
+  font-weight: 600;
+  user-select: none;
+}
 .y-menu-empty {
   padding: 8px 10px;
   color: var(--yz-faint);

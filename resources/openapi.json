@@ -23816,7 +23816,7 @@
         "properties": {
           "pcm16_base64": {
             "type": "string",
-            "maxLength": 2560016,
+            "maxLength": 7680016,
             "minLength": 1,
             "title": "Pcm16 Base64"
           },

@@ -3,6 +3,7 @@ import { createReadStream, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { basename, dirname, join, resolve } from 'node:path'
+import { homedir } from 'node:os'
 
 const root = resolve(import.meta.dirname, '../..')
 const desktop = join(root, 'apps/desktop')
@@ -29,6 +30,18 @@ for (const entry of await readdir(models, { withFileTypes: true })) {
   if (basename(manifest.file) !== manifest.file || (await sha256(join(folder, manifest.file))) !== manifest.sha256) {
     throw new Error(`Model checksum mismatch: ${entry.name}`)
   }
+}
+const asrModel = join(process.env.YZPT_CONFIG || join(process.env.APPDATA || join(homedir(), 'AppData/Roaming'), 'YZPT'), 'models/asr/sense-voice-small')
+let includeAsr = false
+if (existsSync(join(asrModel, 'model.json'))) {
+  const manifest = JSON.parse(await readFile(join(asrModel, 'model.json'), 'utf8'))
+  for (const name of ['model.int8.onnx', 'tokens.txt']) {
+    if (!manifest.files?.[name] || (await sha256(join(asrModel, name))) !== manifest.files[name])
+      throw new Error(`Speech model checksum mismatch: ${name}`)
+  }
+  includeAsr = true
+} else {
+  console.warn('Speech model not installed; installer will not include dictation model')
 }
 const artifacts = join(root, 'artifacts')
 await mkdir(artifacts, { recursive: true })
@@ -85,6 +98,7 @@ const config = {
     { from: join(root, 'resources/seed'), to: 'resources/seed' },
     { from: join(root, 'resources/agent-skills'), to: 'resources/agent-skills' },
     { from: models, to: 'resources/models' },
+    ...(includeAsr ? [{ from: asrModel, to: 'resources/models/asr/sense-voice-small' }] : []),
     ...(existsSync(join(demoData, 'demo-manifest.json'))
       ? [{ from: demoData, to: 'resources/demo/yancheng-v1', filter: ['**/*', '!**/cache/**', '!**/job-publication/**', '!**/*.db-wal', '!**/*.db-shm'] }]
       : []),
