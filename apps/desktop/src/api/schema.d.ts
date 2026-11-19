@@ -3163,6 +3163,7 @@ export interface components {
              * @default false
              */
             pinned: boolean;
+            model_selection?: components["schemas"]["AgentModelSelection"] | null;
         };
         /** AgentSnapshot */
         AgentSnapshot: {
@@ -6244,6 +6245,7 @@ export interface components {
             move: boolean;
             /** Pinned */
             pinned?: boolean | null;
+            model_selection?: components["schemas"]["AgentModelSelection"] | null;
         };
         /** SettingsUpdate */
         SettingsUpdate: {

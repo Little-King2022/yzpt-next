@@ -3,7 +3,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from test_agent_runtime import profile_body
+from pydantic_ai.models.function import FunctionModel
+from test_agent_runtime import profile_body, wait_run
 
 from app.agent import config
 from app.agent.credentials import (
@@ -13,6 +14,7 @@ from app.agent.credentials import (
     write_credential,
 )
 from app.core import UserError
+from app.db import Entity
 
 
 @pytest.fixture
@@ -151,6 +153,56 @@ def test_all_enabled_models_are_available_and_disabled_selections_are_rejected(c
         })
         assert response.status_code == 409
         assert response.json()["code"] == "model_selection_unavailable"
+
+
+def test_session_model_is_saved_and_used_by_later_runs(client):
+    body = profile_body("model-a")
+    body["profiles"].append({
+        "id": "secondary", "name": "Secondary", "enabled": True,
+        "base_url": "http://127.0.0.1:11435/v1", "models": [{"model_id": "model-b"}],
+    })
+    client.put("/api/v1/agent/profiles", json=body).raise_for_status()
+    runtime = client.app.state.agent_runtime
+
+    async def stream(_messages, _info):
+        yield "完成"
+
+    runtime.model_factory = lambda _: FunctionModel(stream_function=stream)
+    model_a = {"profile_id": "fixture", "model_id": "model-a"}
+    model_b = {"profile_id": "secondary", "model_id": "model-b"}
+
+    def start(request_id, **options):
+        response = client.post("/api/v1/agent/runs", json={
+            "request_id": request_id, "prompt": "核对对话模型", **options,
+        })
+        response.raise_for_status()
+        run = wait_run(client, response.json()["id"])
+        assert run["status"] == "completed"
+        return run
+
+    a = start("start-a")
+    b = start("start-b", model_selection=model_b)
+    assert a["model_selection"] == model_a and b["model_selection"] == model_b
+    assert start("follow-b", conversation_id=b["conversation_id"])["model_selection"] == model_b
+
+    # Older sessions only recorded the model on the current run.
+    with runtime.ws.session() as session:
+        row = session.get(Entity, b["conversation_id"])
+        row.data = {k: v for k, v in row.data.items() if k != "model_selection"}
+    assert start("legacy-b", conversation_id=b["conversation_id"])["model_selection"] == model_b
+
+    response = client.patch(f"/api/v1/agent/sessions/{a['conversation_id']}", json={
+        "model_selection": model_b,
+    })
+    assert response.json()["model_selection"] == model_b
+    assert runtime.repository.get_run(a["id"])["model_selection"] == model_a
+    assert start("follow-a", conversation_id=a["conversation_id"])["model_selection"] == model_b
+
+    body["profiles"][1]["enabled"] = False
+    client.put("/api/v1/agent/profiles", json=body).raise_for_status()
+    assert start("fallback-a", conversation_id=a["conversation_id"])["model_selection"] == model_a
+    sessions = client.get("/api/v1/agent/snapshot").json()["sessions"]
+    assert next(s for s in sessions if s["id"] == a["conversation_id"])["model_selection"] == model_b
 
 
 def test_discovery_uses_saved_origin_and_does_not_follow_redirects(client, protected_store):

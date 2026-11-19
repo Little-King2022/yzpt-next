@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from ..core import UserError, now, uid
 from ..db import Entity, RunEvent, Workspace
+from .models import AgentModelSelection
 
 ACTIVE = {"queued", "running", "waiting_job"}
 
@@ -36,6 +37,7 @@ class SessionPatch(BaseModel):
     folder_id: str | None = Field(default=None, max_length=128)
     move: bool = False
     pinned: bool | None = None
+    model_selection: AgentModelSelection | None = None
 
 
 class TitleRequest(BaseModel):
@@ -120,8 +122,16 @@ class Conversations:
                 changes["folder_id"] = body.folder_id or None
             if body.pinned is not None:
                 changes["pinned"] = body.pinned
+            if body.model_selection is not None:
+                changes["model_selection"] = body.model_selection.model_dump()
             row.data = row.data | changes
             row.updated_at = changes["updated_at"]
+            if body.model_selection is not None:
+                session.add(RunEvent(data={
+                    "schema_version": 1, "at": row.updated_at,
+                    "workspace_id": self.ws.binding()["workspace_id"],
+                    "conversation_id": session_id, "type": "session.updated", "payload": row.data,
+                }))
             return row.data
 
     def delete_session(self, session_id: str, runs: list[dict]) -> dict:

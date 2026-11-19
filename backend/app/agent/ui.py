@@ -118,6 +118,12 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.patch("/sessions/{session_id}", response_model=AgentSessionView)
     def patch_session(session_id: str, body: SessionPatch):
+        if body.model_selection is not None:
+            from ..core import UserError
+
+            view = runtime.config.view(body.model_selection)
+            if not view.configured:
+                raise UserError("所选模型暂不可用", view.reason or "model_selection_unavailable", 409)
         return conversations().update_session(session_id, body)
 
     @router.delete("/sessions/{session_id}")

@@ -252,7 +252,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       ...Object.fromEntries(
         Object.entries(process.env).filter(([name]) => !name.startsWith('YZPT_AGENT_')),
       ),
-      ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173',
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
       YZPT_USER_DATA: join(directory, 'settings'),
       ...(speechReady ? { YZPT_ASR_MODEL_DIR: speechModel } : {}),
     },
@@ -270,6 +270,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: '选择', exact: true }).click()
     await dialog.getByRole('textbox', { name: '行政区划', exact: true }).fill('320682')
+    await page.getByRole('option', { name: /320682.*如皋市/ }).click()
     await dialog.getByRole('button', { name: '创建', exact: true }).click()
     await expect(page.locator('.conversation')).toBeVisible()
     const credentials = await page.evaluate(() => window.yzpt.backend())

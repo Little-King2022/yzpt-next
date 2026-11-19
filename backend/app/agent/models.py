@@ -161,6 +161,7 @@ class AgentSessionView(BaseModel):
     title_source: Literal["prompt", "auto", "manual"] | None = None
     folder_id: str | None = None
     pinned: bool = False
+    model_selection: AgentModelSelection | None = None
 
 
 class AgentSessionUpdate(BaseModel):

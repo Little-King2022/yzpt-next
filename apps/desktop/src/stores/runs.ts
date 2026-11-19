@@ -5,10 +5,11 @@ import { api, eventStream, homeScope, SCOPE_HEADER, unwrap } from '../api/client
 import { useWorkbench } from './workbench'
 
 export const useRuns = defineStore('agent-runs', () => {
+  type SessionRecord = components['schemas']['AgentSessionView']
   const runs = ref<components['schemas']['AgentRunView'][]>([])
   const controls = ref<components['schemas']['AgentControlView'][]>([])
   const artifacts = ref<Record<string, unknown>[]>([])
-  const sessionRecords = ref<components['schemas']['AgentSessionView'][]>([])
+  const sessionRecords = ref<SessionRecord[]>([])
   const proposals = ref<components['schemas']['ProposalView'][]>([])
   const handoffs = ref<components['schemas']['HandoffView'][]>([])
   const folders = ref<components['schemas']['FolderView'][]>([])
@@ -30,6 +31,19 @@ export const useRuns = defineStore('agent-runs', () => {
     if (index < 0) runs.value.push(run)
     else runs.value[index] = run
   }
+  function upsertSession(session: SessionRecord) {
+    const index = sessionRecords.value.findIndex((item) => item.id === session.id)
+    if (index < 0) sessionRecords.value.push(session)
+    else if (sessionRecords.value[index].updated_at <= session.updated_at)
+      sessionRecords.value[index] = session
+  }
+  function reconcileSessions(incoming: SessionRecord[]) {
+    const prior = new Map(sessionRecords.value.map((record) => [record.id, record]))
+    return incoming.map((record) => {
+      const current = prior.get(record.id)
+      return current && current.updated_at > record.updated_at ? current : record
+    })
+  }
   function dropHome() {
     artifacts.value = artifacts.value.filter((item) => !homeScope.runs.has(String(item.run_id)))
     runs.value = runs.value.filter((item) => !homeScope.runs.has(item.id))
@@ -46,10 +60,11 @@ export const useRuns = defineStore('agent-runs', () => {
       await api().GET('/api/v1/agent/snapshot', { headers: { [SCOPE_HEADER]: 'home' } }),
     )
     if (generation !== lifecycle) return
+    const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
     dropHome()
     const incoming = snapshot.runs.filter((item) => !runs.value.some((run) => run.id === item.id))
     runs.value = [...runs.value, ...incoming]
-    sessionRecords.value = [...sessionRecords.value, ...(snapshot.sessions || [])]
+    sessionRecords.value = [...sessionRecords.value, ...incomingSessions]
     for (const item of incoming) homeScope.runs.add(item.id)
     for (const item of snapshot.sessions || []) homeScope.sessions.add(item.id)
     homeSessionIds.value = [...homeScope.sessions]
@@ -68,11 +83,12 @@ export const useRuns = defineStore('agent-runs', () => {
     const generation = lifecycle
     const snapshot = unwrap(await api().GET('/api/v1/agent/snapshot'))
     if (generation !== lifecycle) return
+    const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
     dropHome()
     runs.value = snapshot.runs
     controls.value = snapshot.controls || []
     artifacts.value = snapshot.artifacts || []
-    sessionRecords.value = snapshot.sessions || []
+    sessionRecords.value = incomingSessions
     proposals.value = snapshot.proposals || []
     handoffs.value = snapshot.handoffs || []
     folders.value = (snapshot.folders || []) as components['schemas']['FolderView'][]
@@ -147,10 +163,7 @@ export const useRuns = defineStore('agent-runs', () => {
           else artifacts.value[index] = payload
         }
         if (event.event === 'session.updated' && typeof payload.id === 'string') {
-          const session = payload as unknown as components['schemas']['AgentSessionView']
-          const index = sessionRecords.value.findIndex((item) => item.id === session.id)
-          if (index < 0) sessionRecords.value.push(session)
-          else sessionRecords.value[index] = session
+          upsertSession(payload as unknown as SessionRecord)
         }
         if (!runId) return
         if (event.event === 'context.updated') {
@@ -196,9 +209,11 @@ export const useRuns = defineStore('agent-runs', () => {
     )
   }
   async function reloadSessions() {
+    const generation = lifecycle
     const own = unwrap(await api().GET('/api/v1/agent/sessions'))
+    if (generation !== lifecycle) return
     sessionRecords.value = [
-      ...own,
+      ...reconcileSessions(own),
       ...sessionRecords.value.filter((item) => homeScope.sessions.has(item.id)),
     ]
   }
@@ -232,6 +247,7 @@ export const useRuns = defineStore('agent-runs', () => {
     workspaceId,
     workspaceEpoch,
     upsert,
+    upsertSession,
     start,
     stop,
     reset,

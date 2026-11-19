@@ -9,6 +9,8 @@ test('configures independent provider profiles and imports a real HTTP model cat
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-model-settings-'))
   const testKey = 'synthetic-profile-ui-key'
   const calls: { model: string; authorized: boolean }[] = []
+  let finishFirstRun!: () => void
+  const firstRun = new Promise<void>((done) => { finishFirstRun = done })
   const catalog = createServer(async (request, response) => {
     if (request.url === '/v1/chat/completions' && request.method === 'POST') {
       let json = ''
@@ -19,6 +21,8 @@ test('configures independent provider profiles and imports a real HTTP model cat
           model: body.model,
           authorized: request.headers.authorization === `Bearer ${testKey}`,
         })
+      if (body.model === 'catalog-text' && body.tools?.length &&
+          JSON.stringify(body.messages).includes('核对本轮模型 A')) await firstRun
       const completion = {
         id: 'picker-fixture',
         object: 'chat.completion.chunk',
@@ -145,22 +149,55 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await expect(backupGroup.getByRole('option', { name: 'manual-model' })).toBeVisible()
     await localGroup.getByRole('option', { name: 'catalog-text' }).click()
     await expect(picker).toContainText('catalog-text')
-    const send = async () => {
-      await page.getByRole('textbox', { name: '任务目标' }).fill('核对本轮模型')
+    const send = async (conversation: string) => {
+      await page.getByRole('textbox', { name: '任务目标' }).fill(`核对本轮模型 ${conversation}`)
       await page.getByRole('button', { name: '发送', exact: true }).click()
-      await expect(picker).toBeEnabled()
     }
-    await send()
+    await send('A')
     await expect.poll(() => calls.at(0)).toEqual({ model: 'catalog-text', authorized: true })
+    const rows = page.locator('.agentic-sidebar .entry-open')
+    await expect(rows).toHaveCount(1)
+    const aId = await rows.first().getAttribute('data-row')
+    const a = rows.and(page.locator(`[data-row="${aId}"]`))
+    const b = rows.and(page.locator(`[data-row]:not([data-row="${aId}"])`))
+    await expect(a.locator('.entry-dot')).toHaveAttribute('data-active', 'true')
+    await page.locator('.primary-nav .new').click()
+    await expect(picker).toContainText('catalog-vision')
     await picker.click()
     const backupModel = page.getByRole('group', { name: '备用供应商' }).getByRole('option', { name: 'manual-model' })
     await backupModel.focus()
     await page.keyboard.press('Enter')
     await expect(picker).toContainText('manual-model')
-    await send()
+    await send('B')
     await expect
       .poll(() => calls.find((call) => call.model === 'manual-model'))
       .toEqual({ model: 'manual-model', authorized: false })
+    await expect(b).toBeVisible()
+    await a.click()
+    await expect(picker).toContainText('catalog-text')
+    await expect(a.locator('.entry-dot')).toHaveAttribute('data-active', 'true')
+    finishFirstRun()
+    await expect(picker).toBeEnabled()
+    await b.click()
+    await expect(picker).toContainText('manual-model')
+    await page.reload()
+    await a.click()
+    await expect(picker).toContainText('catalog-text')
+    await b.click()
+    await expect(picker).toContainText('manual-model')
+    // A selection made after the last message is durable too.
+    await picker.click()
+    await localGroup.getByRole('option', { name: 'catalog-vision' }).click()
+    await expect(picker).toContainText('catalog-vision')
+    await page.reload()
+    await b.click()
+    await expect(picker).toContainText('catalog-vision')
+    await a.click()
+    await expect(picker).toContainText('catalog-text')
+    await b.click()
+    await picker.click()
+    await backupGroup.getByRole('option', { name: 'manual-model' }).click()
+    await expect(picker).toContainText('manual-model')
     await open()
     await providers.getByRole('button', { name: /备用供应商/ }).click()
     await dialog.getByRole('switch', { name: '启用 manual-model' }).click()
@@ -172,6 +209,7 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await page.keyboard.press('Escape')
     expect(errors).toEqual([])
   } finally {
+    finishFirstRun()
     try {
       const { baseUrl, token } = await page.evaluate(() => window.yzpt.backend())
       const response = await fetch(`${baseUrl}/api/v1/agent/profiles`, {

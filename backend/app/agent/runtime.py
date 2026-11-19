@@ -45,7 +45,7 @@ from .classic_navigation import NAVIGATION_GUIDE
 from .clock import clock_instruction, clock_tools
 from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
-from .models import AgentModelConfig, AgentRunCreate
+from .models import AgentConfigView, AgentModelConfig, AgentModelSelection, AgentRunCreate
 from .persistence import ApplicationStepStore, portable_history, public_history, reconcile_history
 from .projects import project_tools
 from .protocol_context import load_protocol_context, same_model, save_protocol_context
@@ -170,12 +170,26 @@ class AgentRuntimeService:
         if self._binding() != binding:
             raise UserError("项目已切换，运行输入已失效", "workspace_epoch_changed", 409)
 
+    def _run_model(self, body: AgentRunCreate) -> AgentConfigView:
+        if body.model_selection is not None:
+            return self.config.view(body.model_selection)
+        if body.conversation_id and (saved := self.repository.conversation_model(body.conversation_id)):
+            try:
+                view = self.config.view(AgentModelSelection.model_validate(saved))
+            except UserError as error:
+                if error.code != "model_selection_unavailable":
+                    raise
+            else:
+                if view.configured:
+                    return view
+        return self.config.view()
+
     def create(self, body: AgentRunCreate) -> dict:
         with self.ws.lock:
             if self.library_busy:
                 raise UserError("工具正在验证，请稍后创建任务", "library_busy", 409)
             binding = self._binding()
-            view = self.config.view(body.model_selection)
+            view = self._run_model(body)
             if not view.configured:
                 raise UserError("尚未配置可用模型", view.reason or "model_not_configured", 409)
             from .attachments import Attachments, attachment_reference

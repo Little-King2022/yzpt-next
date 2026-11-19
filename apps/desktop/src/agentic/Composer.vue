@@ -38,7 +38,7 @@ const modelOptions = computed(() => agent.modelChoices.map((item) => ({
 })))
 const selection = computed(() => workbench.activeObservation)
 const canSend = computed(
-  () => configured.value && !!prompt.value.trim() && !agent.submitting && uploading.value === 0 && !dictation.value && !finishing.value,
+  () => configured.value && !!prompt.value.trim() && !agent.submitting && !agent.savingModel && uploading.value === 0 && !dictation.value && !finishing.value,
 )
 const usage = computed(() => agent.selected?.context_usage || {})
 const contextRatio = computed(() => {
@@ -81,9 +81,10 @@ const effortLabels: Record<(typeof efforts)[number], TextKey> = {
 async function send() {
   if (!canSend.value) return
   const value = prompt.value
+  const focus = agent.composerFocus
   prompt.value = ''
   const accepted = await workbench.perform(() => agent.submit(value))
-  if (!accepted && !prompt.value) prompt.value = value
+  if (!accepted && focus === agent.composerFocus && !prompt.value) prompt.value = value
 }
 function keydown(event: KeyboardEvent) {
   if (mention.value && results.value.length) {
@@ -349,8 +350,8 @@ defineExpose({ focus: () => input.value?.focus() })
         :model-value="modelKey(agent.composerModel)"
         :options="modelOptions"
         :aria-label="t('modelPicker')"
-        :disabled="agent.active || agent.submitting"
-        @update:model-value="agent.chooseModel"
+        :disabled="agent.active || agent.submitting || agent.savingModel"
+        @update:model-value="workbench.perform(() => agent.chooseModel($event))"
       />
       <button v-else type="button" class="model-chip" :title="t('modelConfiguration')" @click="panel.openSettings('model')">
         <span class="model-dot" />{{ t('modelNotConfigured') }}

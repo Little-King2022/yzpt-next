@@ -20,16 +20,8 @@ export type SortMode = 'updated' | 'created' | 'title'
 
 const ACTIVE = ['queued', 'running', 'waiting_job']
 const SORT_KEY = 'yzpt.agentic.sort'
-const MODEL_KEY = 'yzpt.agentic.model'
 export const modelKey = (model?: ModelSelection | null) =>
   model ? JSON.stringify([model.profile_id, model.model_id]) : ''
-function savedModel(): string {
-  try {
-    return globalThis.localStorage?.getItem(MODEL_KEY) || ''
-  } catch {
-    return ''
-  }
-}
 function savedSort(): SortMode {
   try {
     const value = globalThis.localStorage?.getItem(SORT_KEY)
@@ -59,7 +51,16 @@ export const useAgent = defineStore('agent', () => {
     useSelection = ref(true),
     sort = ref<SortMode>(savedSort())
   const modelChoices = ref<ProfilesView['available_models']>([])
-  const preferredModel = ref(savedModel())
+  const draftModel = ref('')
+  const savingModels = reactive(new Set<string>())
+  const savingModel = computed(() => savingModels.has(conversationId.value))
+  const preferredModel = computed(() => {
+    const id = conversationId.value
+    if (!id) return draftModel.value
+    const record = runState.sessionRecords.find((item) => item.id === id)
+    const latestRun = sessions.value.find((run) => run.conversation_id === id)
+    return modelKey(record?.model_selection ?? latestRun?.model_selection)
+  })
   const composerModel = computed(
     () =>
       modelChoices.value.find((item) => modelKey(item) === preferredModel.value) ??
@@ -96,16 +97,25 @@ export const useAgent = defineStore('agent', () => {
     }
   }
 
-  function chooseModel(key: string) {
-    if (!modelChoices.value.some((item) => modelKey(item) === key)) return
-    preferredModel.value = key
+  async function chooseModel(key: string) {
+    const model = modelChoices.value.find((item) => modelKey(item) === key)
+    if (!model || active.value || submitting.value || savingModel.value) return
+    const id = conversationId.value
     reasoningEffort.value = 'default'
     pendingSubmission = undefined
     pendingInputTarget = undefined
-    try {
-      globalThis.localStorage?.setItem(MODEL_KEY, key)
-    } catch {
+    if (!id) {
+      draftModel.value = key
       return
+    }
+    savingModels.add(id)
+    try {
+      await patchSession(id, {
+        move: false,
+        model_selection: { profile_id: model.profile_id, model_id: model.model_id },
+      })
+    } finally {
+      savingModels.delete(id)
     }
   }
 
@@ -244,6 +254,12 @@ export const useAgent = defineStore('agent', () => {
     void history
   }
   async function openConversation(id: string) {
+    if (conversationId.value !== id) {
+      reasoningEffort.value = 'default'
+      pendingSubmission = undefined
+      pendingInputTarget = undefined
+      freshContext = false
+    }
     conversationId.value = id
     streamError.value = null
     const list = turns.value
@@ -263,15 +279,21 @@ export const useAgent = defineStore('agent', () => {
     }
   }
   async function submit(prompt: string, replay?: AgentRun) {
-    if (!prompt.trim() || submitting.value) return
+    if (!prompt.trim() || submitting.value || savingModel.value) return
+    const epoch = generation
+    const origin = conversationId.value
+    const focus = composerFocus.value
+    const inOrigin = () =>
+      epoch === generation && origin === conversationId.value && focus === composerFocus.value
+    const previous = selected.value?.conversation_id === origin ? selected.value : undefined
+    const preferred = preferredModel.value
+    const canAddInput = !freshContext && !replay && !references.value.length && !attachments.value.length
     submitting.value = true
     try {
-      await workbench.flushDraft()
-      if (!pendingSubmission || pendingSubmission.prompt !== prompt.trim()) {
-        const inConversation =
-          !!selected.value &&
-          (!conversationId.value || selected.value.conversation_id === conversationId.value)
-        pendingSubmission = {
+      const retry = pendingSubmission?.prompt === prompt.trim() ? pendingSubmission : undefined
+      let inputTarget = retry ? pendingInputTarget : undefined
+      const submission: components['schemas']['AgentRunCreate'] =
+        retry ?? {
           request_id: crypto.randomUUID(),
           prompt: prompt.trim(),
           ...(globalConversation.value
@@ -282,7 +304,7 @@ export const useAgent = defineStore('agent', () => {
                   experiment_id: replay.experiment_id ?? null,
                 }
               : contextSelection()),
-          conversation_id: conversationId.value || selected.value?.conversation_id || null,
+          conversation_id: origin || null,
           references: globalConversation.value
             ? []
             : replay
@@ -309,42 +331,50 @@ export const useAgent = defineStore('agent', () => {
             ? { profile_id: composerModel.value.profile_id, model_id: composerModel.value.model_id }
             : null,
         }
+      await workbench.flushDraft()
+      if (epoch !== generation) return
+      if (!retry) {
         // Local status can lag the event stream (e.g. right after a cancel); confirm before routing.
-        if (inConversation && (active.value || canContinue.value) && selected.value)
-          runState.upsert(
-            unwrap(
-              await api().GET('/api/v1/agent/runs/{run_id}', {
-                params: { path: { run_id: selected.value.id } },
-              }),
-            ),
+        if (previous && (ACTIVE.includes(previous.status) || RESUMABLE.includes(previous.status))) {
+          const latest = unwrap(
+            await api().GET('/api/v1/agent/runs/{run_id}', {
+              params: { path: { run_id: previous.id } },
+            }),
           )
-        pendingInputTarget =
-          !freshContext &&
-          !replay &&
-          inConversation &&
-          !references.value.length &&
-          !attachments.value.length &&
-          (active.value ||
-            (canContinue.value &&
-              ((!selected.value?.model_selection && !preferredModel.value) ||
-                modelKey(selected.value.model_selection) ===
-                  modelKey(pendingSubmission.model_selection))))
-            ? selectedId.value
-            : undefined
+          if (epoch !== generation) return
+          runState.upsert(latest)
+          if (
+            canAddInput &&
+            (ACTIVE.includes(latest.status) ||
+              (RESUMABLE.includes(latest.status) &&
+                ((!latest.model_selection && !preferred) ||
+                  modelKey(latest.model_selection) === modelKey(submission.model_selection))))
+          ) {
+            inputTarget = latest.id
+          }
+        }
+        if (inOrigin()) {
+          pendingSubmission = submission
+          pendingInputTarget = inputTarget
+        }
       }
-      const inputTarget = pendingInputTarget
       const run = inputTarget
         ? unwrap(
             await api().POST('/api/v1/agent/runs/{run_id}/inputs', {
               params: { path: { run_id: inputTarget } },
               body: {
-                request_id: pendingSubmission.request_id,
-                prompt: pendingSubmission.prompt,
+                request_id: submission.request_id,
+                prompt: submission.prompt,
                 new_intent: false,
               },
             }),
           )
-        : unwrap(await api().POST('/api/v1/agent/runs', { body: pendingSubmission }))
+        : unwrap(await api().POST('/api/v1/agent/runs', { body: submission }))
+      if (epoch !== generation) return
+      runState.upsert(run)
+      if (!runState.sessionRecords.some((item) => item.id === run.conversation_id))
+        void runState.reloadSessions()
+      if (!inOrigin()) return true
       pendingSubmission = undefined
       pendingInputTarget = undefined
       freshContext = false
@@ -352,15 +382,13 @@ export const useAgent = defineStore('agent', () => {
         references.value = []
         attachments.value = []
       }
-      runState.upsert(run)
       if (inputTarget && run.id === inputTarget) {
         await refresh()
         return true
       }
       conversationId.value = run.conversation_id
+      draftModel.value = ''
       selectedId.value = run.id
-      if (!runState.sessionRecords.some((item) => item.id === run.conversation_id))
-        void runState.reloadSessions()
       follow(run.id)
       return true
     } finally {
@@ -395,7 +423,9 @@ export const useAgent = defineStore('agent', () => {
     if (selected.value && !pausing.value && !cancelling.value) await control('pause')
   }
   async function continueRun(budget?: components['schemas']['AgentBudget']) {
-    if (!selected.value || !canContinue.value || submitting.value) return
+    if (!selected.value || !canContinue.value || submitting.value || savingModel.value) return
+    const epoch = generation
+    const focus = composerFocus.value
     submitting.value = true
     try {
       const predecessor = selectedId.value
@@ -408,9 +438,12 @@ export const useAgent = defineStore('agent', () => {
         }),
       )
       pendingContinues.delete(predecessor)
+      if (epoch !== generation) return
       runState.upsert(run)
-      selectedId.value = run.id
-      follow(run.id)
+      if (focus === composerFocus.value) {
+        selectedId.value = run.id
+        follow(run.id)
+      }
     } finally {
       submitting.value = false
     }
@@ -425,6 +458,8 @@ export const useAgent = defineStore('agent', () => {
   async function newTask() {
     selectedId.value = ''
     conversationId.value = ''
+    draftModel.value = ''
+    reasoningEffort.value = 'default'
     pendingSubmission = undefined
     pendingInputTarget = undefined
     freshContext = false
@@ -449,20 +484,15 @@ export const useAgent = defineStore('agent', () => {
     applyProfiles(profiles)
     return profiles
   }
-  function upsertSession(session: AgentSession) {
-    const index = runState.sessionRecords.findIndex((item) => item.id === session.id)
-    if (index < 0) runState.sessionRecords.push(session)
-    else runState.sessionRecords[index] = session
-  }
   async function patchSession(id: string, body: components['schemas']['SessionPatch']) {
-    upsertSession(
-      unwrap(
-        await api().PATCH('/api/v1/agent/sessions/{session_id}', {
-          params: { path: { session_id: id } },
-          body,
-        }),
-      ),
+    const epoch = generation
+    const session = unwrap(
+      await api().PATCH('/api/v1/agent/sessions/{session_id}', {
+        params: { path: { session_id: id } },
+        body,
+      }),
     )
+    if (epoch === generation) runState.upsertSession(session)
   }
   async function rename(name: string, id = conversationId.value) {
     if (id && name.trim()) await patchSession(id, { title: name.trim().slice(0, 120), move: false })
@@ -567,8 +597,8 @@ export const useAgent = defineStore('agent', () => {
     )
     await refresh()
     if (action === 'release') {
-      freshContext = true
       if (conversationId.value !== run.conversation_id) await select(run)
+      freshContext = true
     }
     useWorkbenchMode().change(action === 'takeover' ? 'classic' : 'agentic')
     if (action === 'takeover') workbench.openDocument('map')
@@ -589,6 +619,7 @@ export const useAgent = defineStore('agent', () => {
     composerModel,
     modelChoices,
     chooseModel,
+    savingModel,
     submitting,
     cancelling,
     pausing,

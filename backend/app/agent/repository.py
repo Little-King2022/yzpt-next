@@ -54,6 +54,7 @@ class AgentRepository:
                     "title_source": "prompt",
                     "folder_id": None,
                     "pinned": False,
+                    "model_selection": data.get("model_selection"),
                     "created_at": stamp,
                     "updated_at": stamp,
                 },
@@ -165,6 +166,17 @@ class AgentRepository:
 
     def list_sessions(self) -> list[dict]:
         return [row["data"] for row in self.ws.list("agent_session")]
+
+    def conversation_model(self, conversation_id: str) -> dict | None:
+        with self.ws.session() as session:
+            row = session.get(Entity, conversation_id)
+            if row is None or row.kind != "agent_session" or row.deleted_at:
+                return None
+            if selection := row.data.get("model_selection"):
+                return selection
+            # Existing conversations only recorded their model on each run.
+            current = session.get(AgentRun, row.data["current_run_id"]) if row.data.get("current_run_id") else None
+            return current.data.get("model_selection") if current else None
 
     def rename_session(self, session_id: str, title: str) -> dict:
         title = title.strip()
