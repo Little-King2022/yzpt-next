@@ -5,6 +5,7 @@ import argparse
 import json
 import secrets
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -25,11 +26,11 @@ def main():
     output.mkdir(parents=True)
     original = ModelConfiguration(Settings(args.config_directory))
     config = original.read().model_copy(update={"max_requests": 16, "max_tool_calls": 40, "max_runtime_seconds": 240})
-    settings = Settings(output / "settings")
-    settings.write({"agent_model": config.model_dump(mode="json"),
-                    "agent_memory": {"enabled": False}, "agent_mcp_connections": []})
+    config_directory = tempfile.TemporaryDirectory(prefix="yzpt-office-settings-")
+    settings = Settings(Path(config_directory.name))
+    ModelConfiguration(settings).install_snapshot(config, original.settings)
+    settings.write({"agent_memory": {"enabled": False}, "agent_mcp_connections": []})
     app = create_app("office-acceptance", "office-desktop", settings)
-    app.state.agent_runtime.model_factory = lambda model: original.model(model)
     report = {"status": "running", "model": config.model_id, "cases": []}
     with TestClient(app, headers={"Authorization": "Bearer office-acceptance"}) as client:
         workspace = output / "中文 办公验收"
@@ -70,6 +71,7 @@ def main():
     report['status'] = 'passed' if all(case['status'] == 'completed' and case['content_accessible'] for case in report['cases']) else 'failed'
     (output / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({"status": report['status'], "report": str(output / 'report.json')}))
+    config_directory.cleanup()
     return 0 if report['status'] == 'passed' else 1
 
 

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { ElMessage } from 'element-plus'
 import { api, unwrap } from '../api/client'
 import { Dictation, joinText } from './speech'
-import { useAgent, type Reference } from '../stores/agent'
+import { modelKey, useAgent, type Reference } from '../stores/agent'
 import { useWorkbench } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
@@ -29,8 +29,12 @@ const mention = ref<{ start: number; query: string } | null>(null),
   highlight = ref(0)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-const configured = computed(() => !!agent.config?.configured)
-const model = computed(() => agent.config?.config)
+const configured = computed(() => !!agent.composerModel)
+const model = computed(() => agent.composerModel?.model)
+const modelOptions = computed(() => agent.modelChoices.map((item) => ({
+  value: modelKey(item),
+  label: `${item.model_id} · ${item.profile_name}`,
+})))
 const selection = computed(() => workbench.activeObservation)
 const canSend = computed(
   () => configured.value && !!prompt.value.trim() && !agent.submitting && uploading.value === 0,
@@ -316,8 +320,18 @@ defineExpose({ focus: () => input.value?.focus() })
       <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="speech?.available === false ? speech.reason || t('voiceInput') : t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="!configured || speech?.available === false || finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else :name="dictation ? 'stop' : 'mic'" :size="16" /></button>
       <Transition name="voice-scope"><VoiceScope v-if="dictation" :analyser="dictation.analyser" /></Transition>
       <span class="spacer" />
-      <button type="button" class="model-chip" :title="t('modelConfiguration')" @click="panel.openSettings('model')">
-        <span class="model-dot" :class="{ ready: configured }" />{{ configured ? model?.model_id : t('modelNotConfigured') }}
+      <YSelect
+        v-if="configured"
+        class="composer-model-picker"
+        variant="ghost"
+        :model-value="modelKey(agent.composerModel)"
+        :options="modelOptions"
+        :aria-label="t('modelPicker')"
+        :disabled="agent.active || agent.submitting"
+        @update:model-value="agent.chooseModel"
+      />
+      <button v-else type="button" class="model-chip" :title="t('modelConfiguration')" @click="panel.openSettings('model')">
+        <span class="model-dot" />{{ t('modelNotConfigured') }}
       </button>
       <YSelect v-if="model?.reasoning_effort_supported" v-model="agent.reasoningEffort" class="effort" variant="ghost" :options="effortOptions" :aria-label="t('reasoningEffort')" :title="t('reasoningEffort')" />
       <span v-if="usage.window_tokens" class="context-ring" role="img" :aria-label="`${t('contextUsage')} ${Math.round(contextRatio * 100)}%`" :title="`${t('contextUsage')} ≈ ${Math.round(contextRatio * 100)}%`" :style="{ '--ratio': contextRatio }" />

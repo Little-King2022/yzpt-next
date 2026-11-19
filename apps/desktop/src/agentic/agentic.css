@@ -1546,6 +1546,15 @@
 .model-chip:hover {
   background: var(--yz-hover);
 }
+.composer-model-picker {
+  min-width: 0;
+  max-width: 230px;
+}
+.composer-model-picker .y-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .context-ring {
   --ratio: 0;
   width: 18px;
@@ -2020,6 +2029,10 @@
   min-height: 0;
   overflow: auto;
   padding: 4px 32px 28px;
+}
+.settings-scroll.settings-model-pane {
+  overflow: hidden;
+  padding: 0;
 }
 .settings-form h3 {
   font-size: 12.5px;

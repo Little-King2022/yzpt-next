@@ -58,7 +58,8 @@ def main():
                     destination.hardlink_to(source)
                 else:
                     shutil.copyfile(source, destination)
-    settings = Settings(output / "settings")
+    config_directory = tempfile.TemporaryDirectory(prefix="yzpt-science-settings-")
+    settings = Settings(Path(config_directory.name))
     settings.write({"last_workspace": str(target), "theme": "light"})
     token = secrets.token_urlsafe(32)
     app = create_app(token, secrets.token_urlsafe(32), settings)
@@ -142,11 +143,10 @@ def main():
 
                 original = Settings(Path(os.environ["APPDATA"]) / "YZPT")
                 config = ModelConfiguration(original)
-                settings.write({"agent_model": config.read().model_copy(update={
+                ModelConfiguration(settings).install_snapshot(config.read().model_copy(update={
                     "max_requests": 24, "max_tool_calls": 60, "max_runtime_seconds": 240,
-                }).model_dump(mode="json")})
+                }), original)
                 runtime = app.state.agent_runtime
-                runtime.model_factory = lambda _: config.model()
                 run = request(client, "post", "/agent/runs", json={
                     "request_id": "science-extra-" + secrets.token_hex(10), "observation_id": observation_id,
                     "prompt": (
@@ -176,6 +176,7 @@ def main():
         report |= {"status": "failed", "error": str(error)}
         raise
     finally:
+        config_directory.cleanup()
         (output / "acceptance.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(output / "acceptance.json", flush=True)
 

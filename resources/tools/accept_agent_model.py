@@ -48,9 +48,10 @@ class MetadataSettings(Settings):
             "max_tool_calls": 20,
         })
         self._data.update(
-            last_workspace=str(workspace), recent=[], agent_model=model.model_dump(mode="json"),
+            last_workspace=str(workspace), recent=[],
             agent_read_only=True, agent_mcp_connections=[],
         )
+        ModelConfiguration(self).install_snapshot(model)
 
     def read(self) -> dict:
         return copy.deepcopy(self._data)

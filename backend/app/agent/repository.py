@@ -95,6 +95,7 @@ class AgentRepository:
             }
             | ({"references": payload["references"], "attachment_ids": payload["attachment_ids"]}
                if payload.get("references") or payload.get("attachment_ids") else {})
+            | ({"model_selection": payload["model_selection"]} if payload.get("model_selection") else {})
         )
         with self.ws.session() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -121,6 +122,10 @@ class AgentRepository:
                 "workspace_epoch": self.ws.epoch,
                 "context": payload.get("context", {}),
                 "model_snapshot": model_snapshot,
+                "model_selection": (
+                    {"profile_id": model_snapshot["profile_id"], "model_id": model_snapshot["model_id"]}
+                    if model_snapshot.get("profile_id") and model_snapshot.get("model_id") else None
+                ),
                 "created_at": now(),
                 "finished_at": None,
                 "error_code": None,

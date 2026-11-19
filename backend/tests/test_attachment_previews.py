@@ -29,9 +29,7 @@ def test_large_image_reaches_model_as_binary_not_truncated_tool_text(client, obs
         stream, format='PNG')
     assert len(stream.getvalue()) > 1000000
     identifier = upload(client, '中文 大图.png', stream.getvalue())
-    configure(client)
-    config = client.get('/api/v1/agent/config').json()['config']
-    client.put('/api/v1/agent/config', json=config | {'supports_vision': True})
+    configure(client, supports_vision=True)
     received = []
 
     async def script(messages, _info):
@@ -127,8 +125,7 @@ def test_existing_live_model_reads_image_through_harness(client, observation):
     live = ModelConfiguration(Settings(Path(os.environ['YZPT_LIVE_IMAGE_CONFIG'])))
     config = live.read()
     assert config.supports_vision
-    client.put('/api/v1/agent/config', json=config.model_dump(mode='json'))
-    client.app.state.agent_runtime.model_factory = live.model
+    ModelConfiguration(client.app.state.agent_runtime.settings).install_snapshot(config, live.settings)
     image = Image.new('RGB', (1000, 300), 'white')
     ImageDraw.Draw(image).text((40, 80), 'WHEAT PLOT 007', fill='black',
                               font=ImageFont.truetype('C:/Windows/Fonts/arial.ttf', 80))

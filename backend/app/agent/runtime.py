@@ -46,9 +46,9 @@ from .clock import clock_instruction, clock_tools
 from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
 from .models import AgentModelConfig, AgentRunCreate
-from .persistence import ApplicationStepStore, public_history, reconcile_history
+from .persistence import ApplicationStepStore, portable_history, public_history, reconcile_history
 from .projects import project_tools
-from .protocol_context import load_protocol_context, save_protocol_context
+from .protocol_context import load_protocol_context, same_model, save_protocol_context
 from .script_tools import script_tools
 from .skill_tools import skill_tools
 from .skills import configured_skills
@@ -174,7 +174,7 @@ class AgentRuntimeService:
             if self.library_busy:
                 raise UserError("工具正在验证，请稍后创建任务", "library_busy", 409)
             binding = self._binding()
-            view = self.config.view()
+            view = self.config.view(body.model_selection)
             if not view.configured:
                 raise UserError("尚未配置可用模型", view.reason or "model_not_configured", 409)
             from .attachments import Attachments, attachment_reference
@@ -283,7 +283,7 @@ class AgentRuntimeService:
             root = Path(binding[0]) / "results" / "agent" / run_id
             config = AgentModelConfig.model_validate(run["model_snapshot"])
             step_store = ApplicationStepStore(
-                root / "steps", self.repository, lambda: self._check(binding),
+                root / "steps", self.repository, lambda: self._check(binding), self.settings,
             )
             predecessors = []
             previous = run.get("predecessor_run_id")
@@ -509,13 +509,17 @@ class AgentRuntimeService:
             if predecessor:
                 saved = self.repository.load_messages(predecessor)
                 if saved:
-                    protected_history = load_protocol_context(
-                        self.ws.require(), predecessor, saved, run["model_snapshot"],
-                        required=self.repository.get_run(predecessor).get("provider_context_required", False),
-                    )
-                    history = protected_history or ModelMessagesTypeAdapter.validate_python(saved)
-                    if protected_history is not None:
-                        self.repository.update_run(run_id, protocol_context_restored_from=predecessor)
+                    prior = self.repository.get_run(predecessor)
+                    if same_model(prior["model_snapshot"], run["model_snapshot"]):
+                        protected_history = load_protocol_context(
+                            self.ws.require(), predecessor, saved, run["model_snapshot"], settings=self.settings,
+                            required=prior.get("provider_context_required", False),
+                        )
+                        history = protected_history or ModelMessagesTypeAdapter.validate_python(saved)
+                        if protected_history is not None:
+                            self.repository.update_run(run_id, protocol_context_restored_from=predecessor)
+                    else:
+                        history = portable_history(ModelMessagesTypeAdapter.validate_python(saved))
                     jobs = getattr(self, "jobs", None)
                     history = reconcile_history(
                         history, jobs.list() if jobs else [], set(predecessors) | {predecessor},
@@ -573,6 +577,9 @@ class AgentRuntimeService:
             )
 
             async def legacy_stream():
+                from .thinking_filter import PublicTextEvents
+
+                text_filter = PublicTextEvents(legacy=True)
                 async for chunk in adapter.transform_stream(secondary):
                     data = chunk.model_dump(mode="json", by_alias=True, exclude_none=True)
                     # Provider reasoning is never part of the legacy transcript.
@@ -582,8 +589,9 @@ class AgentRuntimeService:
                         continue
                     if data.get("type") == "error":
                         data["errorText"] = classify_model_error(result_holder.get("error"))[2]
-                    self._ui(run_id, data)
-                    self._activity(run_id, data)
+                    for public_event in text_filter.process(data):
+                        self._ui(run_id, public_event)
+                        self._activity(run_id, public_event)
 
             legacy = asyncio.create_task(legacy_stream())
             agui_state["recorder"] = recorder
@@ -661,7 +669,7 @@ class AgentRuntimeService:
         public = public_history(messages)
         protected = save_protocol_context(
             self.ws.require(), run_id, messages, public,
-            self.repository.get_run(run_id)["model_snapshot"],
+            self.repository.get_run(run_id)["model_snapshot"], settings=self.settings,
         )
         if protected:
             self.repository.update_run(run_id, provider_context_required=True)
@@ -859,13 +867,18 @@ class AgentRuntimeService:
 
     async def stream(self, run_id: str, after: int = 0) -> AsyncIterator[str]:
         self.repository.get_run(run_id)
-        cursor = after
+        from .thinking_filter import PublicTextEvents
+
+        cursor = 0
+        text_filter = PublicTextEvents(legacy=True)
         while True:
             events = self.repository.list_events(run_id, after=cursor)
             for event in events:
                 cursor = max(cursor, event["event_id"])
                 if event["type"] == "ui.chunk":
-                    yield "data: " + json.dumps(event["payload"], ensure_ascii=False) + "\n\n"
+                    for public_event in text_filter.process(event["payload"]):
+                        if event["event_id"] > after:
+                            yield "data: " + json.dumps(public_event, ensure_ascii=False) + "\n\n"
             if self.repository.get_run(run_id)["status"] in TERMINAL:
                 if self.repository.list_events(run_id, after=cursor, limit=1):
                     continue

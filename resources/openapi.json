@@ -8191,13 +8191,126 @@
             "description": "Internal Server Error"
           }
         }
+      }
+    },
+    "/api/v1/agent/profiles": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Profiles",
+        "operationId": "profiles_api_v1_agent_profiles_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentProfilesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
       },
       "put": {
         "tags": [
           "agent"
         ],
-        "summary": "Update Config",
-        "operationId": "update_config_api_v1_agent_config_put",
+        "summary": "Update Profiles",
+        "operationId": "update_profiles_api_v1_agent_profiles_put",
         "parameters": [
           {
             "name": "authorization",
@@ -8225,7 +8338,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AgentModelConfig"
+                "$ref": "#/components/schemas/AgentProfilesWrite"
               }
             }
           }
@@ -8236,7 +8349,133 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentConfigView"
+                  "$ref": "#/components/schemas/AgentProfilesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/agent/profiles/{profile_id}/models": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Profile Models",
+        "operationId": "profile_models_api_v1_agent_profiles__profile_id__models_get",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "x-agent-scope",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Agent-Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Profile Models Api V1 Agent Profiles  Profile Id  Models Get"
                 }
               }
             }
@@ -21840,8 +22079,126 @@
         ],
         "title": "AgentInput"
       },
+      "AgentModelChoice": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Profile Id"
+          },
+          "model_id": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model Id"
+          },
+          "profile_name": {
+            "type": "string",
+            "title": "Profile Name"
+          },
+          "model": {
+            "$ref": "#/components/schemas/AgentProfileModel"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id",
+          "model_id",
+          "profile_name",
+          "model"
+        ],
+        "title": "AgentModelChoice"
+      },
       "AgentModelConfig": {
         "properties": {
+          "request_timeout": {
+            "type": "number",
+            "maximum": 300.0,
+            "minimum": 1.0,
+            "title": "Request Timeout",
+            "default": 60
+          },
+          "max_requests": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Requests",
+            "default": 128
+          },
+          "max_tool_calls": {
+            "type": "integer",
+            "maximum": 4096.0,
+            "minimum": 1.0,
+            "title": "Max Tool Calls",
+            "default": 512
+          },
+          "max_tokens": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 1000.0,
+            "title": "Max Tokens",
+            "default": 4000000
+          },
+          "max_runtime_seconds": {
+            "type": "number",
+            "maximum": 86400.0,
+            "minimum": 5.0,
+            "title": "Max Runtime Seconds",
+            "default": 1800
+          },
+          "context_window": {
+            "type": "integer",
+            "maximum": 2000000.0,
+            "minimum": 8192.0,
+            "title": "Context Window",
+            "default": 256000
+          },
+          "compaction_threshold": {
+            "type": "number",
+            "maximum": 0.85,
+            "minimum": 0.2,
+            "title": "Compaction Threshold",
+            "default": 0.7
+          },
+          "supports_vision": {
+            "type": "boolean",
+            "title": "Supports Vision",
+            "default": false
+          },
+          "reasoning_effort": {
+            "type": "string",
+            "enum": [
+              "default",
+              "off",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Reasoning Effort",
+            "default": "default"
+          },
+          "reasoning_effort_supported": {
+            "type": "boolean",
+            "title": "Reasoning Effort Supported",
+            "default": false
+          },
+          "show_reasoning": {
+            "type": "boolean",
+            "title": "Show Reasoning",
+            "default": false
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
           "provider": {
             "type": "string",
             "enum": [
@@ -21869,10 +22226,24 @@
             "title": "Base Url"
           },
           "credential_ref": {
-            "type": "string",
-            "title": "Credential Ref",
-            "default": "YZPT_AGENT_API_KEY"
-          },
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Ref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AgentModelConfig"
+      },
+      "AgentModelOptions": {
+        "properties": {
           "request_timeout": {
             "type": "number",
             "maximum": 300.0,
@@ -21952,7 +22323,376 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "title": "AgentModelConfig"
+        "title": "AgentModelOptions"
+      },
+      "AgentModelSelection": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Profile Id"
+          },
+          "model_id": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile_id",
+          "model_id"
+        ],
+        "title": "AgentModelSelection"
+      },
+      "AgentProfile": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "openai",
+              "openai-compatible"
+            ],
+            "title": "Provider",
+            "default": "openai-compatible"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/AgentProfileModel"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Models"
+          },
+          "selected_model_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Model Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AgentProfile"
+      },
+      "AgentProfileModel": {
+        "properties": {
+          "request_timeout": {
+            "type": "number",
+            "maximum": 300.0,
+            "minimum": 1.0,
+            "title": "Request Timeout",
+            "default": 60
+          },
+          "max_requests": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Requests",
+            "default": 128
+          },
+          "max_tool_calls": {
+            "type": "integer",
+            "maximum": 4096.0,
+            "minimum": 1.0,
+            "title": "Max Tool Calls",
+            "default": 512
+          },
+          "max_tokens": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 1000.0,
+            "title": "Max Tokens",
+            "default": 4000000
+          },
+          "max_runtime_seconds": {
+            "type": "number",
+            "maximum": 86400.0,
+            "minimum": 5.0,
+            "title": "Max Runtime Seconds",
+            "default": 1800
+          },
+          "context_window": {
+            "type": "integer",
+            "maximum": 2000000.0,
+            "minimum": 8192.0,
+            "title": "Context Window",
+            "default": 256000
+          },
+          "compaction_threshold": {
+            "type": "number",
+            "maximum": 0.85,
+            "minimum": 0.2,
+            "title": "Compaction Threshold",
+            "default": 0.7
+          },
+          "supports_vision": {
+            "type": "boolean",
+            "title": "Supports Vision",
+            "default": false
+          },
+          "reasoning_effort": {
+            "type": "string",
+            "enum": [
+              "default",
+              "off",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Reasoning Effort",
+            "default": "default"
+          },
+          "reasoning_effort_supported": {
+            "type": "boolean",
+            "title": "Reasoning Effort Supported",
+            "default": false
+          },
+          "show_reasoning": {
+            "type": "boolean",
+            "title": "Show Reasoning",
+            "default": false
+          },
+          "model_id": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model Id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model_id"
+        ],
+        "title": "AgentProfileModel"
+      },
+      "AgentProfileView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "openai",
+              "openai-compatible"
+            ],
+            "title": "Provider",
+            "default": "openai-compatible"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/AgentProfileModel"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Models"
+          },
+          "selected_model_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Model Id"
+          },
+          "credential_available": {
+            "type": "boolean",
+            "title": "Credential Available"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "credential_available"
+        ],
+        "title": "AgentProfileView"
+      },
+      "AgentProfilesView": {
+        "properties": {
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/AgentProfileView"
+            },
+            "type": "array",
+            "title": "Profiles"
+          },
+          "active_profile_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Profile Id"
+          },
+          "active": {
+            "$ref": "#/components/schemas/AgentConfigView"
+          },
+          "model_defaults": {
+            "$ref": "#/components/schemas/AgentModelOptions"
+          },
+          "available_models": {
+            "items": {
+              "$ref": "#/components/schemas/AgentModelChoice"
+            },
+            "type": "array",
+            "title": "Available Models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profiles",
+          "active_profile_id",
+          "active",
+          "model_defaults",
+          "available_models"
+        ],
+        "title": "AgentProfilesView"
+      },
+      "AgentProfilesWrite": {
+        "properties": {
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/AgentProfile"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Profiles"
+          },
+          "active_profile_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Profile Id"
+          },
+          "api_keys": {
+            "patternProperties": {
+              "^[a-zA-Z0-9_-]{1,80}$": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "format": "password",
+                    "writeOnly": true
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "type": "object",
+            "maxProperties": 50,
+            "title": "Api Keys"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "profiles"
+        ],
+        "title": "AgentProfilesWrite"
       },
       "AgentRunCreate": {
         "properties": {
@@ -22037,6 +22777,16 @@
               }
             ],
             "title": "Reasoning Effort"
+          },
+          "model_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentModelSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -22223,6 +22973,16 @@
               }
             ],
             "title": "Reasoning Effort"
+          },
+          "model_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentModelSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "a2ui_surfaces": {
             "additionalProperties": true,

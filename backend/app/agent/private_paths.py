@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-PROVIDER_CONTEXT_NAME = "provider-context.dpapi"
+PROVIDER_CONTEXT_NAME = "provider-context.fernet"
+LEGACY_PROVIDER_CONTEXT_NAME = "provider-context.dpapi"
 
 
 def is_private_agent_path(path: Path) -> bool:

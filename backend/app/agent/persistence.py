@@ -9,23 +9,28 @@ from pydantic import ValidationError
 from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelRequest,
+    ModelResponse,
+    TextPart,
     ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
+    UserPromptPart,
 )
 from pydantic_ai_harness.step_persistence import FileStepStore
 
-from ..core import UserError
+from ..core import Settings, UserError
 from .protocol_context import save_protocol_context
+from .thinking_filter import public_text
 
 
 class ApplicationStepStore(FileStepStore):
     """Keep SDK checkpoints per workspace and mirror settled history to application storage."""
 
-    def __init__(self, directory, repository, check_binding):
+    def __init__(self, directory, repository, check_binding, settings: Settings | None = None):
         super().__init__(directory, max_snapshots_per_run=100)
         self.repository = repository
         self.check_binding = check_binding
+        self.settings = settings
         # FileStepStore dispatches append/read operations to independent worker threads.
         # Windows append handles can overwrite concurrent JSONL records; readers must
         # share the writer boundary, including the private/public checkpoint pair.
@@ -78,9 +83,9 @@ class ApplicationStepStore(FileStepStore):
     async def _save_application_snapshot(self, snapshot):
         self.check_binding()
         public = public_history(snapshot.messages)
-        protected = save_protocol_context(
+        protected = self.settings is not None and save_protocol_context(
             self.repository.ws.require(), snapshot.run_id, snapshot.messages, public,
-            self.repository.get_run(snapshot.run_id)["model_snapshot"],
+            self.repository.get_run(snapshot.run_id)["model_snapshot"], settings=self.settings,
         )
         if protected:
             self.repository.update_run(snapshot.run_id, provider_context_required=True)
@@ -95,8 +100,31 @@ class ApplicationStepStore(FileStepStore):
 
 def public_history(messages):
     """Preserve resumable tool history without persisting provider reasoning text."""
-    return [replace(message, parts=[part for part in message.parts if not isinstance(part, ThinkingPart)])
-            for message in messages]
+    return [replace(message, parts=[
+        replace(part, content=public_text(part.content)) if isinstance(part, TextPart) else part
+        for part in message.parts if not isinstance(part, ThinkingPart)
+    ]) for message in messages]
+
+
+def portable_history(messages):
+    history = []
+    for message in messages:
+        if isinstance(message, ModelRequest):
+            parts = []
+            for part in message.parts:
+                if isinstance(part, UserPromptPart):
+                    text = part.content if isinstance(part.content, str) else "\n".join(
+                        item for item in part.content if isinstance(item, str)
+                    )
+                    if text:
+                        parts.append(UserPromptPart(content=text))
+            if parts:
+                history.append(ModelRequest(parts=parts))
+        elif isinstance(message, ModelResponse):
+            replies = [TextPart(content=part.content) for part in message.parts if isinstance(part, TextPart) and part.content]
+            if replies:
+                history.append(ModelResponse(parts=replies))
+    return history
 
 
 def reconcile_history(messages, jobs: list[dict], predecessor_ids: set[str]):

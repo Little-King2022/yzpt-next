@@ -1,67 +1,259 @@
 from __future__ import annotations
 
-import os
+from urllib.parse import urlsplit
 
+import httpx
 from pydantic import ValidationError
 
-from ..core import Settings, UserError
-from .credentials import read_credential
-from .models import AgentConfigView, AgentModelConfig
+from ..core import Settings, UserError, uid
+from .credentials import (
+    copy_credential,
+    delete_credential,
+    read_credential,
+    write_credential,
+)
+from .models import (
+    MAX_MODEL_PROFILES,
+    AgentConfigView,
+    AgentModelChoice,
+    AgentModelConfig,
+    AgentModelOptions,
+    AgentModelSelection,
+    AgentProfile,
+    AgentProfileModel,
+    AgentProfilesView,
+    AgentProfilesWrite,
+    AgentProfileView,
+    StoredAgentProfile,
+)
+
+OPENAI_BASE_URL = "https://api.openai.com/v1"
+SETTINGS_KEY = "agent_profiles"
+PRESET_PROFILES = (
+    StoredAgentProfile(id="preset-openai", name="OpenAI", provider="openai", base_url=OPENAI_BASE_URL),
+    StoredAgentProfile(id="preset-deepseek", name="DeepSeek", base_url="https://api.deepseek.com"),
+    StoredAgentProfile(id="preset-minimax", name="MiniMax", base_url="https://api.minimax.cn/v1"),
+)
+
+
+def endpoint(profile: AgentProfile | AgentModelConfig) -> str | None:
+    return profile.base_url or (OPENAI_BASE_URL if profile.provider == "openai" else None)
+
+
+def origin(url: str | None) -> tuple[str, str | None, int] | None:
+    if not url:
+        return None
+    parsed = urlsplit(url)
+    return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
+PRESET_ORIGINS = frozenset(origin(item.base_url) for item in PRESET_PROFILES)
+
+
+def with_presets(profiles: list[StoredAgentProfile]) -> list[StoredAgentProfile]:
+    ids = {item.id for item in profiles}
+    names = {item.name.casefold() for item in profiles}
+    origins = {origin(endpoint(item)) for item in profiles}
+    additional = [
+        item.model_copy(deep=True) for item in PRESET_PROFILES
+        if item.id not in ids and item.name.casefold() not in names and origin(item.base_url) not in origins
+    ]
+    return profiles + additional[:max(0, MAX_MODEL_PROFILES - len(profiles))]
+
+
+def requires_key(profile: StoredAgentProfile | AgentModelConfig) -> bool:
+    return bool(profile.credential_ref) or profile.provider == "openai" or origin(endpoint(profile)) in PRESET_ORIGINS
 
 
 class ModelConfiguration:
     def __init__(self, settings: Settings):
         self.settings = settings
 
-    def read(self) -> AgentModelConfig:
-        values = self.settings.read().get("agent_model", {})
-        overrides = {
-            "provider": os.getenv("YZPT_AGENT_PROVIDER"),
-            "model_id": os.getenv("YZPT_AGENT_MODEL"),
-            "base_url": os.getenv("YZPT_AGENT_BASE_URL"),
-            "credential_ref": os.getenv("YZPT_AGENT_CREDENTIAL_REF"),
-        }
+    def _profiles(self) -> tuple[list[StoredAgentProfile], str | None]:
+        data = self.settings.read().get(SETTINGS_KEY, {})
         try:
-            return AgentModelConfig.model_validate(
-                values | {key: value for key, value in overrides.items() if value is not None}
-            )
-        except (ValidationError, TypeError) as error:
-            raise UserError("模型配置无效", "invalid_model_config", 409) from error
+            profiles = [StoredAgentProfile.model_validate(item) for item in data["profiles"]] if data else []
+            if not data.get("presets_initialized"):
+                profiles = with_presets(profiles)
+            active_id = data.get("active_profile_id")
+            for profile in profiles:
+                if profile.enabled is None:
+                    profile.enabled = profile.id == active_id
+            return profiles, active_id
+        except (AttributeError, KeyError, TypeError, ValidationError):
+            raise UserError("模型配置无效", "invalid_model_config", 409) from None
 
-    def view(self) -> AgentConfigView:
-        config = self.read()
-        available = bool(read_credential(self.settings, config.credential_ref))
-        reason = None
-        if not config.model_id.strip():
-            reason = "model_not_configured"
-        elif config.provider == "openai-compatible" and not config.base_url:
-            reason = "model_endpoint_missing"
-        elif config.provider == "openai" and not available:
-            reason = "model_credential_missing"
-        return AgentConfigView(
-            configured=reason is None, config=config,
-            credential_available=available, reason=reason,
+    @staticmethod
+    def _model_config(profile: StoredAgentProfile, model: AgentProfileModel | None) -> AgentModelConfig:
+        return AgentModelConfig(
+            **(model.model_dump(exclude={"enabled"}) if model else {}),
+            profile_id=profile.id,
+            provider=profile.provider, base_url=endpoint(profile), credential_ref=profile.credential_ref,
         )
 
-    def write(self, config: AgentModelConfig) -> AgentConfigView:
-        self.settings.write({"agent_model": config.model_dump(mode="json")})
-        return self.view()
+    def read(self) -> AgentModelConfig:
+        return self.view().config
+
+    def view(self, selection: AgentModelSelection | None = None) -> AgentConfigView:
+        profiles, active_id = self._profiles()
+        if selection is None:
+            statuses = {item.id: bool(read_credential(self.settings, item.credential_ref)) for item in profiles}
+            return self._default(profiles, active_id, statuses)
+        profile = next((item for item in profiles if item.id == selection.profile_id and item.enabled), None)
+        model = next((item for item in profile.models if item.model_id == selection.model_id and item.enabled), None) if profile else None
+        if profile is None or model is None:
+            raise UserError("所选模型未启用或已删除", "model_selection_unavailable", 409)
+        return self._view(self._model_config(profile, model))
+
+    @staticmethod
+    def _reason(config: AgentModelConfig, available: bool) -> str | None:
+        reason = None
+        if not config.model_id:
+            reason = "model_not_configured"
+        elif not endpoint(config):
+            reason = "model_endpoint_missing"
+        elif requires_key(config) and not available:
+            reason = "model_credential_missing"
+        return reason
+
+    def _view(self, config: AgentModelConfig) -> AgentConfigView:
+        available = bool(read_credential(self.settings, config.credential_ref))
+        reason = self._reason(config, available)
+        return AgentConfigView(configured=reason is None, config=config, credential_available=available, reason=reason)
+
+    def _default(self, profiles: list[StoredAgentProfile], active_id: str | None, statuses: dict[str, bool]) -> AgentConfigView:
+        fallback = self._view(AgentModelConfig())
+        for profile in sorted(profiles, key=lambda item: item.id != active_id):
+            if not profile.enabled:
+                continue
+            enabled = [item for item in profile.models if item.enabled]
+            model = next((item for item in enabled if item.model_id == profile.selected_model_id), enabled[0] if enabled else None)
+            config = self._model_config(profile, model)
+            available = statuses[profile.id]
+            reason = self._reason(config, available)
+            view = AgentConfigView(configured=reason is None, config=config, credential_available=available, reason=reason)
+            if view.configured:
+                return view
+            if fallback.config.profile_id is None:
+                fallback = view
+        return fallback
+
+    def profiles_view(self) -> AgentProfilesView:
+        profiles, active_id = self._profiles()
+        statuses = {item.id: bool(read_credential(self.settings, item.credential_ref)) for item in profiles}
+        return AgentProfilesView(
+            profiles=[AgentProfileView(
+                **item.model_dump(exclude={"credential_ref"}),
+                credential_available=statuses[item.id],
+            ) for item in profiles],
+            active_profile_id=active_id,
+            active=self._default(profiles, active_id, statuses),
+            model_defaults=AgentModelOptions(),
+            available_models=[
+                AgentModelChoice(profile_id=profile.id, profile_name=profile.name, model_id=model.model_id, model=model)
+                for profile in profiles if profile.enabled and endpoint(profile)
+                and (statuses[profile.id] or not requires_key(profile))
+                for model in profile.models if model.enabled
+            ],
+        )
+
+    def save_profiles(self, body: AgentProfilesWrite) -> AgentProfilesView:
+        ids = {item.id for item in body.profiles}
+        if len(ids) != len(body.profiles) or (body.active_profile_id and body.active_profile_id not in ids):
+            raise UserError("供应商档案无效", "invalid_model_profiles")
+        if not body.api_keys.keys() <= ids:
+            raise UserError("密钥未关联到供应商", "invalid_model_credential")
+        for profile in body.profiles:
+            models = {model.model_id for model in profile.models}
+            if len(models) != len(profile.models) or (profile.selected_model_id and profile.selected_model_id not in models):
+                raise UserError("模型重复或所选模型不存在", "invalid_profile_models")
+        with self.settings.lock:
+            previous = {item.id: item for item in self._profiles()[0]}
+            stored: list[StoredAgentProfile] = []
+            created: list[str] = []
+            try:
+                for profile in body.profiles:
+                    existing = previous.get(profile.id)
+                    reference = existing.credential_ref if existing and origin(endpoint(existing)) == origin(endpoint(profile)) else None
+                    if profile.id in body.api_keys:
+                        secret = body.api_keys[profile.id]
+                        reference = None
+                        if secret is not None:
+                            value = secret.get_secret_value()
+                            if not endpoint(profile) or not value.isascii() or any(char.isspace() or not char.isprintable() for char in value):
+                                raise UserError("API 地址或密钥格式无效", "invalid_model_credential")
+                            reference = uid()
+                            created.append(reference)
+                            write_credential(self.settings, reference, value)
+                    enabled = profile.enabled if profile.enabled is not None else profile.id == body.active_profile_id
+                    stored.append(StoredAgentProfile(
+                        **profile.model_dump(exclude={"enabled"}), enabled=enabled, credential_ref=reference,
+                    ))
+                self.settings.write({SETTINGS_KEY: {
+                    "profiles": [item.model_dump(mode="json") for item in stored],
+                    "active_profile_id": body.active_profile_id,
+                    "presets_initialized": True,
+                }})
+            except Exception:
+                for reference in created:
+                    delete_credential(self.settings, reference)
+                raise
+            retained = {item.credential_ref for item in stored}
+            for item in previous.values():
+                if item.credential_ref and item.credential_ref not in retained:
+                    delete_credential(self.settings, item.credential_ref)
+            return self.profiles_view()
+
+    async def discover_models(self, profile_id: str) -> list[str]:
+        profile = next((item for item in self._profiles()[0] if item.id == profile_id), None)
+        if not profile:
+            raise UserError("供应商不存在", "model_profile_missing", 404)
+        address = endpoint(profile)
+        if not address:
+            raise UserError("尚未配置 API 地址", "model_endpoint_missing")
+        key = read_credential(self.settings, profile.credential_ref)
+        if requires_key(profile) and not key:
+            raise UserError("API 密钥不可用", "model_credential_missing", 409)
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        try:
+            async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+                response = await client.get(f"{address}/models", headers=headers)
+                if response.status_code in (401, 403):
+                    raise UserError("供应商拒绝访问，请检查 API 密钥", "model_credential_rejected", 502)
+                response.raise_for_status()
+                entries = response.json()["data"]
+                if not isinstance(entries, list):
+                    raise ValueError
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise UserError("获取模型列表失败，请检查 API 地址或手动添加模型", "model_discovery_failed", 502) from None
+        ids = {
+            entry["id"].strip() for entry in entries
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str)
+            and 1 <= len(entry["id"].strip()) <= 200 and (not key or key not in entry["id"])
+        }
+        return sorted(ids)[:1000]
+
+    def install_snapshot(self, config: AgentModelConfig, source: Settings | None = None) -> None:
+        if not config.model_id:
+            raise UserError("尚未配置可用模型", "model_not_configured", 409)
+        if source is not None and config.credential_ref:
+            copy_credential(source, self.settings, config.credential_ref)
+        profile = StoredAgentProfile(
+            id=config.profile_id or "snapshot", name="Configured provider", provider=config.provider, base_url=config.base_url, enabled=True,
+            credential_ref=config.credential_ref, selected_model_id=config.model_id,
+            models=[{"model_id": config.model_id, **config.model_dump(include=set(AgentModelOptions.model_fields))}],
+        )
+        self.settings.write({SETTINGS_KEY: {
+            "profiles": [profile.model_dump(mode="json")], "active_profile_id": profile.id, "presets_initialized": True,
+        }})
 
     def model(self, config: AgentModelConfig | None = None):
         from pydantic_ai.models.openai import OpenAIChatModel
         from pydantic_ai.providers.openai import OpenAIProvider
 
         config = config or self.read()
-        if not config.model_id.strip():
-            raise UserError("尚未配置可用模型", "model_not_configured", 409)
-        if config.provider == "openai-compatible" and not config.base_url:
-            raise UserError("尚未配置模型服务地址", "model_endpoint_missing", 409)
-        if config.provider == "openai" and not read_credential(self.settings, config.credential_ref):
-            raise UserError("模型凭据不可用", "model_credential_missing", 409)
-        # Explicit arguments prevent the provider from borrowing unrelated account environment.
-        key = read_credential(self.settings, config.credential_ref) or "local-model-no-key"
-        provider = OpenAIProvider(
-            api_key=key,
-            base_url=config.base_url or "https://api.openai.com/v1",
-        )
+        key = read_credential(self.settings, config.credential_ref)
+        if reason := self._reason(config, bool(key)):
+            raise UserError("尚未配置可用模型", reason, 409)
+        provider = OpenAIProvider(api_key=key or "local-model-no-key", base_url=endpoint(config))
         return OpenAIChatModel(config.model_id, provider=provider)

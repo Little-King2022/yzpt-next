@@ -15,7 +15,7 @@ test('start → project → experiment → observation with imagery → grid plo
   await mkdir(workspace)
   const image = join(directory, '中文 测试影像.tif')
   execFileSync(
-    resolve('../../backend/.venv/Scripts/python.exe'),
+    resolve(process.platform === 'win32' ? '../../backend/.venv/Scripts/python.exe' : '../../backend/.venv/bin/python'),
     [resolve('../../backend/tests/create_fixture.py'), image],
     { env: { ...process.env, PYTHONUTF8: '1' } },
   )

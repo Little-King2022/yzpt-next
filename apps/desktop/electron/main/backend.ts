@@ -23,7 +23,7 @@ export class Backend {
       : join(app.getAppPath(), '../../backend')
     const python = app.isPackaged
       ? join(process.resourcesPath, 'python/python.exe')
-      : join(root, '.venv/Scripts/python.exe')
+      : join(root, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
     if (!existsSync(python)) throw new Error('Python 3.11 环境未安装：uv sync --directory backend')
     const child = spawn(python, ['-m', 'app'], {
       cwd: root,

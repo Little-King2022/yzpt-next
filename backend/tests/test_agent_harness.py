@@ -200,31 +200,8 @@ def test_mounted_mcp_has_independent_bearer_authentication(client):
     assert "serverInfo" in response.json()["result"]
 
 
-def test_user_bound_windows_credentials_and_explicit_environment_reference(client, monkeypatch):
-    from app.agent.credentials import credential_path, read_credential, write_credential
-    from app.agent.models import AgentModelConfig
-
-    settings = client.app.state.agent_runtime.settings
-    value = "unit-test-secret-value"
-    write_credential(settings, "windows:test-model", value)
-    assert value.encode() not in credential_path(settings, "windows:test-model").read_bytes()
-    assert read_credential(settings, "windows:test-model") == value
-    monkeypatch.setenv("EXPLICIT_TEST_MODEL_KEY", value)
-    reference = AgentModelConfig(credential_ref="env:EXPLICIT_TEST_MODEL_KEY").credential_ref
-    assert read_credential(settings, reference) == value
-    response = client.put("/api/v1/agent/config", json={
-        "provider": "openai", "model_id": "test", "credential_ref": "windows:test-model",
-    })
-    assert response.json()["credential_available"]
-    assert value not in response.text
-
-
 def test_budget_exhaustion_keeps_job_supervised_and_explicit_cancel_reclaims_it(client):
-    configure(client)
-    client.put("/api/v1/agent/config", json={
-        "provider": "openai-compatible", "model_id": "fixture", "base_url": "http://127.0.0.1:11434/v1",
-        "max_requests": 2,
-    })
+    configure(client, model_id="fixture", max_requests=2)
 
     async def stream(messages, info):
         if "submit_native_job" not in {item.name for item in info.function_tools}:
@@ -260,9 +237,7 @@ def test_model_snapshot_and_session_title_survive_configuration_change(client, m
     real_schedule = runtime._schedule
     monkeypatch.setattr(runtime, "_schedule", lambda run, binding: scheduled.append((run, binding)))
     run = start(client)
-    client.put("/api/v1/agent/config", json={
-        "provider": "openai-compatible", "model_id": "different-model", "base_url": "http://127.0.0.1:11434/v1",
-    })
+    configure(client, model_id="different-model")
     seen = []
 
     async def stream(_messages, _info):

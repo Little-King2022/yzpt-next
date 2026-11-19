@@ -48,7 +48,8 @@ def main():
         sqlite3.connect(target / "yzpt.db") as destination,
     ):
         origin.backup(destination)
-    settings = Settings(output / "settings")
+    config_directory = tempfile.TemporaryDirectory(prefix="yzpt-phenotyping-settings-")
+    settings = Settings(Path(config_directory.name))
     settings.write({"last_workspace": str(target), "theme": "light"})
     from app.api import create_app
     from fastapi.testclient import TestClient
@@ -144,11 +145,10 @@ def main():
 
                 original = Settings(args.config_directory)
                 config = ModelConfiguration(original)
-                settings.write({"agent_model": config.read().model_copy(update={
+                ModelConfiguration(settings).install_snapshot(config.read().model_copy(update={
                     "max_requests": 20, "max_tool_calls": 50, "max_runtime_seconds": 240,
-                }).model_dump(mode="json")})
+                }), original)
                 runtime = app.state.agent_runtime
-                runtime.model_factory = lambda _: config.model()
                 run = request(client, "post", "/agent/runs", json={
                     "request_id": "phenotype-" + secrets.token_hex(10),
                     "observation_id": measured[0]["observation_id"],
@@ -175,6 +175,7 @@ def main():
         report["status"], report["error"] = "failed", str(error)
         raise
     finally:
+        config_directory.cleanup()
         (output / "acceptance.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(str(output / "acceptance.json"), flush=True)
 

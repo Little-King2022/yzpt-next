@@ -32,7 +32,8 @@ from .models import (
     AgentControlView,
     AgentEventView,
     AgentInput,
-    AgentModelConfig,
+    AgentProfilesView,
+    AgentProfilesWrite,
     AgentRunCreate,
     AgentRunView,
     AgentSessionUpdate,
@@ -316,9 +317,17 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     def config():
         return runtime.config.view()
 
-    @router.put("/config", response_model=AgentConfigView)
-    def update_config(body: AgentModelConfig):
-        return runtime.config.write(body)
+    @router.get("/profiles", response_model=AgentProfilesView)
+    def profiles():
+        return runtime.config.profiles_view()
+
+    @router.put("/profiles", response_model=AgentProfilesView)
+    def update_profiles(body: AgentProfilesWrite):
+        return runtime.config.save_profiles(body)
+
+    @router.get("/profiles/{profile_id}/models", response_model=list[str])
+    async def profile_models(profile_id: str):
+        return await runtime.config.discover_models(profile_id)
 
     @router.get("/snapshot", response_model=AgentSnapshot)
     def snapshot():

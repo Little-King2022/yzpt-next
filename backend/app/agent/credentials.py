@@ -1,13 +1,22 @@
-"""User-bound Windows DPAPI credentials; plaintext never crosses the desktop API."""
+"""Local API keys, with read access to existing platform-protected keys."""
 
 from __future__ import annotations
 
 import ctypes
 import hashlib
 import os
+import sys
 from pathlib import Path
 
-from ..core import Settings, UserError
+from ..core import Settings, UserError, uid
+
+KEYCHAIN_SERVICE = "YZPT Desktop Model Profiles"
+
+
+def _keychain():
+    from keyring.backends.macOS import Keyring
+
+    return Keyring()
 
 
 class _Blob(ctypes.Structure):
@@ -16,7 +25,7 @@ class _Blob(ctypes.Structure):
 
 def _dpapi(data: bytes, protect: bool) -> bytes:
     if os.name != "nt":
-        raise UserError("受保护凭据需要 Windows", "credential_platform_unsupported")
+        raise UserError("旧版加密数据无法在此设备读取", "credential_platform_unsupported")
     buffer = ctypes.create_string_buffer(data)
     source = _Blob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)))
     target = _Blob()
@@ -41,9 +50,42 @@ def credential_path(settings: Settings, reference: str) -> Path:
     return settings.directory / "credentials" / (name + ".dpapi")
 
 
-def read_credential(settings: Settings, reference: str) -> str | None:
-    if not reference.startswith("windows:"):
-        return os.getenv(reference.removeprefix("env:"))
+def key_path(settings: Settings, reference: str) -> Path:
+    return credential_path(settings, reference).with_suffix(".key")
+
+
+def write_local_file(path: Path, value: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + "." + uid() + ".tmp")
+    try:
+        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+            stream.write(value)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def copy_credential(source: Settings, target: Settings, reference: str) -> None:
+    if source.directory != target.directory and (value := read_credential(source, reference)):
+        write_credential(target, reference, value)
+
+
+def read_credential(settings: Settings, reference: str | None) -> str | None:
+    if reference is None:
+        return None
+    try:
+        return key_path(settings, reference).read_text("utf-8")
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeError):
+        return None
+    if sys.platform == "darwin":
+        from keyring.errors import KeyringError
+
+        try:
+            return _keychain().get_password(KEYCHAIN_SERVICE, reference)
+        except KeyringError:
+            return None
     path = credential_path(settings, reference)
     if not path.is_file():
         return None
@@ -54,33 +96,29 @@ def read_credential(settings: Settings, reference: str) -> str | None:
 
 
 def write_credential(settings: Settings, reference: str, value: str) -> None:
-    if not reference.startswith("windows:") or not value:
-        raise UserError("凭据引用或内容无效", "invalid_credential")
-    path = credential_path(settings, reference)
-    encrypted = _dpapi(value.encode("utf-8"), True)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_bytes(encrypted)
-    temporary.replace(path)
+    try:
+        write_local_file(key_path(settings, reference), value.encode("utf-8"))
+    except OSError:
+        raise UserError("无法保存 API 密钥", "credential_unavailable", 409) from None
 
 
-def main():
-    import argparse
-    import getpass
+def delete_credential(settings: Settings, reference: str) -> None:
+    try:
+        path = key_path(settings, reference)
+        if path.exists():
+            path.unlink()
+            return
+    except OSError:
+        return
+    if sys.platform == "darwin":
+        from keyring.errors import KeyringError
 
-    from .models import AgentModelConfig
-
-    parser = argparse.ArgumentParser(description="配置本机受保护模型凭据")
-    parser.add_argument("reference", help="windows:模型凭据名称")
-    parser.add_argument("--config-directory", type=Path, help="桌面应用的配置目录")
-    arguments = parser.parse_args()
-    reference = AgentModelConfig(credential_ref=arguments.reference).credential_ref
-    if not reference.startswith("windows:"):
-        parser.error("使用 windows: 名称配置受保护凭据")
-    value = getpass.getpass("模型凭据：")
-    write_credential(Settings(arguments.config_directory), reference, value)
-    print("模型凭据已保存")
-
-
-if __name__ == "__main__":
-    main()
+        try:
+            _keychain().delete_password(KEYCHAIN_SERVICE, reference)
+        except KeyringError:
+            pass
+    elif os.name == "nt":
+        try:
+            credential_path(settings, reference).unlink(missing_ok=True)
+        except OSError:
+            pass

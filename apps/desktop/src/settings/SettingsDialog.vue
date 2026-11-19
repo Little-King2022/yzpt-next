@@ -75,6 +75,7 @@ function select(value: string | number) {
               :key="page.id"
               :value="page.id"
               class="settings-scroll"
+              :class="{ 'settings-model-pane': page.id === 'model' }"
             >
               <ModelSettings v-if="page.id === 'model'" />
               <MemoryManager v-else-if="page.id === 'memory'" />

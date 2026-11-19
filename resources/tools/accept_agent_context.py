@@ -55,7 +55,8 @@ def main():
         original = Settings(args.config_directory)
         config = ModelConfiguration(original).read()
         settings = MetadataSettings(original, target, config.max_requests, config.max_runtime_seconds)
-        settings.write({'agent_read_only': False, 'agent_model': config.model_dump(mode='json')})
+        settings.write({'agent_read_only': False})
+        ModelConfiguration(settings).install_snapshot(config)
         from fastapi.testclient import TestClient
         from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
@@ -117,7 +118,9 @@ def main():
             report['catalog'] = catalog
 
             # Explicit synthetic conversation pressure only; no invented domain data or tool results.
-            settings.write({'agent_model': config.model_dump(mode='json') | {'context_window': 32768, 'compaction_threshold': .5}})
+            ModelConfiguration(settings).install_snapshot(config.model_copy(update={
+                'context_window': 32768, 'compaction_threshold': .5,
+            }))
             binding = runtime._binding()
             seed = runtime.repository.create_run(secrets.token_hex(16), {
                 'prompt': '上下文压缩压力验收；只读取真实数字小区，不修改业务数据。',

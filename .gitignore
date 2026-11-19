@@ -25,3 +25,6 @@ cache/
 /test_projects/
 # Prepared private demo data is generated from real local projects.
 /resources/demo/
+
+# macOS Finder metadata
+.DS_Store

@@ -154,13 +154,13 @@ test('developer mode: session id, turn usage, run log and detached window', asyn
   try {
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
     const credentials = await page.evaluate(() => window.yzpt.backend())
-    const configured = await fetch(credentials.baseUrl + '/api/v1/agent/config', {
+    const configured = await fetch(credentials.baseUrl + '/api/v1/agent/profiles', {
       method: 'PUT',
       headers: { Authorization: `Bearer ${credentials.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        provider: 'openai-compatible',
-        model_id: 'developer-fixture',
-        base_url: `http://127.0.0.1:${address.port}/v1`,
+        active_profile_id: 'fixture',
+        profiles: [{ id: 'fixture', name: 'Fixture', base_url: `http://127.0.0.1:${address.port}/v1`,
+          selected_model_id: 'developer-fixture', models: [{ model_id: 'developer-fixture' }] }],
       }),
     })
     expect(configured.ok).toBe(true)

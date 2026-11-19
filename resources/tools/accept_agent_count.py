@@ -50,13 +50,14 @@ def main():
         report["source_before"] = copy_metadata(source, target)
         if args.resume_run:
             # Preserve encrypted provider protocol state for the actual failed Run.
-            relative = Path("results/agent") / args.resume_run / "provider-context.dpapi"
-            original_protocol = (source / relative).resolve()
-            if not original_protocol.is_relative_to(source):
-                raise RuntimeError("invalid_resume_path")
-            if original_protocol.is_file():
-                (target / relative).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(original_protocol, target / relative)
+            from app.agent.protocol_context import context_path
+
+            for legacy in (False, True):
+                original_protocol = context_path(source, args.resume_run, legacy=legacy)
+                if original_protocol.is_file():
+                    target_protocol = context_path(target, args.resume_run, legacy=legacy)
+                    target_protocol.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(original_protocol, target_protocol)
         with sqlite3.connect((target / "yzpt.db").as_uri() + "?mode=ro", uri=True) as db:
             counts = dict(
                 db.execute("SELECT observation_id,COUNT(*) FROM plot GROUP BY observation_id")
@@ -68,7 +69,8 @@ def main():
         settings = MetadataSettings(
             original, target, config.max_requests, config.max_runtime_seconds
         )
-        settings.write({"agent_read_only": False, "agent_model": config.model_dump(mode="json")})
+        settings.write({"agent_read_only": False})
+        ModelConfiguration(settings).install_snapshot(config)
         report["budget"] = {
             key: value for key, value in config.model_dump().items() if key.startswith("max_")
         }

@@ -1,6 +1,6 @@
 import { expect, test, _electron as electron } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -11,17 +11,26 @@ test('real RGB data through the Classic batch and frozen selection controls', as
   test.skip(!seed, 'Requires the local Yancheng research demo seed')
   test.setTimeout(agentConfigDirectory ? 400_000 : 240_000)
   const settings = await mkdtemp(join(tmpdir(), 'yzpt-trial-workflow-'))
-  let model: { credential_ref?: string } | undefined
+  let modelProfiles: { active_profile_id: string; profiles: { id: string; credential_ref?: string }[] } | undefined
   let copiedCredential: string | undefined
   if (agentConfigDirectory) {
     const original = JSON.parse(await readFile(join(agentConfigDirectory, 'settings.json'), 'utf8'))
-    model = original.agent_model
-    const reference = model?.credential_ref
-    if (reference?.startsWith('windows:')) {
-      const name = createHash('sha256').update(reference).digest('hex') + '.dpapi'
-      await mkdir(join(settings, 'credentials'))
-      copiedCredential = join(settings, 'credentials', name)
-      await copyFile(join(agentConfigDirectory, 'credentials', name), copiedCredential)
+    modelProfiles = original.agent_profiles
+    const active = modelProfiles?.profiles.find((profile) => profile.id === modelProfiles?.active_profile_id)
+    if (modelProfiles && active) modelProfiles = { ...modelProfiles, profiles: [active] }
+    const reference = active?.credential_ref
+    if (reference) {
+      const hash = createHash('sha256').update(reference).digest('hex')
+      const directory = join(agentConfigDirectory, 'credentials')
+      for (const suffix of process.platform === 'win32' ? ['.key', '.dpapi'] : ['.key']) {
+        const name = hash + suffix
+        const source = join(directory, name)
+        if (!(await access(source).then(() => true, () => false))) continue
+        await mkdir(join(settings, 'credentials'))
+        copiedCredential = join(settings, 'credentials', name)
+        await copyFile(source, copiedCredential)
+        break
+      }
     }
   }
   await writeFile(
@@ -29,7 +38,7 @@ test('real RGB data through the Classic batch and frozen selection controls', as
     JSON.stringify({
       theme: 'light',
       demo_seed_path: seed,
-      ...(model ? { agent_model: model } : {}),
+      ...(modelProfiles ? { agent_profiles: modelProfiles } : {}),
     }),
   )
   const digest = async () =>

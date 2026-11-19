@@ -319,10 +319,10 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       observation_id: observationId,
       field_id: field.id,
     })
-    await rest('/api/v1/agent/config', 'PUT', {
-      provider: 'openai-compatible',
-      model_id: 'controlled-http-fixture',
-      base_url: `http://127.0.0.1:${address.port}/v1`,
+    await rest('/api/v1/agent/profiles', 'PUT', {
+      active_profile_id: 'fixture',
+      profiles: [{ id: 'fixture', name: 'Fixture', base_url: `http://127.0.0.1:${address.port}/v1`,
+        selected_model_id: 'controlled-http-fixture', models: [{ model_id: 'controlled-http-fixture' }] }],
     })
     await page.reload()
     await expect(page.locator('.conversation')).toBeVisible()

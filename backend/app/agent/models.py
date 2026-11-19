@@ -1,21 +1,23 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
 
 from ..schemas import JobView
 from .artifacts import ArtifactView
 from .proposals import HandoffView, ProposalView
 from .references import EntityReference
 
+ProviderProtocol = Literal["openai", "openai-compatible"]
+ProfileId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
+ModelId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+MAX_MODEL_PROFILES = 50
 
-class AgentModelConfig(BaseModel):
+
+class AgentModelOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    provider: Literal["openai", "openai-compatible"] = "openai-compatible"
-    model_id: str = Field(default="", max_length=200)
-    base_url: str | None = None
-    credential_ref: str = "YZPT_AGENT_API_KEY"
     request_timeout: float = Field(default=60, ge=1, le=300)
     max_requests: int = Field(default=128, ge=1, le=1000)
     max_tool_calls: int = Field(default=512, ge=1, le=4096)
@@ -28,30 +30,65 @@ class AgentModelConfig(BaseModel):
     reasoning_effort_supported: bool = False
     show_reasoning: bool = False
 
-    @field_validator("base_url")
-    @classmethod
-    def validate_base_url(cls, value: str | None) -> str | None:
-        if not value:
-            return None
-        from urllib.parse import urlsplit
 
-        parsed = urlsplit(value)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ValueError("invalid model endpoint")
-        if parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ValueError("endpoint must not contain credentials or query parameters")
-        return value.rstrip("/")
+def model_base_url(value: str | None) -> str | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    parsed = urlsplit(value)
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname or "\\" in value
+            or any(char.isspace() or not char.isprintable() for char in value)):
+        raise ValueError("invalid model endpoint")
+    if parsed.port == 0:
+        raise ValueError("invalid model port")
+    if parsed.username is not None or parsed.password is not None or "?" in value or "#" in value:
+        raise ValueError("endpoint must not contain credentials or query parameters")
+    return value.rstrip("/")
 
-    @field_validator("credential_ref")
-    @classmethod
-    def validate_credential_ref(cls, value: str) -> str:
-        import re
 
-        if not (re.fullmatch(r"YZPT_AGENT_[A-Z0-9_]*KEY", value)
-                or re.fullmatch(r"env:[A-Za-z_][A-Za-z0-9_]{0,127}", value)
-                or re.fullmatch(r"windows:[A-Za-z0-9_-]{1,80}", value)):
-            raise ValueError("invalid credential reference")
-        return value
+class AgentModelConfig(AgentModelOptions):
+    profile_id: ProfileId | None = None
+    provider: ProviderProtocol = "openai-compatible"
+    model_id: str = Field(default="", max_length=200)
+    base_url: str | None = None
+    credential_ref: ProfileId | None = None
+
+    _validate_address = field_validator("base_url")(model_base_url)
+
+
+class AgentProfileModel(AgentModelOptions):
+    model_id: ModelId
+    enabled: bool = True
+
+
+class AgentProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: ProfileId
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    provider: ProviderProtocol = "openai-compatible"
+    base_url: str | None = Field(default=None, max_length=2048)
+    enabled: bool | None = None
+    models: list[AgentProfileModel] = Field(default_factory=list, max_length=1000)
+    selected_model_id: ModelId | None = None
+
+    _validate_address = field_validator("base_url")(model_base_url)
+
+
+class StoredAgentProfile(AgentProfile):
+    credential_ref: ProfileId | None = None
+
+
+class AgentProfileView(AgentProfile):
+    credential_available: bool
+
+
+class AgentProfilesWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profiles: list[AgentProfile] = Field(max_length=MAX_MODEL_PROFILES)
+    active_profile_id: ProfileId | None = None
+    api_keys: dict[ProfileId, Annotated[SecretStr, Field(min_length=1, max_length=4096)] | None] = (
+        Field(default_factory=dict, max_length=MAX_MODEL_PROFILES)
+    )
 
 
 class AgentConfigView(BaseModel):
@@ -60,6 +97,24 @@ class AgentConfigView(BaseModel):
     credential_available: bool
     protocol: Literal[7] = 7
     reason: str | None = None
+
+
+class AgentModelSelection(BaseModel):
+    profile_id: ProfileId
+    model_id: ModelId
+
+
+class AgentModelChoice(AgentModelSelection):
+    profile_name: str
+    model: AgentProfileModel
+
+
+class AgentProfilesView(BaseModel):
+    profiles: list[AgentProfileView]
+    active_profile_id: ProfileId | None
+    active: AgentConfigView
+    model_defaults: AgentModelOptions
+    available_models: list[AgentModelChoice]
 
 
 class AgentRunCreate(BaseModel):
@@ -72,6 +127,7 @@ class AgentRunCreate(BaseModel):
     references: list[EntityReference] = Field(default_factory=list, max_length=30)
     attachment_ids: list[str] = Field(default_factory=list, max_length=20)
     reasoning_effort: Literal["default", "off", "low", "medium", "high"] | None = None
+    model_selection: AgentModelSelection | None = None
 
 
 class AgentControl(BaseModel):
@@ -138,6 +194,7 @@ class AgentRunView(BaseModel):
     references: list[dict[str, Any]] = Field(default_factory=list)
     attachments: list[dict[str, Any]] = Field(default_factory=list)
     reasoning_effort: str | None = None
+    model_selection: AgentModelSelection | None = None
     a2ui_surfaces: dict[str, Any] = Field(default_factory=dict)
 
 

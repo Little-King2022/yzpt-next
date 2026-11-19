@@ -895,8 +895,42 @@ export interface paths {
         };
         /** Config */
         get: operations["config_api_v1_agent_config_get"];
-        /** Update Config */
-        put: operations["update_config_api_v1_agent_config_put"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Profiles */
+        get: operations["profiles_api_v1_agent_profiles_get"];
+        /** Update Profiles */
+        put: operations["update_profiles_api_v1_agent_profiles_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/profiles/{profile_id}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Profile Models */
+        get: operations["profile_models_api_v1_agent_profiles__profile_id__models_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2732,8 +2766,76 @@ export interface components {
              */
             new_intent: boolean;
         };
+        /** AgentModelChoice */
+        AgentModelChoice: {
+            /** Profile Id */
+            profile_id: string;
+            /** Model Id */
+            model_id: string;
+            /** Profile Name */
+            profile_name: string;
+            model: components["schemas"]["AgentProfileModel"];
+        };
         /** AgentModelConfig */
         AgentModelConfig: {
+            /**
+             * Request Timeout
+             * @default 60
+             */
+            request_timeout: number;
+            /**
+             * Max Requests
+             * @default 128
+             */
+            max_requests: number;
+            /**
+             * Max Tool Calls
+             * @default 512
+             */
+            max_tool_calls: number;
+            /**
+             * Max Tokens
+             * @default 4000000
+             */
+            max_tokens: number;
+            /**
+             * Max Runtime Seconds
+             * @default 1800
+             */
+            max_runtime_seconds: number;
+            /**
+             * Context Window
+             * @default 256000
+             */
+            context_window: number;
+            /**
+             * Compaction Threshold
+             * @default 0.7
+             */
+            compaction_threshold: number;
+            /**
+             * Supports Vision
+             * @default false
+             */
+            supports_vision: boolean;
+            /**
+             * Reasoning Effort
+             * @default default
+             * @enum {string}
+             */
+            reasoning_effort: "default" | "off" | "low" | "medium" | "high";
+            /**
+             * Reasoning Effort Supported
+             * @default false
+             */
+            reasoning_effort_supported: boolean;
+            /**
+             * Show Reasoning
+             * @default false
+             */
+            show_reasoning: boolean;
+            /** Profile Id */
+            profile_id?: string | null;
             /**
              * Provider
              * @default openai-compatible
@@ -2747,11 +2849,11 @@ export interface components {
             model_id: string;
             /** Base Url */
             base_url?: string | null;
-            /**
-             * Credential Ref
-             * @default YZPT_AGENT_API_KEY
-             */
-            credential_ref: string;
+            /** Credential Ref */
+            credential_ref?: string | null;
+        };
+        /** AgentModelOptions */
+        AgentModelOptions: {
             /**
              * Request Timeout
              * @default 60
@@ -2809,6 +2911,145 @@ export interface components {
              */
             show_reasoning: boolean;
         };
+        /** AgentModelSelection */
+        AgentModelSelection: {
+            /** Profile Id */
+            profile_id: string;
+            /** Model Id */
+            model_id: string;
+        };
+        /** AgentProfile */
+        AgentProfile: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Provider
+             * @default openai-compatible
+             * @enum {string}
+             */
+            provider: "openai" | "openai-compatible";
+            /** Base Url */
+            base_url?: string | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Models */
+            models?: components["schemas"]["AgentProfileModel"][];
+            /** Selected Model Id */
+            selected_model_id?: string | null;
+        };
+        /** AgentProfileModel */
+        AgentProfileModel: {
+            /**
+             * Request Timeout
+             * @default 60
+             */
+            request_timeout: number;
+            /**
+             * Max Requests
+             * @default 128
+             */
+            max_requests: number;
+            /**
+             * Max Tool Calls
+             * @default 512
+             */
+            max_tool_calls: number;
+            /**
+             * Max Tokens
+             * @default 4000000
+             */
+            max_tokens: number;
+            /**
+             * Max Runtime Seconds
+             * @default 1800
+             */
+            max_runtime_seconds: number;
+            /**
+             * Context Window
+             * @default 256000
+             */
+            context_window: number;
+            /**
+             * Compaction Threshold
+             * @default 0.7
+             */
+            compaction_threshold: number;
+            /**
+             * Supports Vision
+             * @default false
+             */
+            supports_vision: boolean;
+            /**
+             * Reasoning Effort
+             * @default default
+             * @enum {string}
+             */
+            reasoning_effort: "default" | "off" | "low" | "medium" | "high";
+            /**
+             * Reasoning Effort Supported
+             * @default false
+             */
+            reasoning_effort_supported: boolean;
+            /**
+             * Show Reasoning
+             * @default false
+             */
+            show_reasoning: boolean;
+            /** Model Id */
+            model_id: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+        };
+        /** AgentProfileView */
+        AgentProfileView: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Provider
+             * @default openai-compatible
+             * @enum {string}
+             */
+            provider: "openai" | "openai-compatible";
+            /** Base Url */
+            base_url?: string | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Models */
+            models?: components["schemas"]["AgentProfileModel"][];
+            /** Selected Model Id */
+            selected_model_id?: string | null;
+            /** Credential Available */
+            credential_available: boolean;
+        };
+        /** AgentProfilesView */
+        AgentProfilesView: {
+            /** Profiles */
+            profiles: components["schemas"]["AgentProfileView"][];
+            /** Active Profile Id */
+            active_profile_id: string | null;
+            active: components["schemas"]["AgentConfigView"];
+            model_defaults: components["schemas"]["AgentModelOptions"];
+            /** Available Models */
+            available_models: components["schemas"]["AgentModelChoice"][];
+        };
+        /** AgentProfilesWrite */
+        AgentProfilesWrite: {
+            /** Profiles */
+            profiles: components["schemas"]["AgentProfile"][];
+            /** Active Profile Id */
+            active_profile_id?: string | null;
+            /** Api Keys */
+            api_keys?: {
+                [key: string]: string | null;
+            };
+        };
         /** AgentRunCreate */
         AgentRunCreate: {
             /** Request Id */
@@ -2827,6 +3068,7 @@ export interface components {
             attachment_ids?: string[];
             /** Reasoning Effort */
             reasoning_effort?: ("default" | "off" | "low" | "medium" | "high") | null;
+            model_selection?: components["schemas"]["AgentModelSelection"] | null;
         };
         /** AgentRunView */
         AgentRunView: {
@@ -2889,6 +3131,7 @@ export interface components {
             }[];
             /** Reasoning Effort */
             reasoning_effort?: string | null;
+            model_selection?: components["schemas"]["AgentModelSelection"] | null;
             /** A2Ui Surfaces */
             a2ui_surfaces?: {
                 [key: string]: unknown;
@@ -12324,7 +12567,93 @@ export interface operations {
             };
         };
     };
-    update_config_api_v1_agent_config_put: {
+    profiles_api_v1_agent_profiles_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfilesView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_profiles_api_v1_agent_profiles_put: {
         parameters: {
             query?: never;
             header?: {
@@ -12336,7 +12665,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AgentModelConfig"];
+                "application/json": components["schemas"]["AgentProfilesWrite"];
             };
         };
         responses: {
@@ -12346,7 +12675,95 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentConfigView"];
+                    "application/json": components["schemas"]["AgentProfilesView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    profile_models_api_v1_agent_profiles__profile_id__models_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
             /** @description Bad Request */

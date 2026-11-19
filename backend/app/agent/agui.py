@@ -17,6 +17,8 @@ from typing import Any
 from ag_ui.core import BaseEvent
 from pydantic_ai.ui.ag_ui import AGUIEventStream
 
+from .thinking_filter import PublicTextEvents
+
 AG_UI_VERSION = "1.0.0"
 EVENT_TYPE = "agui"
 REASONING_PREFIXES = ("REASONING_", "THINKING_")
@@ -39,6 +41,7 @@ class AguiRecorder:
         )
         self.persist, self.show_reasoning, self.error_message = persist, show_reasoning, error_message
         self.finished = False
+        self.text_filter = PublicTextEvents()
 
     def record(self, event: BaseEvent | dict) -> None:
         data = encode(event)
@@ -50,7 +53,8 @@ class AguiRecorder:
             data = data | {"message": self.error_message()}
         if kind in ("RUN_FINISHED", "RUN_ERROR"):
             self.finished = True
-        self.persist(data)
+        for public_event in self.text_filter.process(data):
+            self.persist(public_event)
 
     async def consume(self, native: AsyncIterator[Any]) -> None:
         async for event in self.stream.transform_stream(native):
@@ -157,18 +161,24 @@ async def sse(repository, run_id: str, after: int = 0) -> AsyncIterator[str]:
     if not has_agui and run["status"] in TERMINAL:
         chunks = [event["payload"] for event in _events(repository, run_id, 0, "ui.chunk")]
         if chunks:
+            text_filter = PublicTextEvents()
             for index, event in enumerate(legacy_events(run, chunks), start=1):
-                if index > after:
-                    yield f"id: {index}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+                for public_event in text_filter.process(event):
+                    if index > after:
+                        yield f"id: {index}\ndata: {json.dumps(public_event, ensure_ascii=False)}\n\n"
             return
-    cursor = after
+    # Reconstruct tag state before the reconnect cursor.
+    cursor = 0
+    text_filter = PublicTextEvents()
     idle = 0
     while True:
         events = repository.list_events(run_id, after=cursor, limit=1000)
         for event in events:
             cursor = max(cursor, event["event_id"])
             if event["type"] == EVENT_TYPE:
-                yield f"id: {event['event_id']}\ndata: {json.dumps(event['payload'], ensure_ascii=False)}\n\n"
+                for public_event in text_filter.process(event["payload"]):
+                    if event["event_id"] > after:
+                        yield f"id: {event['event_id']}\ndata: {json.dumps(public_event, ensure_ascii=False)}\n\n"
         if events:
             idle = 0
             continue

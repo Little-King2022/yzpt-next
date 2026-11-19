@@ -10,7 +10,7 @@ test('attachment cards and document preview navigation use real backend content'
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-attachments-'))
   const workspace = join(directory, '中文 工作区')
   await mkdir(workspace)
-  execFileSync(resolve('../../backend/.venv/Scripts/python.exe'), ['-', directory], {
+  execFileSync(resolve(process.platform === 'win32' ? '../../backend/.venv/Scripts/python.exe' : '../../backend/.venv/bin/python'), ['-', directory], {
     input: `
 import sys
 import wave
@@ -88,11 +88,11 @@ with wave.open(str(root / 'sound.wav'), 'wb') as sound:
     await page.evaluate(async (port) => {
       const { api, unwrap } = await import('/src/api/client.ts' as string)
       unwrap(
-        await api().PUT('/api/v1/agent/config', {
+        await api().PUT('/api/v1/agent/profiles', {
           body: {
-            provider: 'openai-compatible',
-            model_id: 'fixture',
-            base_url: `http://127.0.0.1:${port}/v1`,
+            active_profile_id: 'fixture',
+            profiles: [{ id: 'fixture', name: 'Fixture', provider: 'openai-compatible',
+              base_url: `http://127.0.0.1:${port}/v1`, selected_model_id: 'fixture', models: [{ model_id: 'fixture' }] }],
           },
         }),
       )

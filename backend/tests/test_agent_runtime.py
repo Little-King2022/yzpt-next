@@ -10,11 +10,15 @@ from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 
-def configure(client):
-    result = client.put("/api/v1/agent/config", json={
-        "provider": "openai-compatible", "model_id": "controlled-protocol-fixture",
-        "base_url": "http://127.0.0.1:11434/v1",
-    })
+def profile_body(model_id="controlled-protocol-fixture", base_url="http://127.0.0.1:11434/v1", **options):
+    return {"active_profile_id": "fixture", "profiles": [{
+        "id": "fixture", "name": "Fixture", "base_url": base_url,
+        "selected_model_id": model_id, "models": [{"model_id": model_id, **options}],
+    }]}
+
+
+def configure(client, **options):
+    result = client.put("/api/v1/agent/profiles", json=profile_body(**options))
     assert result.status_code == 200, result.text
 
 
@@ -35,8 +39,8 @@ def wait_run(client, run_id, timeout=8):
 
 
 def test_agent_unconfigured_does_not_disable_classic(client, monkeypatch):
-    for name in ("YZPT_AGENT_MODEL", "YZPT_AGENT_BASE_URL", "YZPT_AGENT_PROVIDER"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("YZPT_AGENT_MODEL", "obsolete-environment-model")
+    client.app.state.agent_runtime.settings.write({"agent_model": {"model_id": "obsolete-model"}})
     config = client.get("/api/v1/agent/config").json()
     assert not config["configured"]
     response = client.post("/api/v1/agent/runs", json={"request_id": "missing", "prompt": "读取观测"})
@@ -130,7 +134,7 @@ def test_explicit_cancel_settles_while_ui_is_not_subscribed(client):
 
 def test_model_endpoint_and_metadata_are_bounded(client, observation):
     for endpoint in ("https://user:secret@example.com/v1", "https://example.com/v1?key=secret"):
-        response = client.put("/api/v1/agent/config", json={"model_id": "m", "base_url": endpoint})
+        response = client.put("/api/v1/agent/profiles", json=profile_body(base_url=endpoint))
         assert response.status_code == 422
     from app.services.observations import observation_summary
 

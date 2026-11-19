@@ -2,6 +2,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+from test_agent_runtime import configure
+
 
 def test_preflight_copies_metadata_and_never_sends_model_request(client, observation, capsys):
     path = Path(__file__).parents[2] / "resources/tools/accept_agent_model.py"
@@ -9,10 +11,7 @@ def test_preflight_copies_metadata_and_never_sends_model_request(client, observa
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     runtime = client.app.state.agent_runtime
-    runtime.settings.write({"agent_model": {
-        "provider": "openai-compatible", "model_id": "preflight-only-not-a-real-model",
-        "base_url": "http://127.0.0.1:1/v1",
-    }})
+    configure(client, model_id="preflight-only-not-a-real-model", base_url="http://127.0.0.1:1/v1")
     code = module.main([
         "--workspace", str(runtime.ws.require()),
         "--config-directory", str(runtime.settings.directory), "--preflight",

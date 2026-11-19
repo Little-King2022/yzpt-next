@@ -12,7 +12,7 @@ test('Classic compass, V rotation, swipe rendering and view recovery', async () 
   const images = [join(directory, '原始影像.tif'), join(directory, '对照影像.tif')]
   images.forEach((path, index) =>
     execFileSync(
-      resolve('../../backend/.venv/Scripts/python.exe'),
+      resolve(process.platform === 'win32' ? '../../backend/.venv/Scripts/python.exe' : '../../backend/.venv/bin/python'),
       [resolve('../../backend/tests/create_fixture.py'), path, ...(index ? ['--invert'] : [])],
       { env: { ...process.env, PYTHONUTF8: '1' } },
     ),

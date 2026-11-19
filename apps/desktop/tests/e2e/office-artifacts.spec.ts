@@ -107,11 +107,11 @@ test('office tools deliver real files with preview and desktop actions in conver
     await page.evaluate(async (port) => {
       const { api, unwrap } = await import('/src/api/client.ts' as string)
       unwrap(
-        await api().PUT('/api/v1/agent/config', {
+        await api().PUT('/api/v1/agent/profiles', {
           body: {
-            provider: 'openai-compatible',
-            model_id: 'fixture',
-            base_url: `http://127.0.0.1:${port}/v1`,
+            active_profile_id: 'fixture',
+            profiles: [{ id: 'fixture', name: 'Fixture', provider: 'openai-compatible',
+              base_url: `http://127.0.0.1:${port}/v1`, selected_model_id: 'fixture', models: [{ model_id: 'fixture' }] }],
           },
         }),
       )

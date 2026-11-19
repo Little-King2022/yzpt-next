@@ -69,21 +69,10 @@ def main():
         )
         report["workspace_copy"] = str(target)
         settings = MetadataSettings(original, target, 8, 180)
-        settings.write(
-            {
-                "agent_read_only": False,
-                "agent_model": ModelConfiguration(original)
-                .read()
-                .model_copy(
-                    update={
-                        "max_requests": 14,
-                        "max_tool_calls": 40,
-                        "max_runtime_seconds": 300,
-                    }
-                )
-                .model_dump(mode="json"),
-            }
-        )
+        settings.write({"agent_read_only": False})
+        ModelConfiguration(settings).install_snapshot(ModelConfiguration(original).read().model_copy(update={
+            "max_requests": 14, "max_tool_calls": 40, "max_runtime_seconds": 300,
+        }))
         from fastapi.testclient import TestClient
 
         from app.api import create_app

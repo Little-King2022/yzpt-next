@@ -9,7 +9,7 @@ test('timeline cards, RGB previews and selectable saved plots with compound CRS'
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-presentation-'))
   const fixture = JSON.parse(
     execFileSync(
-      resolve('../../backend/.venv/Scripts/python.exe'),
+      resolve(process.platform === 'win32' ? '../../backend/.venv/Scripts/python.exe' : '../../backend/.venv/bin/python'),
       [resolve('../../backend/tests/create_presentation_fixture.py'), directory],
       {
         env: { ...process.env, PYTHONUTF8: '1', PYTHONPATH: resolve('../../backend') },

@@ -9,6 +9,8 @@ import { emptyTranscript, followRun, type Block, type Transcript } from '../agen
 
 export type AgentRun = components['schemas']['AgentRunView']
 export type AgentConfig = components['schemas']['AgentConfigView']
+type ProfilesView = components['schemas']['AgentProfilesView']
+type ModelSelection = components['schemas']['AgentModelSelection']
 export type AgentSession = components['schemas']['AgentSessionView']
 export type Folder = components['schemas']['FolderView']
 export type Reference = components['schemas']['ReferenceView']
@@ -18,6 +20,16 @@ export type SortMode = 'updated' | 'created' | 'title'
 
 const ACTIVE = ['queued', 'running', 'waiting_job']
 const SORT_KEY = 'yzpt.agentic.sort'
+const MODEL_KEY = 'yzpt.agentic.model'
+export const modelKey = (model?: ModelSelection | null) =>
+  model ? JSON.stringify([model.profile_id, model.model_id]) : ''
+function savedModel(): string {
+  try {
+    return globalThis.localStorage?.getItem(MODEL_KEY) || ''
+  } catch {
+    return ''
+  }
+}
 function savedSort(): SortMode {
   try {
     const value = globalThis.localStorage?.getItem(SORT_KEY)
@@ -46,6 +58,18 @@ export const useAgent = defineStore('agent', () => {
     reasoningEffort = ref<ReasoningEffort>('default'),
     useSelection = ref(true),
     sort = ref<SortMode>(savedSort())
+  const modelChoices = ref<ProfilesView['available_models']>([])
+  const preferredModel = ref(savedModel())
+  const composerModel = computed(
+    () =>
+      modelChoices.value.find((item) => modelKey(item) === preferredModel.value) ??
+      modelChoices.value.find(
+        (item) =>
+          item.profile_id === config.value?.config.profile_id &&
+          item.model_id === config.value?.config.model_id,
+      ) ??
+      modelChoices.value[0],
+  )
   /** Bumped whenever a conversation is opened or a new one started; the composer takes focus. */
   const composerFocus = ref(0)
   let pendingSubmission: components['schemas']['AgentRunCreate'] | undefined
@@ -55,6 +79,35 @@ export const useAgent = defineStore('agent', () => {
   const pendingPauses = new Map<string, string>(),
     pendingContinues = new Map<string, string>()
   let generation = 0
+  let configurationRevision = 0
+
+  function applyProfiles(profiles: ProfilesView) {
+    config.value = profiles.active
+    modelChoices.value = profiles.available_models
+    if (
+      !submitting.value &&
+      pendingSubmission?.model_selection &&
+      !modelChoices.value.some(
+        (item) => modelKey(item) === modelKey(pendingSubmission?.model_selection),
+      )
+    ) {
+      pendingSubmission = undefined
+      pendingInputTarget = undefined
+    }
+  }
+
+  function chooseModel(key: string) {
+    if (!modelChoices.value.some((item) => modelKey(item) === key)) return
+    preferredModel.value = key
+    reasoningEffort.value = 'default'
+    pendingSubmission = undefined
+    pendingInputTarget = undefined
+    try {
+      globalThis.localStorage?.setItem(MODEL_KEY, key)
+    } catch {
+      return
+    }
+  }
 
   const sessions = computed(() => {
     const latest = new Map<string, AgentRun>()
@@ -181,12 +234,13 @@ export const useAgent = defineStore('agent', () => {
 
   async function refresh() {
     const epoch = generation
+    const revision = configurationRevision
     const [configuration, history] = await Promise.all([
-      api().GET('/api/v1/agent/config'),
+      api().GET('/api/v1/agent/profiles'),
       runState.start(),
     ])
     if (epoch !== generation) return
-    config.value = unwrap(configuration)
+    if (revision === configurationRevision) applyProfiles(unwrap(configuration))
     void history
   }
   async function openConversation(id: string) {
@@ -237,7 +291,8 @@ export const useAgent = defineStore('agent', () => {
                   id: String(item.id),
                 }))
               : references.value.map((item) => ({
-                  type: item.type, id: item.id,
+                  type: item.type,
+                  id: item.id,
                   experiment_id: item.type === 'material' ? item.parent_id : undefined,
                 })),
           attachment_ids: globalConversation.value
@@ -245,7 +300,14 @@ export const useAgent = defineStore('agent', () => {
             : replay
               ? (replay.attachments ?? []).map((item) => String(item.id))
               : attachments.value.map((item) => item.id),
-          reasoning_effort: reasoningEffort.value === 'default' ? null : reasoningEffort.value,
+          reasoning_effort:
+            !composerModel.value?.model.reasoning_effort_supported ||
+            reasoningEffort.value === 'default'
+              ? null
+              : reasoningEffort.value,
+          model_selection: composerModel.value
+            ? { profile_id: composerModel.value.profile_id, model_id: composerModel.value.model_id }
+            : null,
         }
         // Local status can lag the event stream (e.g. right after a cancel); confirm before routing.
         if (inConversation && (active.value || canContinue.value) && selected.value)
@@ -262,7 +324,11 @@ export const useAgent = defineStore('agent', () => {
           inConversation &&
           !references.value.length &&
           !attachments.value.length &&
-          (active.value || canContinue.value)
+          (active.value ||
+            (canContinue.value &&
+              ((!selected.value?.model_selection && !preferredModel.value) ||
+                modelKey(selected.value.model_selection) ===
+                  modelKey(pendingSubmission.model_selection))))
             ? selectedId.value
             : undefined
       }
@@ -375,9 +441,13 @@ export const useAgent = defineStore('agent', () => {
     runs.value = []
     runState.reset()
     config.value = null
+    modelChoices.value = []
   }
-  async function saveConfig(value: components['schemas']['AgentModelConfig']) {
-    config.value = unwrap(await api().PUT('/api/v1/agent/config', { body: value }))
+  async function saveProfiles(value: components['schemas']['AgentProfilesWrite']) {
+    const profiles = unwrap(await api().PUT('/api/v1/agent/profiles', { body: value }))
+    configurationRevision++
+    applyProfiles(profiles)
+    return profiles
   }
   function upsertSession(session: AgentSession) {
     const index = runState.sessionRecords.findIndex((item) => item.id === session.id)
@@ -516,6 +586,9 @@ export const useAgent = defineStore('agent', () => {
     conversationId,
     selected,
     config,
+    composerModel,
+    modelChoices,
+    chooseModel,
     submitting,
     cancelling,
     pausing,
@@ -541,7 +614,7 @@ export const useAgent = defineStore('agent', () => {
     reconnect,
     newTask,
     reset,
-    saveConfig,
+    saveProfiles,
     patchSession,
     deleteConversation,
     regenerateTitle,

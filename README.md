@@ -38,15 +38,17 @@ Agent 已新增 [办公文档能力](docs/25-office-documents.md)：内置 Word/
 
 地图右上角“数字底图”可切换无底图、高德地图、高德卫星和高德卫星与路网，Agentic / Classic 共用并记忆选择。在线底图需联网，数据坐标保持原样；显示转换与限制见 [GIS 与地图](docs/05-gis-map.md)。
 
-要求：Windows 10/11 x64、Node.js 24、pnpm 10.28、uv。Python 由 uv 固定为 3.11 x64。
+要求：Windows 10/11 x64 或 macOS 14 及以上的 Apple Silicon、Node.js 24、pnpm 10.28、uv。Python 由 uv 固定为 3.11；Windows 使用 x64，macOS 使用本机架构。
 
 ```powershell
 uv sync --directory backend --frozen
 git lfs pull
 pnpm install --frozen-lockfile
-node apps/desktop/node_modules/electron/install.js
-pnpm dev
+npm run dev
 ```
+
+开发启动会检查并在缺失时安装 Electron 运行文件，首次安装需要联网。
+Windows 使用 ONNX Runtime GPU，macOS 使用 ONNX Runtime CPU；CUDA 仍只在支持的 Windows 环境中启用。macOS 开发支持尚未完成完整业务验收。
 
 Electron 自动拉起后端、生成随机端口与凭据，并在退出时回收进程。新建项目选择空文件夹；工作区数据与源代码分开存放。已准备本地真实演示资源时，可从起始页或标题栏进入[演示模式](docs/19-demo-mode.md)，自由操作、重置并退出返回原项目。
 
@@ -70,7 +72,7 @@ uv run --directory backend python -m app.diagnostics
 
 Classic 操作流程：起始页新建项目（选空文件夹 + 行政区划）→ 新建实验（名称、作物）→ 新建观测（日期、传感器，同时选影像；同试验已有小区时自动沿用）→ 数字小区：网格小区（影像上三点框定 + 行列）或自动标注（审阅候选后并入）→ Ctrl+S 保存。试验设计在概览页就地编辑；图层渲染、小区属性在右侧检查器编辑。项目/实验/观测/田块编码由后端分配，可在对话框中自定义。
 
-新用户默认进入 Agentic 模式，已有布局升级保留 Classic，之后记忆最后模式。Agent 的“模型配置”设置 provider、model ID、base URL 和凭据引用；当前接入 OpenAI / OpenAI-compatible Chat Completions。凭据由后端解析 `YZPT_AGENT_API_KEY`、显式 `env:变量名` 或 Windows 保护的 `windows:名称`，不在界面输入或返回 Key。配置与 MCP 接入方式见 [本轮运行说明](docs/10-m1-m3-delivery.md#agent-first-usage)。无模型配置可继续使用 Classic。
+新用户默认进入 Agentic 模式，已有布局升级保留 Classic，之后记忆最后模式。在 **设置 → 模型** 选择预置供应商或新建档案。输入 API 密钥并保存，再获取或手动添加模型。可同时启用多个供应商和模型，在 Agentic 输入框下切换；正在运行的任务不受影响。新密钥以明文写入应用数据目录下的 `credentials/`，不使用系统凭据库，界面和 API 不回显。不要共享该目录。未配置模型时仍可使用 Classic。MCP 接入见 [运行说明](docs/10-m1-m3-delivery.md#agent-first-usage)。
 
 ## 产品目标
 

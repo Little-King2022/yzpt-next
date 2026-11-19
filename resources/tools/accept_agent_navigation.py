@@ -38,7 +38,7 @@ def main():
             "max_requests": 12, "max_tool_calls": 48, "max_runtime_seconds": 180,
         })
         settings = MetadataSettings(original, target, 12, 180)
-        settings.write({"agent_read_only": True, "agent_model": config.model_dump(mode="json")})
+        ModelConfiguration(settings).install_snapshot(config)
         from app.api import create_app
         from fastapi.testclient import TestClient
 

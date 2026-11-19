@@ -1,24 +1,22 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve, isAbsolute } from 'node:path'
 import type { components } from '../../src/api/schema'
 
 const configSource = process.env.YZPT_LIVE_MODEL_CONFIG
 const workspaceSource = process.env.YZPT_LIVE_WORKSPACE
 
-// Executed only after the explicit live gate. Python copies DPAPI ciphertext without
-// decrypting it; the provider credential is read only by the actual backend process.
+// Executed only after the explicit live gate, with separate temporary application data.
 const prepareScript = String.raw`
 import hashlib
 import json
-import shutil
 import sqlite3
 import sys
 from pathlib import Path
 
-from app.agent.credentials import credential_path
-from app.agent.models import AgentModelConfig
+from app.agent.config import ModelConfiguration
 from app.core import Settings
 
 def fingerprint(directory):
@@ -45,19 +43,16 @@ try:
     target_config = Path(sys.argv[5]).resolve()
     if source == target or source_config == target_config:
         raise ValueError("isolation required")
-    values = json.loads((source_config / "settings.json").read_text("utf-8"))
-    config = AgentModelConfig.model_validate(values.get("agent_model", {}))
-    if not config.credential_ref.startswith("windows:"):
-        raise ValueError("DPAPI reference required")
+    source_settings = Settings(source_config)
+    config = ModelConfiguration(source_settings).read()
+    if not config.credential_ref:
+        raise ValueError("credential reference required")
     if config.model_id != "MiniMax-M3.1-Flash" or config.base_url != "https://api.minimax.cn/v1":
         raise ValueError("unexpected live provider")
     config.max_requests = min(config.max_requests, 8)
     config.max_tool_calls = min(config.max_tool_calls, 16)
     config.max_runtime_seconds = min(config.max_runtime_seconds, 180)
     config.request_timeout = min(config.request_timeout, 60)
-    source_credential = credential_path(Settings(source_config), config.credential_ref)
-    if not source_credential.is_file():
-        raise ValueError("protected credential missing")
     target.mkdir(parents=True, exist_ok=False)
     for name in ("rasters", "vectors", "plots", "pointclouds", "tables", "results", "reports", "thumbnails", "cache"):
         (target / name).mkdir()
@@ -68,12 +63,10 @@ try:
             # raster files are not opened merely by restoring the application's view.
             isolated.execute("DELETE FROM entity WHERE kind='view_state'")
     target_settings = Settings(target_config)
-    protected_target = credential_path(target_settings, config.credential_ref)
-    protected_target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source_credential, protected_target)
+    ModelConfiguration(target_settings).install_snapshot(config, source_settings)
     target_settings.write({
         "theme": "light", "recent": [str(target)], "last_workspace": str(target),
-        "agent_model": config.model_dump(mode="json"), "agent_read_only": True,
+        "agent_read_only": True,
         "agent_mcp_connections": [],
     })
     before = fingerprint(source)
@@ -81,7 +74,7 @@ try:
         raise ValueError("business metadata snapshot mismatch")
     print(json.dumps({"business_sha256": before, "model_id": config.model_id,
                       "max_requests": config.max_requests, "max_runtime_seconds": config.max_runtime_seconds,
-                      "metadata_only": True, "credential_storage": "Windows DPAPI"}))
+                      "metadata_only": True}))
 except SystemExit:
     raise
 except Exception:
@@ -131,9 +124,9 @@ test('live MiniMax → saved observation metadata → Vue increments and read-on
     throw new Error('Live paths must be absolute')
   const runDirectory = resolve(`../../artifacts/live-agent-ui/${Date.now()}`)
   const isolatedWorkspace = join(runDirectory, '中文 只读项目')
-  const isolatedConfig = join(runDirectory, 'user-data')
+  const isolatedConfig = await mkdtemp(join(tmpdir(), 'yzpt-live-agent-'))
   await mkdir(runDirectory, { recursive: true })
-  const python = resolve('../../backend/.venv/Scripts/python.exe')
+  const python = resolve(process.platform === 'win32' ? '../../backend/.venv/Scripts/python.exe' : '../../backend/.venv/bin/python')
   const native = (args: string[]) =>
     JSON.parse(
       execFileSync(python, ['-', ...args], {
@@ -343,6 +336,7 @@ test('live MiniMax → saved observation metadata → Vue increments and read-on
     if (evidence.passed !== true && !page.isClosed())
       await page.screenshot({ path: join(runDirectory, 'live-failed.png') }).catch(() => undefined)
     await app.close()
+    await rm(isolatedConfig, { recursive: true, force: true })
     const fingerprints = native(['verify', workspaceSource!, isolatedWorkspace])
     evidence.metadata_fingerprints = fingerprints
     evidence.business_metadata_unchanged =

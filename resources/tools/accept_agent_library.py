@@ -39,7 +39,8 @@ def main():
         original = Settings(args.config_directory)
         config = ModelConfiguration(original).read()
         settings = MetadataSettings(original, target, config.max_requests, config.max_runtime_seconds)
-        settings.write({"agent_read_only": False, "agent_model": config.model_dump(mode="json")})
+        settings.write({"agent_read_only": False})
+        ModelConfiguration(settings).install_snapshot(config)
         from fastapi.testclient import TestClient
 
         from app.api import create_app

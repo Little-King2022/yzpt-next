@@ -9,7 +9,7 @@ test('table requests stay with their dataset and metadata drafts survive externa
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-workflow-context-'))
   const fixture = JSON.parse(
     execFileSync(
-      resolve('../../backend/.venv/Scripts/python.exe'),
+      resolve(process.platform === 'win32' ? '../../backend/.venv/Scripts/python.exe' : '../../backend/.venv/bin/python'),
       [
         resolve('../../backend/tests/create_presentation_fixture.py'),
         directory,

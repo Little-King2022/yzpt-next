@@ -5,12 +5,12 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node node_modules/electron/install.js && electron-vite dev",
     "build": "electron-vite build",
     "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:e2e": "node ../../resources/tools/prepare_electron.mjs && playwright test",
+    "test:e2e": "node node_modules/electron/install.js && node ../../resources/tools/prepare_electron.mjs && playwright test",
     "lint": "eslint src electron",
     "api:generate": "openapi-typescript ../../resources/openapi.json -o src/api/schema.d.ts"
   },

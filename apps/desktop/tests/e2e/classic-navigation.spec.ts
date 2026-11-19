@@ -83,7 +83,7 @@ test('metadata writes sync into Classic; Agent buttons navigate without another 
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-classic-links-'))
   const fixture = JSON.parse(
     execFileSync(
-      resolve('../../backend/.venv/Scripts/python.exe'),
+      resolve(process.platform === 'win32' ? '../../backend/.venv/Scripts/python.exe' : '../../backend/.venv/bin/python'),
       [resolve('../../backend/tests/create_presentation_fixture.py'), directory],
       {
         env: { ...process.env, PYTHONUTF8: '1', PYTHONPATH: resolve('../../backend') },
@@ -153,10 +153,10 @@ test('metadata writes sync into Classic; Agent buttons navigate without another 
         }
       }),
     ).toEqual(before)
-    await rest('/agent/config', 'PUT', {
-      provider: 'openai-compatible',
-      model_id: 'fixture',
-      base_url: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`,
+    await rest('/agent/profiles', 'PUT', {
+      active_profile_id: 'fixture',
+      profiles: [{ id: 'fixture', name: 'Fixture', base_url: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`,
+        selected_model_id: 'fixture', models: [{ model_id: 'fixture' }] }],
     })
     await page.reload()
     await page.locator('.composer textarea').fill('提供试验和观测的 Classic 入口')

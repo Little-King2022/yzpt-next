@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from test_agent_harness import start
-from test_agent_runtime import wait_run
+from test_agent_runtime import configure, profile_body, wait_run
 
 from app.agent.protocol_context import context_path, load_protocol_context
 from app.core import UserError
@@ -59,11 +59,7 @@ def test_generic_provider_echoes_reasoning_and_restores_only_protected_protocol_
     thread.start()
     runtime = client.app.state.agent_runtime
     runtime.settings.write({"agent_read_only": True})
-    response = client.put("/api/v1/agent/config", json={
-        "provider": "openai-compatible", "model_id": "MiniMax-M3.1-Flash",
-        "base_url": f"http://127.0.0.1:{server.server_port}/v1", "max_requests": 8,
-    })
-    assert response.status_code == 200
+    configure(client, model_id="MiniMax-M3.1-Flash", base_url=f"http://127.0.0.1:{server.server_port}/v1", max_requests=8)
     try:
         first = wait_run(client, start(client, observation_id=observation_id)["id"])
         assert first["status"] == "completed", first
@@ -97,18 +93,38 @@ def test_generic_provider_echoes_reasoning_and_restores_only_protected_protocol_
         try:
             with pytest.raises(UserError) as missing:
                 load_protocol_context(runtime.ws.require(), first["id"], public,
-                                      record["model_snapshot"], required=True)
+                                      record["model_snapshot"], settings=runtime.settings, required=True)
             assert missing.value.code == "protocol_context_unavailable"
         finally:
             moved.rename(path)
         with pytest.raises(UserError) as mismatch:
             load_protocol_context(runtime.ws.require(), first["id"], [*public, {}],
-                                  record["model_snapshot"], required=True)
+                                  record["model_snapshot"], settings=runtime.settings, required=True)
         assert mismatch.value.code == "protocol_context_unavailable"
         with pytest.raises(UserError) as changed:
             load_protocol_context(runtime.ws.require(), first["id"], public,
-                                  record["model_snapshot"] | {"credential_ref": "windows:different"}, required=True)
+                                  record["model_snapshot"] | {"credential_ref": "different"}, settings=runtime.settings,
+                                  required=True)
         assert changed.value.code == "protocol_context_model_changed"
+
+        base_url = f"http://127.0.0.1:{server.server_port}"
+        profiles = profile_body("MiniMax-M3.1-Flash", f"{base_url}/v1")
+        profiles["profiles"][0]["enabled"] = True
+        profiles["profiles"].append({
+            "id": "alternate", "name": "Alternate", "enabled": True, "base_url": f"{base_url}/alternative",
+            "models": [{"model_id": "another-model"}],
+        })
+        assert client.put("/api/v1/agent/profiles", json=profiles).status_code == 200
+        third = wait_run(client, start(
+            client, conversation_id=first["conversation_id"], observation_id=observation_id,
+            model_selection={"profile_id": "alternate", "model_id": "another-model"},
+        )["id"])
+        assert third["status"] == "completed", third
+        assert third["model_selection"] == {"profile_id": "alternate", "model_id": "another-model"}
+        switched = [item for item in requests if item.get("model") == "another-model"]
+        assert switched
+        assert "已读取真实观测元信息" in str(switched[0]["messages"])
+        assert marker not in str(switched[0]["messages"])
     finally:
         server.shutdown()
         server.server_close()
@@ -117,8 +133,6 @@ def test_generic_provider_echoes_reasoning_and_restores_only_protected_protocol_
 
 def test_readonly_policy_is_inherited_by_successor_after_settings_change(client):
     from pydantic_ai.models.function import FunctionModel
-    from test_agent_runtime import configure
-
     configure(client)
     runtime = client.app.state.agent_runtime
     runtime.settings.write({"agent_read_only": True})

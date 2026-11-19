@@ -394,15 +394,9 @@ E2E 首轮两项失败也保留记录：合成流程在小区选择检查器中�
 
 ### 本轮运行与配置
 
-仍用仓库根目录 `pnpm dev` 启动；无模型配置时使用 Classic。Agent 的模型配置选择 `openai` 或 `openai-compatible`，填写对应 Chat Completions 服务的模型 ID 与 base URL。凭据引用可为 `YZPT_AGENT_API_KEY`、用户明确指定的 `env:变量名`，或 `windows:名称`。环境变量必须在启动 Electron 前设置；`YZPT_AGENT_PROVIDER/MODEL/BASE_URL/CREDENTIAL_REF` 是后端显式覆盖，存在时优先于设置页。
+仍用仓库根目录 `pnpm dev` 启动；无模型配置时使用 Classic。当前在 **设置 → 模型** 新建供应商档案，选择 OpenAI 或 OpenAI Compatible 接口，填写 API 地址与密钥并保存，再获取或手动添加模型。选择模型并启用供应商后保存。每次运行使用启动时的模型配置。检测仅访问模型列表接口，不发起对话请求。
 
-配置受当前 Windows 用户保护的凭据，使用交互隐藏输入，命令不携带 Key：
-
-```powershell
-uv run --directory backend python -m app.agent.credentials windows:my-model --config-directory "$env:APPDATA\YZPT"
-```
-
-应用默认配置目录为 `%APPDATA%\YZPT`；开发时若指定 `YZPT_USER_DATA`，CLI 的 `--config-directory` 应使用同一目录。独立后端默认 `%USERPROFILE%\.yzpt` 或 `YZPT_CONFIG`，不能将独立后端的默认目录误当 Electron 目录。DPAPI 文件在配置目录下 `credentials/`，不放进项目或源码。界面只保存 `windows:my-model` 引用。
+旧单模型设置和环境变量不导入。新密钥以明文保存在应用数据目录下的 `credentials/`，不使用系统凭据库，在界面和 API 中不回显。已保存的系统凭据仍可读取；重新录入的密钥使用新方式。修改 API 地址的协议、主机或端口后须重新输入密钥。供应商和模型可分别启用，Agentic 输入框的选择器切换下一轮模型；跨模型只沿用公开文本，不传递供应商私有续跑状态。续跑状态仍单独加密，不依赖 Windows。
 
 MCP client 配置通过已鉴权的 `GET/PUT /api/v1/agent/mcp-connections` 管理，每项显式 `enabled`；HTTP 使用 url 与可选 `YZPT_MCP_*KEY/TOKEN` 环境引用，stdio 使用绝对可执行路径、参数及可选绝对 cwd。MCP server 与现有后端共享回环地址和随机 Bearer 凭据；FastAPI 普通路由鉴权不能替代 mount 鉴权，本轮单独覆盖了无/错 token 拒绝。第三方远程服务需使用用户实际配置另验，不宣称任意服务已兼容。
 
