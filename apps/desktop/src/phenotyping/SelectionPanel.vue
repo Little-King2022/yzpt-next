@@ -224,9 +224,8 @@ function generateReport() {
   })
 }
 function reveal(file: string) {
-  return workbench.perform(() =>
-    window.yzpt.shell.show(`${workbench.workspace.path}\\${file.replaceAll('/', '\\')}`),
-  )
+  const workspacePath = workbench.workspace.path
+  if (workspacePath) return workbench.perform(() => window.yzpt.shell.showResult(workspacePath, file))
 }
 </script>
 

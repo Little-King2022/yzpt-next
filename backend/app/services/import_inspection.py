@@ -5,7 +5,7 @@ from pathlib import Path
 
 from shapely.geometry import shape
 
-from ..core import UserError
+from ..core import UserError, inside
 from .presentation import preview_dataset, raster_role
 
 
@@ -88,8 +88,15 @@ def audit_import_observation(ws, plots, observation_id: str) -> dict:
     roles = [raster_role(d["data"]) for d in rasters]
     if "rgb" in roles and "dsm" in roles and max(i for i, r in enumerate(roles) if r == "rgb") > min(i for i, r in enumerate(roles) if r == "dsm"):
         warnings.append("DSM 位于部分 RGB 图层上方")
-    missing = [d["id"] for d in datasets if d["data"].get("path_rel")
-               and not (ws.require() / d["data"]["path_rel"]).is_file()]
+    missing = []
+    for dataset in datasets:
+        if reference := dataset["data"].get("path_rel"):
+            try:
+                exists = inside(ws.require(), reference).is_file()
+            except UserError:
+                exists = False
+            if not exists:
+                missing.append(dataset["id"])
     if missing:
         warnings.append("存在缺失的数据集文件")
     jobs = [row for row in ws.list("job")

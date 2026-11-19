@@ -8,7 +8,7 @@ from test_plots import save_payload
 
 @pytest.fixture
 def raster(tmp_path):
-    path = tmp_path / "测试 影像.tif"
+    path = tmp_path / "测试 影像 #100%.tif"
     values = np.arange(1024 * 1024, dtype=np.uint16).reshape(1024, 1024)
     with rasterio.open(
         path,
@@ -110,7 +110,7 @@ def test_failed_job_does_not_register_dataset(client, observation, tmp_path):
 def test_vector_exchange(client, observation, tmp_path, driver, extension):
     payload = save_payload(client, observation)
     assert client.post("/api/v1/plots:batch", json=payload).status_code == 200
-    path = tmp_path / ("中文 小区" + extension)
+    path = tmp_path / ("中文 小区 #100%" + extension)
     client.app.state.access.grant(str(path))
     response = client.post(
         "/api/v1/plots:export",

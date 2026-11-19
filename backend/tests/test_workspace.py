@@ -1,8 +1,13 @@
+import os
 import shutil
+from pathlib import PureWindowsPath
+from types import SimpleNamespace
 
 import pytest
 
-from app.core import inside, merge_params, uid
+from app.agent.home import recent_projects
+from app.agent.projects import project_tools, read_project
+from app.core import UserError, inside, merge_params, sqlite_readonly_uri, uid
 
 
 def test_security(client, tmp_path):
@@ -23,13 +28,101 @@ def test_workspace_relocation(client, tmp_path):
     root = client.app.state.workspace.require()
     assert (root / "yzpt.db").exists()
     assert client.post("/api/v1/workspace/close").status_code == 200
-    destination = tmp_path / "移动后的 项目"
+    reserved = "?" if os.name != "nt" else ""
+    destination = tmp_path / f"移动后的 项目 #100%2F{reserved}"
     shutil.copytree(root, destination)
     client.app.state.access.grant(str(destination))
     reopened = client.post("/api/v1/workspace/open", json={"path": str(destination)})
     assert reopened.status_code == 200
     assert reopened.json()["project"]["name"] == "测试项目"
     assert client.get("/api/v1/settings").json()["recent"][0] == str(destination)
+    assert read_project(destination).name == "测试项目"
+    assert recent_projects(client.app.state.workspace.settings)[0]["available"]
+
+
+def test_windows_sqlite_uri_path_format():
+    assert sqlite_readonly_uri(PureWindowsPath("C:/Trial #1/100%/yzpt.db")) == (
+        "file:C:/Trial%20%231/100%25/yzpt.db?mode=ro"
+    )
+    assert sqlite_readonly_uri(PureWindowsPath("//server/share/Trial #1/yzpt.db")) == (
+        "file:////server/share/Trial%20%231/yzpt.db?mode=ro"
+    )
+
+
+def test_workspace_path_resolution_and_registered_file_reveal(client, tmp_path):
+    ws = client.app.state.workspace
+    root = ws.require()
+    target = root / "results" / "测试 成果 #100%.csv"
+    target.touch()
+    legacy = r"results\测试 成果 #100%.csv"
+    assert inside(root, legacy) == inside(root, target.relative_to(root).as_posix()) == target
+    assert inside(root, str(target)) == target
+    outside = [r"..\outside", r"\rooted", "C:relative"]
+    if os.name != "nt":
+        outside.extend([r"C:\outside", r"\\server\share\report"])
+    for reference in outside:
+        with pytest.raises(UserError, match="文件路径超出工作区"):
+            inside(root, reference)
+    endpoint = "/api/v1/workspace/result-file"
+    params = {"path": legacy, "workspace_path": str(root)}
+    assert client.get(endpoint, params=params).status_code == 404
+    ws.add("artifact", {"path_rel": target.relative_to(root).as_posix()})
+    assert client.get(endpoint, params=params).json() == {"path": str(target)}
+    assert client.get(endpoint, params=params | {"workspace_path": str(tmp_path)}).status_code == 409
+    assert client.get(endpoint, params=params | {"path": str(tmp_path)}).status_code == 403
+    target.unlink()
+    assert client.get(endpoint, params=params).status_code == 404
+
+
+def test_workspace_path_rejects_symlink_to_sibling(tmp_path):
+    root = tmp_path / "project"
+    sibling = tmp_path / "project-sibling"
+    root.mkdir()
+    sibling.mkdir()
+    try:
+        (root / "link").symlink_to(sibling, target_is_directory=True)
+    except OSError:
+        pytest.skip("Creating symbolic links requires local privileges")
+    with pytest.raises(UserError, match="文件路径超出工作区"):
+        inside(root, r"link\report.csv")
+
+
+def test_workspace_absolute_paths_follow_filesystem_name_equivalence(tmp_path):
+    root = (tmp_path / "项目 Café").resolve()
+    root.mkdir()
+    for alias in ("项目 CAFÉ", "项目 Cafe\u0301"):
+        alternate = root.with_name(alias)
+        if alternate.is_dir():
+            assert inside(root, str(alternate / "新成果.csv")) == root / "新成果.csv"
+        else:
+            alternate.mkdir()
+            with pytest.raises(UserError, match="文件路径超出工作区"):
+                inside(root, str(alternate / "新成果.csv"))
+
+
+def test_home_cannot_remove_open_project_via_path_alias(client):
+    project = client.app.state.workspace
+    home = client.app.state.home_runtime.ws.ensure()
+    root = project.require()
+    alias = root.parent.with_name(root.parent.name.swapcase()) / root.name
+    if not alias.exists():
+        alias = root / ".." / root.name
+    assert read_project(alias, open_path=root).is_open
+    tools = project_tools(home.settings, home=True, project_workspace=project)
+    ctx = SimpleNamespace(deps=SimpleNamespace(check_binding=lambda: None, workspace=home))
+    requested = tools.tools["open_project"].function(ctx, str(alias))
+    assert requested["path"] == str(root)
+    with pytest.raises(UserError) as denied:
+        tools.tools["delete_project"].function(ctx, str(alias), "测试项目")
+    assert denied.value.code == "project_open"
+    assert (root / "yzpt.db").is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Backslash is a separator on Windows")
+def test_backslash_in_existing_macos_filename(tmp_path):
+    target = tmp_path / r"资料\原件.txt"
+    target.touch()
+    assert inside(tmp_path, target.name) == target
 
 
 def test_non_workspace_preserves_current(client, tmp_path):

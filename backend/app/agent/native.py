@@ -279,7 +279,8 @@ class NativeExecutor:
         script_path: Path | None = None
         manifest = directory / "execution.json"
         interpreter = (
-            str(Path(sys.executable).resolve())
+            # The venv launcher may be a symlink to the base Python (e.g. uv on macOS).
+            str(Path(sys.executable).absolute())
             if request.language == "python"
             else (request.argv[0] if request.language == "command" else "powershell")
         )

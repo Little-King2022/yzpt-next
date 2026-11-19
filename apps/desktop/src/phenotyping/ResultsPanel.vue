@@ -182,7 +182,7 @@ function exportCsv() {
 }
 async function reveal(file: string) {
   if (workbench.workspace.path)
-    await window.yzpt.shell.show(`${workbench.workspace.path}\\${file.replaceAll('/', '\\')}`)
+    await window.yzpt.shell.showResult(workbench.workspace.path, file)
 }
 </script>
 <template>

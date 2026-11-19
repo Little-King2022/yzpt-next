@@ -326,7 +326,7 @@ async function classifyMap() {
 }
 async function showFile(file: string) {
   if (workbench.workspace.path && file)
-    await window.yzpt.shell.show(`${workbench.workspace.path}\\${file.replaceAll('/', '\\')}`)
+    await window.yzpt.shell.showResult(workbench.workspace.path, file)
 }
 async function exportPng() {
   const svg = chartCard.value?.querySelector('svg.ph-chart')

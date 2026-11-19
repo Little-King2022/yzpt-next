@@ -53,7 +53,9 @@ def create_app(
 
     home_workspace = HomeWorkspace(settings)
     events.home = home_workspace
-    home_runtime = AgentRuntimeService(home_workspace, settings, None, access, None, home=True)
+    home_runtime = AgentRuntimeService(
+        home_workspace, settings, None, access, None, home=True, project_workspace=ws,
+    )
     active_runtime = ActiveRuntime(agent_runtime, home_runtime)
     mcp_server = create_mcp_server(ws, jobs, access, plots)
     mcp_app = mcp_server.streamable_http_app(
@@ -180,6 +182,30 @@ def create_app(
     @api.get(PREFIX + "/workspace", response_model=s.WorkspaceView)
     def workspace() -> dict:
         return ws.view()
+
+    @api.get(PREFIX + "/workspace/result-file", include_in_schema=False)
+    def result_file(path: str, workspace_path: str) -> dict[str, str]:
+        from sqlalchemy import select
+
+        from .agent.private_paths import is_private_agent_path
+        from .db import Entity
+
+        with ws.session() as session:
+            root = ws.require()
+            if workspace_path != str(root):
+                raise UserError("项目已切换", "workspace_changed", 409)
+            target = inside(root, path)
+            if is_private_agent_path(target) or not target.is_file():
+                raise UserError("成果文件不存在或不可访问", "artifact_missing", 404)
+            reference = target.relative_to(root.resolve()).as_posix()
+            artifact_id = session.scalar(select(Entity.id).where(
+                Entity.kind == "artifact",
+                Entity.deleted_at.is_(None),
+                Entity.data["path_rel"].as_string() == reference,
+            ).limit(1))
+            if artifact_id is None:
+                raise UserError("成果文件不存在或不可访问", "artifact_missing", 404)
+            return {"path": str(target)}
 
     @api.post(PREFIX + "/workspace/create", response_model=s.WorkspaceView)
     def create_workspace(body: s.WorkspaceCreate) -> dict:

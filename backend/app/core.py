@@ -6,8 +6,9 @@ import secrets
 import threading
 import time
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
+from urllib.parse import quote
 
 
 def now() -> str:
@@ -44,11 +45,46 @@ class Access:
         return resolved
 
 
-def inside(root: Path, relative: str) -> Path:
-    result = (root / relative).resolve()
-    if not result.is_relative_to(root.resolve()):
-        raise UserError("文件路径超出工作区", "unsafe_path", 403)
-    return result
+def inside(root: Path, reference: str) -> Path:
+    """Resolve portable workspace references and native absolute paths within the root."""
+    root = root.resolve()
+    path = Path(reference)
+    if not path.is_absolute():
+        # Legacy Windows records used backslashes for workspace-relative references.
+        # A drive, UNC share or root-relative Windows path is never a relative reference.
+        if PureWindowsPath(reference).anchor:
+            raise UserError("文件路径超出工作区", "unsafe_path", 403)
+        if os.name != "nt" and "\\" in reference and not os.path.lexists(root / path):
+            path = Path(reference.replace("\\", "/"))
+    try:
+        result = (root / path).resolve()
+    except (OSError, RuntimeError, ValueError) as error:
+        raise UserError("文件路径无效或不可访问", "invalid_path") from error
+    root_depth = len(root.parts)
+    if len(result.parts) >= root_depth:
+        prefix = Path(*result.parts[:root_depth])
+        if prefix.parts == root.parts:
+            return result
+        # Filesystem identity handles case and Unicode aliases without assuming either
+        # platform or this particular volume uses case-insensitive lookups.
+        if same_file(prefix, root):
+            return root.joinpath(*result.parts[root_depth:])
+    raise UserError("文件路径超出工作区", "unsafe_path", 403)
+
+
+def same_file(left: Path, right: Path) -> bool:
+    try:
+        return left.samefile(right)
+    except OSError:
+        return False
+
+
+def sqlite_readonly_uri(database: PurePath, *, immutable: bool = False) -> str:
+    path = (database if database.is_absolute() else Path(database).absolute()).as_posix()
+    # SQLite accepts an empty URI authority. Keep a UNC server in the path.
+    prefix = "file://" if path.startswith("//") else "file:"
+    flags = "?mode=ro&immutable=1" if immutable else "?mode=ro"
+    return prefix + quote(path, safe="/:") + flags
 
 
 def merge_params(*layers: tuple[str, dict[str, Any]]) -> dict[str, Any]:

@@ -14,7 +14,8 @@ contextBridge.exposeInMainWorld('yzpt', {
   shell: {
     artifact: (id: string, action: 'open' | 'show' | 'save', scope?: string) =>
       ipcRenderer.invoke('shell:artifact', id, action, scope),
-    show: (path: string) => ipcRenderer.invoke('shell:show', path),
+    showResult: (workspacePath: string, reference: string) =>
+      ipcRenderer.invoke('shell:showResult', workspacePath, reference),
     openExternal: (url: string) => ipcRenderer.invoke('shell:external', url),
   },
   dev: {

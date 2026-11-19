@@ -1,13 +1,13 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import { createServer } from 'node:http'
-import { mkdtemp, mkdir, readFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 test('office tools deliver real files with preview and desktop actions in conversation', async () => {
   test.setTimeout(180000)
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-office-'))
-  const workspace = join(directory, '中文 办公工作区')
+  const workspace = join(directory, '中文 办公工作区 #100%')
   await mkdir(workspace)
   const server = createServer(async (request, response) => {
     let raw = ''
@@ -166,13 +166,24 @@ test('office tools deliver real files with preview and desktop actions in conver
     await expect
       .poll(async () => (await readFile(saved).catch(() => Buffer.alloc(0))).length)
       .toBeGreaterThan(1000)
+    await page.evaluate(async () => {
+      const { api, unwrap } = await import('/src/api/client.ts' as string)
+      const workspace = unwrap(await api().GET('/api/v1/workspace'))
+      const snapshot = unwrap(await api().GET('/api/v1/agent/snapshot'))
+      const reference = snapshot.artifacts.find((item: { path_rel?: string }) =>
+        item.path_rel?.endsWith('.docx'),
+      )?.path_rel
+      if (!workspace.path || !reference) throw new Error('Missing workspace result')
+      await window.yzpt.shell.showResult(workspace.path, reference.replaceAll('/', '\\'))
+    })
     const calls = await app.evaluate(
       () =>
         (globalThis as unknown as { officeCalls: { action: string; path: string }[] }).officeCalls,
     )
-    expect(calls.map((call) => call.action)).toEqual(['open', 'show'])
+    const resolvedWorkspace = await realpath(workspace)
+    expect(calls.map((call) => call.action)).toEqual(['open', 'show', 'show'])
     expect(
-      calls.every((call) => call.path.startsWith(workspace) && call.path.endsWith('.docx')),
+      calls.every((call) => call.path.startsWith(resolvedWorkspace) && call.path.endsWith('.docx')),
     ).toBe(true)
     await word.getByRole('button', { name: '文档操作', exact: true }).click()
     await expect(

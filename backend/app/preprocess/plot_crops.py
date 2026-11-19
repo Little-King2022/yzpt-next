@@ -156,7 +156,7 @@ def split(root: Path, params: dict, progress: Callable) -> dict:
         json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     identifier = uid()
-    staged = {str(directory.relative_to(root)): relative}
+    staged = {directory.relative_to(root).as_posix(): relative}
     dataset = {
         "id": identifier,
         "name": source["name"],
@@ -184,7 +184,7 @@ def split(root: Path, params: dict, progress: Callable) -> dict:
         thumbnail = inside(root, f"cache/{params['_job_id']}/{identifier}.png")
         contact_sheet([directory / (item["plot_code"] + ".tif") for item in shown], thumbnail)
         dataset["thumbnail_rel"] = f"thumbnails/{identifier}.png"
-        staged[str(thumbnail.relative_to(root))] = dataset["thumbnail_rel"]
+        staged[thumbnail.relative_to(root).as_posix()] = dataset["thumbnail_rel"]
     except Exception:
         # The preview is cosmetic; the crops themselves are already complete.
         logger.exception("Plot crop thumbnail failed")

@@ -11,11 +11,21 @@ from alembic import command
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import JSON, Integer, String, create_engine, delete, event, literal_column, select
+from sqlalchemy import (
+    JSON,
+    URL,
+    Integer,
+    String,
+    create_engine,
+    delete,
+    event,
+    literal_column,
+    select,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import NullPool
 
-from .core import Settings, UserError, inside, now, uid
+from .core import Settings, UserError, inside, now, sqlite_readonly_uri, uid
 
 
 class Base(DeclarativeBase):
@@ -115,7 +125,9 @@ class Workspace:
             self.engine.dispose()
         self.path = path
         self.epoch = uid()
-        self.engine = create_engine("sqlite:///" + str(path / "yzpt.db"), poolclass=NullPool)
+        self.engine = create_engine(
+            URL.create("sqlite", database=str(path / "yzpt.db")), poolclass=NullPool
+        )
 
         @event.listens_for(self.engine, "connect")
         def configure(connection, _record):
@@ -194,7 +206,7 @@ class Workspace:
             raise UserError("该文件夹不是育种表型项目", "not_workspace")
         try:
             with sqlite3.connect(
-                f"file:{(path / 'yzpt.db').as_posix()}?mode=ro", uri=True
+                sqlite_readonly_uri(path / "yzpt.db"), uri=True
             ) as connection:
                 connection.execute("SELECT version_num FROM alembic_version").fetchone()
                 exists = connection.execute("SELECT id FROM entity WHERE kind='project'").fetchone()

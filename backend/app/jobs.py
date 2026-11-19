@@ -34,7 +34,7 @@ def configure_worker_environment(kind: str, runtime: dict | None = None) -> None
         os.environ["GDAL_CACHEMAX"] = str(runtime["gdal_cache_mb"])
 
 
-def worker(kind: str, root: str, params: dict, messages) -> None:
+def worker(kind: str, root: str, params: dict, messages, native_cancel=None) -> None:
     configure_worker_environment(kind, params.get("_runtime"))
     parent = mp.parent_process()
     if parent is not None:
@@ -98,7 +98,7 @@ def worker(kind: str, root: str, params: dict, messages) -> None:
                 {key: value for key, value in params.items() if not key.startswith("_")}
                 | {"job_id": params["_job_id"]}
             )
-            execution = NativeExecutor(Path(root)).execute(request)
+            execution = NativeExecutor(Path(root)).execute(request, native_cancel)
             result = {
                 "execution": execution.model_dump(),
                 "all_failed": execution.state != "succeeded",
@@ -379,9 +379,11 @@ class Jobs:
                 change.update(runtime=runtime, params=data["params"])
                 logger.info("Job {} runtime {}", identifier, runtime)
             self.update(identifier, change)
+            native_cancel = self.context.Event() if data["type"] == "native_exec" else None
+            control["native_cancel"] = native_cancel
             process = self.context.Process(
                 target=worker,
-                args=(data["type"], str(control["root"]), data["params"], messages),
+                args=(data["type"], str(control["root"]), data["params"], messages, native_cancel),
                 daemon=True,
             )
             control["process"] = process
@@ -471,7 +473,17 @@ class Jobs:
             try:
                 process = control.get("process")
                 if process is not None and process.pid:
-                    process.join(timeout=0.3)
+                    native_cancel = control.get("native_cancel")
+                    if (
+                        native_cancel is not None
+                        and control.get("pending_terminal")
+                        and process.is_alive()
+                    ):
+                        # Let the native executor reap its independent process group or Job Object.
+                        native_cancel.set()
+                        process.join(timeout=2)
+                    else:
+                        process.join(timeout=0.3)
                     if process.is_alive():
                         process.terminate()
                         process.join(timeout=3)

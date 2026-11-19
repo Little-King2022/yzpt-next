@@ -18,7 +18,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from .core import Settings, UserError, now, uid
+from .core import Settings, UserError, now, sqlite_readonly_uri, uid
 from .schemas import WorkspaceView
 
 MARKER = "demo-session.json"
@@ -153,7 +153,7 @@ def _read_manifest(root: Path) -> DemoManifest:
 
 def _database(root: Path) -> sqlite3.Connection:
     # Immutable, read-only access neither creates WAL/SHM files nor changes the seed database.
-    return sqlite3.connect(f"file:{(root / 'yzpt.db').as_posix()}?mode=ro&immutable=1", uri=True)
+    return sqlite3.connect(sqlite_readonly_uri(root / "yzpt.db", immutable=True), uri=True)
 
 
 def _validate_seed(root: Path, manifest: DemoManifest) -> None:

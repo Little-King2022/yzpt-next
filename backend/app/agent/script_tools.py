@@ -12,7 +12,7 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from ..capabilities.context import AgentDependencies
-from ..core import UserError, inside, now, uid
+from ..core import UserError, inside, now, sqlite_readonly_uri, uid
 from ..db import Workspace
 from .artifacts import register_file
 from .native import NativeExecutionRequest, NativeExecutor
@@ -81,7 +81,7 @@ class ScriptToolRegistry:
             "parameters": parameters,
             "context": {
                 "workspace_path": str(root), "observation_id": deps.observation_id,
-                "database_uri": (root / "yzpt.db").resolve().as_uri() + "?mode=ro",
+                "database_uri": sqlite_readonly_uri(root / "yzpt.db"),
             },
         }, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         script = """import hashlib, json, runpy, sys

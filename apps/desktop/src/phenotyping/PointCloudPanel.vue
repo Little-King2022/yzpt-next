@@ -275,7 +275,12 @@ function applyFullBounds() {
   roi.enabled = true
 }
 async function showFile(file: string) {
-  if (props.workspacePath) await window.yzpt.shell.show(`${props.workspacePath}/${file}`)
+  if (!props.workspacePath) return
+  try {
+    await window.yzpt.shell.showResult(props.workspacePath, file)
+  } catch (reason) {
+    emit('error', reason instanceof Error ? reason.message : String(reason))
+  }
 }
 watch(
   () => `${props.workspacePath || ''}:${props.observationId}`,

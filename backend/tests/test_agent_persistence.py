@@ -412,10 +412,13 @@ def test_cleanup_failure_retains_ownership_until_shutdown_reaps(tmp_path, monkey
     assert manifests
     process = control["process"]
     original_terminate = process.terminate
+    original_cancel = control["native_cancel"].set
 
     def fail_terminate():
         raise OSError("injected process termination failure")
 
+    # Force the supervisor down the termination fallback.
+    monkeypatch.setattr(control["native_cancel"], "set", lambda: None)
     monkeypatch.setattr(process, "terminate", fail_terminate)
     try:
         jobs.cancel(identifier)
@@ -434,11 +437,12 @@ def test_cleanup_failure_retains_ownership_until_shutdown_reaps(tmp_path, monkey
         assert stopping.value.code == "jobs_stopping"
     finally:
         monkeypatch.setattr(process, "terminate", original_terminate)
+        monkeypatch.setattr(control["native_cancel"], "set", original_cancel)
         jobs.shutdown()
     assert not jobs.active
     assert ws.get("job", identifier)["data"]["state"] == "cancelled"
     execution = json.loads(manifests[0].read_text("utf-8"))
-    assert execution["state"] == "interrupted"
+    assert execution["state"] == "cancelled"
     assert not psutil.pid_exists(execution["pid"])
     assert len([event for event in jobs.events.after(0) if event["event"] == "job.finished"]) == 1
     ws.close()

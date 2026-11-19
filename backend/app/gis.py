@@ -68,9 +68,9 @@ def import_data(root: Path, params: dict, progress: Callable) -> dict:
             raise UserError("点云格式须为 LAS、LAZ、TXT 或 XYZ", "unsupported_pointcloud")
         shutil.copyfile(source, destination)
         progress(0.95, "登记数据")
-        staged = {str(destination.relative_to(root)): relative}
+        staged = {destination.relative_to(root).as_posix(): relative}
         if "preview_rel" in meta:
-            staged[str(preview.relative_to(root))] = meta["preview_rel"]
+            staged[preview.relative_to(root).as_posix()] = meta["preview_rel"]
         return {
             "staged": staged,
             "dataset": {
@@ -162,8 +162,8 @@ def import_data(root: Path, params: dict, progress: Callable) -> dict:
     progress(0.98, "登记数据")
     return {
         "staged": {
-            str(output.relative_to(root)): relative,
-            str(thumbnail_staged.relative_to(root)): thumbnail,
+            output.relative_to(root).as_posix(): relative,
+            thumbnail_staged.relative_to(root).as_posix(): thumbnail,
         },
         "dataset": {
             "id": identifier,

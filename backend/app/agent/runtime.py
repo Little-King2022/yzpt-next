@@ -144,11 +144,12 @@ class ActiveRun:
 
 class AgentRuntimeService:
     def __init__(self, workspace: Workspace, settings: Settings, jobs=None, access=None, plots=None,
-                 *, home: bool = False):
+                 *, home: bool = False, project_workspace: Workspace | None = None):
         from .repository import AgentRepository
 
         self.home = home
         self.ws = workspace
+        self.project_workspace = project_workspace
         self.settings, self.jobs, self.access, self.plots = settings, jobs, access, plots
         self.config = ModelConfiguration(settings)
         self.repository = AgentRepository(workspace)
@@ -424,7 +425,7 @@ class AgentRuntimeService:
                               enabled_tools(context_tools()),
                               *([] if deps.read_only else [enabled_tools(script_tools())])]),
                           enabled_tools(project_tools(self.settings, home=self.home, read_only=deps.read_only,
-                                         publish=self._agui)),
+                                         publish=self._agui, project_workspace=self.project_workspace)),
                           enabled_tools(clock_tools()),
                           enabled_tools(attachment_tools(vision=config.supports_vision)),
                           enabled_tools(a2ui_tools(SurfaceStore(self.repository), self._agui)),

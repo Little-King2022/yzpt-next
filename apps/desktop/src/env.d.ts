@@ -28,7 +28,7 @@ declare global {
       }
       shell: {
         artifact(id: string, action: 'open' | 'show' | 'save', scope?: string): Promise<void>
-        show(path: string): Promise<void>
+        showResult(workspacePath: string, reference: string): Promise<void>
         openExternal(url: string): Promise<void>
       }
       dev?: {

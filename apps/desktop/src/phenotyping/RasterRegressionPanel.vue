@@ -308,7 +308,7 @@ async function openPrediction() {
 }
 async function showFile(path: string) {
   if (workbench.workspace.path)
-    await window.yzpt.shell.show(`${workbench.workspace.path}\\${path.replaceAll('/', '\\')}`)
+    await window.yzpt.shell.showResult(workbench.workspace.path, path)
 }
 async function exportPng() {
   const svg = chart.value?.querySelector('svg')

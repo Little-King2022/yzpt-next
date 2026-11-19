@@ -5,8 +5,9 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from ..agent.office import OfficeDocument, create_office, publish_office
 from ..agent.private_paths import is_private_agent_path
-from ..core import UserError, inside
+from ..core import UserError
 from .context import AgentDependencies
+from .files import resolve_file_reference
 
 
 def office_tools() -> FunctionToolset[AgentDependencies]:
@@ -37,8 +38,9 @@ def office_tools() -> FunctionToolset[AgentDependencies]:
         ctx.deps.check_binding()
         if ctx.deps.read_only:
             raise UserError("只读模式不能登记文档", "read_only", 403)
-        target = inside(ctx.deps.workspace.require(), path)
-        if is_private_agent_path(target):
+        root = ctx.deps.workspace.require()
+        target = resolve_file_reference(root, path)
+        if is_private_agent_path(root / path.replace("\\", "/")) or is_private_agent_path(target):
             raise UserError("内部文件不能登记为文档", "private_agent_file", 403)
         return publish_office(ctx.deps.workspace, ctx.deps.run_id, target)
 

@@ -62,6 +62,38 @@ def test_skills_plan_native_files_and_recorded_artifacts(client):
     assert "中文 原生执行" in full["text"]
 
 
+def test_home_file_tool_reports_workspace_mismatch_without_aborting_run(client):
+    configure(client)
+    project = client.app.state.workspace.require()
+    client.post("/api/v1/workspace/close").raise_for_status()
+    stage = 0
+    results = []
+
+    async def stream(messages, _info):
+        nonlocal stage
+        stage += 1
+        if stage == 1:
+            yield tool("load_capability", {"id": "native_files"}, "load-files")
+        elif stage == 2:
+            yield {
+                0: DeltaToolCall(name="list_files", json_args='{"path":"."}', tool_call_id="home-root"),
+                1: DeltaToolCall(name="list_files", json_args=json.dumps({"path": str(project)}),
+                                 tool_call_id="outside-project"),
+            }
+        else:
+            results.extend(part for msg in messages for part in msg.parts
+                           if isinstance(part, ToolReturnPart))
+            yield "请打开项目后继续"
+
+    client.app.state.home_runtime.model_factory = lambda _config: FunctionModel(stream_function=stream)
+    run = wait_run(client, start(client, prompt="查看最近项目里的数据")["id"])
+    assert run["status"] == "completed", run
+    denied = next(part for part in results if part.tool_call_id == "outside-project")
+    assert denied.tool_name == "list_files" and denied.outcome == "retried"
+    assert "先打开该项目" in str(denied.content)
+    assert any(part.tool_call_id == "home-root" and part.outcome == "success" for part in results)
+
+
 def test_active_input_is_consumed_without_creating_or_restarting_run(client):
     configure(client)
     gate = threading.Event()

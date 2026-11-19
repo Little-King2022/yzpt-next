@@ -16,7 +16,7 @@ from pathlib import Path
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from ..core import Settings
+from ..core import Settings, sqlite_readonly_uri
 from ..db import Workspace
 
 HOME_NAME = "主页"
@@ -52,7 +52,7 @@ def recent_projects(settings: Settings, limit: int = 10) -> list[dict]:
         entry = {"path": str(path), "available": database.is_file(), "name": Path(path).name}
         if entry["available"]:
             try:
-                with sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True) as connection:
+                with sqlite3.connect(sqlite_readonly_uri(database), uri=True) as connection:
                     row = connection.execute(
                         "SELECT id, name FROM entity WHERE kind='project' AND deleted_at IS NULL LIMIT 1",
                     ).fetchone()
@@ -73,6 +73,9 @@ HOME_INSTRUCTIONS = """No project is open. You are on the Agentic home page.
 You can answer general questions, inspect attached files, use memory, and help the user choose a
 project. You can create DOCX/XLSX/PDF with office_documents without opening a project.
 Project data, plots, imagery Jobs and Proposals are unavailable until a project is open.
+Workspace file tools here only access this conversation workspace. Never pass recent project paths
+to those tools. If the task needs project data, use open_project when asked to enter that project,
+or ask the user to choose/open the project and continue in its conversation.
 Use list_recent_projects to see recent projects and get_project to read one project's metadata.
 create_project makes a new empty project (ask the user for the name and 6-digit region code) and
 opens it; open_project opens an existing one; delete_project removes one after the user confirms

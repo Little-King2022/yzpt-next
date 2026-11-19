@@ -18,7 +18,7 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from .. import schemas as s
-from ..core import Settings, UserError
+from ..core import Settings, UserError, same_file, sqlite_readonly_uri
 from ..db import Workspace
 from .home import recent_projects
 
@@ -51,7 +51,7 @@ def read_project(path: Path, *, open_path: Path | None = None) -> ProjectInfo:
     if not database.is_file():
         raise UserError("该文件夹不是育种表型项目", "not_workspace", 404)
     try:
-        with sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True) as connection:
+        with sqlite3.connect(sqlite_readonly_uri(database), uri=True) as connection:
             row = connection.execute(
                 "SELECT name, code, data, created_at, updated_at FROM entity"
                 " WHERE kind='project' AND deleted_at IS NULL LIMIT 1",
@@ -70,7 +70,7 @@ def read_project(path: Path, *, open_path: Path | None = None) -> ProjectInfo:
         owner=str(data.get("owner", "")), description=str(data.get("description", "")),
         created_at=row[3], updated_at=row[4],
         experiment_count=counts.get("experiment", 0), observation_count=counts.get("observation", 0),
-        is_open=open_path is not None and path.resolve() == open_path.resolve(),
+        is_open=open_path is not None and same_file(path, open_path),
     )
 
 
@@ -103,6 +103,7 @@ def create_project_folder(
 
 def project_tools(
     settings: Settings, *, home: bool, read_only: bool = False, publish=None,
+    project_workspace: Workspace | None = None,
 ) -> FunctionToolset:
     tools = FunctionToolset(max_retries=3)
 
@@ -110,14 +111,19 @@ def project_tools(
         """Ask the desktop to open `info` after this run; the Agent itself stays where it is."""
         if info.is_open:
             return {"requested": False, "already_open": True, "name": info.name, "path": info.path}
+        # Use the registered spelling so the desktop can grant the same recent project.
+        path = next((item for item in settings.read().get("recent", [])
+                     if same_file(Path(item), Path(info.path))), None)
+        if path is None:
+            raise ModelRetry("该项目未登记在最近项目中，请引导用户通过文件对话框打开。")
         if publish is not None:
             publish(ctx.deps.run_id, {
                 "type": "ACTIVITY_SNAPSHOT", "messageId": "project-open:" + ctx.deps.run_id,
                 "activityType": "project_open", "replace": True,
-                "content": {"path": info.path, "name": info.name},
+                "content": {"path": path, "name": info.name},
             })
         return {
-            "requested": True, "name": info.name, "path": info.path,
+            "requested": True, "name": info.name, "path": path,
             "note": "The application opens this project automatically when your answer is "
                     "finished. Tell the user it will open; do not claim it is already open.",
         }
@@ -125,9 +131,18 @@ def project_tools(
     def open_path(ctx: RunContext) -> Path | None:
         return None if home else ctx.deps.workspace.path
 
+    def native_project_path(path: str) -> Path:
+        try:
+            target = Path(path).expanduser()
+            if target.is_absolute():
+                return target.resolve()
+        except (OSError, RuntimeError, ValueError):
+            pass
+        raise ModelRetry("请使用 list_recent_projects 返回的本机项目绝对路径。")
+
     def resolve(ctx: RunContext, path: str | None) -> Path:
         if path:
-            return Path(path).expanduser().resolve()
+            return native_project_path(path)
         current = open_path(ctx)
         if current is None:
             raise ModelRetry("No project is open; pass the project path (see list_recent_projects).")
@@ -158,7 +173,7 @@ def project_tools(
         the user asks to open, enter or switch to a project.
         """
         ctx.deps.check_binding()
-        return request_open(ctx, read_project(Path(path).expanduser().resolve(), open_path=open_path(ctx)))
+        return request_open(ctx, read_project(native_project_path(path), open_path=open_path(ctx)))
 
     if read_only:
         return tools
@@ -220,23 +235,25 @@ def project_tools(
         cannot be deleted.
         """
         ctx.deps.check_binding()
-        target = Path(path).expanduser().resolve()
-        current = open_path(ctx)
-        if current is not None and target == current.resolve():
-            raise UserError("不能删除当前打开的项目", "project_open", 409)
-        if target == ctx.deps.workspace.require().resolve() or target.parent == target:
-            raise UserError("不能删除该文件夹", "unsafe_path", 403)
-        info = read_project(target)
-        if confirm_name.strip() != info.name:
-            raise ModelRetry("confirm_name does not match the project name; ask the user to confirm it.")
-        shutil.rmtree(target)
-        remaining = [item for item in settings.read().get("recent", [])
-                     if Path(item).resolve() != target]
-        update: dict = {"recent": remaining}
-        last = settings.read().get("last_workspace")
-        if last and Path(last).resolve() == target:
-            update["last_workspace"] = None
-        settings.write(update)
+        target = native_project_path(path)
+        active_workspace = project_workspace or ctx.deps.workspace
+        with active_workspace.lock:
+            current = active_workspace.path
+            if current is not None and same_file(target, current):
+                raise UserError("不能删除当前打开的项目", "project_open", 409)
+            if same_file(target, ctx.deps.workspace.require()) or target.parent == target:
+                raise UserError("不能删除该文件夹", "unsafe_path", 403)
+            info = read_project(target)
+            if confirm_name.strip() != info.name:
+                raise ModelRetry("confirm_name does not match the project name; ask the user to confirm it.")
+            with settings.lock:
+                state = settings.read()
+                update = {"recent": [item for item in state.get("recent", [])
+                                     if not same_file(Path(item), target)]}
+                if (last := state.get("last_workspace")) and same_file(Path(last), target):
+                    update["last_workspace"] = None
+                shutil.rmtree(target)
+                settings.write(update)
         return {"deleted": True, "name": info.name, "path": str(target)}
 
     return tools

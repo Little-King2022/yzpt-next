@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 from pydantic_ai import ModelRetry, RunContext
@@ -25,8 +26,20 @@ class FileListing(BaseModel):
     next_offset: int | None = None
 
 
+def resolve_file_reference(root: Path, reference: str) -> Path:
+    try:
+        return inside(root, reference)
+    except UserError as error:
+        if error.code not in {"unsafe_path", "invalid_path"}:
+            raise
+        raise ModelRetry(
+            "此路径无法在当前工具的工作区内访问。请使用已返回的工作区相对路径。"
+            "在主页访问最近项目的数据前，须先打开该项目，并在项目对话中继续。"
+        ) from error
+
+
 def file_tools() -> FunctionToolset[AgentDependencies]:
-    tools = FunctionToolset[AgentDependencies]()
+    tools = FunctionToolset[AgentDependencies](max_retries=2)
 
     @tools.tool
     def list_files(
@@ -34,13 +47,14 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
         path: str = "results",
         offset: int = 0,
     ) -> FileListing:
-        """List up to 100 workspace file references. This is not an OS sandbox."""
+        """List up to 100 files in the current run's workspace using a relative path.
+
+        Use "." for its root. A home conversation cannot list another project's files.
+        """
         ctx.deps.check_binding()
-        root = ctx.deps.workspace.require()
-        if is_private_agent_path(root / path):
-            raise UserError("该文件不支持公开访问", "private_agent_file", 403)
-        target = inside(root, path)
-        if is_private_agent_path(target):
+        root = ctx.deps.workspace.require().resolve()
+        target = resolve_file_reference(root, path)
+        if is_private_agent_path(root / path.replace("\\", "/")) or is_private_agent_path(target):
             raise UserError("该文件不支持公开访问", "private_agent_file", 403)
         if not target.is_dir():
             raise ModelRetry("文件夹不存在，请根据已返回的文件引用核对路径")
@@ -68,12 +82,11 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
         path: str,
         max_bytes: int = Field(default=16384, ge=1, le=65536),
     ) -> FileText:
-        """Read bounded UTF-8 text from a workspace file; use domain metadata tools for imagery."""
+        """Read bounded UTF-8 text using a path returned by list_files in this run's workspace."""
         ctx.deps.check_binding()
-        if is_private_agent_path(ctx.deps.workspace.require() / path):
-            raise UserError("该文件不支持公开访问", "private_agent_file", 403)
-        target = inside(ctx.deps.workspace.require(), path)
-        if is_private_agent_path(target):
+        root = ctx.deps.workspace.require()
+        target = resolve_file_reference(root, path)
+        if is_private_agent_path(root / path.replace("\\", "/")) or is_private_agent_path(target):
             raise UserError("该文件不支持公开访问", "private_agent_file", 403)
         if not target.is_file():
             raise ModelRetry("文件不存在，请先列出父目录并使用实际文件引用")
@@ -91,7 +104,7 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
         with target.open("rb") as stream:
             data = stream.read(max_bytes + 1)
         return FileText(
-            path=path,
+            path=target.relative_to(root.resolve()).as_posix(),
             text=data[:max_bytes].decode("utf-8", errors="replace"),
             size_bytes=target.stat().st_size,
             truncated=len(data) > max_bytes,
@@ -111,10 +124,8 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
         run_id = ctx.run_id or ctx.deps.run_id
         root = inside(ctx.deps.workspace.require(), f"results/agent/{run_id}/files")
         root.mkdir(parents=True, exist_ok=True)
-        if is_private_agent_path(root / name):
-            raise UserError("该文件名为内部保留名称", "private_agent_file", 403)
-        target = inside(root, name)
-        if is_private_agent_path(target):
+        target = resolve_file_reference(root, name)
+        if is_private_agent_path(root / name.replace("\\", "/")) or is_private_agent_path(target):
             raise UserError("该文件名为内部保留名称", "private_agent_file", 403)
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         if target.exists():

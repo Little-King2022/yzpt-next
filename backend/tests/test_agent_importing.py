@@ -20,6 +20,7 @@ from app.capabilities.importing import import_tools
 from app.core import UserError
 from app.plots import Plots
 from app.schemas import ExperimentInput
+from app.services.import_inspection import audit_import_observation
 from app.services.importing import ensure_experiment, ensure_observation
 
 
@@ -80,6 +81,11 @@ def test_harness_import_jobs_preserve_roles_and_deduplicate(client, observation,
     assert dataset["data"]["meta"]["source_group"] == "2025-03-20"
     with rasterio.open(client.app.state.workspace.require() / dataset["data"]["path_rel"]) as src:
         assert src.read(1)[0, 0] == 12.5 and src.nodata == -9999
+    workspace = client.app.state.workspace
+    workspace.update("dataset", dataset["id"], {"path_rel": dataset["data"]["path_rel"].replace("/", "\\")})
+    assert audit_import_observation(workspace, Plots(workspace), observation["observation"]["id"])[
+        "missing_dataset_ids"
+    ] == []
     assert path.read_bytes() == original
 
 

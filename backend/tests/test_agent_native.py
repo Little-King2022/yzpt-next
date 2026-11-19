@@ -18,9 +18,10 @@ def test_native_python_unicode_logs_exit_and_environment(tmp_path, monkeypatch):
     result = NativeExecutor(root).execute(
         NativeExecutionRequest(
             run_id="unicode",
-            script="""import json, os, sys
+            script="""import json, os, sys, rasterio
 print(json.dumps({'python': sys.executable, 'version': sys.version,
-                  'cwd': os.getcwd(), 'secret': os.getenv('OPENAI_API_KEY')}, ensure_ascii=False))
+                  'cwd': os.getcwd(), 'prefix': sys.prefix,
+                  'secret': os.getenv('OPENAI_API_KEY')}, ensure_ascii=False))
 print('中文标准输出')
 print('中文错误输出', file=sys.stderr)
 sys.exit(7)
@@ -33,6 +34,7 @@ sys.exit(7)
     assert "中文错误输出" in result.stderr.preview
     info = json.loads(result.stdout.preview.splitlines()[0])
     assert Path(info["python"]) == Path(sys.executable)
+    assert Path(info["prefix"]) == Path(sys.prefix)
     assert "3.11." in info["version"]
     assert info["secret"] is None
     assert "中文 工作区" in info["cwd"]

@@ -9,7 +9,6 @@ app.setName('YZPT')
 app.setPath('userData', join(app.getPath('appData'), 'YZPT'))
 if (!app.isPackaged && process.env.YZPT_USER_DATA)
   app.setPath('userData', process.env.YZPT_USER_DATA)
-const selected = new Set<string>()
 let window: BrowserWindow | undefined
 let exiting = false
 let developer = false
@@ -45,7 +44,6 @@ else {
         },
       })
       backend.onChange = (ready) => {
-        selected.clear()
         window?.webContents.send('backend:changed', ready)
       }
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -254,10 +252,7 @@ else {
           filters: filters[kind],
         })
         if (result.canceled) return []
-        for (const path of result.filePaths) {
-          await backend.grant(path)
-          selected.add(path)
-        }
+        for (const path of result.filePaths) await backend.grant(path)
         return result.filePaths
       })
       ipcMain.handle('dialog:save', async (_event, format: string) => {
@@ -273,7 +268,6 @@ else {
         })
         if (!result.filePath || result.canceled) return null
         await backend.grant(result.filePath)
-        selected.add(result.filePath)
         return result.filePath
       })
       ipcMain.handle('dialog:recent', async (_event, path: string) => {
@@ -283,7 +277,6 @@ else {
         if (!(Array.isArray(settings.recent) && settings.recent.includes(path)))
           throw new Error('路径不存在于最近记录')
         await backend.grant(path)
-        selected.add(path)
         return path
       })
       ipcMain.handle('dialog:dropped', async (_event, path: string) => {
@@ -295,11 +288,21 @@ else {
         )
           throw new Error('文件格式不受支持')
         await backend.grant(path)
-        selected.add(path)
         return path
       })
-      ipcMain.handle('shell:show', (_event, path: string) => {
-        if (selected.has(path)) shell.showItemInFolder(path)
+      ipcMain.handle('shell:showResult', async (_event, workspacePath: unknown, reference: unknown) => {
+        if (typeof workspacePath !== 'string' || typeof reference !== 'string' || !reference) {
+          throw new Error('成果文件路径无效')
+        }
+        const query = new URLSearchParams({ workspace_path: workspacePath, path: reference })
+        const response = await fetch(
+          `${backend.credentials.baseUrl}/api/v1/workspace/result-file?${query}`,
+          { headers: { Authorization: `Bearer ${backend.credentials.token}` } },
+        )
+        if (response.status === 409) throw new Error('项目已切换')
+        if (!response.ok) throw new Error('成果文件不存在或不可访问')
+        const file = (await response.json()) as { path: string }
+        shell.showItemInFolder(file.path)
       })
       ipcMain.handle('shell:artifact', async (_event, id: unknown, action: unknown, scope: unknown) => {
         if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id) ||
@@ -318,7 +321,14 @@ else {
         } else {
           const result = await dialog.showSaveDialog(window!, { defaultPath: file.name })
           if (result.canceled || !result.filePath) return
-          if (result.filePath.toLowerCase() === path.toLowerCase()) return
+          const source = await stat(path, { bigint: true })
+          const destination = await stat(result.filePath, { bigint: true }).catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code !== 'ENOENT') throw error
+              return null
+            },
+          )
+          if (destination && source.dev === destination.dev && source.ino === destination.ino) return
           await copyFile(path, result.filePath)
         }
       })

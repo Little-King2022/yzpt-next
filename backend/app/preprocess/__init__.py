@@ -55,9 +55,7 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
                     target = Path(params["output_directory"]) / file.name
                     if target.exists() or str(target) in result["exports"].values():
                         raise UserError(f"输出文件已存在：{target.name}", "output_exists")
-                    exports[str(file.relative_to(root))] = str(
-                        Path(params["output_directory"]) / file.name
-                    )
+                    exports[file.relative_to(root).as_posix()] = str(target)
                 if not params.get("add_to_observation"):
                     result["exports"].update(exports)
                     report(1, "转换完成")
