@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('yzpt', {
     },
   },
   app: {
+    platform: process.platform,
     theme: (theme: string) => ipcRenderer.invoke('app:theme', theme),
     chrome: (colors: { overlay: string; symbol: string; background: string }) =>
       ipcRenderer.invoke('app:chrome', colors),

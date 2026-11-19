@@ -32,7 +32,10 @@ else {
         minHeight: 680,
         title: '育种表型信息筛选平台',
         titleBarStyle: 'hidden',
-        titleBarOverlay: { color: '#eef1ef', symbolColor: '#1c2b26', height: 36 },
+        ...(process.platform === 'darwin' && { trafficLightPosition: { x: 12, y: 10 } }),
+        ...(process.platform !== 'darwin' && {
+          titleBarOverlay: { color: '#eef1ef', symbolColor: '#1c2b26', height: 36 },
+        }),
         backgroundColor: '#f4f6f5',
         webPreferences: {
           preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -327,10 +330,11 @@ else {
       })
       ipcMain.handle('app:theme', (_event, theme: string) => {
         if (!['light', 'dark'].includes(theme)) return
-        window?.setTitleBarOverlay({
-          color: theme === 'dark' ? '#1a201f' : '#eef1ef',
-          symbolColor: theme === 'dark' ? '#e4ebe8' : '#1c2b26',
-        })
+        if (process.platform !== 'darwin')
+          window?.setTitleBarOverlay({
+            color: theme === 'dark' ? '#1a201f' : '#eef1ef',
+            symbolColor: theme === 'dark' ? '#e4ebe8' : '#1c2b26',
+          })
         window?.setBackgroundColor(theme === 'dark' ? '#151a19' : '#f4f6f5')
       })
       ipcMain.handle('app:chrome', (_event, colors: unknown) => {
@@ -343,7 +347,8 @@ else {
           )
         )
           return
-        window?.setTitleBarOverlay({ color: overlay as string, symbolColor: symbol as string })
+        if (process.platform !== 'darwin')
+          window?.setTitleBarOverlay({ color: overlay as string, symbolColor: symbol as string })
         window?.setBackgroundColor(background as string)
       })
       if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)

@@ -20,9 +20,10 @@ const quick = ['plot.save', 'plot.undo', 'plot.redo']
 const settings = useSettingsDialog(),
   developer = useDeveloper()
 const demo = useDemo()
+const isMac = window.yzpt?.app?.platform === 'darwin'
 </script>
 <template>
-  <header class="titlebar">
+  <header class="titlebar" :class="{ 'titlebar-macos': isMac }">
     <BrandMark :size="18" />
     <WorkbenchModeSwitch />
     <div class="quick-access">

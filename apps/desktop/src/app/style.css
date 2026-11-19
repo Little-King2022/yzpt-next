@@ -741,6 +741,10 @@ kbd {
   -webkit-app-region: drag;
   position: relative;
 }
+.titlebar-macos {
+  padding-left: 80px;
+  padding-right: 12px;
+}
 .titlebar .segmented {
   background: color-mix(in srgb, var(--yz-titlebar-text) 8%, var(--yz-titlebar));
 }

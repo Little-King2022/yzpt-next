@@ -44,6 +44,7 @@ declare global {
         onSelect(listener: (selection: DeveloperSelection) => void): () => void
       }
       app: {
+        platform: string
         theme(theme: string): Promise<void>
         chrome(colors: { overlay: string; symbol: string; background: string }): Promise<void>
         onBackendChange(listener: (ready: boolean) => void): () => void
