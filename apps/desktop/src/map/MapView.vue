@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShortcut } from '../app/shortcuts'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import Map from 'ol/Map'
 import View from 'ol/View'
@@ -1385,7 +1386,7 @@ const stageHint = computed(() => {
     <div v-if="store.dirty" class="map-save">
       <span class="dirty-dot" />{{ t('unsaved') }}
       <button class="button primary small" @click="commands.execute('plot.save')">
-        <Icon name="save" :size="14" />{{ t('save') }}<kbd>Ctrl+S</kbd>
+        <Icon name="save" :size="14" />{{ t('save') }}<kbd>{{ formatShortcut('Ctrl+S') }}</kbd>
       </button>
     </div>
     <div

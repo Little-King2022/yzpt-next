@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchesShortcut } from '../app/shortcuts'
 import { confirmAction } from '../app/confirm'
 import { computed, nextTick, ref } from 'vue'
 import { useWorkbench, dataValue, type RecordView } from '../stores/workbench'
@@ -244,7 +245,7 @@ function rowKeys(event: KeyboardEvent, keys: RowKeys) {
   }
   if (event.key === 'Enter') run(keys.open)
   else if (event.key === 'F2') run(keys.rename)
-  else if (event.key === 'Delete') run(keys.remove)
+  else if (matchesShortcut(event, 'Delete')) run(keys.remove)
   else if (event.key === ' ') run(keys.toggle)
   else if (event.key === 'ArrowRight' && keys.expand) run(() => keys.expand!(true))
   else if (event.key === 'ArrowLeft' && keys.expand) run(() => keys.expand!(false))

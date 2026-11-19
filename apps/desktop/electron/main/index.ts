@@ -53,9 +53,13 @@ else {
       ipcMain.handle('backend:credentials', () => backend.credentials)
       const devShortcuts = (target: BrowserWindow) =>
         target.webContents.on('before-input-event', (event, input) => {
-          if (!developer || input.type !== 'keyDown') return
+          if (!developer || input.type !== 'keyDown' || input.isAutoRepeat) return
           const key = input.key.toUpperCase()
-          if (key === 'F12' || (input.control && input.shift && key === 'I')) {
+          const inspect =
+            process.platform === 'darwin'
+              ? input.code === 'KeyI' && input.meta && input.alt && !input.control && !input.shift
+              : key === 'I' && input.control && input.shift && !input.meta && !input.alt
+          if (key === 'F12' || inspect) {
             event.preventDefault()
             target.webContents.toggleDevTools()
           }

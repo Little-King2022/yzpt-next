@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchesShortcut } from '../app/shortcuts'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { components } from '../api/schema'
@@ -315,19 +316,26 @@ async function save() {
   }
 }
 
+function formKeys(event: KeyboardEvent) {
+  if (!matchesShortcut(event, 'Ctrl+S')) return
+  event.preventDefault()
+  void save()
+}
+
 function profileKeys(event: KeyboardEvent) {
   const entries = Array.from((event.currentTarget as HTMLElement).querySelectorAll('button'))
   const index = entries.indexOf(event.target as HTMLButtonElement)
   if (index < 0) return
+  const remove = matchesShortcut(event, 'Delete')
   if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
     event.preventDefault()
     entries[
       (index + (event.key === 'ArrowDown' ? 1 : entries.length - 1)) % entries.length
     ]?.focus()
-  } else if (event.key === 'F2' || event.key === 'Delete') {
+  } else if (event.key === 'F2' || remove) {
     event.preventDefault()
     ;(event.target as HTMLButtonElement).click()
-    if (event.key === 'Delete') void removeProfile()
+    if (remove) void removeProfile()
     else {
       editingProfile.value = true
       void nextTick(() =>
@@ -352,8 +360,7 @@ function profileKeys(event: KeyboardEvent) {
     class="model-workspace"
     :aria-label="t('modelConfiguration')"
     @submit.prevent="save"
-    @keydown.ctrl.s.prevent="save"
-    @keydown.meta.s.prevent="save"
+    @keydown="formKeys"
   >
     <fieldset class="model-grid" :disabled="saving">
       <aside class="profile-rail" :aria-label="t('modelProfiles')">

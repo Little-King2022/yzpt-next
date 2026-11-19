@@ -25,12 +25,12 @@ test('developer mode: toggle, panel tabs, logs and DevTools', async () => {
   try {
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
     await expect(page.getByTestId('developer-title')).toHaveCount(0)
-    await page.keyboard.press('Control+Shift+D')
+    await page.keyboard.press('ControlOrMeta+Shift+D')
     await expect(page.getByTestId('developer-panel')).toHaveCount(0)
     // DevTools stay locked until developer mode is on.
     expect(await page.evaluate(() => window.yzpt.dev!.toggleTools())).toBe(false)
 
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await page.locator('.settings-dialog').getByRole('tab', { name: '通用', exact: true }).click()
     await page.getByTestId('developer-mode').click()
     await page.getByTestId('developer-open').click()
@@ -67,7 +67,7 @@ test('developer mode: toggle, panel tabs, logs and DevTools', async () => {
 
     await page.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
-    await page.keyboard.press('Control+Shift+D')
+    await page.keyboard.press('ControlOrMeta+Shift+D')
     await expect(panel).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('developer-title')).toBeVisible()
@@ -211,11 +211,11 @@ test('developer mode: session id, turn usage, run log and detached window', asyn
       'data-state',
       'active',
     )
-    await page.keyboard.press('Control+Shift+D')
+    await page.keyboard.press('ControlOrMeta+Shift+D')
     await expect(page.getByTestId('developer-panel')).toHaveCount(0)
     await detached.close()
     await expect.poll(() => app.windows().length).toBe(1)
-    await page.keyboard.press('Control+Shift+D')
+    await page.keyboard.press('ControlOrMeta+Shift+D')
     await expect(page.getByTestId('developer-panel')).toBeVisible()
     expect(errors).toEqual([])
   } finally {

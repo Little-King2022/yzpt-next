@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShortcut, isMac } from '../app/shortcuts'
 import { useWorkbench } from '../stores/workbench'
 import { useCommands } from '../app/commands'
 import { t } from '../app/i18n'
@@ -20,7 +21,6 @@ const quick = ['plot.save', 'plot.undo', 'plot.redo']
 const settings = useSettingsDialog(),
   developer = useDeveloper()
 const demo = useDemo()
-const isMac = window.yzpt?.app?.platform === 'darwin'
 </script>
 <template>
   <header class="titlebar" :class="{ 'titlebar-macos': isMac }">
@@ -40,7 +40,7 @@ const isMac = window.yzpt?.app?.platform === 'darwin'
       <button
         class="settings-button"
         :class="{ active: settings.open }"
-        :title="`${t('settings')}  Ctrl+,`"
+        :title="`${t('settings')}  ${formatShortcut('Ctrl+,')}`"
         :aria-label="t('settings')"
         @click="settings.show()"
       >
@@ -50,7 +50,7 @@ const isMac = window.yzpt?.app?.platform === 'darwin'
         v-if="developer.enabled"
         data-testid="developer-title"
         :class="{ active: developer.open }"
-        :title="`${t('developer')}  Ctrl+Shift+D`"
+        :title="`${t('developer')}  ${formatShortcut('Ctrl+Shift+D')}`"
         :aria-label="t('developer')"
         @click="developer.toggle()"
       >
@@ -60,7 +60,7 @@ const isMac = window.yzpt?.app?.platform === 'darwin'
         <button
           v-for="id in quick"
           :key="id"
-          :title="`${t(commands.byId[id].title)}  ${commands.byId[id].shortcut || ''}`"
+          :title="`${t(commands.byId[id].title)}  ${formatShortcut(commands.byId[id].shortcut)}`"
           :aria-label="t(commands.byId[id].title)"
           :disabled="!commands.enabled(commands.byId[id])"
           @click="commands.execute(id)"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchesShortcut } from '../app/shortcuts'
 import { confirmAction } from '../app/confirm'
 import { computed, onMounted, ref, watch } from 'vue'
 
@@ -145,7 +146,7 @@ function itemMenu(event: MouseEvent, item: Memory) {
   )
 }
 function itemKeys(event: KeyboardEvent, item: Memory) {
-  if (event.key === 'Delete') {
+  if (matchesShortcut(event, 'Delete')) {
     event.preventDefault()
     select(item)
     void workbench.perform(remove)
@@ -160,7 +161,7 @@ function itemKeys(event: KeyboardEvent, item: Memory) {
   }
 }
 function draftKeys(event: KeyboardEvent) {
-  if ((event.ctrlKey && event.key === 'Enter') || (event.ctrlKey && event.key === 's')) {
+  if (matchesShortcut(event, 'Ctrl+Enter') || matchesShortcut(event, 'Ctrl+S')) {
     event.preventDefault()
     if (dirty.value) void workbench.perform(() => patch({ content: draft.value.trim() }))
   } else if (event.key === 'Escape' && dirty.value) {
@@ -170,7 +171,7 @@ function draftKeys(event: KeyboardEvent) {
   }
 }
 function createKeys(event: KeyboardEvent) {
-  if (event.ctrlKey && event.key === 'Enter') {
+  if (matchesShortcut(event, 'Ctrl+Enter')) {
     event.preventDefault()
     void workbench.perform(create)
   }

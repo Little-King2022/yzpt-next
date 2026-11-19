@@ -533,7 +533,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await expect(rename).toHaveCount(0)
     await expect(sessionRow).toBeFocused()
     await expect(sessionRow).toContainText('协议观测核查')
-    await page.keyboard.press('Delete')
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Backspace' : 'Delete')
     const confirmRemove = page.getByRole('alertdialog')
     await expect(confirmRemove).toContainText('协议观测核查')
     await expect(confirmRemove.getByRole('button', { name: '删除', exact: true })).toBeFocused()
@@ -567,7 +567,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       .click()
     await expect(page.locator('.token.reference')).toHaveCount(0)
     // Memory management in settings is backed by the real store.
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await page.getByRole('tab', { name: '记忆', exact: true }).click()
     await page.getByRole('button', { name: '添加记忆', exact: true }).click()
     const memoryDialog = page.getByRole('dialog', { name: '添加记忆', exact: true })

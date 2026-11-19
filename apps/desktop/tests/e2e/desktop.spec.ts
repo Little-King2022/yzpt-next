@@ -26,7 +26,7 @@ test('start → project → experiment → observation with imagery → grid plo
         ...Object.fromEntries(
           Object.entries(process.env).filter(([name]) => !name.startsWith('YZPT_AGENT_')),
         ),
-        ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173',
+        ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
         YZPT_USER_DATA: join(directory, 'app-settings'),
       },
     })
@@ -52,17 +52,24 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(page.locator('.agentic-workspace.home')).toBeVisible({ timeout: 30000 })
     await expect(page.locator('.agentic-workspace .launcher')).toBeVisible()
     await expect(page.locator('.ribbon')).toHaveCount(0)
+    await expect(page.locator('.launcher-tile.primary kbd')).toHaveText(
+      process.platform === 'darwin' ? 'CMD+N' : 'Ctrl+N',
+    )
     await shot(page, 'agentic-home')
     // Classic without a project keeps the classic start page.
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
     await expect(page.locator('.start-page')).toBeVisible()
     await shot(page, 'desktop-start')
+    await page.keyboard.press('ControlOrMeta+n')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
     await page.getByRole('button', { name: 'Agentic', exact: true }).click()
     await expect(page.locator('.agentic-workspace.home')).toBeVisible()
 
     // New project: folder → name is derived → region code.
     await choose(workspace)
-    await page.locator('.launcher-tile.primary').click()
+    await page.keyboard.press('ControlOrMeta+n')
     const modal = page.getByRole('dialog')
     await modal.getByRole('button', { name: '选择', exact: true }).click()
     await expect(modal.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('中文 项目')
@@ -104,12 +111,12 @@ test('start → project → experiment → observation with imagery → grid plo
     await cacheSaved
     await page.keyboard.press('Escape')
     await expect(settings).toHaveCount(0)
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await expect(cacheInput).toHaveValue('1000')
     await shot(page, 'desktop-settings')
     await settings.getByRole('button', { name: '自动', exact: true }).click()
     await expect(cacheInput).toHaveCount(0)
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await expect(settings).toHaveCount(0)
 
     // Experiment from the overview empty state.
@@ -359,7 +366,7 @@ test('start → project → experiment → observation with imagery → grid plo
         })
       }),
     ).toBe(beforeMode)
-    await page.keyboard.press('Control+s')
+    await page.keyboard.press('ControlOrMeta+s')
     await expect(page.getByText('已保存 12 个小区', { exact: true })).toBeVisible()
     await expect(page.locator('.map-save')).toHaveCount(0)
 
@@ -527,12 +534,14 @@ test('start → project → experiment → observation with imagery → grid plo
     })
     await expect(menu.getByRole('menuitem', { name: '缩放至所选' })).toBeVisible()
     await shot(page, 'desktop-context-plot')
-    await menu.getByRole('menuitem', { name: /删除/ }).click()
+    await page.keyboard.press('Escape')
+    await page.locator('.map-canvas').focus()
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Backspace' : 'Delete')
     await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click()
     const plotBadge = page.locator('.layer-row', { hasText: '数字小区' }).locator('.tree-badge')
     await expect(plotBadge).toHaveText('11')
     await expect(page.getByRole('alertdialog')).toBeHidden()
-    await page.keyboard.press('Control+z')
+    await page.keyboard.press('ControlOrMeta+z')
     await expect(plotBadge).toHaveText('12')
     await page.locator('.layer-row', { hasText: '中文 测试影像' }).click({ button: 'right' })
     await expect(menu.getByRole('menuitem', { name: '缩放至图层' })).toBeVisible()
@@ -546,11 +555,16 @@ test('start → project → experiment → observation with imagery → grid plo
     const imageRow = page.locator('.explorer .layer-row', { hasText: '中文 测试影像' })
     await imageRow.focus()
     await page.keyboard.press('F2')
-    await expect(page.locator('.explorer .rename-input')).toBeFocused()
+    const renameInput = page.locator('.explorer .rename-input')
+    await expect(renameInput).toBeFocused()
+    await renameInput.fill('影像名称')
+    await renameInput.press('Backspace')
+    await expect(renameInput).toHaveValue('影像名')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(page.locator('.explorer .rename-input')).toHaveCount(0)
     await page.locator('.explorer .experiment-row').first().focus()
-    await page.keyboard.press('Delete')
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Backspace' : 'Delete')
     await expect(page.getByRole('alertdialog')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
@@ -564,14 +578,14 @@ test('start → project → experiment → observation with imagery → grid plo
     await editor.fill('修订小区')
     await editor.press('Enter')
     await expect(page.getByRole('gridcell', { name: '修订小区', exact: true })).toBeVisible()
-    await page.keyboard.press('Control+z')
+    await page.keyboard.press('ControlOrMeta+z')
     await expect(page.getByRole('gridcell', { name: '1-1', exact: true })).toBeVisible()
-    await page.keyboard.press('Control+y')
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y')
     await expect(page.getByRole('gridcell', { name: '修订小区', exact: true })).toBeVisible()
     const saved = page.waitForResponse(
       (response) => response.url().includes('/plots:batch') && response.status() === 200,
     )
-    await page.keyboard.press('Control+s')
+    await page.keyboard.press('ControlOrMeta+s')
     await saved
     await page.getByRole('gridcell', { name: '修订小区', exact: true }).click({ button: 'right' })
     await expect(menu.getByRole('menuitem', { name: '复制编码' })).toBeVisible()
@@ -620,19 +634,23 @@ test('start → project → experiment → observation with imagery → grid plo
     await expect(page.locator('.explorer .observation-row.active')).toContainText('第二次飞行')
     const before = await page.evaluate(() => window.yzpt.backend())
     const backendPort = Number(new URL(before.baseUrl).port)
-    const backendPid = Number(
-      execFileSync(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-Command',
-          `(Get-NetTCPConnection -LocalPort ${backendPort} -State Listen).OwningProcess`,
-        ],
-        { encoding: 'utf8', windowsHide: true },
-      ).trim(),
-    )
+    const listenerPid =
+      process.platform === 'win32'
+        ? execFileSync(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-Command',
+              `(Get-NetTCPConnection -LocalPort ${backendPort} -State Listen).OwningProcess`,
+            ],
+            { encoding: 'utf8', windowsHide: true },
+          )
+        : execFileSync('lsof', ['-t', '-nP', `-iTCP:${backendPort}`, '-sTCP:LISTEN'], {
+            encoding: 'utf8',
+          })
+    const backendPid = Number(listenerPid.trim())
     expect(backendPid).toBeGreaterThan(0)
-    process.kill(backendPid)
+    process.kill(backendPid, 'SIGKILL')
     await expect
       .poll(
         async () => (await page.evaluate(() => window.yzpt.backend())).baseUrl !== before.baseUrl,

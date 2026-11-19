@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShortcut } from '../app/shortcuts'
 import { onMounted, ref } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { api, unwrap } from '../api/client'
@@ -48,7 +49,7 @@ const shortcuts: [string, TextKey][] = [
     <div class="settings-group shortcut-grid">
       <div v-for="[key, label] in shortcuts" :key="key" class="settings-row">
         <span>{{ t(label) }}</span
-        ><kbd>{{ key }}</kbd>
+        ><kbd>{{ formatShortcut(key) }}</kbd>
       </div>
     </div>
   </div>

@@ -40,7 +40,7 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
     await expect(root).toHaveAttribute('data-style', 'mineral')
     // Ctrl+, toggles the one settings window; text fields get the edit menu on right-click.
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await expect(page.locator('.settings-dialog')).toBeVisible()
     await page.locator('.settings-dialog').getByRole('tab', { name: '记忆', exact: true }).click()
     const search = page.getByRole('textbox', { name: '搜索记忆', exact: true })
@@ -55,7 +55,7 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
     await expect(page.locator('.context-menu')).toHaveCount(0)
     await expect(page.locator('.settings-dialog')).toBeVisible()
     await search.fill('')
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await expect(page.locator('.settings-dialog')).toHaveCount(0)
 
     // Settings → appearance: style, conversation font and theme apply immediately.
@@ -181,7 +181,7 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
       await page.keyboard.press('Escape')
     }
     if (review) {
-      await page.keyboard.press('Control+,')
+      await page.keyboard.press('ControlOrMeta+,')
       for (const [tab, name] of [
         ['模型', 'settings-model'],
         ['记忆', 'settings-memory'],

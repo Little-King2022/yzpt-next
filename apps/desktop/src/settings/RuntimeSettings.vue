@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShortcut } from '../app/shortcuts'
 import { computed, onMounted, ref } from 'vue'
 import { api, unwrap } from '../api/client'
 import { useWorkbench } from '../stores/workbench'
@@ -150,7 +151,7 @@ onMounted(() => store.perform(load))
             data-testid="developer-open"
             @click="openDeveloper"
           >
-            <Icon name="bug" :size="14" />{{ t('developer') }}<kbd>Ctrl+Shift+D</kbd>
+            <Icon name="bug" :size="14" />{{ t('developer') }}<kbd>{{ formatShortcut('Ctrl+Shift+D') }}</kbd>
           </button>
           <YSwitch
             v-model="developer.enabled"

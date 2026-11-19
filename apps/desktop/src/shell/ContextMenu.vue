@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShortcut } from '../app/shortcuts'
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { contextMenu, closeContextMenu, type MenuEntry } from '../app/contextMenu'
 import { useWorkbench } from '../stores/workbench'
@@ -111,7 +112,7 @@ onUnmounted(() => {
           <Icon v-else-if="item.checked" name="checkmark" :size="16" class="context-check" />
           <span v-else class="context-gap" />
           <span>{{ item.label }}</span>
-          <kbd v-if="item.shortcut">{{ item.shortcut }}</kbd>
+          <kbd v-if="item.shortcut">{{ formatShortcut(item.shortcut) }}</kbd>
         </button>
       </template>
     </div>

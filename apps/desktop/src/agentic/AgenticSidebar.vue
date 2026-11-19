@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchesShortcut } from '../app/shortcuts'
 import { confirmAction } from '../app/confirm'
 import { computed, nextTick, ref } from 'vue'
 
@@ -179,7 +180,7 @@ function entryKeys(event: KeyboardEvent, entry: Entry) {
   if (event.key === 'F2') {
     event.preventDefault()
     void command(entry.session.id, entry.session.title, 'rename')
-  } else if (event.key === 'Delete') {
+  } else if (matchesShortcut(event, 'Delete')) {
     event.preventDefault()
     void command(entry.session.id, entry.session.title, 'delete')
   } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
@@ -190,7 +191,7 @@ function folderKeys(event: KeyboardEvent, id: string, name: string) {
   if (event.key === 'F2') {
     event.preventDefault()
     void folderCommand(id, name, 'rename')
-  } else if (event.key === 'Delete') {
+  } else if (matchesShortcut(event, 'Delete')) {
     event.preventDefault()
     void folderCommand(id, name, 'delete')
   } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShortcut } from '../app/shortcuts'
 import { useWorkbench } from '../stores/workbench'
 import { useCommands } from '../app/commands'
 import { t } from '../app/i18n'
@@ -23,11 +24,11 @@ async function openRecent(path: string) {
     <div class="launcher-actions">
       <button class="launcher-tile primary" @click="command('project.new')">
         <Icon name="folder_add" :size="28" /><span>{{ t('newProject') }}</span
-        ><kbd>Ctrl+N</kbd>
+        ><kbd>{{ formatShortcut(commands.byId['project.new'].shortcut) }}</kbd>
       </button>
       <button class="launcher-tile" @click="command('project.open')">
         <Icon name="folder_open" :size="28" /><span>{{ t('openProject') }}</span
-        ><kbd>Ctrl+O</kbd>
+        ><kbd>{{ formatShortcut(commands.byId['project.open'].shortcut) }}</kbd>
       </button>
     </div>
     <DemoEntry @done="emit('done')" />

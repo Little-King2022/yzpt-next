@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShortcut, matchesShortcut } from '../app/shortcuts'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ribbon, groupLevels, columns, type Item } from './manifest'
 import { useCommands } from '../app/commands'
@@ -35,7 +36,7 @@ function command(item: Item) {
 }
 function tooltip(item: Item) {
   const definition = command(item)
-  return [t(definition.title), definition.shortcut].filter(Boolean).join('  ')
+  return [t(definition.title), formatShortcut(definition.shortcut)].filter(Boolean).join('  ')
 }
 /** Dropdowns are fixed-positioned so the clipped ribbon body never hides them. */
 function place(event: Event) {
@@ -61,12 +62,11 @@ function keydown(event: KeyboardEvent) {
     backstage.value = false
     closeMenus()
   }
-  if (event.ctrlKey && event.key === 'F1') {
+  if (matchesShortcut(event, 'Ctrl+F1')) {
     event.preventDefault()
     collapsed.value = !collapsed.value
     flyout.value = false
   }
-  commands.keydown(event)
 }
 function outside(event: MouseEvent) {
   if (!root.value?.contains(event.target as Node)) {
@@ -121,7 +121,7 @@ onUnmounted(() => {
       <div class="ribbon-tabs-spacer" />
       <button
         class="collapse-button"
-        :title="`${t('collapse')}  Ctrl+F1`"
+        :title="`${t('collapse')}  ${formatShortcut('Ctrl+F1')}`"
         :aria-label="t('collapse')"
         @click="toggleCollapse"
       >

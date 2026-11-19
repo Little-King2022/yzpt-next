@@ -289,9 +289,9 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     expect(ring[0]).toEqual(ring[4])
     expect(Math.abs(ring[1][0] - ring[0][0])).toBeGreaterThan(0)
     expect(Math.abs(ring[1][1] - ring[0][1])).toBeGreaterThan(0)
-    await page.keyboard.press('Control+z')
+    await page.keyboard.press('ControlOrMeta+z')
     await expect.poll(async () => (await state()).features.length).toBe(original)
-    await page.keyboard.press('Control+y')
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y')
     await expect.poll(async () => (await state()).features.length).toBe(original + 1)
     await page.keyboard.press('Escape')
     await ribbonButton('选择').click()
@@ -324,7 +324,7 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
     const saved = page.waitForResponse(
       (response) => response.url().includes('/plots:batch') && response.status() === 200,
     )
-    await page.keyboard.press('Control+s')
+    await page.keyboard.press('ControlOrMeta+s')
     const confirm = page.getByRole('alertdialog')
     await expect.poll(async () => (await confirm.isVisible()) || !(await state()).dirty).toBe(true)
     if (await confirm.isVisible())

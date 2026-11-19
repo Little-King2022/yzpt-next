@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchesShortcut } from '../../app/shortcuts'
 import YSelect from '../../ui/YSelect.vue'
 import { confirmAction } from '../../app/confirm'
 import { computed, ref, watch } from 'vue'
@@ -287,7 +288,7 @@ function rowKeys(event: KeyboardEvent, entry: LibraryEntry) {
   if (event.key === 'Enter') {
     event.preventDefault()
     void inspect(entry)
-  } else if (event.key === 'Delete' && entry.removable) {
+  } else if (matchesShortcut(event, 'Delete') && entry.removable) {
     event.preventDefault()
     void rowCommand(entry, 'remove')
   } else if (event.key === ' ' && entry.toggleable) {

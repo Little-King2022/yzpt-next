@@ -1,3 +1,4 @@
+import { shortcutKey } from './shortcuts'
 import { computed } from 'vue'
 import { tools } from './tools'
 import { useWorkbench } from '../stores/workbench'
@@ -588,18 +589,19 @@ function createRegistry(store: Store) {
       await store.perform(async () => command.run())
   }
   function keydown(event: KeyboardEvent) {
-    const target = event.target as HTMLElement | null
+    const key = shortcutKey(event)
+    if (!key) return
+    const target = event.target instanceof Element ? event.target : null
     if (
       target?.closest(
-        'input,textarea,select,[contenteditable=true],.context-menu,[role=dialog],[role=alertdialog]',
+        'input,textarea,select,[contenteditable],.context-menu,[role=dialog],[role=alertdialog]',
       )
     )
       return
-    // Lists that handle Delete/F2/Enter themselves keep plain keys; Ctrl shortcuts still apply.
-    if (target?.closest('[data-own-keys]') && !event.ctrlKey) return
+    // Focused lists own their row keys, including the macOS Delete alias.
+    if (target?.closest('[data-own-keys]') && !key.startsWith('Ctrl+')) return
     if (document.querySelector('.el-overlay:not([style*="display: none"])')) return
     if (document.querySelector('.y-overlay')) return
-    const key = `${event.ctrlKey ? 'Ctrl+' : ''}${event.shiftKey ? 'Shift+' : ''}${event.key.length === 1 ? event.key.toUpperCase() : event.key}`
     const command = definitions.find((item) => item.shortcut === key)
     if (command && enabled(command)) {
       event.preventDefault()

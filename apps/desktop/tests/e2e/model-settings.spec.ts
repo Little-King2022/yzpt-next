@@ -62,7 +62,7 @@ test('configures independent provider profiles and imports a real HTTP model cat
   const addProvider = providers.getByRole('button', { name: '添加供应商' })
   const save = dialog.getByRole('button', { name: '保存', exact: true })
   const open = async () => {
-    await page.keyboard.press('Control+,')
+    await page.keyboard.press('ControlOrMeta+,')
     await dialog.getByRole('tab', { name: '模型', exact: true }).click()
     await expect(addProvider).toBeVisible()
   }

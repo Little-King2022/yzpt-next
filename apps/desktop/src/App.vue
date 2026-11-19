@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchesShortcut } from './app/shortcuts'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import TitleBar from './shell/TitleBar.vue'
 import StatusBar from './shell/StatusBar.vue'
@@ -17,6 +18,7 @@ import AgenticWorkspace from './agentic/AgenticWorkspace.vue'
 import { useWorkbench } from './stores/workbench'
 import { useWorkbenchMode } from './stores/mode'
 import { t } from './app/i18n'
+import { useCommands } from './app/commands'
 import {
   applyAppearance,
   cachedAppearance,
@@ -34,19 +36,14 @@ watch(
     if (next === 'classic' && store.workspace.path) void store.perform(store.refreshHierarchy)
   },
 )
+const commands = useCommands()
 let unsubscribe: (() => void) | undefined
 /** App-wide shortcuts that work in both modes, with or without a project. */
 function globalKeys(event: KeyboardEvent) {
-  if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key === ',') {
+  if (matchesShortcut(event, 'Ctrl+,')) {
     event.preventDefault()
     settings.toggle()
-  } else if (
-    developer.enabled &&
-    event.ctrlKey &&
-    event.shiftKey &&
-    !event.altKey &&
-    event.key.toUpperCase() === 'D'
-  ) {
+  } else if (developer.enabled && matchesShortcut(event, 'Ctrl+Shift+D')) {
     event.preventDefault()
     developer.toggle()
   }
@@ -63,6 +60,7 @@ watch(
   { immediate: true, deep: true },
 )
 onMounted(async () => {
+  window.addEventListener('keydown', commands.keydown, true)
   window.addEventListener('keydown', globalKeys)
   await store.perform(store.initialize)
   mode.initialize(store.layout)
@@ -73,6 +71,7 @@ onMounted(async () => {
   })
 })
 onUnmounted(() => {
+  window.removeEventListener('keydown', commands.keydown, true)
   window.removeEventListener('keydown', globalKeys)
   store.dispose()
   mode.dispose()

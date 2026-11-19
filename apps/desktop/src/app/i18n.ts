@@ -877,7 +877,6 @@ export const zh = {
   expandFolder: '展开',
   collapseFolder: '折叠',
   keyboardShortcuts: '快捷键',
-  settingsShortcut: '设置  Ctrl+,',
   styleMineral: '矿物浅色',
   styleInk: '墨绿侧栏',
   styleGraphite: '石墨光谱',

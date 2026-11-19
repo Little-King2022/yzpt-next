@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatShortcut } from '../app/shortcuts'
 import { ref } from 'vue'
 import { useWorkbench, dataValue } from '../stores/workbench'
 import { useCommands } from '../app/commands'
@@ -50,7 +51,7 @@ async function run(id: string) {
       </button>
       <div class="backstage-spacer" />
       <button @click="openSettings('general')">
-        <Icon name="settings" :size="18" />{{ t('settings') }}<kbd>Ctrl+,</kbd>
+        <Icon name="settings" :size="18" />{{ t('settings') }}<kbd>{{ formatShortcut('Ctrl+,') }}</kbd>
       </button>
       <button @click="openSettings('about')">
         <Icon name="info" :size="18" />{{ t('about') }}
