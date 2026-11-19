@@ -396,7 +396,7 @@ class AgentRuntimeService:
                 optional_capabilities.extend([
                     Toolset(toolset=enabled_tools(observation_raster_tools(read_only=deps.read_only)),
                             id="observation_rasters", defer_loading=True,
-                            description="Inventory observation rasters by saved RGB/DSM role and revision; in standard mode, batch edit display names across observations"),
+                            description="Inventory rasters by RGB/DSM/DTM role, growth stage and revision; register elevation units and datums or edit display names"),
                     Toolset(toolset=enabled_tools(skill_tools(self.settings, read_only=deps.read_only)),
                             id="skill_authoring", defer_loading=True,
                             description="Read Skills and register reusable project Skills in the tool library with revision protection; new Skills load next run"),
@@ -405,7 +405,7 @@ class AgentRuntimeService:
                             description="Real migrated ONNX detections/classifications, point-cloud leaf candidates and sample-to-raster regression with grouped holdout, reusable model, residuals and COG prediction"),
                     Toolset(toolset=enabled_tools(phenotyping_tools(read_only=deps.read_only)),
                             id="phenotyping", defer_loading=True,
-                            description="Coverage, normalized ExG, VARI, NIR indices, panicle ONNX detection, bounded band expressions, zonal statistics, QC and Recipes on saved plots; requires actual input bands"),
+                            description="Multi-stage P95 plot height from DSM minus bare-ground DTM or fitted flight ground, spectral indices, panicle detection, zonal statistics, QC and Recipes on saved plots"),
                     Toolset(toolset=enabled_tools(analysis_tools(read_only=deps.read_only)),
                             id="phenotype_analysis", defer_loading=True,
                             description="Correlation, regression, temporal trends, variety distribution, screening, geodetector and DOCX evidence reports using saved measurements"),

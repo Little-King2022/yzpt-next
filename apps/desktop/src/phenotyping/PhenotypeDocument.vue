@@ -6,6 +6,7 @@ import { usePhenotypeView } from './state'
 import { usePhenotyping } from './data'
 import { pt } from './zh-CN'
 import CalculatePanel from './CalculatePanel.vue'
+import HeightPanel from './HeightPanel.vue'
 import ResultsPanel from './ResultsPanel.vue'
 import AnalysisPanel from './AnalysisPanel.vue'
 import LegacyModelsPanel from './LegacyModelsPanel.vue'
@@ -21,6 +22,9 @@ const workbench = useWorkbench(),
   view = usePhenotypeView(),
   data = usePhenotyping()
 const tabStrip = ref<HTMLElement>()
+async function refresh() {
+  await Promise.all([data.refresh(), data.loadDatasets()])
+}
 watch(
   () => view.tab,
   async () => {
@@ -38,6 +42,7 @@ watch(
 const tabs = [
   { id: 'trialDesign' as const, label: wf.design, icon: 'grid_dots' },
   { id: 'measure' as const, label: pt('measure'), icon: 'beaker' },
+  { id: 'height' as const, label: pt('plantHeight'), icon: 'data_area' },
   { id: 'workflowQc' as const, label: wf.qc, icon: 'task_list_square_ltr' },
   { id: 'selection' as const, label: wf.selection, icon: 'leaf_two' },
   { id: 'models' as const, label: pt('modelAnalysis'), icon: 'cube' },
@@ -67,7 +72,7 @@ const context = computed(
         <button
           class="button small"
           :disabled="data.loading"
-          @click="workbench.perform(() => data.refresh())"
+          @click="workbench.perform(refresh)"
         >
           <Icon name="arrow_clockwise" :size="14" />{{ pt('refresh') }}
         </button>
@@ -90,7 +95,7 @@ const context = computed(
     </nav>
     <div class="ph-body">
       <KeepAlive>
-        <CalculatePanel v-if="view.tab === 'measure'" /><ResultsPanel
+        <CalculatePanel v-if="view.tab === 'measure'" /><HeightPanel v-else-if="view.tab === 'height'" /><ResultsPanel
           v-else-if="view.tab === 'results'"
         /><LegacyModelsPanel v-else-if="view.tab === 'models'" /><PointCloudPanel
           v-else-if="view.tab === 'pointcloud'"

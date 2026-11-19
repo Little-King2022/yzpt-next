@@ -13,7 +13,7 @@ from .schemas import AnalysisRequest, AnalysisResult
 
 EXCLUDED_QC = {
     "low_pixel_count", "high_invalid_fraction", "outside_raster",
-    "no_valid_pixels", "empty_pixel_footprint",
+    "no_valid_pixels", "empty_pixel_footprint", "negative_plot_height",
 }
 
 
@@ -178,7 +178,7 @@ def calculate(request: AnalysisRequest, rows: list[dict], observations: list[dic
     result.warnings.extend(_method_warnings(rows, traits))
     excluded_qc = sum(bool(EXCLUDED_QC.intersection(row.get("qc", []))) for row in rows)
     if excluded_qc:
-        result.warnings.append(f"{excluded_qc} 条测量因有效像元不足、无效像元过多或无影像覆盖作为缺失值排除；具体标记保存在输入快照")
+        result.warnings.append(f"{excluded_qc} 条测量带有默认排除的质量标记，具体标记和复核决定见输入快照")
     if any(row.get("qc") for row in rows):
         result.warnings.append("来源测量包含质量标记，须结合解析结果复核")
     revisions = {row["id"]: row.get("plot_revision") for row in observations}

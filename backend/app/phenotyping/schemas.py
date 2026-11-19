@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-AlgorithmId = Literal["coverage", "exg", "vari", "ndvi", "gndvi", "ndre", "zonal_stats", "panicle_count", "band_math"]
+AlgorithmId = Literal["coverage", "exg", "vari", "ndvi", "gndvi", "ndre", "zonal_stats", "panicle_count", "band_math", "plant_height"]
 
 
 class StrictModel(BaseModel):
@@ -14,6 +14,8 @@ class StrictModel(BaseModel):
 class MeasurementRequest(StrictModel):
     observation_id: str
     dataset_id: str
+    ground_method: Literal["fit", "dtm"] = "fit"
+    dtm_dataset_id: str | None = None
     algorithms: list[AlgorithmId] = Field(default_factory=lambda: ["coverage", "exg"], min_length=1)
     plot_ids: list[str] | None = None
     band_map: dict[str, int] = Field(default_factory=dict)
@@ -71,6 +73,10 @@ class MeasurementView(BaseModel):
     observation_id: str
     experiment_id: str
     observed_at: str
+    growth_stage: str | None = None
+    ground_method: Literal["fit", "dtm"] | None = None
+    ground_dataset_name: str | None = None
+    ground_rmse_m: float | None = None
     plot_id: str
     plot_code: str
     plot_properties: dict[str, Any] = Field(default_factory=dict)
@@ -114,6 +120,7 @@ class RecipeSaveRequest(StrictModel):
 class RecipeReplayRequest(StrictModel):
     observation_id: str
     dataset_id: str
+    dtm_dataset_id: str | None = None
     plot_ids: list[str] | None = None
     band_map: dict[str, int] = Field(default_factory=dict)
 

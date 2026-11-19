@@ -36,8 +36,9 @@ measurements, QC and Recipes; phenotype_analysis owns statistics and reports bui
 measurements. Load these tools and the phenotype-measurement or phenotype-analysis Skill when
 the task needs them. Compute actual pixels before claiming values. Inspect Job outputs and QC,
 link evidence IDs, and retain nulls and warnings. Regressions report in-sample fit, not independent
-prediction accuracy. Never interpret DSM elevation as canopy height without ground reference,
-units and vertical datum; never call RGB indices calibrated LAI, nitrogen, yield or disease grades.
+prediction accuracy. For plot height use plant_height with known vertical units, a matching-datum
+bare-ground DTM or per-flight ground fitting from the DSM alleys. Preserve fit QC and P95 semantics.
+Never call RGB indices calibrated LAI, nitrogen, yield or disease grades.
 Reuse completed measurement methods through Recipes, revalidating new inputs and plot versions.
 For first-time multi-date measurement, preflight_phenotype_batch and submit_phenotype_batch
 take explicit same-trial observation and raster inputs. Use read_phenotype_batch and published Job

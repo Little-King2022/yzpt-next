@@ -15,7 +15,7 @@ from ..agent.native import NativeExecutionRequest, NativeExecutionResult, Native
 from ..agent.proposals import ProposalPatch, ProposalView
 from ..core import UserError
 from ..preprocess.tools import Request as PreprocessRequest
-from ..schemas import JobView
+from ..schemas import ElevationMetadata, JobView
 from ..services.preprocessing import submit_preprocessing
 from .context import AgentDependencies
 
@@ -72,6 +72,9 @@ def capability_catalog() -> list[CapabilitySummary]:
                           requirements=["saved_observation"]),
         CapabilitySummary(capability_id="list_observation_rasters", effect="read", execution="metadata",
                           requirements=["saved_project"]),
+        CapabilitySummary(capability_id="set_raster_elevation_metadata", effect="write", execution="metadata",
+                          requirements=["single_band_source", "documented_vertical_unit", "current_dataset_revision"],
+                          input_schema=ElevationMetadata.model_json_schema()),
         CapabilitySummary(capability_id="rename_observation_rasters", effect="write", execution="metadata",
                           requirements=["explicit_raster_targets", "current_dataset_revisions"],
                           input_schema=RasterRenameRequest.model_json_schema(),

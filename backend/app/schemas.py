@@ -225,6 +225,13 @@ class DatasetUpdate(StrictModel):
     style: Json = Field(default_factory=dict)
 
 
+class ElevationMetadata(StrictModel):
+    data_role: Literal["dsm", "dtm"]
+    vertical_unit: Literal["m", "cm", "mm", "ft"]
+    vertical_datum: str = Field(default="", max_length=120)
+    expected_revision: str
+
+
 class AutoLabelInput(StrictModel):
     dataset_id: str
     # Either an add-in from the model library, or a user-picked file with its provenance.

@@ -5,7 +5,7 @@ import type { components } from '../api/schema'
 
 export type PhenotypeTab =
   'measure' | 'results' | 'analysis' | 'models' | 'pointcloud' | 'rasterRegression' |
-  'trialDesign' | 'workflowQc' | 'selection'
+  'trialDesign' | 'workflowQc' | 'selection' | 'height'
 export interface MeasurementThematic {
   observationId: string
   trait: string

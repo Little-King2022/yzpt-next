@@ -148,7 +148,7 @@ export const ribbon: Tab[] = [
       group(
         'phenotype-extract',
         'phenotypeExtractGroup',
-        [L('phenotype.measure'), L('phenotype.models'), L('phenotype.pointcloud')],
+        [L('phenotype.measure'), L('phenotype.height'), L('phenotype.models'), L('phenotype.pointcloud')],
         0,
       ),
       group(

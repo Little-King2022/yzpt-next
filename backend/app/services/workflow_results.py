@@ -87,6 +87,12 @@ def batch_preflight(workspace: Workspace, plots, request: BatchRequest) -> tuple
                 footprint = Polygon([source.transform * corner for corner in (
                     (0, 0), (source.width, 0), (source.width, source.height), (0, source.height),
                 )])
+                if ground := params.get("_height", {}).get("dtm"):
+                    with rasterio.open(inside(workspace.require(), ground["path_rel"])) as dtm:
+                        corners = [(0, 0), (dtm.width, 0), (dtm.width, dtm.height), (0, dtm.height)]
+                        bounds = Polygon([dtm.transform * corner for corner in corners])
+                        footprint = footprint.intersection(shape(transform_geom(
+                            dtm.crs, source.crs, bounds.__geo_interface__)))
                 available = sum(footprint.intersection(shape(transform_geom(
                     geometry["crs"], source.crs, feature["geometry"],
                 ))).area > 0 for feature in geometry["features"])

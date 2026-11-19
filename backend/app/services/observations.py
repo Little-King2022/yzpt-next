@@ -80,6 +80,7 @@ def bounded_metadata(metadata: dict) -> dict:
     keys = {
         "width", "height", "count", "dtype", "nodata", "resolution", "pixel_size",
         "driver", "crs", "unit", "row_count", "plot_count", "source_dataset_id",
+        "data_role", "vertical_unit", "vertical_datum",
     }
     result = {
         key: value for key, value in metadata.items()

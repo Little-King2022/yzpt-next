@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import platform
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Callable
 
@@ -55,13 +56,31 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
         from .detection import PanicleDetector
 
         detector = PanicleDetector(params)
-    with rasterio.open(source_path) as source:
+    with ExitStack() as stack:
+        source = stack.enter_context(rasterio.open(source_path))
+        height = None
+        height_fields = {}
+        if "plant_height" in params["algorithms"]:
+            from .height import HeightReference
+
+            height = HeightReference(stack, root, source, params, progress)
+            evidence = height.evidence
+            height_fields = {"ground_method": evidence["method"],
+                             "growth_stage": params["_observation"]["data"].get("growth_stage")}
+            if evidence["method"] == "fit":
+                height_fields.update(ground_layout_version=evidence["layout_version"],
+                                     ground_rmse_m=evidence["surface"]["rmse_m"])
+            else:
+                dtm = evidence["dtm"]
+                height_fields.update(ground_dataset_id=dtm["id"], ground_dataset_name=dtm["name"],
+                                     ground_dependency=dtm["dependency"], ground_sha256=evidence["dtm_sha256"])
         if source.crs is None:
             raise UserError("输入影像缺少坐标系", "missing_georeference")
         for index, feature in enumerate(collection["features"]):
             geometry = transform_geom(collection["crs"], source.crs, feature["geometry"])
             dependency = sampling_dependency(feature, collection["crs"], geometry, source.crs.to_string())
-            summaries = summarize_plot(source, feature, collection["crs"], params, geometry=geometry)
+            summaries = summarize_plot(source, feature, collection["crs"], params, geometry=geometry,
+                                       height=height)
             if detector is not None:
                 detection, boxes = detector.plot(source, feature, collection["crs"],
                     lambda value, message: progress(0.05 + (index + value) /
@@ -81,6 +100,7 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
                     "trait_label": params["expression_name"] if trait == "band_math" else ALGORITHMS[trait]["name"],
                     "unit": params["expression_unit"] if trait == "band_math" else ALGORITHMS[trait]["unit"],
                     "value": stats["mean"], **stats, **dependency,
+                    **(height_fields if trait == "plant_height" else {}),
                     "source_dependency": params.get("_source_dependency"),
                     "job_id": job_id, "algorithm_run_id": algorithm_run_id,
                     "algorithm_version": VERSION, "plot_revision": collection["revision"],
@@ -108,13 +128,19 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
                            transform=source.window_transform(evidence_extent),
                            tiled=True, blockxsize=512, blockysize=512, compress="deflate")
             profile.pop("photometric", None)
+            if height:
+                from pyproj import CRS
+
+                profile["crs"] = CRS.from_user_input(source.crs).to_2d()
             with rasterio.open(working, "w", **profile) as destination:
                 for index, key in enumerate(derived, 1):
                     destination.set_band_description(index, key)
+                    if key == "plant_height":
+                        destination.set_band_unit(index, "m")
                 total = max(1, ((int(evidence_extent.width) + 511) // 512)
                             * ((int(evidence_extent.height) + 511) // 512))
                 for index, window in enumerate(windows(evidence_extent)):
-                    outputs = calculate(source, window, params)
+                    outputs = calculate(source, window, params, height)
                     target_window = Window(window.col_off - evidence_extent.col_off,
                                            window.row_off - evidence_extent.row_off,
                                            window.width, window.height)
@@ -122,29 +148,34 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
                         values, valid = outputs[key]
                         destination.write(np.where(valid, values, -9999).astype("float32"),
                                           band, window=target_window)
-                    progress(0.55 + (index + 1) / total * 0.20, "生成指数与植被掩膜")
+                    progress(0.55 + (index + 1) / total * 0.20, "生成表型栅格")
             imported = import_data(root, {"path": str(working), "kind": "raster",
                                          "_job_id": job_id},
                                    lambda value, message: progress(0.75 + value * 0.20, message))
             dataset = imported["dataset"]
-            dataset.update(name=params.get("name") or "表型指数 · " + params["_observation"]["name"],
+            label = "冠层高度（m）" if derived == ["plant_height"] else "表型指数"
+            dataset.update(name=params.get("name") or label + " · " + params["_observation"]["name"],
                            role="derived", observation_id=params["observation_id"])
             dataset["meta"]["bands"] = [
                 {"index": index,
                  "name": params["expression_name"] if key == "band_math" else ALGORITHMS[key]["name"],
                  "role": key, "unit": params["expression_unit"] if key == "band_math"
-                 else "binary" if key == "coverage" else "1"}
+                 else "m" if key == "plant_height" else "binary" if key == "coverage" else "1"}
                 for index, key in enumerate(derived, 1)]
-            dataset["meta"]["data_role"] = "phenotype_index"
+            dataset["meta"]["data_role"] = "canopy_height" if derived == ["plant_height"] else "phenotype_index"
             dataset["meta"]["provenance"] = {
                 "algorithm_run_id": algorithm_run_id, "job_id": job_id,
                 "source_dataset_id": params["dataset_id"], "input_sha256": digest,
                 "params": public_params, "algorithm_version": VERSION,
             }
+            if height:
+                dataset["meta"]["provenance"]["ground_reference"] = height.evidence
             dataset["style"] = dataset.get("style", {}) | {"bands": [1], "visible": True}
             result["datasets"].append(dataset)
             result["staged"].update(imported["staged"])
 
+        if height:
+            height.check_input()
         environment = {"python": platform.python_version(), "numpy": np.__version__,
                        "rasterio": rasterio.__version__, "gdal": rasterio.__gdal_version__}
         input_snapshot = params["_input"] | {"sha256": digest, "crs": source.crs.to_string(),
@@ -174,6 +205,11 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
             "exg_population": "all valid RGB pixels; not restricted to vegetation",
             "std": "population standard deviation"}}
     result["algorithm_run"] = algorithm_run
+    if height:
+        algorithm_run["ground_reference"] = height.evidence
+        algorithm_run["definitions"]["plant_height"] = (
+            "P95 of paired finite DSM minus ground pixels in metres; signed heights; "
+            "DTM bilinear on DSM grid or MAD-clipped ridge quadratic within inlier seed hull.")
     if detector is not None:
         algorithm_run["model"] = detector.model
         algorithm_run["definitions"]["panicle_count"] = (
@@ -200,7 +236,8 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
             columns = ["plot_code", "trait", "trait_label", "value", "unit", "min", "max", "std",
                        "count", "valid_pixel_count", "vegetation_pixel_count", "qc",
                        "observation_id", "plot_id", "job_id", "algorithm_run_id", "input_sha256",
-                       "variable_id", "method_signature", "analysis_key"]
+                       "variable_id", "method_signature", "analysis_key", "observed_at", "growth_stage",
+                       "ground_method", "ground_dataset_id", "ground_rmse_m"]
             with temporary.open("w", encoding="utf-8-sig", newline="") as stream:
                 writer = csv.DictWriter(stream, fieldnames=columns, extrasaction="ignore")
                 writer.writeheader()

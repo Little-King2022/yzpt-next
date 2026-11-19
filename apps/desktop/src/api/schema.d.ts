@@ -1629,6 +1629,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/datasets/{identifier}/elevation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Elevation */
+        put: operations["update_elevation_api_v1_datasets__identifier__elevation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/datasets/{identifier}:reveal": {
         parameters: {
             query?: never;
@@ -2937,7 +2954,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "coverage" | "exg" | "vari" | "ndvi" | "gndvi" | "ndre" | "zonal_stats" | "panicle_count" | "band_math";
+            id: "coverage" | "exg" | "vari" | "ndvi" | "gndvi" | "ndre" | "zonal_stats" | "panicle_count" | "band_math" | "plant_height";
             /** Name */
             name: string;
             /** Version */
@@ -3684,6 +3701,26 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** ElevationMetadata */
+        ElevationMetadata: {
+            /**
+             * Data Role
+             * @enum {string}
+             */
+            data_role: "dsm" | "dtm";
+            /**
+             * Vertical Unit
+             * @enum {string}
+             */
+            vertical_unit: "m" | "cm" | "mm" | "ft";
+            /**
+             * Vertical Datum
+             * @default
+             */
+            vertical_datum: string;
+            /** Expected Revision */
+            expected_revision: string;
+        };
         /** EntityReference */
         EntityReference: {
             /**
@@ -4353,8 +4390,16 @@ export interface components {
             observation_id: string;
             /** Dataset Id */
             dataset_id: string;
+            /**
+             * Ground Method
+             * @default fit
+             * @enum {string}
+             */
+            ground_method: "fit" | "dtm";
+            /** Dtm Dataset Id */
+            dtm_dataset_id?: string | null;
             /** Algorithms */
-            algorithms?: ("coverage" | "exg" | "vari" | "ndvi" | "gndvi" | "ndre" | "zonal_stats" | "panicle_count" | "band_math")[];
+            algorithms?: ("coverage" | "exg" | "vari" | "ndvi" | "gndvi" | "ndre" | "zonal_stats" | "panicle_count" | "band_math" | "plant_height")[];
             /** Plot Ids */
             plot_ids?: string[] | null;
             /** Band Map */
@@ -4432,6 +4477,14 @@ export interface components {
             experiment_id: string;
             /** Observed At */
             observed_at: string;
+            /** Growth Stage */
+            growth_stage?: string | null;
+            /** Ground Method */
+            ground_method?: ("fit" | "dtm") | null;
+            /** Ground Dataset Name */
+            ground_dataset_name?: string | null;
+            /** Ground Rmse M */
+            ground_rmse_m?: number | null;
             /** Plot Id */
             plot_id: string;
             /** Plot Code */
@@ -5495,6 +5548,8 @@ export interface components {
             observation_id: string;
             /** Dataset Id */
             dataset_id: string;
+            /** Dtm Dataset Id */
+            dtm_dataset_id?: string | null;
             /** Plot Ids */
             plot_ids?: string[] | null;
             /** Band Map */
@@ -16979,6 +17034,97 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_elevation_api_v1_datasets__identifier__elevation_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ElevationMetadata"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Record"];
                 };
             };
             /** @description Bad Request */

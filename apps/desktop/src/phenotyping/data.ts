@@ -39,6 +39,7 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
   const revision = ref(0)
   const pending = new Map<string, string>()
   let generation = 0
+  let datasetGeneration = 0
   const context = computed(() => `${workbench.workspace.path || ''}:${workbench.experimentId}`)
   const observations = computed(() =>
     workbench.experimentId ? workbench.experimentObservations : workbench.observations,
@@ -98,6 +99,7 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
     }
   }
   async function loadDatasets() {
+    const current = ++datasetGeneration
     const boundContext = context.value
     const workspace = workbench.workspace
     const entries = await Promise.all(
@@ -110,7 +112,7 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
         return [observation.id, records.filter((item) => item.data.kind === 'raster')] as const
       }),
     )
-    if (context.value === boundContext && workbench.workspace === workspace)
+    if (current === datasetGeneration && context.value === boundContext && workbench.workspace === workspace)
       datasets.value = Object.fromEntries(entries)
   }
   function operationKey(body: unknown): string {
@@ -202,6 +204,10 @@ export const usePhenotyping = defineStore('phenotyping-data', () => {
     () => {
       if (workbench.workspace.path) void workbench.perform(loadDatasets)
     },
+  )
+  watch(
+    () => workbench.jobs.filter(job => job.type === 'import' && job.state === 'succeeded').map(job => job.id).join('|'),
+    () => { if (workbench.workspace.path) void workbench.perform(loadDatasets) },
   )
   watch(
     () => workbench.jobs.map((job) => `${job.id}:${job.state}`).join('|'),

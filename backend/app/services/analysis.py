@@ -83,6 +83,7 @@ def prepare_analysis(workspace: Workspace, body: AnalysisRequest, *, purpose: st
             raise UserError("所选观测尚无表型测量结果", "measurement_missing")
         if len(records) > 100000:
             raise UserError("本次测量数量过多，请减少观测或指标范围", "analysis_too_large")
+        from .elevation import height_dependency_flags
         from .phenotyping import current_source
         from .workflow_results import disposition, reviews
 
@@ -106,6 +107,8 @@ def prepare_analysis(workspace: Workspace, body: AnalysisRequest, *, purpose: st
             features = {str(feature["id"]): feature for feature in collection["features"]}
             versions = {identifier: geometry_version(feature["geometry"], collection["crs"])
                         for identifier, feature in features.items()}
+            layout_version = content_version(versions) if any(
+                row.get("ground_layout_version") for row in observation_rows) else None
             observation["plot_count"] = len(features)
             if purpose == "selection":
                 observation["selection_plots"] = [
@@ -130,6 +133,9 @@ def prepare_analysis(workspace: Workspace, body: AnalysisRequest, *, purpose: st
                             dataset_id in datasets) else None
                     if sources[dataset_id] != row["source_dependency"]:
                         flags.append("source_changed" if sources[dataset_id] else "source_deleted")
+                if row["trait"] == "plant_height":
+                    flags = list(dict.fromkeys(flags + height_dependency_flags(
+                        workspace, row, layout_version, datasets, sources)))
                 row["qc"] = flags
                 row.update(disposition(row, review_map.get(row["id"]), historical=historical))
                 link = links.get(identifier)

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import math
+from contextlib import nullcontext
 from dataclasses import dataclass
+from tempfile import SpooledTemporaryFile
 
 import numpy as np
 from rasterio.errors import WindowError
@@ -48,11 +50,12 @@ def windows(window: Window, size: int = 512):
             yield Window(col, row, min(size, right - col), min(size, bottom - row))
 
 
-def calculate(source, window: Window, params: dict) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+def calculate(source, window: Window, params: dict, height=None) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     algorithms = params["algorithms"]
     roles = params["band_map"]
     indexes = sorted(set(roles.values()) | set(params.get("_expression_bands", [])) | (
-        {params["zonal_band"]} if "zonal_stats" in algorithms else set()))
+        {params["zonal_band"]} if "zonal_stats" in algorithms else set()) |
+        ({1} if height is not None else set()))
     raw = source.read(indexes, window=window, masked=True).astype("float64")
     arrays, valid = {}, {}
     for offset, band in enumerate(indexes):
@@ -61,6 +64,10 @@ def calculate(source, window: Window, params: dict) -> dict[str, tuple[np.ndarra
         valid[band] = ~np.ma.getmaskarray(raw[offset]) & np.isfinite(arrays[band])
     output = {}
     for algorithm in algorithms:
+        if algorithm == "plant_height":
+            values = height.subtract(source, window, arrays[1])
+            output[algorithm] = values, valid[1] & np.isfinite(values)
+            continue
         if algorithm == "panicle_count":
             continue
         if algorithm == "band_math":
@@ -96,7 +103,8 @@ def calculate(source, window: Window, params: dict) -> dict[str, tuple[np.ndarra
     return output
 
 
-def summarize_plot(source, feature: dict, crs: str, params: dict, *, geometry: dict | None = None) -> dict:
+def summarize_plot(source, feature: dict, crs: str, params: dict, *, geometry: dict | None = None,
+                   height=None) -> dict:
     if geometry is None:
         geometry = transform_geom(crs, source.crs, feature["geometry"])
     raster_footprint = Polygon([source.transform * corner for corner in [
@@ -106,6 +114,7 @@ def summarize_plot(source, feature: dict, crs: str, params: dict, *, geometry: d
     if not summaries:
         return {}
     footprint_count = 0
+    p95 = None
     try:
         extent = geometry_window(source, [geometry])
     except WindowError:
@@ -113,12 +122,27 @@ def summarize_plot(source, feature: dict, crs: str, params: dict, *, geometry: d
                                         "vegetation_pixel_count": None,
                                         "valid_pixel_count": 0}
                 for key, summary in summaries.items()}
-    for window in windows(extent):
-        inside = geometry_mask([geometry], (int(window.height), int(window.width)),
-                               source.window_transform(window), invert=True, all_touched=False)
-        footprint_count += int(inside.sum())
-        for key, (values, mask) in calculate(source, window, params).items():
-            summaries[key].add(values[mask & inside])
+    memory_limit = 8 * 1024 * 1024
+    with (SpooledTemporaryFile(max_size=memory_limit) if height else nullcontext()) as samples:
+        for window in windows(extent):
+            inside = geometry_mask([geometry], (int(window.height), int(window.width)),
+                                   source.window_transform(window), invert=True, all_touched=False)
+            footprint_count += int(inside.sum())
+            for key, (values, mask) in calculate(source, window, params, height).items():
+                valid_values = values[mask & inside]
+                summaries[key].add(valid_values)
+                if key == "plant_height":
+                    samples.write(valid_values.astype("float64", copy=False).tobytes())
+        if samples and samples.tell():
+            # Preserve the exact percentile for large plots without retaining every tile in RAM.
+            if samples.tell() > memory_limit:
+                samples.flush()
+                series = np.memmap(samples, dtype="float64", mode="r+")
+                p95 = float(np.percentile(series, 95, overwrite_input=True))
+                del series
+            else:
+                samples.seek(0)
+                p95 = float(np.percentile(np.frombuffer(samples.read(), dtype="float64"), 95))
     results = {}
     for key, summary in summaries.items():
         stats = summary.result()
@@ -129,6 +153,12 @@ def summarize_plot(source, feature: dict, crs: str, params: dict, *, geometry: d
             flags.append("low_pixel_count")
         if partial_coverage:
             flags.append("partial_raster_coverage")
+        if key == "plant_height":
+            stats["value"] = p95
+            if summary.count < footprint_count:
+                flags.append("incomplete_height_pairs")
+            if stats["value"] is not None and stats["value"] < 0:
+                flags.append("negative_plot_height")
         if key == "band_math" and not params.get("formula_source", "").strip():
             flags.append("custom_formula_unvalidated")
         if footprint_count and summary.count < footprint_count * 0.5:

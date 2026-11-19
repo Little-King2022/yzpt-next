@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import Icon from '../app/Icon.vue'
 import { api, unwrap } from '../api/client'
+import { t } from '../app/i18n'
 import type { components } from '../api/schema'
 import YSelect from '../ui/YSelect.vue'
 import YNumber from '../ui/YNumber.vue'
@@ -12,13 +13,15 @@ import { pt } from './zh-CN'
 import { usePhenotypeView } from './state'
 import { openWorkflowEntity } from './workflow-ui'
 import { wf } from './workflow-i18n'
+import ElevationMetadata from './ElevationMetadata.vue'
 
+const props = defineProps<{ heightMode?: boolean }>()
 const workbench = useWorkbench(),
   data = usePhenotyping(),
   view = usePhenotypeView()
 const selected = ref<string[]>([])
 const inputs = reactive<Record<string, string>>({})
-const algorithms = ref<Algorithm['id'][]>(['coverage', 'exg'])
+const algorithms = ref<Algorithm['id'][]>(props.heightMode ? ['plant_height'] : ['coverage', 'exg'])
 const bandMaps = reactive<Record<string, Record<string, number>>>({})
 const threshold = ref(0),
   shadow = ref(0),
@@ -44,8 +47,25 @@ const batchId = ref('')
 const pendingKey = ref('')
 const useSavedBoundary = ref(false)
 const selectedRecipe = computed(() => data.recipes.find((recipe) => recipe.id === recipeId.value))
+const ground = reactive<Record<string, string>>({})
+const terrain = computed(() => Object.values(data.datasets).flat().filter(row => row.data.meta?.data_role === 'dtm'))
+const heightRequest = computed(() => props.heightMode || (selectedRecipe.value?.params.algorithms as string[] | undefined)?.includes('plant_height'))
+function rasters(id: string) {
+  const rows = data.datasets[id] || []
+  return heightRequest.value ? rows.filter(row => row.data.meta?.data_role === 'dsm' && row.data.role !== 'derived') : rows
+}
+const heightDates = computed(() => data.observations.filter(obs => rasters(obs.id).length).map(obs => obs.id))
+function groundChoice(id: string) {
+  const recipeMethod = selectedRecipe.value?.params.ground_method
+  if (recipeMethod === 'fit' || (ground[id] === 'fit' && !recipeMethod)) return 'fit'
+  if (terrain.value.some(row => row.id === ground[id])) return ground[id]
+  const local = terrain.value.filter(row => row.parent_id === id)
+  const choices = local.length ? local : terrain.value
+  if (choices.length === 1) return choices[0].id
+  return !choices.length && !recipeMethod ? 'fit' : ''
+}
 watch(() => [view.tab, view.analysisId], () => {
-  if (view.tab === 'measure' && view.analysisId) recipeId.value = view.analysisId
+  if (!props.heightMode && view.tab === 'measure' && view.analysisId) recipeId.value = view.analysisId
 }, { immediate: true })
 const requiredBands = computed(
   () =>
@@ -84,6 +104,7 @@ const canCompute = computed(
     selected.value.length > 0 &&
     !!workbench.experimentId &&
     selected.value.every((id) => !!inputs[id]) &&
+    (!heightRequest.value || selected.value.every(id => !!groundChoice(id))) &&
     (recipeId.value || algorithms.value.length > 0) &&
     (!!recipeId.value ||
       !algorithms.value.includes('band_math') ||
@@ -99,7 +120,7 @@ const canCompute = computed(
 const signature = computed(() =>
   JSON.stringify({
     selected: selected.value,
-    inputs,
+    inputs, ground, elevationRevisions: heightRequest.value ? Object.values(data.datasets).flat().map(row => row.updated_at) : [],
     algorithms: algorithms.value,
     bandMaps,
     threshold: threshold.value,
@@ -135,6 +156,7 @@ watch(
     batchId.value = ''
     useSavedBoundary.value = false
     for (const key of Object.keys(inputs)) delete inputs[key]
+    for (const key of Object.keys(ground)) delete ground[key]
     for (const key of Object.keys(bandMaps)) delete bandMaps[key]
   },
   { immediate: true },
@@ -148,9 +170,10 @@ watch(() => workbench.collection.revision, () => {
   preflight.value = []
 })
 watch(
-  () => data.datasets,
-  (datasets) => {
-    for (const [observationId, records] of Object.entries(datasets)) {
+  () => [data.datasets, heightRequest.value, recipeId.value],
+  () => {
+    for (const observationId of Object.keys(data.datasets)) {
+      const records = rasters(observationId)
       if (inputs[observationId] && records.some((record) => record.id === inputs[observationId]))
         continue
       const active =
@@ -167,7 +190,13 @@ function toggleObservation(id: string) {
     ? selected.value.filter((value) => value !== id)
     : [...selected.value, id]
 }
+async function importElevation(observationId: string) {
+  const boundPath = workbench.workspace.path
+  const paths = await window.yzpt.dialogs.open('raster', true)
+  if (workbench.workspace.path === boundPath) await workbench.importPaths(paths, 'raster', observationId)
+}
 function toggleAlgorithm(id: Algorithm['id']) {
+  if (id === 'plant_height') { view.show('height'); return }
   algorithms.value = algorithms.value.includes(id)
     ? algorithms.value.filter((value) => value !== id)
     : [...algorithms.value, id]
@@ -203,6 +232,8 @@ async function submit() {
     await workbench.perform(async () => {
       const items = jobs.map(({ observationId, datasetId }) => ({
         observation_id: observationId, dataset_id: datasetId, ...params,
+        ground_method: heightRequest.value && groundChoice(observationId) !== 'fit' ? 'dtm' as const : 'fit' as const,
+        dtm_dataset_id: heightRequest.value && groundChoice(observationId) !== 'fit' ? groundChoice(observationId) : null,
         band_map: Object.fromEntries(Object.entries(bandMaps[datasetId] || {}).filter(([, value]) => value > 0)),
       }))
       const body: components['schemas']['BatchRequest'] = {
@@ -263,6 +294,7 @@ async function saveRecipe() {
         <header>
           <Icon name="image_multiple" :size="15" />
           <h2>{{ pt('datasets') }}</h2>
+          <button v-if="heightMode" class="button small" :disabled="busy || !heightDates.length" @click="selected = [...heightDates]">{{ pt('selectDsmDates') }}</button>
           <span class="ph-count">{{ selected.length }} / {{ data.observations.length }}</span>
         </header>
         <div class="ph-card-content">
@@ -277,13 +309,17 @@ async function saveRecipe() {
                 :disabled="busy"
                 @change="toggleObservation(observation.id)"
               /><strong>{{ observation.name }}</strong
-              ><small>{{ String(observation.data.observed_at || '').slice(0, 10) }}</small></label
+              ><small>{{ String(observation.data.observed_at || '').slice(0, 10) }} {{ heightRequest ? observation.data.growth_stage : '' }}</small></label
             >
+            <button v-if="heightMode && selected.includes(observation.id)" class="button small"
+              :disabled="busy" @click="workbench.perform(() => importElevation(observation.id))">
+              <Icon name="image_add" :size="14" />{{ t('importRaster') }}
+            </button>
             <YSelect
               v-if="selected.includes(observation.id)"
               v-model="inputs[observation.id]"
               :options="
-                (data.datasets[observation.id] || []).map((record) => ({
+                rasters(observation.id).map((record) => ({
                   value: record.id,
                   label: record.name,
                   badge: record.data.meta?.data_role === 'rgb' ? 'RGB' : record.data.meta?.data_role === 'dsm' ? 'DSM' : undefined,
@@ -295,10 +331,20 @@ async function saveRecipe() {
               :disabled="busy"
               width="100%"
             />
+            <label v-if="heightRequest && selected.includes(observation.id)" class="ph-field">
+              <span>{{ pt('groundReference') }}</span>
+              <select v-if="selectedRecipe?.params.ground_method !== 'fit'" :value="groundChoice(observation.id)" :disabled="busy"
+                @change="ground[observation.id] = ($event.target as HTMLSelectElement).value">
+                <option value="" disabled>—</option>
+                <option v-if="!selectedRecipe" value="fit">{{ pt('fitGround') }}</option>
+                <option v-for="dtm in terrain" :key="dtm.id" :value="dtm.id">{{ data.observations.find(obs => obs.id === dtm.parent_id)?.name }} · {{ dtm.name }}</option>
+              </select><span v-else>{{ pt('fitGround') }}</span>
+            </label>
           </div>
+          <ElevationMetadata v-if="heightRequest" />
         </div>
       </section>
-      <section class="ph-card">
+      <section v-if="!heightMode" class="ph-card">
         <header>
           <Icon name="beaker" :size="15" />
           <h2>{{ pt('algorithms') }}</h2>
@@ -474,7 +520,7 @@ async function saveRecipe() {
                 width="100%"
             /></label>
             <div class="ph-field-row">
-              <label class="ph-field"
+              <label v-if="!heightMode" class="ph-field"
                 ><span>{{ pt('shadow') }}</span
                 ><YNumber
                   v-model="shadow"
@@ -546,7 +592,7 @@ async function saveRecipe() {
           >{{ wf.batch }}</button>
         </div>
       </section>
-      <section v-if="sourceJobs.length" class="ph-card">
+      <section v-if="!heightMode && sourceJobs.length" class="ph-card">
         <header>
           <Icon name="book" :size="15" />
           <h2>{{ pt('saveRecipe') }}</h2>

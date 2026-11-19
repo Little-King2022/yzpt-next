@@ -17,6 +17,18 @@ uses only observed valid pixels, never treats missing area as non-vegetation. Th
 segmentation ONNX model is not a vegetation mask. RGB cannot supply NDVI; use actual NIR metadata.
 Zonal statistics on DSM are elevation statistics, not plant height without a ground reference.
 
+For multi-stage plot height, list_observation_rasters by experiment and pair each requested
+observation with its saved DSM. Use set_raster_elevation_metadata for documented source roles,
+units and datums when needed. Ask for missing evidence rather than guessing a vertical unit.
+Preflight then submit a phenotype batch with algorithms=["plant_height"]. Prefer ground_method="dtm"
+and dtm_dataset_id for a suitable bare-ground DTM in the same trial with a confirmed matching
+vertical datum. Without one, use ground_method="fit" for each flight independently. The fit uses
+all saved plot boundaries to exclude canopies, even when outputting just one selected plot.
+Poll the batch and report blocked or failed dates. Read published measurements, link the measurement
+batch or source Jobs and summarize by observation date, recorded growth stage and ground method.
+The value is the plot P95 of signed pixel heights in metres. Preserve missing and flagged values,
+and report fit RMSE or DTM provenance. Use confirmed trial-plot identities for longitudinal comparisons.
+
 Submit known raster work as persistent `submit_phenotype_measurement` Jobs. Poll with `read_job`
 or `wait_for_job`; inspect published measurements, mask datasets, JSON/CSV and artifact IDs.
 Report the selected observation, saved plot count, denominator, algorithm version, input signature

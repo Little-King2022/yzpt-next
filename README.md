@@ -8,6 +8,8 @@
 
 Classic 与 Agentic 共用「表型分析」工作台，可保存试验布局和田间设计、预检并执行多期解析、复核质量、匹配实测及生成鉴选清单。已保存成果可回到精确作业、决定版本和证据文件。实施范围与盐城隔离副本验收见 [24 · 实施记录](docs/24-workflow-implementation-plan.md#trial-workflow-delivery)。
 
+在「表型分析 → 各期株高」选择观测及 DSM，可复用同试验的裸土 DTM，或逐航次从小区过道拟合地面。普通单波段高程影像可在「高程资料」登记角色、垂直单位和基准。预检后点击「开始解析」，在「株高结果」查看各期分布、小区 P95、地面来源及质量标记。Agentic 也可直接提出“提取本试验各生育期的小区株高”。[方法与验证](docs/24-workflow-implementation-plan.md#plot-height-delivery)
+
 | 文档 | 用途 |
 |---|---|
 | [22 · 工作流审查](docs/22-workflow-review.md) | 当前代码事实、具体断点、真实用户场景与优先级 |

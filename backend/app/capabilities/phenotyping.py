@@ -85,7 +85,7 @@ def phenotyping_tools(*, read_only: bool = False) -> FunctionToolset[AgentDepend
     @tools.tool
     def read_measurements(
         ctx: RunContext[AgentDependencies], observation_id: str | None = None,
-        offset: int = 0, latest: bool = True,
+        offset: int = 0, latest: bool = True, trait: str | None = None,
     ) -> MeasurementPage:
         """Read 100 saved measurements with QC and provenance. Paginate for more. Pass analysis_key
         as the analysis trait selector to choose the exact variable and method. Null means missing."""
@@ -100,6 +100,8 @@ def phenotyping_tools(*, read_only: bool = False) -> FunctionToolset[AgentDepend
             deps.workspace, observation_id=identifier,
             experiment_id=None if identifier else deps.experiment_id, latest=latest,
         )
+        if trait:
+            values = [row for row in values if trait in (row["trait"], row["analysis_key"])]
         start = max(offset, 0)
         page = values[start:start + 100]
         return MeasurementPage(items=page, total=len(values), next_offset=(

@@ -538,6 +538,7 @@ function createRegistry(store: Store) {
   for (const [id, title, tab, icon, featureId] of [
     ['design', 'phenotypeDesign', 'trialDesign', 'grid_dots', undefined],
     ['measure', 'phenotypeMeasure', 'measure', 'beaker', 'F-ANA-15'],
+    ['height', 'phenotypeHeight', 'height', 'data_area', undefined],
     ['qc', 'phenotypeQuality', 'workflowQc', 'task_list_square_ltr', undefined],
     ['selection', 'phenotypeSelection', 'selection', 'leaf_two', undefined],
     ['models', 'phenotypeModels', 'models', 'cube', 'F-ANA-02'],

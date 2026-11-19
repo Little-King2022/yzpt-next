@@ -14,6 +14,7 @@ from ..phenotyping.identity import latest_complete_jobs, measurement_identity
 from ..phenotyping.schemas import MeasurementRequest, RecipeReplayRequest, RecipeView
 from ..plot_dependencies import content_version, geometry_issue, geometry_version
 from ..plots import Plots
+from .elevation import height_dependency_flags, prepare_height
 
 if TYPE_CHECKING:
     from ..jobs import Jobs
@@ -46,14 +47,15 @@ def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementReq
         raise UserError("须选择当前观测的栅格影像", "invalid_input")
     meta = dataset["data"].get("meta", {})
     if meta.get("data_role") in {"dsm", "plot_mask", "dtm"} and any(
-        key not in {"zonal_stats", "band_math"} for key in body.algorithms
+        key not in {"zonal_stats", "band_math", "plant_height"} for key in body.algorithms
     ):
         raise UserError("高程或掩膜数据不能作为植被指数波段", "invalid_spectral_input")
     collection = plots.collection(observation["id"])
+    layout = collection
     expected_plot_count = len(collection["features"])
     if body.plot_ids:
-        collection["features"] = [feature for feature in collection["features"]
-                                  if str(feature["id"]) in body.plot_ids]
+        collection = layout | {"features": [feature for feature in layout["features"]
+                                            if str(feature["id"]) in body.plot_ids]}
         if len(collection["features"]) != len(body.plot_ids):
             raise UserError("所选小区不属于当前观测或已删除", "invalid_plot_selection")
     if not collection["features"]:
@@ -78,6 +80,8 @@ def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementReq
         raise UserError("不同光谱角色不能使用同一波段", "ambiguous_band_roles")
     expression_bands = []
     with rasterio.open(path) as source:
+        height = prepare_height(workspace, body, dataset, observation, source, layout) if (
+            "plant_height" in body.algorithms) else None
         if not source.crs:
             raise UserError("输入影像缺少坐标系", "missing_georeference")
         if any(index < 1 or index > source.count for index in selected.values()) or (
@@ -107,6 +111,8 @@ def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementReq
     if expression_bands:
         prepared["_expression_bands"] = expression_bands
         prepared["_band_semantics"] = band_semantics
+    if height:
+        prepared["_height"] = height
     if "panicle_count" in body.algorithms:
         from ..model_library import resolve
 
@@ -187,6 +193,7 @@ def list_measurements(workspace: Workspace, observation_id: str | None = None,
             rows = workspace.list("trait_measurement", observation_id)
         output = []
         geometries: dict[str, tuple[int, dict]] = {}
+        layouts = {}
         sources: dict[str, dict] = {}
         for row in rows:
             data = row["data"]
@@ -215,6 +222,12 @@ def list_measurements(workspace: Workspace, observation_id: str | None = None,
                     sources[dataset_id] = current_source(workspace, datasets[dataset_id])
                 if sources[dataset_id] != data["source_dependency"]:
                     flags.append("source_changed")
+            if data["trait"] == "plant_height":
+                oid = data["observation_id"]
+                if data.get("ground_layout_version") and oid not in layouts:
+                    layouts[oid] = content_version(versions)
+                flags = list(dict.fromkeys(flags + height_dependency_flags(
+                    workspace, data, layouts.get(oid), datasets, sources)))
             output.append(data | measurement_identity(data)
                           | {"qc": flags, "created_at": row["created_at"]})
         return latest_complete_jobs(output, "analysis_key") if latest and not job_id else output
@@ -244,7 +257,7 @@ def save_recipe(workspace: Workspace, job_id: str, name: str) -> dict:
         if not files or any(not inside(workspace.require(), item).is_file() for item in files):
             raise UserError("方法来源产物缺失", "recipe_artifact_missing")
         params = {key: value for key, value in result["algorithm_run"]["params"].items()
-                  if key not in {"observation_id", "dataset_id", "plot_ids", "name", "band_map"}}
+                  if key not in {"observation_id", "dataset_id", "dtm_dataset_id", "plot_ids", "name", "band_map"}}
         recipe = RecipeView(id=uid(), name=name, version=VERSION, source_job_id=job_id,
             source_algorithm_run_id=result["algorithm_run_id"], created_at=now(), params=params,
             required_bands=sorted({role for algorithm in params["algorithms"]

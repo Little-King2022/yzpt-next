@@ -213,6 +213,7 @@
   color: var(--yz-muted);
 }
 .ph-field input[type='text'],
+.ph-field select,
 .ph-field input[type='search'],
 .ph-field input[type='number'],
 .ph-filter-input {
@@ -250,6 +251,25 @@
   gap: 10px;
   padding: 12px 0;
   border-bottom: 1px solid var(--yz-border);
+}
+.ph-height-range {
+  position: relative;
+  min-width: 76px;
+  height: 4px;
+  margin: 6px 4px 7px;
+  background: var(--yz-subtle);
+}
+.ph-height-range i, .ph-height-range b {
+  position: absolute;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ph-green);
+}
+.ph-height-range b {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translate(-50%, -2px);
 }
 .ph-source-row:first-child {
   padding-top: 0;

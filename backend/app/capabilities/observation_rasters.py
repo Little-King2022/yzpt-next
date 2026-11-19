@@ -8,6 +8,7 @@ from sqlalchemy.orm import aliased
 
 from ..core import UserError
 from ..db import Entity
+from ..schemas import ElevationMetadata
 from ..services.presentation import (
     RasterRenameRequest,
     RasterRenameResult,
@@ -26,6 +27,9 @@ class ObservationRaster(BaseModel):
     name: str
     revision: str
     role: str
+    vertical_unit: str = ""
+    vertical_datum: str = ""
+    growth_stage: str | None = None
 
 
 class ObservationRasterPage(BaseModel):
@@ -85,12 +89,40 @@ def observation_raster_tools(*, read_only: bool = False) -> FunctionToolset[Agen
                     observation_name=observation.name, observed_at=observation.data.get("observed_at", ""),
                     dataset_id=dataset.id, name=dataset.name, revision=dataset.updated_at,
                     role=raster_role(dataset.data),
+                    vertical_unit=dataset.data.get("meta", {}).get("vertical_unit") or "",
+                    vertical_datum=dataset.data.get("meta", {}).get("vertical_datum") or "",
+                    growth_stage=observation.data.get("growth_stage"),
                 ) for dataset, observation in rows[:limit]],
                 next_offset=offset + limit if len(rows) > limit else None,
             )
 
     if read_only:
         return tools
+
+    @tools.tool
+    def set_raster_elevation_metadata(ctx: RunContext[AgentDependencies], dataset_id: str,
+                                      metadata: ElevationMetadata) -> ObservationRaster:
+        """Register a source DSM or bare-ground DTM using documented units and vertical datum.
+        Never infer vertical units from horizontal CRS or invent matching datums."""
+        from ..services.elevation import save_elevation
+
+        deps = ctx.deps
+        with deps.workspace.lock:
+            deps.check_binding()
+            try:
+                dataset = deps.workspace.get("dataset", dataset_id)
+                obs = deps.workspace.get("observation", dataset["parent_id"])
+                expected = deps.experiment_id or (deps.context or {}).get("experiment_id")
+                if deps.read_only or (expected and obs["parent_id"] != expected):
+                    raise ModelRetry("高程资料须属于当前可编辑的试验")
+                result = save_elevation(deps.workspace, dataset_id, metadata)
+                return ObservationRaster(experiment_id=obs["parent_id"], observation_id=obs["id"],
+                    observation_name=obs["name"], observed_at=obs["data"]["observed_at"],
+                    dataset_id=dataset_id, name=result["name"], revision=result["updated_at"],
+                    role=metadata.data_role, vertical_unit=metadata.vertical_unit,
+                    vertical_datum=metadata.vertical_datum.strip(), growth_stage=obs["data"].get("growth_stage"))
+            except UserError as error:
+                raise ModelRetry(error.title) from error
 
     @tools.tool
     def rename_observation_rasters(

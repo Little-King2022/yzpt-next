@@ -375,6 +375,12 @@ def create_app(
     def update_dataset(identifier: str, body: s.DatasetUpdate) -> dict:
         return ws.update("dataset", identifier, body.model_dump())
 
+    @api.put(PREFIX + "/datasets/{identifier}/elevation", response_model=s.Record)
+    def update_elevation(identifier: str, body: s.ElevationMetadata) -> dict:
+        from .services.elevation import save_elevation
+
+        return save_elevation(ws, identifier, body)
+
     @api.delete(PREFIX + "/datasets/{identifier}")
     def delete_dataset(identifier: str) -> dict:
         jobs.require_idle()

@@ -14515,6 +14515,125 @@
         }
       }
     },
+    "/api/v1/datasets/{identifier}/elevation": {
+      "put": {
+        "summary": "Update Elevation",
+        "operationId": "update_elevation_api_v1_datasets__identifier__elevation_put",
+        "parameters": [
+          {
+            "name": "identifier",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifier"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElevationMetadata"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Record"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/datasets/{identifier}:reveal": {
       "post": {
         "summary": "Reveal Dataset",
@@ -22305,7 +22424,8 @@
               "ndre",
               "zonal_stats",
               "panicle_count",
-              "band_math"
+              "band_math",
+              "plant_height"
             ],
             "title": "Id"
           },
@@ -24266,6 +24386,46 @@
         ],
         "title": "EffectiveParams"
       },
+      "ElevationMetadata": {
+        "properties": {
+          "data_role": {
+            "type": "string",
+            "enum": [
+              "dsm",
+              "dtm"
+            ],
+            "title": "Data Role"
+          },
+          "vertical_unit": {
+            "type": "string",
+            "enum": [
+              "m",
+              "cm",
+              "mm",
+              "ft"
+            ],
+            "title": "Vertical Unit"
+          },
+          "vertical_datum": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Vertical Datum",
+            "default": ""
+          },
+          "expected_revision": {
+            "type": "string",
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data_role",
+          "vertical_unit",
+          "expected_revision"
+        ],
+        "title": "ElevationMetadata"
+      },
       "EntityReference": {
         "properties": {
           "type": {
@@ -26210,6 +26370,26 @@
             "type": "string",
             "title": "Dataset Id"
           },
+          "ground_method": {
+            "type": "string",
+            "enum": [
+              "fit",
+              "dtm"
+            ],
+            "title": "Ground Method",
+            "default": "fit"
+          },
+          "dtm_dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dtm Dataset Id"
+          },
           "algorithms": {
             "items": {
               "type": "string",
@@ -26222,7 +26402,8 @@
                 "ndre",
                 "zonal_stats",
                 "panicle_count",
-                "band_math"
+                "band_math",
+                "plant_height"
               ]
             },
             "type": "array",
@@ -26352,6 +26533,54 @@
           "observed_at": {
             "type": "string",
             "title": "Observed At"
+          },
+          "growth_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth Stage"
+          },
+          "ground_method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fit",
+                  "dtm"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ground Method"
+          },
+          "ground_dataset_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ground Dataset Name"
+          },
+          "ground_rmse_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ground Rmse M"
           },
           "plot_id": {
             "type": "string",
@@ -29012,6 +29241,17 @@
           "dataset_id": {
             "type": "string",
             "title": "Dataset Id"
+          },
+          "dtm_dataset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dtm Dataset Id"
           },
           "plot_ids": {
             "anyOf": [

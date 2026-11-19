@@ -51,6 +51,8 @@ def measurement_identity(row: dict) -> dict[str, str]:
         settings["shadow_threshold"] = float(params.get("shadow_threshold", 0))
     if algorithm == "coverage":
         settings["threshold"] = float(params.get("threshold", 0))
+    if algorithm == "plant_height":
+        settings["ground_method"] = params["ground_method"]
     if algorithm == "panicle_count":
         settings |= {"confidence": params.get("detection_confidence", 0.1),
                      "iou": params.get("detection_iou", 0.5)}
@@ -61,7 +63,7 @@ def measurement_identity(row: dict) -> dict[str, str]:
         if not bands or any(not item.get("role") or not item.get("unit") for item in bands.values()):
             settings["unconfirmed_source"] = source
     if algorithm not in {"coverage", "exg", "vari", "ndvi", "gndvi", "ndre",
-                          "panicle_count", "band_math", "zonal_stats"}:
+                          "panicle_count", "band_math", "zonal_stats", "plant_height"}:
         settings["params"] = params
 
     method = _digest([algorithm, row.get("algorithm_version"), variable, unit,

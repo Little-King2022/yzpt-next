@@ -106,13 +106,21 @@ def import_data(root: Path, params: dict, progress: Callable) -> dict:
         }
         if len(params.get("sensor_bands", [])) == src.count:
             meta["bands"] = params["sensor_bands"]
+        if src.count == 1 and src.units[0]:
+            from .phenotyping.height import UNIT_FACTORS, band_unit
+
+            file_unit = band_unit(src)
+            if file_unit in UNIT_FACTORS:
+                meta["band_unit"] = file_unit
         if params.get("data_role"):
             meta.update(data_role=params["data_role"], source_path=str(source.resolve()),
                         source_group=params.get("source_group"),
                         source_signature=params.get("source_signature"))
-            if params["data_role"] in {"dsm", "plot_mask"}:
+            if params["data_role"] in {"dsm", "dtm", "plot_mask"}:
                 meta["bands"] = [{"index": i + 1, "name": params["data_role"],
                                   "role": params["data_role"]} for i in range(src.count)]
+                if params["data_role"] != "plot_mask" and "band_unit" in meta:
+                    meta["vertical_unit"] = meta["band_unit"]
     relative = f"rasters/{identifier}.tif"
     output = staging / (identifier + ".tif")
     progress(0.10, "转换 COG")

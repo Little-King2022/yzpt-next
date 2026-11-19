@@ -3,6 +3,8 @@ from __future__ import annotations
 VERSION = "1.0.0"
 
 ALGORITHMS = {
+    "plant_height": {"name": "小区株高（P95）", "required_bands": [], "unit": "m",
+                     "formula": "P95(DSM − ground) · 裸土 DTM 或本航次过道地面拟合"},
     "coverage": {"name": "植被覆盖度", "required_bands": ["red", "green", "blue"],
                  "unit": "%", "formula": "100 × count(normalized ExG > threshold) / valid RGB pixels"},
     "exg": {"name": "超绿指数 ExG", "required_bands": ["red", "green", "blue"],

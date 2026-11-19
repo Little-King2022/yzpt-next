@@ -114,7 +114,7 @@ def import_tools() -> FunctionToolset[AgentDependencies]:
 
     @tools.tool
     async def submit_data_import(ctx: RunContext[AgentDependencies], path: str, observation_id: str,
-                                 data_role: Literal["rgb", "dsm", "plot_mask"],
+                                 data_role: Literal["rgb", "dsm", "dtm", "plot_mask"],
                                  source_group: str | None = None) -> s.JobView:
         """Import an authorized local raster through the shared durable import Job.
 

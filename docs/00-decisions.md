@@ -143,7 +143,7 @@ D-22 继续约束控件文案与固定页面说明。Agent 任务回答、计划
 | R-W01 | 先修错对象导航、旧表数据、元数据草稿、范围表达与工具/Job状态 | 首个增量已接入，实际验收见 [24](24-workflow-implementation-plan.md#workflow-first-delivery) |
 | R-W02 | 科学变量ID与算法ID分离，保持完整Job结果选择；拆开几何/属性依赖与原并发锁 | W1.1、W1.2 已接入，保留版本与 QC 校验 |
 | R-W03 | 在观测内Plot之上增量建立试验小区/主布局及材料分配，保留短码与历史 | W2 已接入。参考布局由用户明确选择，观测内 Plot 沿用 D-20/D-27 |
-| R-W04 | 用显式scope、逐输入预检、批次、质量复核和实测绑定贯通既有测量/分析 | W3 已接入，高度方法等待可信地面参考 |
+| R-W04 | 用显式scope、逐输入预检、批次、质量复核和实测绑定贯通既有测量/分析 | W3 已接入。2026-11-19 用户明确株高支持裸土 DTM 和从当期 DSM 拟合地面两条路径，详见 [24](24-workflow-implementation-plan.md#plot-height-delivery) |
 | R-W05 | 在已有screen analysis之上形成材料/小区鉴选清单、人工决定版本与证据导出 | W4 已接入同试验的观测或生育期与处理分层，适用范围见 24 |
 | R-W06 | 按W0–W5薄切片交付，A0–A7保留能力与验收映射 | 实际实现、软件验证、模型验证与农学边界见 [24](24-workflow-implementation-plan.md#trial-workflow-delivery) |
 
