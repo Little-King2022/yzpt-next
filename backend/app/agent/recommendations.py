@@ -13,6 +13,7 @@ from loguru import logger
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import Agent, PromptedOutput
 from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.models.openai import OpenAIChatModelSettings
 from pydantic_ai.usage import UsageLimits
 from sqlalchemy import func, select
 
@@ -20,6 +21,7 @@ from ..core import UserError
 from ..db import ControlRequest, Entity, RunEvent, Workspace
 from ..services.project_context import project_facts
 from .clock import read_clock
+from .config import DEEPSEEK_ORIGIN, MINIMAX_ORIGINS, origin
 from .history import public_answer
 from .home import recent_projects
 from .library_state import library_state
@@ -89,6 +91,21 @@ WORKFLOW_KINDS = (
 
 def changed() -> UserError:
     return UserError("推荐上下文已更新", "recommendations_changed", 409)
+
+
+def _generation_settings(config: AgentModelConfig) -> OpenAIChatModelSettings:
+    settings: OpenAIChatModelSettings = {"max_tokens": 3072}
+    provider = origin(config.base_url)
+    model = config.model_id.casefold()
+    if provider == DEEPSEEK_ORIGIN and model in {"deepseek-chat", "deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"}:
+        settings["extra_body"] = {"thinking": {"type": "disabled"}}
+    elif provider in MINIMAX_ORIGINS:
+        if model == "minimax-m3":
+            # Run settings replace the model's extra_body, so retain reasoning_split.
+            settings["extra_body"] = {"thinking": {"type": "disabled"}, "reasoning_split": True}
+        elif model == "minimax-m3.1-flash":
+            settings["openai_reasoning_effort"] = "low"
+    return settings
 
 
 def _capabilities(runtime: AgentRuntimeService) -> list[str]:
@@ -263,7 +280,8 @@ class RecommendationService:
             agent = Agent(self.runtime.model_factory(config), output_type=PromptedOutput(Candidates), retries=0,
                           instructions=INSTRUCTIONS, name="task_recommendations")
             prompt = json.dumps(context, ensure_ascii=False)
-            async with asyncio.timeout(min(config.request_timeout, 60)):
+            model_settings = _generation_settings(config)
+            async with asyncio.timeout(config.request_timeout):
                 for attempts in (1, 2):
                     if attempts == 2:
                         prompt += "\nReturn JSON with items, text, capability and fact_ids. Choose capability from " + json.dumps(context["capabilities"])
@@ -272,7 +290,7 @@ class RecommendationService:
                     try:
                         response = await agent.run(prompt, usage_limits=UsageLimits(request_limit=1),
                                                    instructions="Local time: " + read_clock().iso,
-                                                   model_settings={"max_tokens": 3072})
+                                                   model_settings=model_settings)
                     except UnexpectedModelBehavior:
                         if attempts == 1:
                             continue
@@ -291,7 +309,8 @@ class RecommendationService:
                     if len(items) >= 3:
                         break
         except Exception as error:
-            logger.info("Recommendation generation ended ({})", type(error).__name__)
+            logger.info("Recommendation generation ended ({}) for {} after {:.1f}s ({} model requests, {}s budget)",
+                        type(error).__name__, body.scene, time.monotonic() - started, attempts, config.request_timeout)
         if not items:
             raise UserError("暂时无法生成任务推荐", "recommendations_unavailable", 503)
         latest, _, _ = await asyncio.to_thread(_snapshot, self.runtime, body)

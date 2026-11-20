@@ -2,9 +2,15 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import httpx2
+import pytest
 from pydantic_ai.messages import ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.providers import openai as openai_provider
 from test_agent_runtime import configure
+
+from app.agent import config as agent_config
+from app.agent import recommendations
 
 URL = "/api/v1/agent/recommendations"
 MODEL = {"profile_id": "fixture", "model_id": "controlled-protocol-fixture"}
@@ -77,6 +83,49 @@ def test_home_scope_and_disabled_model(client):
     assert client.post(URL, json=body).status_code == 200
 
 
+@pytest.mark.parametrize(("provider", "model_id", "fields"), [
+    ("minimax", "MiniMax-M3", {"thinking": {"type": "disabled"}, "reasoning_split": True}),
+    ("minimax", "MiniMax-M3.1-Flash", {"reasoning_effort": "low"}),
+    ("deepseek", "deepseek-flash", {"thinking": {"type": "disabled"}}),
+    ("custom", "MiniMax-M3", {}),
+])
+def test_home_recommendations_use_provider_specific_lightweight_settings(client, monkeypatch, provider, model_id, fields):
+    base_url = "http://127.0.0.1:11434/v1"
+    provider_origin = agent_config.origin(base_url)
+    if provider == "minimax":
+        monkeypatch.setattr(agent_config, "MINIMAX_ORIGINS", {provider_origin})
+        monkeypatch.setattr(recommendations, "MINIMAX_ORIGINS", {provider_origin})
+    elif provider == "deepseek":
+        monkeypatch.setattr(recommendations, "DEEPSEEK_ORIGIN", provider_origin)
+
+    sent = []
+
+    def respond(req):
+        sent.append(json.loads(req.content))
+        items = [candidate(text, "home") for text in ("查看最近项目", "检查项目设置", "查询项目列表")]
+        return httpx2.Response(200, json={
+            "id": "recommendation", "object": "chat.completion", "created": 1, "model": model_id,
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {
+                "role": "assistant", "content": json.dumps({"items": items}, ensure_ascii=False),
+            }}],
+        })
+
+    provider_factory = openai_provider.OpenAIProvider
+
+    def mock_provider(**kwargs):
+        return provider_factory(**kwargs, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(respond)))
+
+    monkeypatch.setattr(openai_provider, "OpenAIProvider", mock_provider)
+    configure(client, base_url=base_url, model_id=model_id)
+    body = request(client, home=True, model_selection=MODEL | {"model_id": model_id})
+    result = client.post(URL, json=body, headers={"X-Agent-Scope": "home"})
+    assert result.status_code == 200, result.text
+    assert len(result.json()["items"]) == 3
+    [payload] = sent
+    assert payload["model"] == model_id
+    assert {key: payload[key] for key in ("thinking", "reasoning_effort", "reasoning_split") if key in payload} == fields
+
+
 def test_latest_visible_terminal_and_public_evidence(client):
     configure(client)
     runtime = client.app.state.agent_runtime
@@ -147,6 +196,19 @@ def test_timeout_and_partial_results_do_not_create_tasks(client):
     response = client.post(URL, json=body)
     assert (response.status_code, response.json()["code"]) == (503, "recommendations_unavailable")
 
-    install(runtime, lambda _: [candidate("检查已保存的观测")])
-    assert len(client.post(URL, json=body).json()["items"]) == 1
+    calls = 0
+
+    async def partial(messages, info):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            return await slow(messages, info)
+        return ModelResponse(parts=[TextPart(json.dumps({"items": [candidate("检查已保存的观测")]}))])
+
+    runtime.model_factory = lambda _: FunctionModel(partial)
+    result = client.post(URL, json=body)
+    assert result.status_code == 200, result.text
+    assert [item["text"] for item in result.json()["items"]] == ["检查已保存的观测"]
+    assert client.post(URL, json=body).json() == result.json()
+    assert calls == 2
     assert not runtime.repository.list_runs()
