@@ -412,4 +412,9 @@ class Plots:
             assert target_row is not None
             target_row.data = target_row.data | {"plot_revision": self.revision(target_id) + 1}
             self.ws.audit(session, "plots.apply", target_id, {"source": source_id})
+            session.add(RunEvent(data={
+                "schema_version": 1, "at": now(), "workspace_id": self.ws.binding()["workspace_id"],
+                "type": "domain.changed", "payload": {"operation": "plots.apply", "observation_id": target_id,
+                                                      "revision": target_row.data["plot_revision"]},
+            }))
         return self.collection(target_id)

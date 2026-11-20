@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { serveRecommendations } from './recommendationFixture'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -16,6 +17,7 @@ test('configures independent provider profiles and imports a real HTTP model cat
       let json = ''
       for await (const chunk of request) json += String(chunk)
       const body = JSON.parse(json)
+      if (serveRecommendations(body, response)) return
       if (JSON.stringify(body.messages).includes('核对本轮模型'))
         calls.push({
           model: body.model,

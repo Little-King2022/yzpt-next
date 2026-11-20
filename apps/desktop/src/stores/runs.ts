@@ -18,7 +18,9 @@ export const useRuns = defineStore('agent-runs', () => {
   )
   const cursor = ref(0),
     workspaceId = ref(''),
-    workspaceEpoch = ref('')
+    workspaceEpoch = ref(''),
+    homeBinding = ref({ workspace_id: '', workspace_epoch: '' }),
+    recommendationRevision = ref(0)
   /** Ids of global conversations merged into `runs` / `sessionRecords` while a project is open. */
   const homeSessionIds = ref<string[]>([])
   let controller: AbortController | undefined
@@ -74,6 +76,7 @@ export const useRuns = defineStore('agent-runs', () => {
       await api().GET('/api/v1/agent/snapshot', { headers: { [SCOPE_HEADER]: 'home' } }),
     )
     if (generation !== lifecycle || revision !== homeRevision) return
+    homeBinding.value = { workspace_id: snapshot.workspace_id, workspace_epoch: snapshot.workspace_epoch }
     const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
     dropHome()
     const incoming = snapshot.runs.filter((item) => !runs.value.some((run) => run.id === item.id))
@@ -119,6 +122,7 @@ export const useRuns = defineStore('agent-runs', () => {
     cursor.value = snapshot.cursor
     workspaceId.value = snapshot.workspace_id
     workspaceEpoch.value = snapshot.workspace_epoch
+    recommendationRevision.value++
     events.value = []
     versions.clear()
     await syncHome(generation).catch(() => undefined)
@@ -179,6 +183,9 @@ export const useRuns = defineStore('agent-runs', () => {
         if (event.event === 'session.updated' && typeof payload.id === 'string') {
           upsertSession(payload as unknown as SessionRecord)
         }
+        if (['domain.changed', 'artifact.created', 'job.finished', 'job.created'].includes(event.event) ||
+          (event.event === 'manual.operation' && payload.operation === 'plots.save'))
+          recommendationRevision.value++
         if (!runId) return
         if (event.event === 'context.updated') {
           const run = runs.value.find((item) => item.id === runId)
@@ -245,6 +252,8 @@ export const useRuns = defineStore('agent-runs', () => {
     handoffs.value = []
     folders.value = []
     cursor.value = 0
+    workspaceId.value = workspaceEpoch.value = ''
+    homeBinding.value = { workspace_id: '', workspace_epoch: '' }
   }
   return {
     runs,
@@ -260,6 +269,8 @@ export const useRuns = defineStore('agent-runs', () => {
     cursor,
     workspaceId,
     workspaceEpoch,
+    homeBinding,
+    recommendationRevision,
     upsert,
     upsertSession,
     start,

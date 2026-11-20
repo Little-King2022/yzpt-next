@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { serveRecommendations } from './recommendationFixture'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -20,6 +21,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     const buffers: Buffer[] = []
     for await (const chunk of request) buffers.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(buffers).toString('utf8'))
+    if (serveRecommendations(body, response)) return
     const messages = body.messages as { role: string; content: unknown }[]
     // Conversation naming is a separate asynchronous request; answer it with a plain title.
     if (JSON.stringify(messages).includes('Name this conversation')) {

@@ -508,12 +508,17 @@ class Workspace:
 
     def hierarchy_changed(self, session: Session, kind: str, identifier: str) -> None:
         """Persist list invalidation with the write, shared by Classic and Agent adapters."""
-        if kind not in {"experiment", "observation", "sensor"}:
+        hierarchy = kind in {"experiment", "observation", "sensor"}
+        if not hierarchy and kind not in {
+            "project", "field", "dataset", "trial_layout", "trial_assignment", "measurement_batch",
+            "phenotype_result_set", "field_book", "field_pairing", "selection_set", "selection_decision",
+            "plot_comparison", "boundary_review", "quality_review", "agent_library",
+        }:
             return
         session.add(RunEvent(data={
             "schema_version": 1, "at": now(), "type": "domain.changed",
-            "workspace_id": self.binding()["workspace_id"],
-            "payload": {"operation": "hierarchy.changed", "kind": kind, "id": identifier},
+            "workspace_id": identifier if kind == "project" else self.binding()["workspace_id"],
+            "payload": {"operation": "hierarchy.changed" if hierarchy else "record.changed", "kind": kind, "id": identifier},
         }))
 
     @staticmethod

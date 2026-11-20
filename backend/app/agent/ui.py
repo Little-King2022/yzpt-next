@@ -61,6 +61,7 @@ from .proposals import (
     Proposals,
     ProposalView,
 )
+from .recommendations import RecommendationRequest, Recommendations
 from .references import ReferenceView, search_references
 from .repository import visible_runs
 from .runtime import AgentRuntimeService
@@ -114,6 +115,10 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     def workspace_id() -> str | None:
         return runtime.ws.binding()["workspace_id"] if runtime.ws.path else None
+
+    @router.post("/recommendations", response_model=Recommendations)
+    async def recommend(body: RecommendationRequest):
+        return await runtime.recommendations.get(body)
 
     @router.post("/tts", responses={200: {"content": {"application/octet-stream": {}}}})
     async def speak(body: SpeechText):

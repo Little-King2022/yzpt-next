@@ -333,6 +333,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recommend */
+        post: operations["recommend_api_v1_agent_recommendations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/tts": {
         parameters: {
             query?: never;
@@ -6009,6 +6026,45 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** Recommendation */
+        Recommendation: {
+            /** Text */
+            text: string;
+            /** Capability */
+            capability: string;
+            /** Fact Ids */
+            fact_ids: string[];
+            /** Id */
+            id: string;
+        };
+        /** RecommendationRequest */
+        RecommendationRequest: {
+            /**
+             * Scene
+             * @enum {string}
+             */
+            scene: "home" | "follow_up";
+            /** Workspace Id */
+            workspace_id: string;
+            /** Workspace Epoch */
+            workspace_epoch: string;
+            model_selection: components["schemas"]["AgentModelSelection"];
+            /** Conversation Id */
+            conversation_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Experiment Id */
+            experiment_id?: string | null;
+            /** Observation Id */
+            observation_id?: string | null;
+        };
+        /** Recommendations */
+        Recommendations: {
+            /** Items */
+            items: components["schemas"]["Recommendation"][];
+            /** Fingerprint */
+            fingerprint: string;
+        };
         /** Record */
         Record: {
             /** Id */
@@ -8928,6 +8984,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DemoState"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recommend_api_v1_agent_recommendations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecommendationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recommendations"];
                 };
             };
             /** @description Bad Request */

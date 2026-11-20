@@ -79,6 +79,8 @@ export const useAgent = defineStore('agent', () => {
   /** Bumped whenever a conversation is opened or a new one started; the composer takes focus. */
   const composerFocus = ref(0)
   let pendingSubmission: components['schemas']['AgentRunCreate'] | undefined
+  type SubmitIntent = 'message' | 'recommendation' | 'editedRecommendation'
+  let pendingIntent: SubmitIntent = 'message'
   let pendingInputTarget: string | undefined
   let freshContext = false
   const pendingCancels = new Map<string, string>()
@@ -301,7 +303,7 @@ export const useAgent = defineStore('agent', () => {
       experiment_id: workbench.experimentId || null,
     }
   }
-  async function submit(prompt: string, replay?: AgentRun) {
+  async function submit(prompt: string, replay?: AgentRun, intent: SubmitIntent = 'message') {
     if (!prompt.trim() || submitting.value || savingModel.value) return
     const epoch = generation
     const origin = conversationId.value
@@ -313,11 +315,12 @@ export const useAgent = defineStore('agent', () => {
     const preferred = preferredModel.value
     const web: WebMode = webSearchEnabled.value &&
       (replay ? replay.web_mode === 'deep_search' : deepSearch.value) ? 'deep_search' : 'search'
-    const canAddInput = !freshContext && !replay && !references.value.length && !attachments.value.length &&
+    const direct = intent === 'recommendation'
+    const canAddInput = intent === 'message' && !freshContext && !replay && !references.value.length && !attachments.value.length &&
       (!previous || (previous.web_mode === 'deep_search') === (web === 'deep_search'))
     submitting.value = true
     try {
-      const retry = pendingSubmission?.prompt === prompt.trim() &&
+      const retry = intent === pendingIntent && pendingSubmission?.prompt === prompt.trim() &&
         (pendingSubmission.web_mode ?? 'off') === web &&
         (pendingSubmission.replaces_run_id ?? null) === (replay?.id ?? null)
         ? pendingSubmission : undefined
@@ -337,7 +340,7 @@ export const useAgent = defineStore('agent', () => {
           conversation_id: origin || null,
           replaces_run_id: replay?.id ?? null,
           web_mode: web,
-          references: global
+          references: global || direct
             ? []
             : replay
               ? (replay.references ?? []).map((item) => ({
@@ -351,7 +354,7 @@ export const useAgent = defineStore('agent', () => {
                   id: item.id,
                   experiment_id: item.type === 'material' ? item.parent_id : undefined,
                 })),
-          attachment_ids: replay
+          attachment_ids: direct ? [] : replay
             ? (replay.attachments ?? []).map((item) => String(item.id))
             : attachments.value.map((item) => item.id),
           reasoning_effort:
@@ -364,10 +367,10 @@ export const useAgent = defineStore('agent', () => {
             : null,
         }
       await workbench.flushDraft()
-      if (epoch !== generation) return
+      if (!inOrigin()) return
       if (!retry) {
         // Local status can lag the event stream (e.g. right after a cancel); confirm before routing.
-        if (previous && (ACTIVE.includes(previous.status) || RESUMABLE.includes(previous.status))) {
+        if (intent === 'message' && previous && (ACTIVE.includes(previous.status) || RESUMABLE.includes(previous.status))) {
           const latest = unwrap(
             await api().GET('/api/v1/agent/runs/{run_id}', {
               params: { path: { run_id: previous.id } },
@@ -386,6 +389,7 @@ export const useAgent = defineStore('agent', () => {
           }
         }
         if (inOrigin()) {
+          pendingIntent = intent
           pendingSubmission = submission
           pendingInputTarget = inputTarget
         }
@@ -412,7 +416,7 @@ export const useAgent = defineStore('agent', () => {
       pendingSubmission = undefined
       pendingInputTarget = undefined
       freshContext = false
-      if (!replay) {
+      if (!replay && !direct) {
         references.value = []
         attachments.value = []
       }

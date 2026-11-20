@@ -37,8 +37,11 @@ const modelOptions = computed(() => agent.modelChoices.map((item) => ({
   group: { key: item.profile_id, label: item.profile_name },
 })))
 const selection = computed(() => workbench.activeObservation)
+const editingRecommendation = ref(false)
+const recommendationReady = computed(() => configured.value && !agent.submitting && !agent.savingModel &&
+  uploading.value === 0 && !dictation.value && !finishing.value && !composing.value)
 const canSend = computed(
-  () => configured.value && !!prompt.value.trim() && !agent.submitting && !agent.savingModel && uploading.value === 0 && !dictation.value && !finishing.value,
+  () => recommendationReady.value && !!prompt.value.trim(),
 )
 const usage = computed(() => agent.selected?.context_usage || {})
 const contextRatio = computed(() => {
@@ -83,7 +86,9 @@ async function send() {
   const value = prompt.value
   const focus = agent.composerFocus
   prompt.value = ''
-  const accepted = await workbench.perform(() => agent.submit(value))
+  const intent = editingRecommendation.value ? 'editedRecommendation' : 'message'
+  const accepted = await workbench.perform(() => agent.submit(value, undefined, intent))
+  if (accepted && focus === agent.composerFocus) editingRecommendation.value = false
   if (!accepted && focus === agent.composerFocus && !prompt.value) prompt.value = value
 }
 function keydown(event: KeyboardEvent) {
@@ -113,6 +118,7 @@ function keydown(event: KeyboardEvent) {
 function detectMention() {
   const element = input.value
   if (!element) return
+  if (!element.value.trim()) editingRecommendation.value = false
   const before = prompt.value.slice(0, element.selectionStart)
   const match = /(^|\s)@([^\s@]{0,40})$/.exec(before)
   mention.value = match ? { start: before.length - match[2].length - 1, query: match[2] } : null
@@ -212,6 +218,7 @@ const dictation = shallowRef<Dictation | null>(null),
   finishing = ref(false)
 let composerUnmounted = false
 watch(() => agent.composerFocus, () => {
+  editingRecommendation.value = false
   const recording = dictation.value
   dictation.value = null
   if (recording) void workbench.perform(() => recording.stop())
@@ -273,7 +280,21 @@ onBeforeUnmount(() => {
   clearInterval(speechTimer)
   window.removeEventListener('focus', refreshSpeech)
 })
-defineExpose({ focus: () => input.value?.focus() })
+function sendRecommendation(text: string) {
+  if (recommendationReady.value) void workbench.perform(() => agent.submit(text, undefined, 'recommendation'))
+}
+async function editRecommendation(text: string) {
+  const element = input.value
+  if (!element || !recommendationReady.value) return
+  const start = element.selectionStart
+  prompt.value = prompt.value.slice(0, start) + text + prompt.value.slice(element.selectionEnd)
+  editingRecommendation.value = true
+  mention.value = null
+  await nextTick()
+  element.focus({ preventScroll: true })
+  element.setSelectionRange(start + text.length, start + text.length)
+}
+defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecommendation, editRecommendation })
 </script>
 <template>
   <form

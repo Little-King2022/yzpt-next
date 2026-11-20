@@ -91,3 +91,31 @@ it('retries an unacknowledged input with the same request ID', async () => {
   )
   expect(requests.fetch).not.toHaveBeenCalled()
 })
+
+it('sends a recommendation as a new turn after failure and keeps unsent references', async () => {
+  useRuns().upsert({ ...run, status: 'failed' })
+  agent.references = [{ type: 'observation', id: 'draft-only', label: '草稿引用', detail: '' }]
+  agent.attachments = [{
+    id: 'file', name: '观测.txt', kind: 'text', media_type: 'text/plain', size_bytes: 5,
+    storage: 'copied', summary: '', origin: 'user', created_at: run.created_at,
+  }]
+  requests.post.mockResolvedValue({ data: { ...run, id: 'next-run' } })
+  await Promise.all([agent.submit('核对输入', undefined, 'recommendation'),
+    agent.submit('核对输入', undefined, 'recommendation')])
+  expect(requests.post).toHaveBeenCalledOnce()
+  expect(requests.post.mock.calls[0]).toMatchObject(['/api/v1/agent/runs', {
+    body: { conversation_id: 'session', references: [], attachment_ids: [] },
+  }])
+  expect(agent.references[0].id).toBe('draft-only')
+  expect(agent.attachments[0].id).toBe('file')
+})
+
+it('submits an edited recommendation with the chosen references in a new turn', async () => {
+  useRuns().upsert({ ...run, status: 'failed' })
+  agent.references = [{ type: 'observation', id: 'chosen', label: '指定观测', detail: '' }]
+  requests.post.mockResolvedValue({ data: { ...run, id: 'next-run' } })
+  await agent.submit('检查指定观测', undefined, 'editedRecommendation')
+  expect(requests.post.mock.calls[0]).toMatchObject(['/api/v1/agent/runs', {
+    body: { references: [{ type: 'observation', id: 'chosen' }] },
+  }])
+})

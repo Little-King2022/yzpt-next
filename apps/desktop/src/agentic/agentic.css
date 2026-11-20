@@ -399,7 +399,7 @@
   margin: 0 auto;
 }
 .agentic-empty {
-  min-height: 46vh;
+  min-height: clamp(150px, 34vh, 300px);
   display: flex;
   flex-direction: column;
   align-items: center;

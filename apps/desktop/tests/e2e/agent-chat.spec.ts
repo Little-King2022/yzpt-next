@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { serveRecommendations } from './recommendationFixture'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -21,6 +22,7 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    if (serveRecommendations(body, response)) return
     const naming = JSON.stringify(body.messages).includes('Name this conversation')
     if (!naming) requests.push(body)
     if (naming && !body.stream) {
@@ -106,9 +108,46 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
       }),
     })
     expect(configured.ok).toBe(true)
+    let reveal!: () => void
+    const pendingRecommendations = new Promise<void>((resolve) => { reveal = resolve })
+    await page.route('**/api/v1/agent/recommendations', async route => {
+      await pendingRecommendations
+      await route.continue()
+    }, { times: 1 })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const requested = page.waitForRequest('**/api/v1/agent/recommendations')
     await page.reload()
     const composer = page.getByRole('textbox', { name: '任务目标' })
     await expect(composer).toBeEnabled()
+    await requested
+    try {
+      await expect(page.locator('.recommendation-slot > *')).toHaveCount(0)
+      await composer.fill('现有草稿')
+    } finally {
+      reveal()
+    }
+    await expect(page.getByRole('button', { name: '查看当前工作区', exact: true })).toBeVisible()
+    const delays = await page.locator('.recommendation-entry').evaluateAll(entries =>
+      entries.map(entry => parseFloat(getComputedStyle(entry).animationDelay)),
+    )
+    expect(delays).toHaveLength(3)
+    expect(delays[1]).toBeGreaterThan(delays[0])
+    expect(delays[2]).toBeGreaterThan(delays[1])
+    await page.locator('.conversation').screenshot({
+      path: test.info().outputPath('recommendations-home.png'), animations: 'disabled',
+    })
+    const created = await fetch(connection.baseUrl + '/api/v1/experiments', {
+      method: 'POST', headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '推荐刷新试验' }),
+    })
+    expect(created.ok).toBe(true)
+    await expect(page.getByRole('button', { name: '查看推荐刷新试验', exact: true })).toBeVisible()
+    await expect(composer).toHaveValue('现有草稿')
+    await composer.focus()
+    await composer.press('Home')
+    await page.getByRole('button', { name: '编辑推荐', exact: true }).first().click()
+    await expect(composer).toHaveValue('查看推荐刷新试验现有草稿')
+    await composer.fill('')
 
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
@@ -139,6 +178,11 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
     await composer.fill('原始问题')
     await page.getByRole('button', { name: '发送', exact: true }).click()
     await expect(page.getByRole('heading', { name: '回答 1' })).toBeVisible()
+    const followUp = page.locator('.recommendation-slot:not(.recommendation-home) .recommendation-entry')
+    await expect(followUp.first()).toBeVisible()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(followUp.first()).toHaveCSS('animation-name', 'none')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     const graph = page.getByRole('img', { name: 'Mermaid 图表' })
     await expect.poll(() => graph.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
     expect(JSON.stringify(requests[0].tools)).toContain('search_web')

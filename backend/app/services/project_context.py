@@ -35,6 +35,7 @@ def project_facts(ws: Workspace, observation_id: str | None, experiment_id: str 
         "project_observation_count": len(observations),
         "experiment_observation_count": len(current_observations) if experiment_id else None,
         "observations": [{**ref(item), "observed_at": item["data"].get("observed_at"),
+                          "plot_revision": item["data"].get("plot_revision", 0),
                           "plot_record_count": counts.get(item["id"], 0)}
                          for item in (current_observations if experiment_id else observations)[:50]],
         "observations_truncated": len(current_observations if experiment_id else observations) > 50,

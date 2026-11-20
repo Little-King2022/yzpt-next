@@ -101,3 +101,11 @@ Vue：agui.ts 校验+归约 → Pinia useAgent → AgentTurn / ContextPanel；�
 - **流式生成**：通用组件仍走 `render_ui`。对照表和分节说明优先走 `show_result_table`、`show_result_sections`。Harness 从已有的 AG-UI 工具参数增量构建只读草稿，数据就绪时逐步显示列、行和章节。工具成功返回后在原位置替换为已校验的正式界面。运行出错或停止时清除草稿。既有界面兼容模型在表格行列和容器子节点中生成的 `item` 包装。
 
 公开实现参考：[OpenAI 流式工具调用](https://developers.openai.com/api/docs/guides/function-calling)、[ChatGPT 的 MCP Apps 界面桥接](https://developers.openai.com/plugins/build/chatgpt-ui)、[MCP Apps 的部分参数通知](https://apps.extensions.modelcontextprotocol.io/api/classes/app-bridge.AppBridge.html#sendtoolinputpartial)、[A2UI 数据绑定](https://a2ui.org/concepts/data-binding/)。
+
+## 10. 当前任务推荐
+
+空对话在欢迎标题下显示推荐，已有对话在可见分支最新一轮成功或失败后显示推荐。气泡全文可直接发送；右侧铅笔将全文插入主输入框的光标位置。直接发送保留未发送的草稿、附件与引用。编辑后发送使用当前草稿的附件与引用。两种方式都在当前会话发起新一轮，失败任务仍可使用原有的继续入口。
+
+`POST /api/v1/agent/recommendations` 使用输入框选定的模型。项目请求携带工作区 ID、epoch 与用户保留的选择；全局会话使用主页绑定和 `X-Agent-Scope: home`。后端按作用域读取项目层级、计数、工作流记录、质量标记、公开任务结果、Job 与成果摘要，验证模型返回的事实引用与能力。失败推荐另须引用本轮的实际错误。生成目标为 3–4 条，校验后可返回较少条目。生成请求独立于任务，从生成到重试均不写入对话历史。
+
+可见区域在切换上下文、保存数据、作业完成、成果发布及快照恢复后重新取数。相同事实和模型共享在途请求与短时内存缓存。输入框在后台生成期间可用。推荐就绪后分条渐显，系统开启减少动态效果时直接呈现。模型不可用时可在推荐区重试，未配置模型时沿用模型设置入口。

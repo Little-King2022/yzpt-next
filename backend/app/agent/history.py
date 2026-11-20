@@ -54,7 +54,7 @@ class ChatHistory(BaseModel):
         return self
 
 
-def _output(repository: AgentRepository, run: dict) -> str:
+def public_answer(repository: AgentRepository, run: dict) -> str:
     cursor = 0
     events, chunks = [], []
     while page := repository.list_events(run["id"], cursor, limit=1000):
@@ -88,7 +88,7 @@ def export_history(repository: AgentRepository, session_id: str | None = None) -
             for run in visible_runs(repository.root_runs(record["id"], session)):
                 continued = run.get("answer_continuation", False)
                 turns.append(HistoryTurn(
-                    prompt="" if continued else run["prompt"], answer=_output(repository, run),
+                    prompt="" if continued else run["prompt"], answer=public_answer(repository, run),
                     attachments=run.get("archived_attachments") or [
                         item["name"] for item in run.get("attachments", []) if item.get("name")
                     ], created_at=run.get("archived_at") or run["created_at"], continued=continued,

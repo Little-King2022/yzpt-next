@@ -147,8 +147,10 @@ class ActiveRun:
 class AgentRuntimeService:
     def __init__(self, workspace: Workspace, settings: Settings, jobs=None, access=None, plots=None,
                  *, home: bool = False, project_workspace: Workspace | None = None):
+        from .recommendations import RecommendationService
         from .repository import AgentRepository
 
+        self.recommendations = RecommendationService(self)
         self.home = home
         self.ws = workspace
         self.project_workspace = project_workspace

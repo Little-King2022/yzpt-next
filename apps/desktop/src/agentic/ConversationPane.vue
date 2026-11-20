@@ -8,6 +8,7 @@ import type { components } from '../api/schema'
 import Icon from '../app/Icon.vue'
 import AgentTurn from './AgentTurn.vue'
 import Composer from './Composer.vue'
+import TaskRecommendations from './TaskRecommendations.vue'
 import UserMessageActions from './UserMessageActions.vue'
 import AgentProposal from '../agent/components/AgentProposal.vue'
 import { useAgentic } from './workspace'
@@ -113,6 +114,7 @@ async function continueWithBudget() {
   budgetOpen.value = false
   await workbench.perform(() => agent.continueRun(budget.value))
 }
+const composer = ref<InstanceType<typeof Composer>>()
 const projectName = computed(() => workbench.workspace.project?.name)
 </script>
 <template>
@@ -152,13 +154,15 @@ const projectName = computed(() => workbench.workspace.project?.name)
           </article>
           <AgentProposal v-for="proposal in proposalsFor(run.id)" :key="proposal.id" :proposal="proposal" />
         </template>
+        <TaskRecommendations :disabled="!composer?.recommendationReady"
+          @send="composer?.sendRecommendation($event)" @edit="composer?.editRecommendation($event)" />
         <p v-if="agent.streamError" class="turn-error" role="alert"><Icon name="error_circle" :size="14" />{{ agent.streamError.message }}</p>
       </div>
     </div>
     <Transition name="jump-pill">
       <button v-if="unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
     </Transition>
-    <Composer />
+    <Composer ref="composer" />
     <el-dialog v-model="budgetOpen" class="agent-dialog" :title="t('agentContinueBudget')" width="440px" append-to-body>
       <el-form label-position="top">
         <el-form-item :label="t('agentRequestBudget')"><el-input-number v-model="budget.max_requests" :min="1" :max="1000" /></el-form-item>
