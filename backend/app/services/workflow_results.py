@@ -5,13 +5,22 @@ from collections import Counter, defaultdict
 import rasterio
 from rasterio.warp import transform_geom
 from shapely.geometry import Polygon, shape
+from sqlalchemy import select
 
 from ..analysis.statistics import EXCLUDED_QC
 from ..core import UserError, inside, now
-from ..db import Workspace
+from ..db import Entity, Workspace
 from ..phenotyping.schemas import MeasurementRequest, RecipeReplayRequest
 from ..plot_dependencies import content_version
-from ..workflow_models import BatchRequest, ReadinessItem, ResultSetRequest, ReviewRequest
+from ..workflow_models import (
+    BatchRequest,
+    ReadinessItem,
+    ResultSetJob,
+    ResultSetObservation,
+    ResultSetRequest,
+    ResultSetSummary,
+    ReviewRequest,
+)
 from .phenotyping import list_measurements, prepare_measurement, recipe_parameters
 from .trial_design import save_version, stable_id, version_view
 
@@ -216,6 +225,28 @@ def create_result_set(workspace: Workspace, request: ResultSetRequest) -> dict:
             "observation_ids": sorted({row["observation_id"] for row in rows}),
             "conflicts": collisions, "coverage": dict(Counter(row["observation_id"] for row in rows)),
         })
+
+
+def result_set_summary(workspace: Workspace, identifier: str) -> ResultSetSummary:
+    """Describe a saved result set without returning its per-measurement identifiers."""
+    with workspace.lock:
+        record = workspace.get("phenotype_result_set", identifier)
+        data = record["data"]
+        observations = {row["id"]: row["name"] for row in workspace.list("observation", record["parent_id"])}
+        with workspace.session() as session:
+            titles = session.execute(select(Entity.id, Entity.data["title"].as_string(), Entity.name).where(
+                Entity.kind == "job", Entity.id.in_(data["job_ids"]), Entity.deleted_at.is_(None),
+            ))
+            jobs = {job_id: title or name or None for job_id, title, name in titles}
+        return ResultSetSummary(
+            id=record["id"], created_at=record["created_at"],
+            observations=[
+                ResultSetObservation(id=key, name=observations.get(key), count=count)
+                for key, count in data["coverage"].items()
+            ],
+            jobs=[ResultSetJob(id=key, title=jobs.get(key)) for key in data["job_ids"]],
+            measurement_count=len(data["measurement_ids"]), conflict_count=len(data["conflicts"]),
+        )
 
 
 def result_matrix(workspace: Workspace, experiment_id: str) -> list[dict]:

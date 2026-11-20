@@ -1,17 +1,29 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { openClassicPage, type ClassicTarget } from '../app/classicNavigation'
+import {
+  openClassicEntity,
+  openClassicPage,
+  type ClassicEntityTarget,
+  type ClassicTarget,
+} from '../app/classicNavigation'
 import { useWorkbench } from '../stores/workbench'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 
-const props = defineProps<{ target: ClassicTarget; label?: string; disabled?: boolean }>()
+const props = defineProps<{
+  target: ClassicTarget | ClassicEntityTarget
+  label?: string
+  disabled?: boolean
+}>()
 const busy = ref(false)
 async function open() {
   if (busy.value) return
   busy.value = true
   try {
-    await useWorkbench().perform(() => openClassicPage(props.target))
+    const target = props.target
+    await useWorkbench().perform(() =>
+      'entityType' in target ? openClassicEntity(target) : openClassicPage(target),
+    )
   } finally {
     busy.value = false
   }

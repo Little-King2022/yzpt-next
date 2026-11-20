@@ -474,6 +474,24 @@ export interface paths {
         patch: operations["patch_session_api_v1_agent_sessions__session_id__patch"];
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/code-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Code Draft */
+        get: operations["get_code_draft_api_v1_agent_sessions__session_id__code_draft_get"];
+        /** Update Code Draft */
+        put: operations["update_code_draft_api_v1_agent_sessions__session_id__code_draft_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/title:generate": {
         parameters: {
             query?: never;
@@ -1275,6 +1293,23 @@ export interface paths {
         put?: never;
         /** Add Input */
         post: operations["add_input_api_v1_agent_runs__run_id__inputs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/backend-repairs/{repair_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Backend Repair */
+        get: operations["get_backend_repair_api_v1_agent_backend_repairs__repair_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2655,6 +2690,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workflow/result-set/{identifier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Result Set */
+        get: operations["read_result_set_api_v1_workflow_result_set__identifier__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workflow/analysis/preflight": {
         parameters: {
             query?: never;
@@ -3835,6 +3887,37 @@ export interface components {
              */
             mask_outside: boolean;
         };
+        /** CodeDiagnostic */
+        CodeDiagnostic: {
+            /** Line */
+            line: number;
+            /** Column */
+            column: number;
+            /** Message */
+            message: string;
+            /** Code */
+            code: string;
+        };
+        /** CodeDraft */
+        CodeDraft: {
+            /** Path */
+            path: string;
+            /** Source */
+            source: string;
+            /** Content Hash */
+            content_hash: string;
+            /** Diagnostics */
+            diagnostics: components["schemas"]["CodeDiagnostic"][];
+        };
+        /** CodeDraftUpdate */
+        CodeDraftUpdate: {
+            /** Path */
+            path: string;
+            /** Source */
+            source: string;
+            /** Expected Hash */
+            expected_hash: string;
+        };
         /** Coefficient */
         Coefficient: {
             /** Trait */
@@ -4307,6 +4390,8 @@ export interface components {
             gpu: {
                 [key: string]: unknown;
             };
+            /** Repair Id */
+            repair_id?: string | null;
         };
         /** HistoryConversation */
         HistoryConversation: {
@@ -6222,6 +6307,18 @@ export interface components {
              */
             split_field: string;
         };
+        /** RepairStatus */
+        RepairStatus: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "applying" | "applied" | "rolled_back" | "rejected" | "rollback_failed";
+            /** Paths */
+            paths: string[];
+            /** Diff */
+            diff?: string | null;
+        };
         /** ReportRequest */
         ReportRequest: {
             /** Analysis Ids */
@@ -6317,6 +6414,22 @@ export interface components {
             /** Resolution */
             resolution: number;
         };
+        /** ResultSetJob */
+        ResultSetJob: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string | null;
+        };
+        /** ResultSetObservation */
+        ResultSetObservation: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string | null;
+            /** Count */
+            count: number;
+        };
         /** ResultSetRequest */
         ResultSetRequest: {
             /** Experiment Id */
@@ -6329,6 +6442,21 @@ export interface components {
              * @enum {string}
              */
             conflict: "reject" | "first";
+        };
+        /** ResultSetSummary */
+        ResultSetSummary: {
+            /** Id */
+            id: string;
+            /** Created At */
+            created_at: string;
+            /** Observations */
+            observations: components["schemas"]["ResultSetObservation"][];
+            /** Jobs */
+            jobs: components["schemas"]["ResultSetJob"][];
+            /** Measurement Count */
+            measurement_count: number;
+            /** Conflict Count */
+            conflict_count: number;
         };
         /** ReviewRequest */
         ReviewRequest: {
@@ -6352,8 +6480,6 @@ export interface components {
             name: string;
             /** Description */
             description: string;
-            /** Source */
-            source: string;
             /** Example Parameters */
             example_parameters?: {
                 [key: string]: unknown;
@@ -6363,6 +6489,8 @@ export interface components {
              * @default
              */
             display_name: string;
+            /** Source */
+            source: string;
         };
         /** SelectedPlot */
         SelectedPlot: {
@@ -10147,6 +10275,188 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentSessionView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_code_draft_api_v1_agent_sessions__session_id__code_draft_get: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeDraft"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_code_draft_api_v1_agent_sessions__session_id__code_draft_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeDraftUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeDraft"];
                 };
             };
             /** @description Bad Request */
@@ -15132,6 +15442,95 @@ export interface operations {
             };
         };
     };
+    get_backend_repair_api_v1_agent_backend_repairs__repair_id__get: {
+        parameters: {
+            query?: {
+                path?: string | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                repair_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepairStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     health_health_get: {
         parameters: {
             query?: never;
@@ -15927,7 +16326,7 @@ export interface operations {
                 authorization?: string;
             };
             path: {
-                kind: "experiment" | "observation" | "dataset" | "plot" | "field" | "job" | "measurement" | "measurement_job" | "analysis" | "report" | "recipe" | "pointcloud_result" | "raster_regression" | "selection_set" | "plot_comparison" | "measurement_batch" | "trial_plot" | "material";
+                kind: "experiment" | "observation" | "dataset" | "plot" | "field" | "job" | "measurement" | "measurement_job" | "analysis" | "report" | "recipe" | "pointcloud_result" | "raster_regression" | "selection_set" | "plot_comparison" | "measurement_batch" | "phenotype_result_set" | "trial_plot" | "material";
                 identifier: string;
             };
             cookie?: never;
@@ -23353,6 +23752,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionedView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_result_set_api_v1_workflow_result_set__identifier__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultSetSummary"];
                 };
             };
             /** @description Bad Request */

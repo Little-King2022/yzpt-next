@@ -72,6 +72,26 @@ class ResultSetRequest(StrictModel):
     conflict: Literal["reject", "first"] = "reject"
 
 
+class ResultSetObservation(StrictModel):
+    id: str
+    name: str | None
+    count: int
+
+
+class ResultSetJob(StrictModel):
+    id: str
+    title: str | None
+
+
+class ResultSetSummary(StrictModel):
+    id: str
+    created_at: str
+    observations: list[ResultSetObservation]
+    jobs: list[ResultSetJob]
+    measurement_count: int
+    conflict_count: int
+
+
 class AnalysisScope(StrictModel):
     workspace_id: str
     experiment_id: str

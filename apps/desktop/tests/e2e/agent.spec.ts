@@ -22,7 +22,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     for await (const chunk of request) buffers.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(buffers).toString('utf8'))
     if (serveRecommendations(body, response)) return
-    const messages = body.messages as { role: string; content: unknown }[]
+    const messages = body.messages as { role: string; content: unknown; tool_call_id?: string }[]
     // Conversation naming is a separate asynchronous request; answer it with a plain title.
     if (JSON.stringify(messages).includes('Name this conversation')) {
       titleRequests++
@@ -69,7 +69,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       .find(
         (message) =>
           message.role === 'user' &&
-          /读取本次观测|取消测试|失败测试|界面测试|A2UI action/.test(
+          /读取本次观测|取消测试|失败测试|界面测试|代码草稿测试|A2UI action/.test(
             JSON.stringify(message.content),
           ),
       )
@@ -168,6 +168,30 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
         ],
       })
       write({}, 'tool_calls')
+      response.end('data: [DONE]\n\n')
+      return
+    }
+    if (goalText.includes('代码草稿测试')) {
+      const wrote = messages.slice(lastUser + 1).some((message) => message.tool_call_id === 'code-draft-1')
+      if (!wrote) {
+        const load = lastTool < lastUser
+        write({
+          role: 'assistant',
+          tool_calls: [{
+            index: 0,
+            id: load ? 'load-code-draft-1' : 'code-draft-1',
+            type: 'function',
+            function: load ? { name: 'load_capability', arguments: '{"id":"code_workspace"}' } : {
+              name: 'code_write_file',
+              arguments: JSON.stringify({ path: '结果摘要.py', content: 'print("草稿")\n' }),
+            },
+          }],
+        })
+        write({}, 'tool_calls')
+      } else {
+        write({ role: 'assistant', content: '代码草稿已写入' })
+        write({}, 'stop')
+      }
       response.end('data: [DONE]\n\n')
       return
     }
@@ -696,6 +720,40 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     )
     await page.locator('.panel-tabs [role="tab"][title="进度"]').click()
     await page.screenshot({ path: artifact('agentic-progress') })
+
+    const postedDraftRun = page.waitForResponse((response) =>
+      response.url().endsWith('/agent/runs') && response.request().method() === 'POST',
+    )
+    await prompt.fill('代码草稿测试')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    const createdDraftRun = await postedDraftRun
+    expect(createdDraftRun.ok()).toBe(true)
+    const draftRun = await createdDraftRun.json()
+    const change = page.getByRole('region', { name: '代码变更', exact: true })
+    await change.getByRole('button', { name: /结果摘要.py/ }).click()
+    const diff = change.getByRole('region', { name: '补丁内容', exact: true })
+    await expect(diff.locator('[data-line-type="change-addition"][data-line]')).toContainText('print("草稿")')
+    await expect(diff.locator('pre[data-diff-type="single"]')).toBeVisible()
+    await change.getByRole('button', { name: '打开代码草稿', exact: true }).click()
+    const draftPanel = page.getByRole('region', { name: '代码草稿', exact: true })
+    const draftBox = draftPanel.getByRole('textbox', { name: '结果摘要.py', exact: true })
+    await expect(draftBox).toContainText('print("草稿")')
+    await expect(draftPanel.locator('.cm-lineNumbers')).toBeVisible()
+    await draftBox.fill('print("人工修改")')
+    await draftBox.press('ControlOrMeta+s')
+    await expect(draftPanel).toContainText('草稿已保存')
+    const draftRoute = '/api/v1/agent/sessions/' + draftRun.conversation_id + '/code-draft'
+    const draftFile = await rest(draftRoute + '?path=' + encodeURIComponent('结果摘要.py'))
+    expect(draftFile.source).toBe('print("人工修改")')
+    await rest(draftRoute, 'PUT', {
+      path: draftFile.path, source: 'print("另一窗口的修改")', expected_hash: draftFile.content_hash,
+    })
+    await draftBox.fill('print("尚未保存")')
+    await draftPanel.getByRole('button', { name: '保存草稿', exact: true }).click()
+    await expect(draftPanel.getByRole('alert')).toContainText('代码草稿已更新')
+    await expect(draftBox).toContainText('print("尚未保存")')
+    expect((await rest(draftRoute + '?path=' + encodeURIComponent('结果摘要.py'))).source).toBe('print("另一窗口的修改")')
+    await expect(page.getByRole('button', { name: '取消运行', exact: true })).toHaveCount(0)
 
     // Real project library CRUD and native validation; this path never calls the model.
     await page.getByRole('button', { name: '工具库', exact: true }).click()

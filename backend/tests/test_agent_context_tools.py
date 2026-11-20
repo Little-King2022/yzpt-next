@@ -1,6 +1,7 @@
 """Native registry persistence and token compaction, with controlled model responses."""
 
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -23,7 +24,12 @@ from test_plots import save_payload
 
 from app.agent.compaction import ManagedCompaction
 from app.agent.models import AgentModelConfig
-from app.agent.script_tools import ScriptToolDefinition, ScriptToolRegistry, script_tools
+from app.agent.script_tools import (
+    ScriptToolDefinition,
+    ScriptToolRegistration,
+    ScriptToolRegistry,
+    script_tools,
+)
 from app.capabilities.context import AgentDependencies
 
 SOURCE = '''import sqlite3
@@ -102,11 +108,12 @@ async def short_stream(_messages, _info):
     yield 'ok'
 
 
-@pytest.mark.parametrize('source', [
-    "def run(parameters, context): raise ValueError('failed test')",
-    "def run(parameters, context): print('bad stdout'); return 1",
+@pytest.mark.parametrize(('source', 'reason'), [
+    ("def run(parameters, context): raise ValueError('failed test')", 'execution_failed'),
+    ("def run(parameters, context): print('bad stdout'); return 1", 'unexpected_stdout'),
+    ("def run(parameters, context): return float('nan')", 'execution_failed'),
 ])
-def test_failed_script_validation_is_not_published(client, source):
+def test_failed_script_validation_is_not_published(client, source, reason):
     configure(client)
     run = start_without_model(client)
     ws = client.app.state.workspace
@@ -116,11 +123,73 @@ def test_failed_script_validation_is_not_published(client, source):
         name='invalid_tool', description='An invalid tool fixture', source=source,
     ), run_id=run['id']))
     assert not result['registered'] and not registry.catalog() and result['artifact_ids']
+    assert result['diagnostic']['code'] == reason
+    if 'failed test' in source:
+        assert result['diagnostic']['line'] == 1 and 'ValueError: failed test' in result['message']
     deps.read_only = True
     with pytest.raises(ModelRetry, match='只读模式'):
         asyncio.run(registry.register(deps, ScriptToolDefinition(
             name='readonly_tool', description='Not permitted here', source=SOURCE,
         ), run_id=run['id']))
+
+
+def test_large_source_and_large_json_publish_without_preview_truncation(client):
+    configure(client)
+    run = start_without_model(client)
+    ws = client.app.state.workspace
+    deps = AgentDependencies(ws, run['id'], None, lambda: None)
+    registry = ScriptToolRegistry(ws)
+    source = "# " + "x" * 65_000 + "\ndef run(parameters, context):\n    return {'list': ['测量结果'] * 12000}\n"
+    result = asyncio.run(registry.register(deps, ScriptToolDefinition(
+        name='large_result', description='Validate a large result', source=source,
+    ), run_id=run['id']))
+    assert result['registered'] and result['validated'] and result['output'] is None
+    assert result['execution']['exit_code'] == 0 and not result['execution']['stdout']['bytes']
+    assert registry.get('large_result')['version'] == result['version']
+
+    artifact = result['output_artifact']
+    assert artifact['size_bytes'] > 226_613 and artifact['kind'] == 'script_output'
+    read = script_tools().tools['read_script_output'].function
+    context = SimpleNamespace(deps=deps)
+    offset, pages = 0, []
+    while offset is not None:
+        page = read(context, artifact['id'], offset=offset, limit=4095)
+        pages.append(page['text'])
+        offset = page['next_offset']
+    assert json.loads(''.join(pages)) == {'list': ['测量结果'] * 12000}
+
+
+def test_register_draft_reports_syntax_line_and_accepts_fixed_version(client):
+    from app.agent.code_workspace import CodeDraftStore, CodeDraftUpdate
+    from app.core import UserError
+
+    configure(client)
+    run = start_without_model(client)
+    ws = client.app.state.workspace
+    deps = AgentDependencies(ws, run['id'], None, lambda: None, conversation_id=run['conversation_id'])
+    context = SimpleNamespace(deps=deps, run_id=run['id'])
+    draft_store = CodeDraftStore(ws, run['conversation_id'])
+    draft = draft_store.seed('summary.py', 'def run(parameters, context):\n    pass\n        return 2')
+    tools = script_tools().tools
+    register = tools['register_script_tool'].function
+    registration = ScriptToolRegistration(
+        name='summary_tool', description='Summarize example inputs',
+        source_path=draft.path, source_sha256=draft.content_hash,
+    )
+    with pytest.raises(ModelRetry, match=r'summary\.py:3:\d+.*unexpected indent'):
+        asyncio.run(register(context, registration))
+    assert not ScriptToolRegistry(ws).catalog()
+    fixed = draft_store.update(CodeDraftUpdate(
+        path=draft.path, source='def run(parameters, context):\n    return 2\n',
+        expected_hash=draft.content_hash,
+    ))
+    with pytest.raises(UserError, match='草稿已更新'):
+        asyncio.run(register(context, registration))
+    registration.source_sha256 = fixed.content_hash
+    result = asyncio.run(register(context, registration))
+    assert result['registered'] and result['output'] == 2
+    seeded = tools['draft_script_tool'].function(context, registration.name, path='branch.py')
+    assert seeded['path'] == 'branch.py' and seeded['content_hash'] == fixed.content_hash
 
 
 def history():

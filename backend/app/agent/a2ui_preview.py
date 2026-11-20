@@ -18,6 +18,7 @@ from .a2ui import (
     result_section_components,
     result_table_components,
 )
+from .public_identifiers import hide_internal_identifiers
 
 DRAFT_ACTIVITY = "a2ui-draft"
 TOOL_SURFACES = {
@@ -32,6 +33,7 @@ PreviewItem = TypeVar("PreviewItem", bound=BaseModel)
 @dataclass
 class Draft:
     tool: str
+    hide_ids: bool = False
     arguments: str = ""
     overflow: bool = False
     last_parse: float = 0
@@ -48,6 +50,8 @@ class Draft:
             return False
         title_value = args.get("title")
         title = title_value[:80] if isinstance(title_value, str) and title_value.strip() else None
+        if title and self.hide_ids:
+            title = hide_internal_identifiers(title)
         components = self.components
         if self.tool == "show_result_table" and "columns" in args:
             try:
@@ -56,10 +60,10 @@ class Draft:
                 return False
             rows = _items(args.get("rows"), ResultRow, 40)
             components = result_table_components(
-                columns, [row for row in rows if len(row.cells) == len(columns)], sources=False,
+                columns, [row for row in rows if len(row.cells) == len(columns)], sources=False, hide_ids=self.hide_ids,
             )
         elif self.tool == "show_result_sections" and "sections" in args:
-            components = result_section_components(_items(args["sections"], ResultSection, 12))
+            components = result_section_components(_items(args["sections"], ResultSection, 12), hide_ids=self.hide_ids)
         if title == self.title and components == self.components:
             return False
         self.title, self.components = title, components
@@ -85,15 +89,16 @@ def _items(value: Any, model: type[PreviewItem], limit: int) -> list[PreviewItem
 class SurfaceDrafts:
     """Emit previews only when visible content changes, never execute partial calls."""
 
-    def __init__(self, run_id: str):
+    def __init__(self, run_id: str, *, hide_ids: bool = False):
         self.run_id = run_id
+        self.hide_ids = hide_ids
         self.calls: dict[str, Draft] = {}
 
     def event(self, event: dict) -> dict | None:
         kind = event["type"]
         call_id = event.get("toolCallId")
         if kind == "TOOL_CALL_START" and event.get("toolCallName") in TOOL_SURFACES:
-            draft = Draft(event["toolCallName"])
+            draft = Draft(event["toolCallName"], hide_ids=self.hide_ids)
             self.calls[call_id] = draft
         elif kind in ("TOOL_CALL_ARGS", "TOOL_CALL_END") and call_id in self.calls:
             draft = self.calls[call_id]

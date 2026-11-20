@@ -254,13 +254,24 @@ def analysis_tools(*, read_only: bool = False) -> FunctionToolset[AgentDependenc
     @tools.tool
     def read_trial_workflow(ctx: RunContext[AgentDependencies], experiment_id: str) -> dict:
         """List saved layout, design, comparisons, batches, result sets, field observations and selections.
-        phenotype_result_set IDs select measurement inputs for analysis, never completed analysis records."""
+        Use read_phenotype_result_set for a saved set's scope and source Jobs, and read_measurements
+        for actual measurement rows. A result set selects inputs, not a completed analysis."""
         ctx.deps.check_binding()
         ctx.deps.workspace.get("experiment", experiment_id)
         return {kind: [{"id": row["id"], "name": row["name"], "created_at": row["created_at"]}
                        for row in ctx.deps.workspace.list(kind, experiment_id)[-50:]]
                 for kind in ("trial_layout", "trial_assignment", "plot_comparison", "measurement_batch",
                              "phenotype_result_set", "field_book", "field_pairing", "selection_set")}
+
+    @tools.tool
+    def read_phenotype_result_set(ctx: RunContext[AgentDependencies], result_set_id: str) -> dict:
+        """Read a saved result set's observations, measurement count, overlaps and source Jobs.
+        Use this for scope verification; no filesystem scan, native script or analysis preflight
+        is needed. Present specific results using show_classic_results."""
+        from ..services.workflow_results import result_set_summary
+
+        ctx.deps.check_binding()
+        return result_set_summary(ctx.deps.workspace, result_set_id).model_dump()
 
     @tools.tool
     def read_trial_selection(ctx: RunContext[AgentDependencies], selection_id: str, offset: int = 0) -> dict:

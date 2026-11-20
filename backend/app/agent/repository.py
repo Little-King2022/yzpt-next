@@ -119,6 +119,7 @@ class AgentRepository:
             | ({"model_selection": payload["model_selection"]} if payload.get("model_selection") else {})
             | ({"replaces_run_id": payload["replaces_run_id"]} if payload.get("replaces_run_id") else {})
             | ({"web_mode": payload["web_mode"]} if payload.get("web_mode", "off") != "off" else {})
+            | ({"allow_permanent_file_removal": True} if payload.get("allow_permanent_file_removal") else {})
         )
         with self.ws.session() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -176,6 +177,7 @@ class AgentRepository:
                 "web_mode": payload.get("web_mode", "off"),
                 "history_run_id": history_run_id,
                 "replaces_run_id": payload.get("replaces_run_id"),
+                "allow_permanent_file_removal": payload.get("allow_permanent_file_removal") is True,
             }
             session.add(
                 AgentRun(
@@ -488,6 +490,7 @@ class AgentRepository:
                     "archived_attachments": [],
                     "archive_index": 0,
                     "provider_context_required": False,
+                    "allow_permanent_file_removal": False,
                 }
                 successor = AgentRun(
                     id=identifier,

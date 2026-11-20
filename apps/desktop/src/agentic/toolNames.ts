@@ -31,6 +31,8 @@ const names: Record<string, TextKey> = {
   submit_phenotype_report: 'agentToolReport',
   read_script_tool_contract: 'agentToolScriptContract',
   list_script_tools: 'agentToolScriptCatalog',
+  draft_script_tool: 'agentToolScriptDraft',
+  read_script_output: 'agentToolScriptOutput',
   register_script_tool: 'agentToolScriptRegister',
   run_script_tool: 'agentToolScriptRun',
   read_observation: 'agentToolReadObservation',
@@ -55,6 +57,29 @@ const names: Record<string, TextKey> = {
   list_files: 'agentToolListFiles',
   read_file: 'agentToolReadFile',
   write_file: 'agentToolWriteFile',
+  stat_file: 'agentToolFileStat',
+  glob_files: 'agentToolFileGlob',
+  search_file_text: 'agentToolFileSearch',
+  hash_file: 'agentToolFileHash',
+  copy_file: 'agentToolFileCopy',
+  make_directory: 'agentToolDirectoryCreate',
+  delete_files: 'agentToolDeleteFiles',
+  code_read_file: 'agentToolReadFile',
+  code_write_file: 'agentToolWriteFile',
+  code_edit_file: 'agentToolCodeEdit',
+  code_search_files: 'agentToolCodeSearch',
+  code_find_files: 'agentToolListFiles',
+  code_list_directory: 'agentToolListFiles',
+  code_create_directory: 'agentToolCodeDirectory',
+  code_file_info: 'agentToolCodeFileInfo',
+  code_copy_file: 'agentToolFileCopy',
+  code_move_file: 'agentToolFileMove',
+  code_delete_file: 'agentToolDeleteCodeDraft',
+  open_backend_source: 'agentToolOpenBackendSource',
+  stage_backend_repair: 'agentToolStageBackendRepair',
+  read_backend_repair: 'agentToolReadBackendRepair',
+  queue_backend_rollback: 'agentToolQueueBackendRollback',
+  show_backend_diff: 'agentToolShowBackendDiff',
   load_capability: 'agentToolLoad',
   delegate_task: 'agentToolDelegate',
   render_ui: 'agentToolRenderUi',
@@ -62,6 +87,8 @@ const names: Record<string, TextKey> = {
   show_result_sections: 'agentToolResultSections',
   show_classic_page: 'agentToolClassicPage',
   show_classic_pages: 'agentToolClassicPages',
+  show_classic_results: 'agentToolClassicResults',
+  read_phenotype_result_set: 'agentToolReadResultSet',
   list_classic_pages: 'agentToolClassicCatalog',
   list_attachments: 'agentToolListAttachments',
   inspect_attachment: 'agentToolInspectAttachment',
@@ -95,6 +122,8 @@ const icons: Record<string, string> = {
   submit_phenotype_report: 'document_arrow_down',
   read_script_tool_contract: 'document',
   list_script_tools: 'apps',
+  draft_script_tool: 'edit',
+  read_script_output: 'document',
   register_script_tool: 'wand',
   run_script_tool: 'flash',
   read_observation: 'search',
@@ -119,6 +148,29 @@ const icons: Record<string, string> = {
   list_files: 'folder',
   read_file: 'document',
   write_file: 'edit',
+  stat_file: 'info',
+  glob_files: 'search',
+  search_file_text: 'search',
+  hash_file: 'tag',
+  copy_file: 'copy',
+  make_directory: 'folder_add',
+  delete_files: 'delete',
+  code_read_file: 'document',
+  code_write_file: 'edit',
+  code_edit_file: 'edit',
+  code_search_files: 'search',
+  code_find_files: 'search',
+  code_list_directory: 'folder',
+  code_create_directory: 'folder_add',
+  code_file_info: 'info',
+  code_copy_file: 'copy',
+  code_move_file: 'arrow_right',
+  code_delete_file: 'delete',
+  open_backend_source: 'edit',
+  stage_backend_repair: 'arrow_clockwise',
+  read_backend_repair: 'history',
+  queue_backend_rollback: 'arrow_undo',
+  show_backend_diff: 'code',
   load_capability: 'apps',
   delegate_task: 'branch_fork',
   render_ui: 'shapes',
@@ -126,6 +178,8 @@ const icons: Record<string, string> = {
   show_result_sections: 'document',
   show_classic_page: 'board',
   show_classic_pages: 'board',
+  show_classic_results: 'board',
+  read_phenotype_result_set: 'table',
   list_classic_pages: 'board',
   list_attachments: 'attach',
   inspect_attachment: 'attach',
@@ -157,7 +211,18 @@ export function toolIcon(name: string) {
 }
 
 /** Localized tool label; unknown tools (MCP, scripts) keep their own identifier. */
-export function toolLabel(name: string) {
+export function toolLabel(name: string, input?: unknown) {
+  if (name === 'delete_files' || name === 'code_delete_file') {
+    try {
+      const params: unknown = typeof input === 'string' ? JSON.parse(input) : input
+      if (params && typeof params === 'object' && !Array.isArray(params)) {
+        if (!('mode' in params) || params.mode === 'trash') return t('agentToolTrashFiles')
+        if (params.mode === 'permanent') return t('agentToolPermanentlyDeleteFiles')
+      }
+    } catch {
+      // Tool inputs are streamed and may still be incomplete.
+    }
+  }
   return names[name] ? t(names[name]) : name
 }
 
@@ -165,15 +230,7 @@ export function toolLabel(name: string) {
 export function argumentHint(args: string) {
   try {
     const value = JSON.parse(args || '{}') as Record<string, unknown>
-    for (const key of [
-      'path',
-      'query',
-      'name',
-      'observation_id',
-      'attachment_id',
-      'capability_id',
-      'content',
-    ])
+    for (const key of ['path', 'query', 'name'])
       if (typeof value[key] === 'string' && value[key]) return String(value[key]).slice(0, 60)
   } catch {
     return ''

@@ -25,6 +25,7 @@ const entityKinds = new Set<string>([
   'selection_set',
   'plot_comparison',
   'measurement_batch',
+  'phenotype_result_set',
   'trial_plot',
   'material',
 ] satisfies EntityKind[])
@@ -33,7 +34,7 @@ let navigation = 0
 export async function openEntityPage(
   type: string,
   id: string,
-  show: (page: DocumentType) => void,
+  show: (page: DocumentType, current: () => boolean) => void | Promise<void>,
   workspaceId?: string,
 ): Promise<boolean> {
   if (!entityKinds.has(type)) throw new Error(t('classicTargetUnavailable'))
@@ -79,7 +80,8 @@ export async function openEntityPage(
         plotSnapshot: target.plot_snapshot || null,
       }
   }
-  show(target.page)
+  await show(target.page, current)
+  if (!current()) return false
   if (target.dataset_id || target.plot_id) {
     await nextTick()
     requestAnimationFrame(() => {
@@ -106,6 +108,21 @@ export interface ClassicTarget {
   experimentId?: string
   observationId?: string
   datasetId?: string
+}
+
+export interface ClassicEntityTarget {
+  entityType: string
+  entityId: string
+  workspaceId?: string
+}
+
+export function openClassicEntity(target: ClassicEntityTarget): Promise<boolean> {
+  const store = useWorkbench()
+  return openEntityPage(target.entityType, target.entityId, async (page, current) => {
+    useWorkbenchMode().change('classic')
+    await nextTick()
+    if (current()) store.openDocument(page)
+  }, target.workspaceId)
 }
 
 /** Navigation is user initiated; all targets are resolved against fresh shared domain records. */

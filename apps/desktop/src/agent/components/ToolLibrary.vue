@@ -2,7 +2,7 @@
 import { matchesShortcut } from '../../app/shortcuts'
 import YSelect from '../../ui/YSelect.vue'
 import { confirmAction } from '../../app/confirm'
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
@@ -13,7 +13,9 @@ import { showContextMenu } from '../../app/contextMenu'
 import { useWorkbench } from '../../stores/workbench'
 import { useWorkbenchMode } from '../../stores/mode'
 import { useToolLibrary, type LibraryEntry } from '../../stores/toolLibrary'
+import { toolIcon, toolLabel } from '../../agentic/toolNames'
 
+const CodeEditor = defineAsyncComponent(() => import('../../agentic/CodeEditor.vue'))
 const library = useToolLibrary(),
   workbench = useWorkbench(),
   mode = useWorkbenchMode()
@@ -23,7 +25,8 @@ const category = ref<Kind | 'all'>('all'),
   selected = ref<LibraryEntry | null>(null)
 const detailOpen = ref(false),
   editorOpen = ref(false),
-  saving = ref(false)
+  saving = ref(false),
+  scriptError = ref('')
 const remoteTools = ref<Record<string, unknown>[] | null>(null),
   probing = ref(false)
 const kind = ref<Exclude<Kind, 'builtin'>>('script'),
@@ -53,40 +56,8 @@ const scopes: Record<LibraryEntry['scope'], TextKey> = {
   user: 'libraryScopeUser',
   application: 'libraryScopeApp',
 }
-const builtinNames: Record<string, TextKey> = {
-  read_workspace_context: 'agentToolReadWorkspace',
-  read_observation: 'agentToolReadObservation',
-  discover_capabilities: 'agentToolDiscover',
-  read_plot_context: 'agentToolReadPlots',
-  propose_plot_changes: 'agentToolProposePlots',
-  execute_native: 'agentToolExecute',
-  submit_native_job: 'agentToolNativeJob',
-  read_job: 'agentToolReadJob',
-  wait_for_job: 'agentToolWaitJob',
-  submit_preprocess: 'agentToolPreprocess',
-  read_import_context: 'agentToolImportContext',
-  ensure_import_experiment: 'agentToolEnsureExperiment',
-  ensure_daily_observation: 'agentToolEnsureObservation',
-  submit_data_import: 'agentToolImportData',
-  submit_plot_mask_import: 'agentToolImportMask',
-  save_imported_plot_mask: 'agentToolSaveMask',
-  arrange_observation_rasters: 'agentToolArrangeRasters',
-  list_files: 'agentToolListFiles',
-  read_file: 'agentToolReadFile',
-  write_file: 'agentToolWriteFile',
-  load_capability: 'agentToolLoad',
-  write_plan: 'agentToolWritePlan',
-  read_plan: 'libraryReadPlan',
-  delegate_task: 'agentToolDelegate',
-  read_script_tool_contract: 'agentToolScriptContract',
-  list_script_tools: 'agentToolScriptCatalog',
-  register_script_tool: 'agentToolScriptRegister',
-  run_script_tool: 'agentToolScriptRun',
-}
 function label(entry: LibraryEntry) {
-  return entry.kind === 'builtin' && builtinNames[entry.name]
-    ? t(builtinNames[entry.name])
-    : entry.title
+  return entry.kind === 'builtin' ? toolLabel(entry.name) : entry.title
 }
 const filtered = computed(() =>
   library.entries.filter(
@@ -136,6 +107,7 @@ async function inspectMCP(entry: LibraryEntry) {
 }
 function add(value: Exclude<Kind, 'builtin'>) {
   kind.value = value
+  scriptError.value = ''
   selected.value = null
   revision.value = null
   name.value = ''
@@ -153,6 +125,7 @@ function add(value: Exclude<Kind, 'builtin'>) {
 function edit(entry: LibraryEntry) {
   if (entry.kind === 'builtin') return
   kind.value = entry.kind
+  scriptError.value = ''
   name.value = entry.name
   title.value = entry.title
   description.value = entry.description
@@ -169,26 +142,32 @@ function edit(entry: LibraryEntry) {
 async function save() {
   if (saving.value) return
   saving.value = true
+  scriptError.value = ''
   await workbench.perform(async () => {
     if (kind.value === 'script') {
-      const values = JSON.parse(parameters.value) as unknown
-      if (!values || typeof values !== 'object' || Array.isArray(values))
-        throw new Error(t('libraryObjectRequired'))
-      unwrap(
-        await api().POST('/api/v1/agent/library/scripts', {
-          body: {
-            definition: {
-              name: name.value,
-              display_name: title.value,
-              description: description.value,
-              source: source.value,
-              example_parameters: values as Record<string, unknown>,
+      try {
+        const values = JSON.parse(parameters.value) as unknown
+        if (!values || typeof values !== 'object' || Array.isArray(values))
+          throw new Error(t('libraryObjectRequired'))
+        unwrap(
+          await api().POST('/api/v1/agent/library/scripts', {
+            body: {
+              definition: {
+                name: name.value,
+                display_name: title.value,
+                description: description.value,
+                source: source.value,
+                example_parameters: values as Record<string, unknown>,
+              },
+              expected_revision: revision.value,
+              observation_id: workbench.observationId || null,
             },
-            expected_revision: revision.value,
-            observation_id: workbench.observationId || null,
-          },
-        }),
-      )
+          }),
+        )
+      } catch (error) {
+        scriptError.value = error instanceof Error ? error.message : t('error')
+        return
+      }
     } else if (kind.value === 'skill') {
       unwrap(
         await api().POST('/api/v1/agent/library/skills', {
@@ -415,7 +394,7 @@ async function rowCommand(entry: LibraryEntry, command: string) {
             @contextmenu="rowMenu($event, entry)"
           >
             <span class="library-symbol" :class="entry.kind" role="cell"
-              ><Icon :name="group.icon" :size="17"
+              ><Icon :name="entry.kind === 'builtin' ? toolIcon(entry.name) : group.icon" :size="17"
             /></span>
             <span class="library-row-copy" role="cell"
               ><strong>{{ label(entry) }}</strong
@@ -477,7 +456,14 @@ async function rowCommand(entry: LibraryEntry, command: string) {
             <dd class="mono">{{ selected.version.slice(0, 12) }}</dd></template
           >
         </dl>
-        <pre v-if="selected.source" class="library-code">{{ selected.source }}</pre>
+        <CodeEditor
+          v-if="detailOpen && selected.source"
+          :key="selected.id"
+          :model-value="selected.source"
+          :language="selected.kind === 'script' ? 'python' : 'markdown'"
+          :label="t(selected.kind === 'script' ? 'libraryPython' : 'codeEditorSkill')"
+          read-only
+        />
         <pre v-if="selected.kind === 'builtin'" class="library-code">{{
           JSON.stringify(selected.schema, null, 2)
         }}</pre>
@@ -539,23 +525,28 @@ async function rowCommand(entry: LibraryEntry, command: string) {
           ><el-form-item :label="t('description')"
             ><el-input v-model="description" :disabled="saving" /></el-form-item
           ><el-form-item :label="t('libraryParameters')"
-            ><el-input
+            ><CodeEditor
+              v-if="editorOpen"
               v-model="parameters"
-              type="textarea"
-              :rows="3"
-              :disabled="saving"
-              class="mono" /></el-form-item
+              language="json"
+              :read-only="saving"
+              :label="t('libraryParameters')"
+              class="library-parameters-editor"
+              allow-save-shortcut
+              @save="save" /></el-form-item
         ></template>
         <el-form-item
           v-if="kind !== 'mcp'"
           :label="kind === 'script' ? t('libraryPython') : 'SKILL.md'"
-          ><el-input
+          ><CodeEditor
+            v-if="editorOpen"
             v-model="source"
-            type="textarea"
-            :rows="13"
-            :disabled="saving"
-            class="mono"
-            spellcheck="false"
+            :language="kind === 'script' ? 'python' : 'markdown'"
+            :read-only="saving"
+            :label="t(kind === 'script' ? 'libraryPython' : 'codeEditorSkill')"
+            class="library-source-editor"
+            allow-save-shortcut
+            @save="save"
         /></el-form-item>
         <template v-else
           ><div class="library-form-row">
@@ -590,7 +581,10 @@ async function rowCommand(entry: LibraryEntry, command: string) {
           <el-form-item :label="t('credentialReference')"
             ><el-input v-model="connection.credential_ref" placeholder="YZPT_MCP_SERVICE_TOKEN"
           /></el-form-item>
-        </template> </el-form
+        </template>
+        <p v-if="scriptError" class="library-script-error" role="alert">
+          <Icon name="error_circle" :size="15" />{{ scriptError }}
+        </p> </el-form
       ><template #footer
         ><button class="button" :disabled="saving" @click="editorOpen = false">
           {{ t('cancel') }}</button
@@ -897,6 +891,16 @@ async function rowCommand(entry: LibraryEntry, command: string) {
   line-height: 1.7;
   tab-size: 4;
 }
+.library-parameters-editor { max-height: 125px; }
+.library-source-editor { height: 285px; }
+.library-script-error {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--yz-danger);
+  overflow-wrap: anywhere;
+}
+.library-script-error :deep(svg) { flex: none; }
 .library-form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

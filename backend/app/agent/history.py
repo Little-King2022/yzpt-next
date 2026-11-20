@@ -55,6 +55,8 @@ class ChatHistory(BaseModel):
 
 
 def public_answer(repository: AgentRepository, run: dict) -> str:
+    from .public_identifiers import identifiers_requested
+
     cursor = 0
     events, chunks = [], []
     while page := repository.list_events(run["id"], cursor, limit=1000):
@@ -64,7 +66,9 @@ def public_answer(repository: AgentRepository, run: dict) -> str:
                 events.append(event["payload"])
             elif event["type"] == "ui.chunk":
                 chunks.append(event["payload"])
-    public = PublicTextEvents()
+    public = PublicTextEvents(hide_identifiers=(
+        not run.get("public_identifiers_filtered") and not identifiers_requested(run.get("prompt", ""))
+    ))
     messages: dict[str, list[str]] = {}
     for event in events or legacy_events(run, chunks):
         for item in public.process(event):

@@ -20,6 +20,7 @@ import { useDeveloper } from '../stores/developer'
 import { confirmAction } from '../app/confirm'
 import { spokenText, useReadAloud } from './readAloud'
 import WebSiteIcon from './WebSiteIcon.vue'
+import CodeChange from './CodeChange.vue'
 import { webSources } from './webSources'
 
 const props = defineProps<{ run: AgentRun; transcript: Transcript }>()
@@ -94,8 +95,8 @@ function isActive(block: Block) {
 function summary(blocks: Block[]) {
   const tools = blocks.filter((block) => block.kind === 'tool') as Extract<Block, { kind: 'tool' }>[]
   const current = [...tools].reverse().find((block) => block.status !== 'done')
-  if (current) return toolLabel(current.name)
-  if (tools.length === 1) return toolLabel(tools[0].name)
+  if (current) return toolLabel(current.name, current.args)
+  if (tools.length === 1) return toolLabel(tools[0].name, tools[0].args)
   if (!tools.length)
     return blocks.some((block) => block.kind === 'reasoning')
       ? t('thinking')
@@ -128,7 +129,7 @@ function headIcon(blocks: Block[]) {
 /** The group title follows the step in progress; finished groups fall back to the summary. */
 function headTitle(blocks: Block[]) {
   const current = activeBlock(blocks)
-  if (current?.kind === 'tool') return format('doingStep', toolLabel(current.name))
+  if (current?.kind === 'tool') return format('doingStep', toolLabel(current.name, current.args))
   if (current?.kind === 'reasoning') return t('thinkingNow')
   if (current?.kind === 'subagent') return format('doingStep', t('agentToolDelegate'))
   return summary(blocks)
@@ -273,7 +274,7 @@ const action = computed(() => {
                   <span class="step-icon"><Icon :name="stepIcon(block)" :size="13" /></span>
                   <details v-if="block.kind === 'tool'" class="tool-activity" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
                     <summary>
-                      <span class="step-name">{{ toolLabel(block.name) }}</span>
+                      <span class="step-name">{{ toolLabel(block.name, block.args) }}</span>
                       <span class="step-hint">{{ argumentHint(block.args) }}</span>
                       <Icon v-if="block.status === 'error'" name="error_circle" :size="14" />
                       <button type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click.prevent="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
@@ -296,6 +297,7 @@ const action = computed(() => {
             </div>
           </div>
         </section>
+        <CodeChange v-else-if="segment.block.kind === 'code-change'" :change="segment.block.content" :conversation-id="run.conversation_id" />
         <AgentMarkdown v-else-if="segment.block.kind === 'text'" :text="segment.block.text" :copyable="false" :streaming="segment.block.streaming" :sources="sources" @citation="openSources" :class="{ streaming: segment.block.streaming }" />
         <A2uiSurface v-else-if="segment.block.kind === 'surface' || segment.block.kind === 'surface-draft'"
           :surface="segment.block.content" :draft="segment.block.kind === 'surface-draft'" />

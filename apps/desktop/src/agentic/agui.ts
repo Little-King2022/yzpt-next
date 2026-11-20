@@ -20,6 +20,7 @@ export type Block =
     }
   | { kind: 'surface'; id: string; viewKey?: string; content: SurfaceContent }
   | { kind: 'surface-draft'; id: string; toolCallId: string; target: string; content: SurfaceContent }
+  | { kind: 'code-change'; id: string; content: CodeChangeContent }
   | { kind: 'subagent'; id: string; name: string; status: 'running' | 'done' | 'error' }
   | { kind: 'activity'; id: string; activityType: string; content: Record<string, unknown> }
 
@@ -32,6 +33,24 @@ export interface SurfaceContent {
   actions: string[]
   deleted: boolean
   version: number
+}
+
+export interface CodeChangeContent {
+  path: string
+  diff: string
+  truncated: boolean
+  contentHash: string
+  draftPath?: string
+  editable?: boolean
+  repairId?: string
+  repairState?: string
+  fileAction?: 'copy' | 'move' | 'delete'
+  fileMode?: 'trash' | 'permanent'
+}
+
+export function codeChangeDraftPath(change: CodeChangeContent): string | undefined {
+  if (change.editable === false || change.fileAction === 'delete') return undefined
+  return change.draftPath || (change.repairId ? undefined : change.path)
 }
 
 export type TranscriptStatus = 'idle' | 'running' | 'finished' | 'error'
@@ -169,6 +188,22 @@ export function applyEvent(t: Transcript, event: Raw): void {
         if (existing) existing.content = surface
         else t.blocks.push({ kind: 'surface-draft', id, content: surface,
           toolCallId: str(content.tool_call_id), target: str(content.target_surface_id) })
+      } else if (event.activityType === 'yzpt.code_change') {
+        if (typeof content.path !== 'string' || typeof content.diff !== 'string') break
+        const { file_action: fileAction, mode: fileMode } = content
+        const change: CodeChangeContent = {
+          path: content.path, diff: content.diff, truncated: content.truncated === true,
+          contentHash: str(content.content_hash),
+          draftPath: str(content.draft_path) || undefined,
+          editable: typeof content.editable === 'boolean' ? content.editable : undefined,
+          repairId: str(content.repair_id) || undefined,
+          repairState: str(content.repair_state) || undefined,
+          fileAction: fileAction === 'copy' || fileAction === 'move' || fileAction === 'delete' ? fileAction : undefined,
+          fileMode: fileMode === 'trash' || fileMode === 'permanent' ? fileMode : undefined,
+        }
+        const existing = find(t, 'code-change', id)
+        if (existing && event.replace !== false) existing.content = change
+        else if (!existing) t.blocks.push({ kind: 'code-change', id, content: change })
       } else if (!HIDDEN_ACTIVITIES.has(str(event.activityType))) {
         const existing = find(t, 'activity', id)
         if (existing && event.replace !== false) existing.content = content

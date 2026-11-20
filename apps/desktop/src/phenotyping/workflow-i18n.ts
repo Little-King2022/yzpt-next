@@ -62,6 +62,8 @@ export const wf = {
   excluded: '排除',
   resultSet: '成果集合',
   sourceJobs: '来源作业',
+  sourceUnavailable: '来源已不可用',
+  overlapCount: '重叠记录',
   jobOrder: '按所选顺序解决重叠',
   review: '质量复核',
   pairing: '实测配对',

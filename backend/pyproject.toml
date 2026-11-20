@@ -35,6 +35,8 @@ dependencies = [
   "pypdfium2>=4,<6",
   "xlrd>=2,<3",
   "reportlab>=4,<5",
+  "send2trash>=2.0,<3",
+  "pywin32>=311 ; sys_platform == 'win32'",
 ]
 
 [dependency-groups]

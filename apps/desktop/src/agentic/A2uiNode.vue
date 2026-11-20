@@ -185,6 +185,12 @@ const cell = (value: Json) =>
       :label="text('label')"
       :disabled="disabled"
     />
+    <ClassicLink
+      v-else-if="kind === 'ClassicResultLink'"
+      :target="{ entityType: text('entityType'), entityId: text('entityId'), workspaceId: text('workspaceId') }"
+      :label="text('label')"
+      :disabled="disabled"
+    />
     <button v-else-if="kind === 'EntityLink'" type="button" class="a2-entity" @click="emit('entity', String(node.entityType), text('entityId'), text('workspaceId') || undefined)">{{ text('label') }}</button>
     <figure v-else-if="kind === 'BarChart'" class="a2-bars" role="img" :aria-label="text('caption') || undefined">
       <figcaption v-if="node.caption">{{ text('caption') }}</figcaption>

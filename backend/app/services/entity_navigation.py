@@ -14,7 +14,7 @@ from ..schemas import PlotCollection
 EntityType = Literal[
     "experiment", "observation", "dataset", "plot", "field", "job", "measurement",
     "measurement_job", "analysis", "report", "recipe", "pointcloud_result", "raster_regression",
-    "selection_set", "plot_comparison", "measurement_batch", "trial_plot", "material",
+    "selection_set", "plot_comparison", "measurement_batch", "phenotype_result_set", "trial_plot", "material",
 ]
 
 
@@ -126,12 +126,13 @@ def _resolve(ws: Workspace, kind: EntityType, identifier: str, project: str,
         target.experiment_id = reference.parent_id
         target.result_id = identifier
         target.phenotype_tab = "trialDesign"
-    elif kind in {"selection_set", "plot_comparison", "measurement_batch"}:
+    elif kind in {"selection_set", "plot_comparison", "measurement_batch", "phenotype_result_set"}:
         row = ws.get(kind, identifier)
+        ws.get("experiment", row["parent_id"])
         target.experiment_id = row["parent_id"]
         target.result_id = identifier
         target.phenotype_tab = {"selection_set": "selection", "plot_comparison": "trialDesign",
-                                "measurement_batch": "workflowQc"}[kind]
+                                "measurement_batch": "workflowQc", "phenotype_result_set": "workflowQc"}[kind]
     elif kind in {"analysis", "report", "recipe"}:
         entity = "phenotype_recipe" if kind == "recipe" else kind
         data = ws.get(entity, identifier)["data"]

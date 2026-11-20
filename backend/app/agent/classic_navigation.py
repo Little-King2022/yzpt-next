@@ -7,8 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 ClassicPage = Literal["overview", "map", "attributes", "tasks", "catalog", "table", "phenotyping"]
 
-NAVIGATION_GUIDE = """Classic navigation: use show_classic_page for one button, show_classic_pages
-for multiple buttons in one call. These tools build and validate the UI; do not also call render_ui
+NAVIGATION_GUIDE = """Classic navigation: use show_classic_results for saved Jobs, measurements,
+result sets, analyses, or other exact saved results. Use show_classic_page for a general page and
+show_classic_pages for several general pages. These tools build and validate the UI; do not also call render_ui
 for the same navigation request. Pass real IDs from fresh bindings or the smallest relevant read.
 For all available pages or a full menu, prefer show_classic_pages(pages=[...]) or no arguments:
 the server resolves every real target and reports unavailable page types. Do not copy dozens of IDs

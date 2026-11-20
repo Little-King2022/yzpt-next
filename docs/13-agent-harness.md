@@ -133,6 +133,14 @@ stdout/stderr分流落盘并持续刷新；工具只返回首尾片段、截断�
 Job supervisor独立于Agent task执行期限检查、心跳/进度监测、取消和进程树回收，并持久化触发原因；Agent暂停、预算耗尽或结束后仍由它管理。Supervisor退出按应用关闭策略清理所属进程，重启先对账；不得遗留只能靠已退出LLM循环管理的进程。
 新增依赖通过明确的环境维护流程安装并更新锁定记录；缺依赖应给可操作错误。Agent可提出依赖变更，不能静默替换受管环境中的GDAL、ONNX Runtime或CUDA组合。
 
+### 4.3 常用文件操作（2026-11-21）
+
+`native_files` 提供项目文件列表、读取、信息查询、通配符查找、文本检索、SHA-256、创建目录及复制。复制分块进行并拒绝覆盖目标。`code_workspace` 支持会话草稿的复制、移动和重命名，改动时检查源版本。已登记的附件、作业结果和其他项目数据由领域工具管理。
+
+`delete_files` 接受明确指定的普通文件，`code_delete_file` 处理指定的会话草稿。默认进入系统回收站。用户须在当前请求明确要求永久删除，程序才开放该模式。回收站操作失败时返回该项失败。删除前核对实际位置和文件状态，保护项目数据库、应用私有文件、目录及链接。会话和成果引用保留，以便恢复文件后重新访问。
+
+Windows 使用 `IFileOperation` 的 `FOFX_RECYCLEONDELETE`。macOS 和 Linux 使用 Send2Trash。Agent 将文件操作和领域写入交给专用工具，原生执行继续用于临时分析、诊断和受管计算。 [Windows 回收标志](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags) · [Send2Trash](https://pypi.org/project/Send2Trash/)
+
 ## 5. AgentRun 与 Job：两种生命周期
 
 ### 当前实现补充：业务上下文与工具库
@@ -275,7 +283,7 @@ A0用用户选择的配置执行最小联通/工具回合，登记实际支持�
 
 系统指令提供项目/试验/观测/田块/数据集/小区的实际关系、已保存版本与草稿区别、工具入口、原生执行与 Job 边界。每次模型请求补充当前绑定、已受理 Job 和项目脚本目录；这些业务值作为数据处理。计数先用共享领域读取，不能通过遍历 Agent 日志推测小区数量。
 
-现有工具缺少查询能力时，模型可调用 `read_script_tool_contract`、`register_script_tool` 自主创建 Python 查询工具。入口为 `run(parameters, context)`；context 提供本轮观测、项目目录和 `mode=ro` SQLite URI，契约列出实际业务表及关系。脚本先经原生解释器执行真实参数，退出成功且返回完整 JSON 才登记；失败保留脚本/参数/日志证据，不能标成成功工具。源码以 `.agent-tools/<name>/<sha256>.py` 保存，登记元数据在本项目 `agent_script_tool` 实体内；`list_script_tools` / `run_script_tool` 可在新会话和重开项目后发现并复用版本，执行前核对哈希。工具登记是实际执行验证，不代表科学正确性认证，也不是 OS 权限隔离；业务写入仍走领域服务与 Proposal。当前实现为 Python，未另引入 JS 运行时。
+现有工具缺少查询能力时，模型可调用 `read_script_tool_contract`、`register_script_tool` 自主创建 Python 查询工具。入口为 `run(parameters, context)`，context 提供本轮观测、项目目录和 `mode=ro` SQLite URI，契约列出实际业务表及关系。受管原生解释器使用真实示例参数执行，将返回值完整写入 JSON 结果文件。stdout / stderr 保留为日志，预览长度不影响结果验证。执行失败保留参数和日志证据，并向模型返回具体错误供修正。登记版本以 `.agent-tools/<name>/<sha256>/<name>.py` 保存源码，元数据写入本项目 `agent_script_tool` 实体。`list_script_tools` / `run_script_tool` 可跨会话发现并复用版本，执行前核对源码哈希。登记验证覆盖示例参数的实际执行，科学正确性仍依赖领域证据。业务写入走领域服务与 Proposal。
 
 执行预算默认 **128 次模型请求 / 512 次工具调用 / 累计 4,000,000 token / 1,800 秒**，可配置；上下文容量独立设置，通用默认 256,000 token，70% 触发压缩。本机 MiniMax 配置依据供应商规格设置为 1,000,000 token；没有进行百万 token 满窗压力验收。摘要调用的 token/请求同样计入总预算，不把上下文大小当成累计额度。
 
@@ -284,6 +292,22 @@ A0用用户选择的配置执行最小联通/工具回合，登记实际支持�
 供应商明确返回上下文超限时，最多压缩重试一次；SDK 重试会重建请求，所以通过下一次 `prepare_model_request` 传入较短历史。401/限流/普通服务错误不能冒充上下文错误；不可缩短或再次超限时给出具体错误。`context.updated / context.compacting / context.compacted / context.checkpointed` 持久化，Vue 展示估计占用和压缩次数。压缩不重置请求、工具、token 计数，不重复已受理 Job。
 
 依据：[官方 Harness 压缩接口](https://pydantic.dev/docs/ai/harness/compaction/)、[MiniMax 模型规格](https://platform.minimax.io/docs/guides/text-generation)。实际版本、测试和限制见 [交付记录](10-m1-m3-delivery.md#agent-context-tools)。
+
+### 8.2 会话代码草稿与差异审阅（2026-11-20 增量）
+
+按需加载 `code_workspace`，复用锁定版 Pydantic AI Harness 的 `FileSystem`。原生 Windows 适配器限定在当前会话的草稿目录，沿用项目绑定和工具启停。`code_read_file` 分页读取，`code_find_files` 和 `code_search_files` 查询文件名和内容，`code_write_file` 创建草稿，`code_edit_file` 支持单处或批量上下文替换。批量替换全部匹配才写入，缺失或多处匹配会触发 `ModelRetry`。读到的哈希可用于拒绝过期写入，人工编辑也校验保存时的版本。[Pydantic AI Harness FileSystem](https://pydantic.dev/docs/ai/harness/filesystem/)
+
+保存后检查本次修改的 Python 或 JSON 文件，语法错误带行号和列号返回模型及界面。使用官方统一差异事件在会话展示文件改动，Agentic 代码面板可打开并编辑完整的草稿。官方事件最多携带 8,192 字符的差异，任一侧源码超过 32,768 字符时仅保留差异标题。该预览上限与源码保存和脚本校验独立。[Pydantic AI 文件事件](https://pydantic.dev/docs/ai/harness/filesystem/#events)
+
+需要发布脚本时，将草稿相对路径及当前哈希交给 `register_script_tool`，通过原生解释器验证后才登记版本。已有脚本可用 `draft_script_tool` 复制为可编辑草稿。此流程采用 OpenCode 的读取与局部修改方式、诊断反馈，以及 Codex 的差异审阅方式。当前 Harness 版本提供上下文替换与统一差异事件。脚本执行继续走应用的原生运行监督器。[OpenCode 工具](https://opencode.ai/docs/tools/) · [OpenCode 诊断](https://opencode.ai/v1/docs/lsp/) · [Codex 补丁工具](https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/handlers/apply_patch.rs) · [Codex 差异审阅](https://developers.openai.com/blog/mastering-codex-remote-for-engineering)
+
+### 8.3 后端源码修订与重启（2026-11-20）
+
+用户授权修改应用时，开发版的 Agent 可按需加载 `backend_maintenance`。用 `open_backend_source` 将后端 Python 模块或测试打开为会话草稿，用 `code_workspace` 局部编辑，再用 `stage_backend_repair` 提交最新哈希和相关 pytest 选择器。首次提交核对源版本并编译候选文件。合并前后版本、SHA-256 和修订状态保存在应用配置目录。对话卡显示差异，可切换并排或统一视图，长差异从存档按文件读取。工作树中已有的修订可用 `show_backend_diff` 查看。[OpenCode UI 依赖](https://github.com/anomalyco/opencode/blob/dev/packages/ui/package.json) · [Pierre Diffs](https://diffs.com/docs)
+
+Electron 主进程等待发起本次修订的 Run 成功结束，并等项目和主页 Agent、Job 及写请求空闲。主进程通过仅桌面可调用的入口暂停新写请求，停止旧服务，由独立监督器应用候选并执行指定的 pytest。候选服务恢复原项目且健康检查通过后，桌面重新连接。验证失败或启动中断后，监督器按存档哈希恢复旧源码。遇到后来修改的文件时报告冲突并保留该编辑。已生效修订可通过 `queue_backend_rollback` 发起一次反向修订。
+
+受管范围为开发版后端应用 Python 源码与测试。独立监督器及 Electron 启动器由开发者维护。源文件修订留在本地工作树。每次修订的测试证据为所选测试与服务启动状态，科研结果仍按业务 Job 单独验证。
 
 ## 9. 训练、评估与模型版本扩展
 

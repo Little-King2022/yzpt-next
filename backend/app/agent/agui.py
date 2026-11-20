@@ -18,6 +18,7 @@ from ag_ui.core import BaseEvent
 from pydantic_ai.ui.ag_ui import AGUIEventStream
 
 from .a2ui_preview import SurfaceDrafts
+from .public_identifiers import identifiers_requested
 from .thinking_filter import PublicTextEvents
 
 AG_UI_VERSION = "1.0.0"
@@ -35,15 +36,15 @@ class AguiRecorder:
     """Encodes native Harness events with the official adapter and persists the result."""
 
     def __init__(self, thread_id: str, run_id: str, persist: Callable[[dict], None], *,
-                 show_reasoning: bool, error_message: Callable[[], str]):
+                 show_reasoning: bool, error_message: Callable[[], str], hide_identifiers: bool = False):
         self.stream = AGUIEventStream(
             run_input=None, ag_ui_version=AG_UI_VERSION, thread_id=thread_id, run_id=run_id,
             include_usage=True,
         )
         self.persist, self.show_reasoning, self.error_message = persist, show_reasoning, error_message
         self.finished = False
-        self.text_filter = PublicTextEvents()
-        self.surface_drafts = SurfaceDrafts(run_id)
+        self.text_filter = PublicTextEvents(hide_identifiers=hide_identifiers)
+        self.surface_drafts = SurfaceDrafts(run_id, hide_ids=hide_identifiers)
 
     def record(self, event: BaseEvent | dict) -> None:
         data = encode(event)
@@ -161,11 +162,12 @@ TERMINAL = {
 async def sse(repository, run_id: str, after: int = 0) -> AsyncIterator[str]:
     """Replayable SSE: ``id`` is the durable event cursor, ``data`` one AG-UI event."""
     run = repository.get_run(run_id)
+    hide_identifiers = not run.get("public_identifiers_filtered") and not identifiers_requested(run.get("prompt", ""))
     has_agui = bool(_events(repository, run_id, 0, EVENT_TYPE, limit=1))
     if not has_agui and run["status"] in TERMINAL:
         chunks = [event["payload"] for event in _events(repository, run_id, 0, "ui.chunk")]
         if chunks:
-            text_filter = PublicTextEvents()
+            text_filter = PublicTextEvents(hide_identifiers=hide_identifiers)
             for index, event in enumerate(legacy_events(run, chunks), start=1):
                 for public_event in text_filter.process(event):
                     if index > after:
@@ -173,7 +175,7 @@ async def sse(repository, run_id: str, after: int = 0) -> AsyncIterator[str]:
             return
     # Reconstruct tag state before the reconnect cursor.
     cursor = 0
-    text_filter = PublicTextEvents()
+    text_filter = PublicTextEvents(hide_identifiers=hide_identifiers)
     idle = 0
     while True:
         events = repository.list_events(run_id, after=cursor, limit=1000)

@@ -1,11 +1,13 @@
 import json
 
+import pytest
 from pydantic_ai.messages import ModelResponse, TextPart
 from test_agent_runtime import configure, wait_run
 from test_agentic_workspace import agui_events, install_model, validate_agui
 
 from app.agent.agui import AguiRecorder
 from app.agent.persistence import public_history
+from app.agent.public_identifiers import PublicIdentifiers
 from app.agent.thinking_filter import ThinkingFilter
 
 
@@ -79,3 +81,52 @@ def test_historical_replay_reconstructs_thinking_state_at_cursor():
     resumed = asyncio.run(replay(3))
     assert '私密' not in complete and '推理' not in complete
     assert '推理' not in resumed and '答案' in resumed
+
+
+def test_fragmented_identifiers_preserve_code_public_codes_and_urls():
+    identifier = "01M7W82W02NDSGR5TJDHHZ6VY8"
+    opaque = "5ce310f81e515736972e7f5a584d3717"
+    url = f"https://example.com/results/{opaque}"
+    original = (
+        f"观测 R06，job_id={identifier}，版本 `{opaque[:8]}…`。"
+        f"[来源]({url})，小区 320682RGT01F01P001。\n"
+        f"```python\nvalue = '{identifier}'\n```\nUUID: {opaque}."
+    )
+    stream = PublicIdentifiers()
+    result = "".join(stream.feed(character) for character in original) + stream.feed("", final=True)
+    assert result == (
+        f"观测 R06，job_id=…，版本 `…`。"
+        f"[来源]({url})，小区 320682RGT01F01P001。\n"
+        f"```python\nvalue = '{identifier}'\n```\nUUID: …."
+    )
+
+
+@pytest.mark.parametrize(("prompt", "visible"), [
+    ("汇总当前观测的结果", False),
+    ("请给我完整的结果集 ID", True),
+    ("汇总结果，不要显示内部编号", False),
+    ("给我观测和材料编号", False),
+])
+def test_public_stream_masks_identifiers_unless_requested(client, observation, prompt, visible):
+    configure(client)
+    identifier = observation["observation"]["id"]
+
+    async def script(_messages, _info):
+        yield "观测 R06，记录为 " + identifier[:8]
+        yield identifier[8:]
+
+    install_model(client, script)
+    response = client.post("/api/v1/agent/runs", json={"request_id": "opaque-text", "prompt": prompt})
+    assert response.status_code == 202, response.text
+    run = wait_run(client, response.json()["id"])
+    assert run["status"] == "completed"
+    events, _ = agui_events(client, run["id"])
+    text = "".join(e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT")
+    assert "R06" in text
+    assert (identifier in text) is visible
+    if not visible:
+        assert identifier[:8] not in text
+    from app.agent.history import public_answer
+
+    repository = client.app.state.agent_runtime.repository
+    assert (identifier in public_answer(repository, repository.get_run(run["id"]))) is visible

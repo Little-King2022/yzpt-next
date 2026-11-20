@@ -4,6 +4,7 @@ from pathlib import Path
 
 PROVIDER_CONTEXT_NAME = "provider-context.fernet"
 LEGACY_PROVIDER_CONTEXT_NAME = "provider-context.dpapi"
+CODE_DRAFT_DIRECTORY = ".agent-code"
 
 
 def is_private_agent_path(path: Path) -> bool:
@@ -11,7 +12,8 @@ def is_private_agent_path(path: Path) -> bool:
     for candidate in (path, path.resolve()):
         for component in candidate.parts:
             name = component.casefold()
-            if name == "provider-context" or name.startswith("provider-context."):
+            if (name in {"provider-context", CODE_DRAFT_DIRECTORY}
+                    or name.startswith(("provider-context.", ".yzpt-copy-"))):
                 return True
     return False
 

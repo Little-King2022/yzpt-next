@@ -17,6 +17,7 @@ from .artifacts import (
     office_artifact_path,
 )
 from .attachments import AttachmentRegister, Attachments, AttachmentUpload, AttachmentView
+from .code_workspace import CodeDraft, CodeDraftStore, CodeDraftUpdate
 from .conversations import Conversations, FolderCreate, FolderView, SessionPatch
 from .history import (
     MAX_ARCHIVE_BYTES,
@@ -200,6 +201,18 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     def delete_session(session_id: str):
         with runtime.ws.lock:
             return conversations().delete_session(session_id, runtime.repository.list_runs())
+
+    @router.get("/sessions/{session_id}/code-draft", response_model=CodeDraft)
+    async def get_code_draft(session_id: str, path: str):
+        with runtime.ws.lock:
+            conversations().get(session_id)
+            return CodeDraftStore(runtime.ws, session_id).get(path)
+
+    @router.put("/sessions/{session_id}/code-draft", response_model=CodeDraft)
+    async def update_code_draft(session_id: str, body: CodeDraftUpdate):
+        with runtime.ws.lock:
+            conversations().get(session_id)
+            return CodeDraftStore(runtime.ws, session_id).update(body)
 
     @router.post("/sessions/{session_id}/title:generate", response_model=AgentTitleResult, status_code=202)
     async def regenerate_title(session_id: str, wait: bool = False):
@@ -472,7 +485,7 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.post("/runs", response_model=AgentRunView, status_code=202)
     async def create_run(body: AgentRunCreate):
-        return runtime.create(body)
+        return runtime.create(body, user_authored=True)
 
     @router.get("/runs", response_model=list[AgentRunView])
     def runs():

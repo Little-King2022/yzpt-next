@@ -81,10 +81,13 @@ def builtin_tools() -> dict:
     from ..capabilities.phenotyping import analysis_tools, phenotyping_tools
     from ..capabilities.proposals import proposal_tools
     from ..capabilities.science_extensions import science_extension_tools
+    from .code_workspace import code_file_operations, code_filesystem
     from .script_tools import script_tools
     from .skill_tools import skill_tools
-    return {name: tool for factory in (context_tools, compute_tools, file_tools, import_tools, observation_raster_tools, office_tools, proposal_tools, script_tools, skill_tools, phenotyping_tools, analysis_tools, science_extension_tools)
-            for name, tool in factory().tools.items()}
+    builtin = {name: tool for factory in (context_tools, compute_tools, file_tools, import_tools, observation_raster_tools, office_tools, proposal_tools, script_tools, skill_tools, phenotyping_tools, analysis_tools, science_extension_tools)
+               for name, tool in factory().tools.items()}
+    filesystem = {f"code_{name}": tool for name, tool in code_filesystem().get_toolset().tools.items()}
+    return builtin | filesystem | code_file_operations().tools
 
 
 class ToolLibrary:
@@ -94,6 +97,7 @@ class ToolLibrary:
 
     def entries(self, *, details: bool = False) -> list[LibraryEntry]:
         from .a2ui import SurfaceStore, a2ui_tools
+        from .backend_repair import repair_enabled, repair_tools
 
         switches = library_state(self.ws)
         disabled = switches.get("disabled_tools", [])
@@ -101,6 +105,8 @@ class ToolLibrary:
         # Inventory only reads tool schemas; skill tools build this library without a full runtime.
         surfaces = SurfaceStore(getattr(self.runtime, "repository", None))
         inventory = builtin_tools() | a2ui_tools(surfaces, getattr(self.runtime, "_agui", None)).tools
+        if repair_enabled() and not getattr(self.runtime, "home", False):
+            inventory |= repair_tools(self.settings, getattr(self.runtime, "_agui", None)).tools
         for name, tool in inventory.items():
             entries.append(LibraryEntry(
                 id="builtin:" + name, kind="builtin", name=name, title=name,
@@ -290,7 +296,7 @@ class ToolLibrary:
             deps = AgentDependencies(self.ws, run["id"], body.observation_id, lambda: self.runtime._check(binding))
             result = await ScriptToolRegistry(self.ws).register(deps, body.definition, run_id=run["id"])
             if not result["registered"]:
-                raise UserError("脚本验证失败，执行日志已保留", "script_validation_failed", 422)
+                raise UserError(result["message"], "script_validation_failed", 422)
             self.runtime.repository.update_run(run["id"], status="completed", finished_at=now())
             return self.get("script:" + body.definition.name)
         except BaseException as error:

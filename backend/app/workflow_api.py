@@ -12,6 +12,7 @@ from .workflow_models import (
     PairingRequest,
     ReadinessItem,
     ResultSetRequest,
+    ResultSetSummary,
     ReviewRequest,
     SelectionRequest,
     TableMapping,
@@ -153,6 +154,10 @@ def workflow_router(workspace, jobs, plots) -> APIRouter:
     @router.post("/result-set")
     def result_set(body: ResultSetRequest) -> VersionedView:
         return workflow_results.create_result_set(workspace, body)
+
+    @router.get("/result-set/{identifier}")
+    def read_result_set(identifier: str) -> ResultSetSummary:
+        return workflow_results.result_set_summary(workspace, identifier)
 
     @router.post("/analysis/preflight")
     def analysis_preflight(body: AnalysisRequest) -> dict:

@@ -37,6 +37,7 @@ const selectedJobs = ref<string[]>([])
 const preferFirst = ref(false)
 const batch = ref<WorkflowVersion>()
 const resultSet = ref('')
+const resultSetDetails = ref<components['schemas']['ResultSetSummary']>()
 const fieldBook = ref('')
 const variable = ref('')
 const fieldVariable = ref('')
@@ -60,6 +61,7 @@ const retryable = new Set(['blocked', 'failed', 'canceled', 'cancelled', 'interr
 const attemptKey = ref('')
 const observationName = (id: string) =>
   workbench.experimentObservations.find((row) => row.id === id)?.name || id
+const timestamp = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false })
 const stateLabel = (state: string) =>
   ({
     pending: wf.pending,
@@ -113,6 +115,7 @@ watch(
     matrix.value = []
     rows.value = []
     batch.value = pairing.value = undefined
+    resultSetDetails.value = undefined
     selectedJobs.value = []
     sourceJob.value = resultSet.value = fieldBook.value = measurementId.value = ''
     offset.value = 0
@@ -121,10 +124,24 @@ watch(
   { immediate: true },
 )
 watch(
-  () => [view.tab, view.analysisId],
-  () => {
-    if (view.tab === 'workflowQc' && view.analysisId)
-      void workbench.perform(() => openBatch(view.analysisId))
+  () => [view.tab, view.analysisId, view.referenceType, context.value] as const,
+  ([tab, id, type], _, onCleanup) => {
+    resultSetDetails.value = undefined
+    if (tab !== 'workflowQc' || !id) return
+    if (type !== 'phenotype_result_set') {
+      void workbench.perform(() => openBatch(id))
+      return
+    }
+    let current = true
+    onCleanup(() => { current = false })
+    void workbench.perform(async () => {
+      const summary = unwrap(await api().GET('/api/v1/workflow/result-set/{identifier}', {
+        params: { path: { identifier: id } },
+      }))
+      if (!current) return
+      resultSetDetails.value = summary
+      resultSet.value = summary.id
+    })
   },
   { immediate: true },
 )
@@ -236,6 +253,33 @@ function pair() {
 
 <template>
   <div class="ph-stack">
+    <section v-if="resultSetDetails" class="ph-card focused-result-set">
+      <header>
+        <h2>{{ wf.resultSet }} · {{ timestamp(resultSetDetails.created_at) }}</h2>
+        <span class="ph-count">{{ wf.measurement }} {{ resultSetDetails.measurement_count }}</span>
+      </header>
+      <div class="ph-card-content ph-stack">
+        <div v-for="row in resultSetDetails.observations" :key="row.id" class="wf-actions">
+          <strong>{{ row.name || wf.sourceUnavailable }}</strong>
+          <span class="ph-count">{{ wf.measurement }} {{ row.count }}</span>
+        </div>
+        <div v-if="resultSetDetails.conflict_count" class="wf-actions">
+          <span>{{ wf.overlapCount }} {{ resultSetDetails.conflict_count }}</span>
+        </div>
+        <div class="wf-actions">
+          <strong>{{ wf.sourceJobs }}</strong>
+          <template v-for="job in resultSetDetails.jobs" :key="job.id">
+            <button
+              v-if="job.title"
+              type="button"
+              class="button small"
+              @click="openWorkflowEntity('job', job.id)"
+            >{{ job.title }}</button>
+            <span v-else>{{ wf.sourceUnavailable }}</span>
+          </template>
+        </div>
+      </div>
+    </section>
     <section class="ph-card">
       <header>
         <h2>{{ wf.batch }}</h2>
@@ -434,7 +478,7 @@ function pair() {
             ><select v-model="resultSet">
               <option value="">—</option>
               <option v-for="row in history.phenotype_result_set" :key="row.id" :value="row.id">
-                {{ row.created_at.slice(0, 19) }}
+                {{ timestamp(row.created_at) }}
               </option>
             </select></label
           >

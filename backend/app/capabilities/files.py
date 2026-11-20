@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 from pydantic_ai import ModelRetry, RunContext
@@ -11,6 +12,8 @@ from ..agent.artifacts import register_file
 from ..agent.private_paths import is_private_agent_path
 from ..core import UserError, inside, uid
 from .context import AgentDependencies
+from .file_removal import RemovalMode, file_identity, mutation_path, remove_regular_file
+from .file_utilities import register_file_utilities
 
 
 class FileText(BaseModel):
@@ -26,6 +29,18 @@ class FileListing(BaseModel):
     next_offset: int | None = None
 
 
+class FileRemovalItem(BaseModel):
+    path: str
+    status: Literal["trashed", "deleted", "missing", "failed"]
+    code: str | None = None
+    message: str | None = None
+
+
+class FileRemovalResult(BaseModel):
+    mode: RemovalMode
+    items: list[FileRemovalItem]
+
+
 def resolve_file_reference(root: Path, reference: str) -> Path:
     try:
         return inside(root, reference)
@@ -36,6 +51,13 @@ def resolve_file_reference(root: Path, reference: str) -> Path:
             "此路径无法在当前工具的工作区内访问。请使用已返回的工作区相对路径。"
             "在主页访问最近项目的数据前，须先打开该项目，并在项目对话中继续。"
         ) from error
+
+
+def readable_file_path(root: Path, reference: str) -> Path:
+    path = resolve_file_reference(root, reference)
+    if is_private_agent_path(root / reference.replace("\\", "/")) or is_private_agent_path(path):
+        raise UserError("该文件不支持公开访问", "private_agent_file", 403)
+    return path
 
 
 def file_tools() -> FunctionToolset[AgentDependencies]:
@@ -53,9 +75,7 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
         """
         ctx.deps.check_binding()
         root = ctx.deps.workspace.require().resolve()
-        target = resolve_file_reference(root, path)
-        if is_private_agent_path(root / path.replace("\\", "/")) or is_private_agent_path(target):
-            raise UserError("该文件不支持公开访问", "private_agent_file", 403)
+        target = readable_file_path(root, path)
         if not target.is_dir():
             raise ModelRetry("文件夹不存在，请根据已返回的文件引用核对路径")
         entries = sorted(
@@ -85,9 +105,7 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
         """Read bounded UTF-8 text using a path returned by list_files in this run's workspace."""
         ctx.deps.check_binding()
         root = ctx.deps.workspace.require()
-        target = resolve_file_reference(root, path)
-        if is_private_agent_path(root / path.replace("\\", "/")) or is_private_agent_path(target):
-            raise UserError("该文件不支持公开访问", "private_agent_file", 403)
+        target = readable_file_path(root, path)
         if not target.is_file():
             raise ModelRetry("文件不存在，请先列出父目录并使用实际文件引用")
         if target.suffix.lower() in {
@@ -119,6 +137,8 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
     ) -> dict:
         """Create a versioned UTF-8 task file; returns a recorded artifact reference."""
         ctx.deps.check_binding()
+        if ctx.deps.read_only:
+            raise UserError("只读运行不能创建文件", "file_read_only", 403)
         if len(text.encode("utf-8")) > 1024 * 1024:
             raise UserError("任务文本文件过大", "file_too_large")
         run_id = ctx.run_id or ctx.deps.run_id
@@ -137,4 +157,56 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
             stream.write(text)
         return register_file(ctx.deps.workspace, run_id, target, "task_file")
 
+    @tools.tool(sequential=True)
+    def delete_files(
+        ctx: RunContext[AgentDependencies],
+        paths: Annotated[list[str], Field(min_length=1, max_length=100)],
+        mode: RemovalMode = "trash",
+    ) -> FileRemovalResult:
+        """Move specified ordinary project files to the OS trash. Use exact paths from the
+        user's request or a preceding file listing. Never use native execution as a deletion
+        fallback. Set mode=permanent only if the user explicitly requested permanent deletion.
+        This does not delete folders, links, research project data or registered tools.
+        Report failures accurately and leave all unrelated files untouched."""
+        deps = ctx.deps
+        deps.check_binding()
+        if deps.read_only:
+            raise UserError("只读运行不能删除文件", "file_read_only", 403)
+        if mode == "permanent" and not deps.allow_permanent_file_removal:
+            raise ModelRetry("用户尚未明确要求永久删除。请改用默认回收站模式。")
+        with deps.workspace.lock:
+            deps.check_binding()
+            root = deps.workspace.require().resolve()
+            prepared: dict[Path, tuple[int, int, int, int] | None] = {}
+            for reference in paths:
+                path = mutation_path(root, reference)
+                try:
+                    prepared[path] = file_identity(path)
+                except FileNotFoundError:
+                    prepared[path] = None
+                except OSError as error:
+                    raise UserError("无法核对待处理文件", "file_access_failed", 409) from error
+            items = []
+            for path, expected in prepared.items():
+                relative = path.relative_to(root).as_posix()
+                if expected is None:
+                    items.append(FileRemovalItem(path=relative, status="missing", message="文件已不在原位置"))
+                    continue
+                try:
+                    current = mutation_path(root, relative)
+                    if file_identity(current) != expected:
+                        raise UserError("文件在操作前发生变化", "file_revision_conflict", 409)
+                    remove_regular_file(current, mode)
+                except FileNotFoundError:
+                    items.append(FileRemovalItem(path=relative, status="missing", message="文件已不在原位置"))
+                except UserError as error:
+                    items.append(FileRemovalItem(path=relative, status="failed", code=error.code, message=error.title))
+                except OSError:
+                    items.append(FileRemovalItem(path=relative, status="failed", code="file_access_failed",
+                                                 message="无法访问此文件"))
+                else:
+                    items.append(FileRemovalItem(path=relative, status="trashed" if mode == "trash" else "deleted"))
+        return FileRemovalResult(mode=mode, items=items)
+
+    register_file_utilities(tools, resolve_path=readable_file_path, mutation_path=mutation_path)
     return tools

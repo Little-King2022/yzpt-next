@@ -33,6 +33,7 @@ class AgentDependencies:
     experiment_id: str | None = None
     conversation_id: str | None = None
     memory_settings: dict | None = None
+    allow_permanent_file_removal: bool = False
 
 
 class ObservationRef(BaseModel):
@@ -55,7 +56,8 @@ class WorkspaceContext(BaseModel):
     observation_plot_count: int | None = Field(default=None, description="Saved plots in the run-bound observation; null if no observation is bound.")
 
 
-def context_tools() -> FunctionToolset[AgentDependencies]:
+def context_tools(*, code_workspace: bool = False, backend_maintenance: bool = False,
+                  native_files: bool = False) -> FunctionToolset[AgentDependencies]:
     tools = FunctionToolset[AgentDependencies]()
 
     @tools.tool
@@ -63,12 +65,30 @@ def context_tools() -> FunctionToolset[AgentDependencies]:
         ctx: RunContext[AgentDependencies], capability_id: str | None = None,
     ) -> list[dict]:
         """Discover implemented capabilities; request an ID to read its actual typed schemas."""
-        from .compute import capability_catalog
+        from .compute import CapabilitySummary, capability_catalog
 
         ctx.deps.check_binding()
+        entries = capability_catalog()
+        if native_files:
+            entries.append(CapabilitySummary(
+                capability_id="native_files", effect="read" if ctx.deps.read_only else "write",
+                execution="metadata", requirements=["workspace_file_path", "trash_by_default"],
+            ))
+        if code_workspace:
+            entries += [
+                CapabilitySummary(
+                    capability_id="code_workspace", effect="read" if ctx.deps.read_only else "write",
+                    execution="metadata", requirements=["conversation_draft_relative_path"],
+                ),
+                CapabilitySummary(
+                    capability_id="backend_maintenance", effect="write", execution="metadata",
+                    requirements=["user_authorized_application_source_change", "electron_development_supervisor"],
+                    availability="available" if backend_maintenance else "unavailable",
+                ),
+            ]
         return [entry.model_dump() if capability_id else entry.model_dump(
             exclude={"input_schema", "output_schema"},
-        ) for entry in capability_catalog()
+        ) for entry in entries
             if (capability_id is None or entry.capability_id == capability_id)
             and (not ctx.deps.read_only or entry.effect == "read")]
 

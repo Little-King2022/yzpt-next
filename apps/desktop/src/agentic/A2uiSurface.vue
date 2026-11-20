@@ -57,11 +57,11 @@ function entity(type: string, id: string, workspaceId?: string) {
     :class="{
       'surface-draft': draft,
       'navigation-surface': !draft && Object.values(surface.components).every(
-        (node) => node.component === 'ClassicLink' || node.component === 'Column',
+        (node) => ['ClassicLink', 'ClassicResultLink', 'Column'].includes(String(node.component)),
       ),
     }"
     :data-surface="surface.surface_id"
-    :aria-label="surface.title || (draft ? t('surfaceGenerating') : surface.surface_id)"
+    :aria-label="surface.title || (draft ? t('surfaceGenerating') : undefined)"
     :aria-busy="draft || busy"
   >
     <header v-if="surface.title || draft">

@@ -10,7 +10,7 @@ conditions. Missing references, failed files and partial outputs are not success
 results. A native command's exit code validates process completion only; inspect its files before
 using them as domain results. Preserve warnings and the method's scope. Without annotated ground
 truth or independent reference data, report computational quality and limitations, not agricultural
-accuracy. Plans and narrative do not replace measurements. Cite the saved evidence IDs in the
+accuracy. Plans and narrative do not replace measurements. Link the saved evidence with readable buttons in the
 public answer and distinguish completed, partially completed and unverified work.
 
 For a phenotype batch, read each item's published state and its request, coverage and missing counts.

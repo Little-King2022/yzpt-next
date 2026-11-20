@@ -70,7 +70,7 @@ const statusKey: Record<string, TextKey> = {
   <section class="task-detail" :data-task="task.id">
     <header>
       <button class="agent-icon-button small" :aria-label="t('close')" @click="$emit('close')"><Icon name="arrow_left" :size="15" /></button>
-      <strong>{{ task.kind === 'subagent' ? t('agentToolDelegate') : toolLabel(task.tool_name) }}</strong>
+      <strong>{{ task.kind === 'subagent' ? t('agentToolDelegate') : toolLabel(task.tool_name, task.input) }}</strong>
       <span class="status-tag" :class="task.status === 'succeeded' ? 'completed' : task.status">{{ t((task.job_id || task.batch_id) && task.status === 'succeeded' ? 'toolAccepted' : statusKey[task.status]) }}</span>
     </header>
     <dl class="task-facts">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import type { components } from '../api/schema'
 import { api, unwrap } from '../api/client'
 import { useAgent } from '../stores/agent'
@@ -17,12 +17,14 @@ import { webSources } from './webSources'
 import ProjectLauncher from '../shell/ProjectLauncher.vue'
 import { toolLabel } from './toolNames'
 import { useAgentic, type PanelTab } from './workspace'
+import { codeChangeDraftPath } from './agui'
 
 type Task = components['schemas']['TaskView']
 const agent = useAgent(),
   runState = useRuns(),
   workbench = useWorkbench(),
   panel = useAgentic()
+const CodeDraftPanel = defineAsyncComponent(() => import('./CodeDraftPanel.vue'))
 const allTabs: { id: PanelTab; label: TextKey; icon: string }[] = [
   { id: 'projects', label: 'panelProjects', icon: 'folder_open' },
   { id: 'progress', label: 'panelProgress', icon: 'task_list_square_ltr' },
@@ -120,6 +122,27 @@ watch(
 const previewWeb = computed(() => panel.preview?.kind === 'web' && conversationRuns.value.has(panel.preview.runId)
   ? { ...panel.preview, sources: webSources(agent.transcript(panel.preview.runId).blocks) }
   : null)
+const previewCodeDraft = computed(() => {
+  const target = panel.preview
+  const projectPath = workbench.workspace.path
+  if (target?.kind !== 'code-draft' || !projectPath || target.conversationId !== agent.conversationId) return null
+  return { ...target, key: JSON.stringify([projectPath, target.conversationId, target.path]) }
+})
+const previewCodeVersion = computed(() => {
+  const target = previewCodeDraft.value
+  if (!target) return ''
+  const turns = agent.turns
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const blocks = agent.transcripts.get(turns[i].id)?.blocks
+    if (!blocks) continue
+    for (let j = blocks.length - 1; j >= 0; j--) {
+      const block = blocks[j]
+      if (block.kind === 'code-change' && codeChangeDraftPath(block.content) === target.path)
+        return block.content.contentHash
+    }
+  }
+  return ''
+})
 const previewAttachment = ref<components['schemas']['AttachmentView'] | null>(null)
 const previewArtifact = computed(() => {
   const target = panel.preview
@@ -189,14 +212,14 @@ function taskStateLabel(task: Task) {
             <li v-for="task in topTasks" :key="task.id">
               <button class="ag-task" :class="task.status" :data-task="task.id" @click="panel.openTask(task.run_id, task.id)">
                 <span class="task-state" :class="taskState(task)"><span v-if="['running', 'queued'].includes(taskState(task))" class="spinner small" /><Icon v-else :name="taskState(task) === 'succeeded' ? 'checkmark' : taskState(task) === 'cancelled' ? 'dismiss' : 'error_circle'" :size="12" /></span>
-                <span class="task-name">{{ task.kind === 'subagent' ? task.title || t('agentToolDelegate') : toolLabel(task.tool_name) }}</span>
+                <span class="task-name">{{ task.kind === 'subagent' ? task.title || t('agentToolDelegate') : toolLabel(task.tool_name, task.input) }}</span>
                 <span class="task-time">{{ task.job_id ? taskStateLabel(task) : elapsed(task) }}</span>
               </button>
               <ol v-if="childTasks(task.id).length" class="task-children">
                 <li v-for="child in childTasks(task.id)" :key="child.id">
                   <button class="ag-task" :class="child.status" @click="panel.openTask(child.run_id, child.id)">
                     <span class="task-state" :class="taskState(child)"><span v-if="['running', 'queued'].includes(taskState(child))" class="spinner small" /><Icon v-else :name="taskState(child) === 'succeeded' ? 'checkmark' : 'error_circle'" :size="12" /></span>
-                    <span class="task-name">{{ child.kind === 'subagent' ? child.title : toolLabel(child.tool_name) }}</span>
+                    <span class="task-name">{{ child.kind === 'subagent' ? child.title : toolLabel(child.tool_name, child.input) }}</span>
                     <span class="task-time">{{ child.job_id ? taskStateLabel(child) : elapsed(child) }}</span>
                   </button>
                 </li>
@@ -229,7 +252,7 @@ function taskStateLabel(task: Task) {
             <p v-if="run.message">{{ run.message }}</p>
             <ol v-if="tasks.some((task) => task.run_id === run.id)" class="task-children">
               <li v-for="task in tasks.filter((item) => item.run_id === run.id)" :key="task.id">
-                <button class="ag-task" :class="taskState(task)" @click="panel.openTask(task.run_id, task.id)"><span class="task-name">{{ toolLabel(task.tool_name) }}</span><span class="task-time">{{ taskStateLabel(task) }}</span></button>
+                <button class="ag-task" :class="taskState(task)" @click="panel.openTask(task.run_id, task.id)"><span class="task-name">{{ toolLabel(task.tool_name, task.input) }}</span><span class="task-time">{{ taskStateLabel(task) }}</span></button>
               </li>
             </ol>
           </li>
@@ -240,7 +263,10 @@ function taskStateLabel(task: Task) {
         <div id="agentic-map-slot" class="map-slot" />
       </section>
       <section v-show="panel.tab === 'preview'" class="panel-view">
-        <WebSourceList v-if="previewWeb && panel.tab === 'preview'" :key="previewWeb.runId"
+        <CodeDraftPanel v-if="previewCodeDraft" :key="previewCodeDraft.key"
+          :path="previewCodeDraft.path" :conversation-id="previewCodeDraft.conversationId" :draft-key="previewCodeDraft.key"
+          :published-version="previewCodeVersion" />
+        <WebSourceList v-else-if="previewWeb && panel.tab === 'preview'" :key="previewWeb.runId"
           :sources="previewWeb.sources" :selected="previewWeb.selected" @close="panel.preview = null; panel.togglePanel()" />
         <template v-else-if="previewAttachment">
           <header class="preview-head"><strong>{{ previewAttachment.name }}</strong><span class="muted">{{ size(previewAttachment.size_bytes) }}</span></header>

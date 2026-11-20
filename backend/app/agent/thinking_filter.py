@@ -1,5 +1,7 @@
 """Remove inline provider thinking from public text, including fragmented tags."""
 
+from .public_identifiers import PublicIdentifiers
+
 
 class ThinkingFilter:
     def __init__(self):
@@ -31,8 +33,10 @@ class ThinkingFilter:
 
 
 class PublicTextEvents:
-    def __init__(self, *, legacy: bool = False):
+    def __init__(self, *, legacy: bool = False, hide_identifiers: bool = False):
         self.filters: dict[str, ThinkingFilter] = {}
+        self.identifiers: dict[str, PublicIdentifiers] = {}
+        self.hide_identifiers = hide_identifiers
         self.legacy = legacy
 
     def process(self, event: dict) -> list[dict]:
@@ -42,9 +46,13 @@ class PublicTextEvents:
         identifier = event.get("id" if self.legacy else "messageId")
         if kind == content and identifier:
             value = self.filters.setdefault(identifier, ThinkingFilter()).feed(event.get("delta", ""))
+            if self.hide_identifiers:
+                value = self.identifiers.setdefault(identifier, PublicIdentifiers()).feed(value)
             return [event | {"delta": value}] if value else []
         if kind == end and identifier:
             value = self.filters.pop(identifier, ThinkingFilter()).feed("", final=True)
+            if self.hide_identifiers:
+                value = self.identifiers.pop(identifier, PublicIdentifiers()).feed(value, final=True)
             return ([event | {"type": content, "delta": value}] if value else []) + [event]
         return [event]
 

@@ -43,10 +43,15 @@ def main():
         sensor = ws.list("sensor")[0]["id"]
         result["experiment"] = experiment["id"]
         context_test = "--workflow-context" in sys.argv
+        classic_result_test = "--classic-result" in sys.argv
         dates = [date(2025, 3, 20), date(2025, 4, 2), date(2025, 5, 10)]
-        for index, observed_on in enumerate(dates[:2] if context_test else dates):
+        if classic_result_test:
+            dates = dates[:1]
+        elif context_test:
+            dates = dates[:2]
+        for index, observed_on in enumerate(dates):
             obs = ensure_observation(ws, experiment["id"], observed_on, sensor)
-            roles = ["rgb"] if context_test else ["dsm", "rgb"] if index == 1 else ["rgb", "dsm"]
+            roles = ["rgb"] if context_test or classic_result_test else ["dsm", "rgb"] if index == 1 else ["rgb", "dsm"]
             images = {}
             for role in roles:
                 path = directory / f"{observed_on}-{role}.tif"
@@ -82,6 +87,21 @@ def main():
                 assert finished["state"] == "succeeded", finished
                 images["table"] = finished["result"]["dataset_ids"][0]
             result["observations"].append({"id": obs["id"], "date": observed_on.isoformat(), **images})
+        if classic_result_test:
+            target = result["observations"][0]
+            submitted = client.post("/api/v1/phenotyping/measurements", json={
+                "observation_id": target["id"], "dataset_id": target["rgb"],
+                "name": "小麦覆盖度与 ExG",
+            })
+            submitted.raise_for_status()
+            job_id = submitted.json()["id"]
+            finished = wait_job(client, job_id)
+            assert finished["state"] == "succeeded", finished
+            saved = client.post("/api/v1/workflow/result-set", json={
+                "experiment_id": experiment["id"], "job_ids": [job_id],
+            })
+            saved.raise_for_status()
+            result["result_set"] = saved.json()["id"]
     print(json.dumps(result, ensure_ascii=False))
 
 

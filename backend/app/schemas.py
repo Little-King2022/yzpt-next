@@ -145,6 +145,7 @@ class Health(BaseModel):
     status: str
     workspace: str | None
     gpu: Json
+    repair_id: str | None = None
 
 
 class FieldInput(StrictModel):

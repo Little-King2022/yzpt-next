@@ -31,6 +31,7 @@ from pydantic_ai_harness.tool_output_limits import LocalFileStore, ToolOutputLim
 
 from ..capabilities.compute import compute_tools
 from ..capabilities.context import AgentDependencies, context_tools
+from ..capabilities.file_removal import permanent_file_removal_requested
 from ..capabilities.files import file_tools
 from ..capabilities.importing import import_tools
 from ..capabilities.office import office_tools
@@ -40,15 +41,18 @@ from ..capabilities.science_extensions import science_extension_tools
 from ..core import Settings, UserError, now
 from ..db import Workspace
 from ..services.observations import observation_summary
+from .backend_repair import REPAIR_GUIDE, REPAIR_UNAVAILABLE_GUIDE, repair_enabled, repair_tools
 from .background import PROJECT_BACKGROUND, live_bindings
 from .classic_navigation import NAVIGATION_GUIDE
 from .clock import clock_instruction, clock_tools
+from .code_workspace import NativeCodeWorkspace, code_change_hooks, code_toolset
 from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
 from .models import AgentConfigView, AgentModelConfig, AgentModelSelection, AgentRunCreate
 from .persistence import ApplicationStepStore, portable_history, public_history, reconcile_history
 from .projects import project_tools
 from .protocol_context import load_protocol_context, same_model, save_protocol_context
+from .public_identifiers import hide_internal_identifiers, identifiers_requested
 from .script_tools import script_tools
 from .skill_tools import skill_tools
 from .skills import configured_skills
@@ -62,13 +66,26 @@ TERMINAL = {
 
 INSTRUCTIONS = """You are the breeding phenotype workbench agent. Answer in Chinese.
 Choose tools and revise your own plan from actual observations. Use fenced mermaid code for diagrams
-when it makes a workflow or relationship clearer. Use fresh application bindings
+when it makes a workflow or relationship clearer. In Mermaid flowcharts put each edge on its own line
+and quote labels containing Chinese or punctuation, e.g. A["输入"] -->|"符合"| B["计算"].
+Use standard syntax without init directives, frontmatter or click handlers. Use fresh application bindings
 for basic project facts; query missing details. Read saved metadata before selecting an analysis.
 If a tool fails, use its error and any results from sibling calls to revise the next step.
+For user-authorized file cleanup, load native_files and call delete_files with exact paths.
+Use the default system Trash/Recycle Bin unless the current request explicitly says to delete
+permanently. For code drafts, use code_delete_file. When trash is unavailable, report the failed
+items. Never use native execution or shell commands to bypass the file removal tool.
+Use native_files for file discovery and ordinary file operations in the current workspace.
 For missing records, verify the expected entity type and exact ID against current saved lists.
 If the bound records are unavailable, ask the user to select the correct scope before writing.
-Report evidence IDs and data limitations. Never invent measurements, algorithms, progress or
-successful jobs. RGB does not provide NIR, calibrated height, agricultural accuracy or ground truth.
+Use business names, dates, meaningful labels and data limitations in all user-facing content.
+Keep opaque IDs (including abbreviated IDs, result-package IDs, hashes, version tokens and raw
+database field names) inside tool arguments and navigation targets. Show them only if explicitly
+requested. Public observation codes, plot codes and material numbers are meaningful labels.
+For saved Jobs and results discussed in the answer, publish show_classic_results with exact targets
+and readable labels. A general workbench button cannot substitute for a specific result link.
+Never invent measurements, algorithms, progress or successful jobs. RGB does not provide NIR,
+calibrated height, agricultural accuracy or ground truth.
 For Word, Excel or PDF authoring, load office_documents, then office-word, office-excel or office-pdf.
 Prefer create_office_document for ordinary office files. It creates, checks and publishes files in
 one call without dependency probing. Built-in Python has python-docx, openpyxl, reportlab, pypdf
@@ -192,7 +209,7 @@ class AgentRuntimeService:
                     return view
         return self.config.view()
 
-    def create(self, body: AgentRunCreate) -> dict:
+    def create(self, body: AgentRunCreate, *, user_authored: bool = False) -> dict:
         with self.ws.lock:
             if self.library_busy:
                 raise UserError("工具正在验证，请稍后创建任务", "library_busy", 409)
@@ -221,6 +238,9 @@ class AgentRuntimeService:
                 "workspace_id": binding[1], "workspace_epoch": binding[2], "context": context,
                 "experiment_id": experiment_id, "observation_id": observation_id,
                 "resolved_references": references, "attachments": attached,
+                "allow_permanent_file_removal": (
+                    user_authored and not body.replaces_run_id and permanent_file_removal_requested(body.prompt)
+                ),
             }
             run = self.repository.create_run(
                 body.request_id, payload, view.config.model_dump(mode="json")
@@ -293,7 +313,8 @@ class AgentRuntimeService:
                     recorder.finished = True
         try:
             self._check(binding)
-            self.repository.update_run(run_id, status="running")
+            hide_identifiers = not identifiers_requested(run["prompt"])
+            self.repository.update_run(run_id, status="running", public_identifiers_filtered=True)
             self._emit(run_id, "agent.started", {"status": "running"})
             root = Path(binding[0]) / "results" / "agent" / run_id
             config = AgentModelConfig.model_validate(run["model_snapshot"])
@@ -319,6 +340,7 @@ class AgentRuntimeService:
                 experiment_id=run.get("experiment_id") or run.get("context", {}).get("experiment_id"),
                 conversation_id=run["conversation_id"],
                 memory_settings=self.settings.read().get("agent_memory") or {},
+                allow_permanent_file_removal=run.get("allow_permanent_file_removal") is True,
             )
             from ..capabilities.observation_rasters import observation_raster_tools
             from .a2ui import RESULT_UI_GUIDE, SurfaceStore, a2ui_tools
@@ -333,6 +355,14 @@ class AgentRuntimeService:
             disabled_tools = set(switches.get("disabled_tools", []))
             def enabled_tools(toolset):
                 return toolset.filtered(lambda ctx, tool: tool.name not in disabled_tools)
+
+            def available_file_tools():
+                tools = file_tools()
+                if deps.read_only:
+                    tools = tools.filtered(lambda _ctx, tool: tool.name in {
+                        "list_files", "read_file", "stat_file", "glob_files", "search_file_text", "hash_file",
+                    })
+                return enabled_tools(tools)
             skills, manifest = await configured_skills(
                 self.settings, Path(binding[0]), disabled=switches.get("disabled_skills", []),
             )
@@ -378,7 +408,7 @@ class AgentRuntimeService:
                     Toolset(toolset=enabled_tools(science_extension_tools(read_only=deps.read_only)),
                             id="science_extensions", defer_loading=True,
                             description="Migrated trained models, point-cloud traits and grouped-validation raster regression"),
-                    Toolset(toolset=enabled_tools(file_tools()), id="native_files", defer_loading=True,
+                    Toolset(toolset=available_file_tools(), id="native_files", defer_loading=True,
                             description="Bounded native file listing, text reading and versioned task writing"),
                 ],
             )
@@ -402,18 +432,40 @@ class AgentRuntimeService:
                         description="Read saved plots and apply versioned task-authorized geometry or property edits; preserve conflicting manual drafts"),
                 Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
                         description="Implemented preprocessing, Job inspection and native execution"),
-                Toolset(toolset=enabled_tools(file_tools()), id="native_files", defer_loading=True,
-                        description="Bounded workspace text files and versioned task artifacts"),
                 SubAgents(agents=[SubAgent(child, timeout_seconds=config.max_runtime_seconds,
                                            max_calls=2, on_failure="独立检查未完成，请查看实际状态")],
                           forward_usage=True, max_depth=2, event_stream_handler=child_events),
             ]
             if self.home:
                 # No project: no domain data, Jobs, Proposals or sub-agents that depend on them.
-                optional_capabilities = [] if deps.read_only else [
-                    Toolset(toolset=enabled_tools(file_tools()), id="native_files", defer_loading=True,
-                            description="Bounded text files in the home workspace"),
-                ]
+                optional_capabilities = []
+            optional_capabilities.append(Toolset(
+                toolset=available_file_tools(), id="native_files", defer_loading=True,
+                description="List, find, inspect or search files in this workspace. Includes ordinary "
+                            "file operations and delete_files, which uses the system trash by default.",
+            ))
+            code_workspace = NativeCodeWorkspace(deps)
+            code_changes, listen_for_code_changes = code_change_hooks(lambda data: self._agui(run_id, data))
+            optional_capabilities.append(Toolset(
+                toolset=code_toolset(disabled_tools, read_only=deps.read_only),
+                id="code_workspace", defer_loading=True,
+                description="Read, search, edit, copy, move or recycle conversation code drafts. "
+                            "Use relative paths and the returned hash as expected_hash for edits. "
+                            "Pass a Python draft path to register_script_tool for native validation.",
+            ))
+            backend_maintenance = (
+                not self.home and not deps.read_only and repair_enabled()
+                and not {"open_backend_source", "stage_backend_repair"}.intersection(disabled_tools)
+            )
+            repair_instruction = REPAIR_UNAVAILABLE_GUIDE
+            if backend_maintenance:
+                repair_instruction = REPAIR_GUIDE
+                optional_capabilities.append(Toolset(
+                    toolset=enabled_tools(repair_tools(self.settings, self._agui)), id="backend_maintenance",
+                    defer_loading=True,
+                    description="Stage user-authorized backend Python source changes from conversation drafts. "
+                                "Show diffs, run targeted tests and restart under independent rollback supervision.",
+                ))
             if not self.home:
                 optional_capabilities.extend([
                     Toolset(toolset=enabled_tools(observation_raster_tools(read_only=deps.read_only)),
@@ -464,9 +516,11 @@ class AgentRuntimeService:
                         "Cross-check important claims and state unresolved discrepancies."
                     )
             agent = Agent(
-                self.model_factory(config), deps_type=AgentDependencies, instructions=INSTRUCTIONS + PROJECT_BACKGROUND + web_instruction,
+                self.model_factory(config), deps_type=AgentDependencies,
+                instructions=INSTRUCTIONS + PROJECT_BACKGROUND + repair_instruction + web_instruction,
                 toolsets=[*([enabled_tools(home_tools(self.settings))] if self.home else [
-                              enabled_tools(context_tools()),
+                              enabled_tools(context_tools(code_workspace=True, backend_maintenance=backend_maintenance,
+                                                          native_files=True)),
                               *([] if deps.read_only else [enabled_tools(script_tools())])]),
                           enabled_tools(project_tools(self.settings, home=self.home, read_only=deps.read_only,
                                          publish=self._agui, project_workspace=self.project_workspace)),
@@ -484,10 +538,12 @@ class AgentRuntimeService:
                     ManagedCompaction(config, self.repository, self._persist_history),
                     WarnNearLimits(max_iterations=config.max_requests, max_total_tokens=config.max_tokens),
                     StepPersistence(store=step_store, run_id=run_id, capture_frontier=True),
+                    code_changes,
                     skills,
                     *optional_capabilities,
                 ], name="yzpt",
             )
+            listen_for_code_changes(agent)
 
             @agent.instructions
             def current_bindings(ctx):
@@ -601,6 +657,7 @@ class AgentRuntimeService:
                 try:
                     async for event in adapter.run_stream_native(
                         deps=deps, run_id=run_id, conversation_id=run["conversation_id"],
+                        workspace=code_workspace,
                         message_history=history, cancellation_token=cancellation,
                         timeout=config.max_runtime_seconds,
                         model_settings=model_settings,
@@ -629,12 +686,13 @@ class AgentRuntimeService:
                 run["conversation_id"], run_id, lambda data: self._agui(run_id, data),
                 show_reasoning=config.show_reasoning,
                 error_message=lambda: classify_model_error(result_holder.get("error"))[2],
+                hide_identifiers=hide_identifiers,
             )
 
             async def legacy_stream():
                 from .thinking_filter import PublicTextEvents
 
-                text_filter = PublicTextEvents(legacy=True)
+                text_filter = PublicTextEvents(legacy=True, hide_identifiers=hide_identifiers)
                 async for chunk in adapter.transform_stream(secondary):
                     data = chunk.model_dump(mode="json", by_alias=True, exclude_none=True)
                     # Provider reasoning is never part of the legacy transcript.
@@ -706,6 +764,8 @@ class AgentRuntimeService:
             if current["status"] == "completed" and not current.get("parent_run_id"):
                 result = result_holder.get("result")
                 answer = result.output if result is not None and isinstance(result.output, str) else None
+                if answer and not identifiers_requested(run["prompt"]):
+                    answer = hide_internal_identifiers(answer)
                 self.titles.schedule(current, answer)
 
     def _save_result(self, run_id: str, result: Any) -> None:
@@ -935,11 +995,13 @@ class AgentRuntimeService:
                 if not is_private_artifact_record(self.ws.require(), item)]
 
     async def stream(self, run_id: str, after: int = 0) -> AsyncIterator[str]:
-        self.repository.get_run(run_id)
+        run = self.repository.get_run(run_id)
         from .thinking_filter import PublicTextEvents
 
         cursor = 0
-        text_filter = PublicTextEvents(legacy=True)
+        text_filter = PublicTextEvents(legacy=True, hide_identifiers=(
+            not run.get("public_identifiers_filtered") and not identifiers_requested(run["prompt"])
+        ))
         while True:
             events = self.repository.list_events(run_id, after=cursor)
             for event in events:

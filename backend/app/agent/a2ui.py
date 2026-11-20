@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Annotated, Any
+from datetime import datetime
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
@@ -20,12 +21,14 @@ from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from ..core import UserError, now, uid
+from ..services.entity_navigation import resolve_entity
 from .classic_navigation import (
     ClassicPage,
     ClassicPageTarget,
     resolve_classic_target,
     select_classic_targets,
 )
+from .public_identifiers import hide_internal_identifiers, identifiers_requested
 
 A2UI_VERSION = "1.0"
 CATALOG_ID = "yzpt://a2ui/catalog/v1"
@@ -60,12 +63,19 @@ CATALOG: dict[str, set[str]] = {
     "DataTable": {"columns", "rows", "caption"},
     "EntityLink": {"entityType", "entityId", "workspaceId", "label"},
     "ClassicLink": {"page", "workspaceId", "experimentId", "observationId", "datasetId", "label"},
+    "ClassicResultLink": {"entityType", "entityId", "workspaceId", "label"},
     "Badge": {"text", "tone"},
     "BarChart": {"data", "labelKey", "valueKey", "unit", "caption", "max"},
 }
 REF_SINGLE = {"child", "trigger", "content"}
-ENTITY_TYPES = {"experiment", "observation", "dataset", "field", "plot", "artifact", "attachment", "job", "project", "analysis", "measurement", "report", "recipe", "pointcloud_result", "raster_regression", "selection_set", "plot_comparison", "measurement_batch", "trial_plot", "material"}
+ENTITY_TYPES = {"experiment", "observation", "dataset", "field", "plot", "artifact", "attachment", "job", "project", "analysis", "measurement", "measurement_job", "report", "recipe", "pointcloud_result", "raster_regression", "selection_set", "plot_comparison", "measurement_batch", "phenotype_result_set", "trial_plot", "material"}
 CLASSIC_PAGES = {"overview", "map", "attributes", "tasks", "catalog", "table", "phenotyping"}
+CLASSIC_RESULT_LABELS = {
+    "job": "查看作业", "measurement": "查看测量", "measurement_job": "查看测量作业",
+    "phenotype_result_set": "查看结果集", "measurement_batch": "查看批次", "analysis": "查看分析",
+    "report": "查看报告", "selection_set": "查看鉴选清单", "plot_comparison": "查看跨期核验",
+    "pointcloud_result": "查看点云结果", "raster_regression": "查看回归结果", "recipe": "查看配方",
+}
 
 CATALOG_GUIDE = """A2UI v1.0 (catalog yzpt://a2ui/catalog/v1). Pass a list of envelopes, each
 {"version":"1.0", <one of createSurface|updateComponents|updateDataModel|deleteSurface>: {...}}.
@@ -107,7 +117,8 @@ RESULT_UI_GUIDE = """Publish structured results in the chat before the final exp
   only asks to reorganize an existing answer, reuse its available evidence and publish directly.
   Carry forward caveats and do not present prior uncertain claims as newly verified.
 - Use render_ui for selectors, forms, approvals, useful metrics and charts with real numeric data.
-  Use the Classic navigation tools for saved project pages.
+  Use show_classic_results for specific saved evidence and show_classic_page(s) for general pages.
+  Keep internal identifiers in tool arguments. Use names, dates, trait names and units in the UI.
 - For example, when introducing a model series, publish a table with one row per confirmed model,
   columns for model, positioning and release/status, and an observed source URL per row when
   available. Leave unknown values empty. State important uncertainty and use-case guidance in
@@ -163,15 +174,28 @@ class ResultSection(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=2400)]
 
 
+class ClassicResultTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal[
+        "job", "measurement", "measurement_job", "phenotype_result_set", "measurement_batch", "analysis",
+        "report", "selection_set", "plot_comparison", "pointcloud_result", "raster_regression", "recipe",
+    ]
+    id: Annotated[str, Field(min_length=1)]
+    label: Annotated[str, Field(min_length=1, max_length=96)] | None = None
+
+
 ResultSections = Annotated[
     list[ResultSection], Field(min_length=1, max_length=12), BeforeValidator(_result_list),
 ]
 
 
-def result_table_components(columns: list[str], rows: list[ResultRow], *, sources: bool = True) -> list[dict]:
+def result_table_components(columns: list[str], rows: list[ResultRow], *, sources: bool = True,
+                            hide_ids: bool = False) -> list[dict]:
     keys = [f"col{index}" for index in range(len(columns))]
-    fields = [{"key": key, "label": label} for key, label in zip(keys, columns)]
-    records = [dict(zip(keys, row.cells)) for row in rows]
+    clean = hide_internal_identifiers if hide_ids else str
+    fields = [{"key": key, "label": clean(label)} for key, label in zip(keys, columns)]
+    records = [dict(zip(keys, [clean(cell) if isinstance(cell, str) else cell for cell in row.cells]))
+               for row in rows]
     if sources and any(row.source_url for row in rows):
         fields.append({"key": "source", "label": "来源", "format": "link"})
         for record, row in zip(records, rows):
@@ -179,12 +203,13 @@ def result_table_components(columns: list[str], rows: list[ResultRow], *, source
     return [{"id": "root", "component": "DataTable", "columns": fields, "rows": records}]
 
 
-def result_section_components(sections: list[ResultSection]) -> list[dict]:
+def result_section_components(sections: list[ResultSection], *, hide_ids: bool = False) -> list[dict]:
     children = []
+    clean = hide_internal_identifiers if hide_ids else str
     for index, section in enumerate(sections):
         children += [
-            {"id": f"heading-{index}", "component": "Text", "variant": "heading", "text": section.heading},
-            {"id": f"text-{index}", "component": "Text", "text": section.text},
+            {"id": f"heading-{index}", "component": "Text", "variant": "heading", "text": clean(section.heading)},
+            {"id": f"text-{index}", "component": "Text", "text": clean(section.text)},
         ]
     return [{"id": "root", "component": "Column", "children": [child["id"] for child in children]}, *children]
 
@@ -295,6 +320,10 @@ def validate_component(component: Any) -> dict:
             raise ValueError(f"{identifier}: Image.url must be attachment:<id>, artifact:<id> or a data:image URI")
     if kind == "EntityLink" and component.get("entityType") not in ENTITY_TYPES:
         raise ValueError(f"{identifier}: unknown entityType")
+    if kind == "ClassicResultLink":
+        entity_type = component.get("entityType")
+        if not isinstance(entity_type, str) or entity_type not in CLASSIC_RESULT_LABELS:
+            raise ValueError(f"{identifier}: unknown Classic result type")
     if kind == "ClassicLink" and component.get("page") not in CLASSIC_PAGES:
         raise ValueError(f"{identifier}: unknown Classic page")
     if kind == "Button" and "child" not in component and "text" not in component:
@@ -694,7 +723,9 @@ def a2ui_tools(store: SurfaceStore, publish) -> FunctionToolset:
         """
         if any(len(row.cells) != len(columns) for row in rows):
             return {"status": "invalid", "error": "Each row must have one cell per column; use null for unknowns."}
-        return present(ctx, "result-table", title, result_table_components(columns, rows))
+        hide_ids = not identifiers_requested(store.repository.get_run(ctx.deps.run_id)["prompt"])
+        title = hide_internal_identifiers(title) if hide_ids else title
+        return present(ctx, "result-table", title, result_table_components(columns, rows, hide_ids=hide_ids))
 
     @tools.tool
     def show_result_sections(ctx: RunContext, title: ResultTitle, sections: ResultSections) -> dict:
@@ -703,7 +734,45 @@ def a2ui_tools(store: SurfaceStore, publish) -> FunctionToolset:
         Pass the title first. Each section has a heading and concise text. Text supports Markdown
         and source links. Use for distinct topics, recommendations or grouped findings.
         """
-        return present(ctx, "result-sections", title, result_section_components(sections))
+        hide_ids = not identifiers_requested(store.repository.get_run(ctx.deps.run_id)["prompt"])
+        title = hide_internal_identifiers(title) if hide_ids else title
+        return present(ctx, "result-sections", title, result_section_components(sections, hide_ids=hide_ids))
+
+    @tools.tool
+    def show_classic_results(
+        ctx: RunContext,
+        targets: Annotated[list[ClassicResultTarget], Field(min_length=1, max_length=32)],
+    ) -> dict:
+        """Put buttons for saved Jobs and exact results into the conversation. Users click to open Classic.
+
+        For each target supply {type, id, label?}, using the full saved ID from a tool. Use a short
+        label with a name, date or trait to distinguish multiple results. A phenotype_result_set ID
+        is different from an analysis ID or measurement_batch ID. For a completed measurement Job
+        use measurement_job to show its results or job to show its status. This tool neither runs a
+        Job nor navigates automatically. The IDs belong in tool arguments, never the button labels.
+        """
+        ctx.deps.check_binding()
+        workspace = ctx.deps.workspace
+        links = []
+        for index, item in enumerate(targets):
+            default = CLASSIC_RESULT_LABELS[item.type]
+            try:
+                target = resolve_entity(workspace, item.type, item.id, experiment_id=ctx.deps.experiment_id)
+                if item.type == "phenotype_result_set":
+                    saved = workspace.get(item.type, item.id)
+                    stamp = datetime.fromisoformat(saved["created_at"]).astimezone()
+                    default = f"{default} · {stamp:%Y-%m-%d %H:%M:%S}"
+            except (UserError, ValueError) as error:
+                return {"status": "invalid", "invalid_index": index, "error_code": "invalid_classic_target",
+                        "error": error.title if isinstance(error, UserError) else str(error),
+                        "hint": "Correct the type or ID at invalid_index and retry; no links were published."}
+            label = hide_internal_identifiers(item.label or "").strip(" …")
+            links.append({"id": f"result-{index}", "component": "ClassicResultLink", "entityType": item.type,
+                          "entityId": item.id, "workspaceId": target.workspace_id, "label": label or default})
+        return publish_surfaces(ctx, {"version": A2UI_VERSION, "createSurface": {
+            "surfaceId": "results-" + uid(), "catalogId": CATALOG_ID,
+            "components": [{"id": "root", "component": "Column", "children": [item["id"] for item in links]}, *links],
+        }})
 
     @tools.tool
     def show_classic_page(

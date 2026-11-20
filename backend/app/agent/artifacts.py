@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import hashlib
 from pathlib import Path
 
@@ -99,13 +100,18 @@ def artifact_preview(workspace, artifact_id: str, offset: int = 0, limit: int = 
         stream.seek(offset)
         data = stream.read(limit + 1)
     size = path.stat().st_size
+    more = len(data) > limit
+    text, consumed = codecs.utf_8_decode(data[:limit], "replace", not more)
+    if more and not consumed:
+        # A one-byte legacy preview still makes progress on a multibyte character.
+        text, consumed = codecs.utf_8_decode(data[:limit], "replace", True)
     return ArtifactPreview(
         artifact_id=artifact_id,
-        text=data[:limit].decode("utf-8", errors="replace"),
+        text=text,
         offset=offset,
-        next_offset=offset + limit if len(data) > limit else None,
+        next_offset=offset + consumed if more else None,
         size_bytes=size,
-        truncated=offset > 0 or len(data) > limit,
+        truncated=offset > 0 or more,
         limit=limit,
     )
 

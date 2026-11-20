@@ -390,6 +390,6 @@ else {
     if (exiting) return
     event.preventDefault()
     exiting = true
-    backend.stop().finally(() => app.quit())
+    backend.stop().catch((error) => log.error(error)).finally(() => app.quit())
   })
 }

@@ -6,6 +6,7 @@ const fetchMock = vi.hoisted(() => vi.fn())
 vi.mock('../../src/api/client', () => ({ authorizedFetch: fetchMock }))
 import {
   applyEvent,
+  codeChangeDraftPath,
   emptyTranscript,
   followRun,
   parseEvent,
@@ -13,6 +14,7 @@ import {
   type Block,
 } from '../../src/agentic/agui'
 import { getPointer, mediaUrl, resolveValue, setPointer } from '../../src/agentic/a2ui'
+import { toolIcon, toolLabel } from '../../src/agentic/toolNames'
 
 // Emitted by backend/tests/test_agentic_workspace.py through the real Harness and AG-UI encoder.
 const fixture = readFileSync(resolve('tests/fixtures/pydantic-agui.sse'), 'utf8')
@@ -31,6 +33,46 @@ function stream(text: string, chunk = 97) {
 }
 
 describe('AG-UI client', () => {
+  it('keeps deleted drafts read-only and distinguishes the two file removal modes', () => {
+    const transcript = emptyTranscript('run')
+    applyEvent(transcript, {
+      type: 'ACTIVITY_SNAPSHOT',
+      activityType: 'yzpt.code_change',
+      messageId: 'draft-delete',
+      content: { path: 'review.py', diff: '', file_action: 'delete', mode: 'trash' },
+    })
+    const block = transcript.blocks[0]
+    expect(block).toMatchObject({ kind: 'code-change', content: { fileAction: 'delete', fileMode: 'trash' } })
+    if (block.kind === 'code-change') expect(codeChangeDraftPath(block.content)).toBeUndefined()
+    expect(toolLabel('delete_files', '{"paths":["review.py"]}')).toBe('移至回收站')
+    expect(toolLabel('code_delete_file', { path: 'review.py', mode: 'permanent' })).toBe('永久删除文件')
+    expect(toolIcon('code_delete_file')).toBe('delete')
+  })
+
+  it('replays archive diffs without treating backend paths as session drafts', () => {
+    const transcript = emptyTranscript('run')
+    const snapshot = {
+      type: 'ACTIVITY_SNAPSHOT',
+      activityType: 'yzpt.code_change',
+      messageId: 'repair-patch',
+      content: {
+        path: 'backend/app/phenotyping/height.py', diff: '', truncated: true,
+        repair_id: 'repair', repair_state: 'queued', editable: false,
+      },
+    }
+    const parsed = parseEvent(JSON.stringify(snapshot))
+    expect(parsed).not.toBeNull()
+    applyEvent(transcript, parsed!)
+    applyEvent(transcript, { ...snapshot, replace: true, content: { ...snapshot.content, repair_state: 'applied' } })
+    expect(transcript.blocks).toHaveLength(1)
+    const block = transcript.blocks[0]
+    expect(block).toMatchObject({
+      kind: 'code-change',
+      content: { truncated: true, repairId: 'repair', repairState: 'applied', editable: false },
+    })
+    if (block.kind === 'code-change') expect(codeChangeDraftPath(block.content)).toBeUndefined()
+  })
+
   it('removes cancelled drafts and replaces a successful preview in place', () => {
     const transcript = emptyTranscript('run')
     function preview(call: string) {
@@ -88,6 +130,36 @@ describe('AG-UI client', () => {
     await followRun(transcript, new AbortController().signal)
     expect(JSON.stringify(transcript.blocks)).toBe(blocks)
     expect(fetchMock.mock.calls[1][0]).toContain(`after=${cursor}`)
+  })
+
+  it('reconnects a completed turn to a patch appended to its durable transcript', async () => {
+    const transcript = emptyTranscript('run')
+    fetchMock.mockResolvedValueOnce(stream(fixture.trimEnd() + '\n\n'))
+    await followRun(transcript, new AbortController().signal)
+    expect(transcript.status).toBe('finished')
+    const finishedCursor = transcript.cursor
+    const completedBlocks = [...transcript.blocks]
+    const event = {
+      type: 'ACTIVITY_SNAPSHOT',
+      activityType: 'yzpt.code_change',
+      messageId: 'retroactive-patch',
+      content: {
+        path: 'backend/app/phenotyping/height.py',
+        diff: '',
+        truncated: true,
+        repair_id: 'archived',
+        repair_state: 'applied',
+        editable: false,
+      },
+    }
+    fetchMock.mockResolvedValueOnce(stream(`id: ${finishedCursor + 1}\ndata: ${JSON.stringify(event)}\n\n`))
+    await followRun(transcript, new AbortController().signal)
+    expect(fetchMock.mock.lastCall?.[0]).toContain(`after=${finishedCursor}`)
+    expect(transcript.status).toBe('finished')
+    expect(transcript.blocks.slice(0, -1)).toEqual(completedBlocks)
+    expect(transcript.blocks.at(-1)).toMatchObject({
+      kind: 'code-change', content: { repairId: 'archived', repairState: 'applied', editable: false },
+    })
   })
 
   it('skips events that fail the official schema instead of corrupting state', () => {

@@ -15,6 +15,13 @@ export type PreviewTarget =
   | { kind: 'attachment'; id: string; scope?: 'home' }
   | { kind: 'web'; runId: string; selected?: number }
   | { kind: 'task'; runId: string; id: string }
+  | { kind: 'code-draft'; conversationId: string; path: string }
+
+export interface UnsavedCodeDraft {
+  source: string
+  base: string
+  hash: string
+}
 
 const KEY = 'yzpt.agentic.layout.v1'
 interface Saved {
@@ -49,6 +56,7 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     panelMaximized = ref(false),
     tab = ref<PanelTab>(saved.tab),
     preview = ref<PreviewTarget | null>(null),
+    unsavedCodeDrafts = ref(new Map<string, UnsavedCodeDraft>()),
     selectedTask = ref<{ runId: string; id: string } | null>(null),
     document = ref<DockDocument>('map')
   watch([sidebarWidth, panelWidth, sidebarCollapsed, panelOpen, tab], () => {
@@ -118,6 +126,7 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     panelMaximized,
     tab,
     preview,
+    unsavedCodeDrafts,
     selectedTask,
     document,
     show,
