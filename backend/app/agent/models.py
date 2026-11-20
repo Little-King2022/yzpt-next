@@ -115,6 +115,10 @@ class AgentProfilesView(BaseModel):
     active: AgentConfigView
     model_defaults: AgentModelOptions
     available_models: list[AgentModelChoice]
+    deepseek_tts_available: bool = False
+
+
+WebMode = Literal["off", "search", "deep_search"]
 
 
 class AgentRunCreate(BaseModel):
@@ -127,6 +131,8 @@ class AgentRunCreate(BaseModel):
     references: list[EntityReference] = Field(default_factory=list, max_length=30)
     attachment_ids: list[str] = Field(default_factory=list, max_length=20)
     reasoning_effort: Literal["default", "off", "low", "medium", "high"] | None = None
+    web_mode: WebMode = "off"
+    replaces_run_id: str | None = Field(default=None, max_length=100)
     model_selection: AgentModelSelection | None = None
 
 
@@ -149,6 +155,7 @@ class AgentBudget(BaseModel):
 
 
 class AgentContinue(AgentControl):
+    answer: bool = False
     budget: AgentBudget | None = None
 
 
@@ -162,6 +169,11 @@ class AgentSessionView(BaseModel):
     folder_id: str | None = None
     pinned: bool = False
     model_selection: AgentModelSelection | None = None
+
+
+class AgentTitleResult(BaseModel):
+    scheduled: bool
+    session: AgentSessionView | None = None
 
 
 class AgentSessionUpdate(BaseModel):
@@ -188,6 +200,13 @@ class AgentRunView(BaseModel):
     error_code: str | None = None
     message: str | None = None
     continuation_run_id: str | None = None
+    answer_continuation: bool = False
+    replaces_run_id: str | None = None
+    web_mode: WebMode = "off"
+    imported: bool = False
+    archived_at: str | None = None
+    archive_index: int = 0
+    archived_attachments: list[str] = Field(default_factory=list)
     usage: dict[str, Any] = Field(default_factory=dict)
     context: dict[str, Any] = Field(default_factory=dict)
     plan: dict[str, Any] = Field(default_factory=dict)

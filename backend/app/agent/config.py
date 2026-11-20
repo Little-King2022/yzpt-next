@@ -28,6 +28,7 @@ from .models import (
 )
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEEPSEEK_ORIGIN = ("https", "api.deepseek.com", 443)
 SETTINGS_KEY = "agent_profiles"
 PRESET_PROFILES = (
     StoredAgentProfile(id="preset-openai", name="OpenAI", provider="openai", base_url=OPENAI_BASE_URL),
@@ -82,6 +83,22 @@ class ModelConfiguration:
             return profiles, active_id
         except (AttributeError, KeyError, TypeError, ValidationError):
             raise UserError("模型配置无效", "invalid_model_config", 409) from None
+
+    @staticmethod
+    def _deepseek_tts_model(profile: StoredAgentProfile) -> bool:
+        return (
+            profile.enabled is True
+            and origin(endpoint(profile)) == DEEPSEEK_ORIGIN
+            and any(model.enabled for model in profile.models)
+        )
+
+    def deepseek_key(self) -> str | None:
+        profiles, active_id = self._profiles()
+        for profile in sorted(profiles, key=lambda item: item.id != active_id):
+            if self._deepseek_tts_model(profile):
+                if key := read_credential(self.settings, profile.credential_ref):
+                    return key
+        return None
 
     @staticmethod
     def _model_config(profile: StoredAgentProfile, model: AgentProfileModel | None) -> AgentModelConfig:
@@ -149,6 +166,8 @@ class ModelConfiguration:
             active_profile_id=active_id,
             active=self._default(profiles, active_id, statuses),
             model_defaults=AgentModelOptions(),
+            deepseek_tts_available=any(self._deepseek_tts_model(profile) and statuses[profile.id]
+                                      for profile in profiles),
             available_models=[
                 AgentModelChoice(profile_id=profile.id, profile_name=profile.name, model_id=model.model_id, model=model)
                 for profile in profiles if profile.enabled and endpoint(profile)

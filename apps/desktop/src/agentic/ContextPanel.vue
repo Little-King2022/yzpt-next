@@ -12,6 +12,8 @@ import AgentArtifact from '../agent/components/AgentArtifact.vue'
 import AttachmentPreview from './AttachmentPreview.vue'
 import OfficeArtifact from './OfficeArtifact.vue'
 import TaskDetail from './TaskDetail.vue'
+import WebSourceList from './WebSourceList.vue'
+import { webSources } from './webSources'
 import ProjectLauncher from '../shell/ProjectLauncher.vue'
 import { toolLabel } from './toolNames'
 import { useAgentic, type PanelTab } from './workspace'
@@ -107,6 +109,7 @@ watch(
     void workbench.perform(async () => {
       files.value = unwrap(
         await api().GET('/api/v1/agent/attachments', {
+          headers: agent.globalConversation ? { 'X-Agent-Scope': 'home' } : {},
           params: { query: { conversation_id: agent.conversationId } },
         }),
       )
@@ -114,12 +117,16 @@ watch(
   },
   { immediate: true },
 )
+const previewWeb = computed(() => panel.preview?.kind === 'web' && conversationRuns.value.has(panel.preview.runId)
+  ? { ...panel.preview, sources: webSources(agent.transcript(panel.preview.runId).blocks) }
+  : null)
 const previewAttachment = ref<components['schemas']['AttachmentView'] | null>(null)
-const previewArtifact = computed(() =>
-  panel.preview?.kind === 'artifact'
-    ? runState.artifacts.find((item) => item.id === panel.preview!.id)
-    : undefined,
-)
+const previewArtifact = computed(() => {
+  const target = panel.preview
+  return target?.kind === 'artifact'
+    ? runState.artifacts.find((item) => item.id === target.id)
+    : undefined
+})
 watch(
   () => panel.preview,
   (target, _, onCleanup) => {
@@ -130,6 +137,7 @@ watch(
       void workbench.perform(async () => {
         const attachment = unwrap(
           await api().GET('/api/v1/agent/attachments/{attachment_id}', {
+            headers: target.scope === 'home' ? { 'X-Agent-Scope': 'home' } : {},
             params: { path: { attachment_id: target.id } },
           }),
         )
@@ -205,7 +213,7 @@ function taskStateLabel(task: Task) {
       <section v-show="panel.tab === 'files'" class="panel-view">
         <ul v-if="files.length" class="ag-files">
           <li v-for="file in files" :key="file.id">
-            <button class="file-row" @click="panel.openPreview({ kind: 'attachment', id: file.id })">
+            <button class="file-row" @click="panel.openPreview({ kind: 'attachment', id: file.id, scope: agent.globalConversation || !workbench.workspace.path ? 'home' : undefined })">
               <Icon :name="file.kind === 'image' || file.kind === 'raster' ? 'image' : file.kind === 'shapefile' || file.kind === 'geojson' || file.kind === 'vector' ? 'shapes' : 'document'" :size="16" />
               <span class="ag-file-name">{{ file.name }}</span>
               <span class="file-meta">{{ file.summary || size(file.size_bytes) }}</span>
@@ -232,9 +240,11 @@ function taskStateLabel(task: Task) {
         <div id="agentic-map-slot" class="map-slot" />
       </section>
       <section v-show="panel.tab === 'preview'" class="panel-view">
-        <template v-if="previewAttachment">
+        <WebSourceList v-if="previewWeb && panel.tab === 'preview'" :key="previewWeb.runId"
+          :sources="previewWeb.sources" :selected="previewWeb.selected" @close="panel.preview = null; panel.togglePanel()" />
+        <template v-else-if="previewAttachment">
           <header class="preview-head"><strong>{{ previewAttachment.name }}</strong><span class="muted">{{ size(previewAttachment.size_bytes) }}</span></header>
-          <AttachmentPreview :key="previewAttachment.id" :item="previewAttachment" />
+          <AttachmentPreview :key="previewAttachment.id" :item="previewAttachment" :scope="panel.preview?.kind === 'attachment' ? panel.preview.scope : undefined" />
           <details><summary>{{ t('details') }}</summary><dl class="task-facts">
             <template v-for="(value, key) in previewAttachment.metadata" :key="key">
               <dt>{{ key }}</dt><dd>{{ typeof value === 'object' ? JSON.stringify(value) : value }}</dd>

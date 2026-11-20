@@ -13,8 +13,9 @@ from __future__ import annotations
 import json
 import re
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
@@ -94,6 +95,111 @@ Canonical example: {"version":"1.0","createSurface":{"surfaceId":"summary","comp
 Use real JSON arrays for components/children/tabs, never {"item":...}. Do not add kind/type inside
 createSurface. On validation failure, follow recovery/example in the result. Do not repeat the same
 payload or create probe/test surfaces in the user's conversation."""
+
+
+RESULT_UI_GUIDE = """Publish structured results in the chat before the final explanation:
+- A family overview, side-by-side comparison or several items sharing the same attributes:
+  call show_result_table once with the real rows. This applies to public research and project data.
+- For several distinct topics with a heading and short explanation each, call show_result_sections.
+- If the user explicitly requests A2UI or AG-UI, deliver a surface in this run. Start with the
+  simplest typed presentation tool; avoid copying raw render_ui calls from conversation history.
+  Call as soon as you have content so the chat can preview it during generation. When the request
+  only asks to reorganize an existing answer, reuse its available evidence and publish directly.
+  Carry forward caveats and do not present prior uncertain claims as newly verified.
+- Use render_ui for selectors, forms, approvals, useful metrics and charts with real numeric data.
+  Use the Classic navigation tools for saved project pages.
+- For example, when introducing a model series, publish a table with one row per confirmed model,
+  columns for model, positioning and release/status, and an observed source URL per row when
+  available. Leave unknown values empty. State important uncertainty and use-case guidance in
+  the final text. Do not repeat the published table in Markdown.
+- Plain text is appropriate for simple questions. If UI tools are unavailable or a corrected
+  call still fails, present the available results in Markdown. Never invent rows to fill a table."""
+
+
+def _result_list(value: Any) -> Any:
+    unwrapped = _unwrap_items(value)
+    if unwrapped is not value and not isinstance(unwrapped, list):
+        return [unwrapped]
+    return unwrapped
+
+
+ResultTitle = Annotated[str, Field(min_length=1, max_length=80)]
+ResultColumns = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=48)]],
+    Field(min_length=1, max_length=10), BeforeValidator(_result_list),
+]
+
+
+class ResultRow(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    cells: Annotated[
+        list[Annotated[str, Field(max_length=500)] | int | float | bool | None],
+        Field(min_length=1, max_length=10), BeforeValidator(_result_list),
+    ]
+    source_url: Annotated[str, Field(max_length=2048)] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_positional_cells(cls, value: Any) -> Any:
+        cells = _unwrap_items(value)
+        return {"cells": cells} if isinstance(cells, list) else value
+
+    @field_validator("source_url")
+    @classmethod
+    def public_link(cls, value: str | None) -> str | None:
+        if value:
+            url = urlsplit(value)
+            if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
+                raise ValueError("Use a public HTTP(S) source URL")
+        return value
+
+
+ResultRows = Annotated[list[ResultRow], Field(min_length=1, max_length=40), BeforeValidator(_result_list)]
+
+
+class ResultSection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    heading: Annotated[str, Field(min_length=1, max_length=80)]
+    text: Annotated[str, Field(min_length=1, max_length=2400)]
+
+
+ResultSections = Annotated[
+    list[ResultSection], Field(min_length=1, max_length=12), BeforeValidator(_result_list),
+]
+
+
+def result_table_components(columns: list[str], rows: list[ResultRow], *, sources: bool = True) -> list[dict]:
+    keys = [f"col{index}" for index in range(len(columns))]
+    fields = [{"key": key, "label": label} for key, label in zip(keys, columns)]
+    records = [dict(zip(keys, row.cells)) for row in rows]
+    if sources and any(row.source_url for row in rows):
+        fields.append({"key": "source", "label": "来源", "format": "link"})
+        for record, row in zip(records, rows):
+            record["source"] = row.source_url
+    return [{"id": "root", "component": "DataTable", "columns": fields, "rows": records}]
+
+
+def result_section_components(sections: list[ResultSection]) -> list[dict]:
+    children = []
+    for index, section in enumerate(sections):
+        children += [
+            {"id": f"heading-{index}", "component": "Text", "variant": "heading", "text": section.heading},
+            {"id": f"text-{index}", "component": "Text", "text": section.text},
+        ]
+    return [{"id": "root", "component": "Column", "children": [child["id"] for child in children]}, *children]
+
+
+class RenderUiRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    messages: list[dict] | dict
+
+    @model_validator(mode="before")
+    @classmethod
+    def strip_duplicate_metadata(cls, value: Any) -> Any:
+        if isinstance(value, dict) and "messages" in value:
+            return {key: item for key, item in value.items()
+                    if key not in {"surfaceId", "title", "version"}}
+        return value
 
 
 class A2uiAction(BaseModel):
@@ -276,7 +382,8 @@ def normalize_components(value: Any, where: str) -> list:
             raise ValueError(f"{where}.components[{position}] must be an object like "
                              f"{{\"id\": ..., \"component\": ...}}, got {type(item).__name__}")
         item = dict(item)
-        for key in ("children", "tabs"):
+        keys = ("children", "tabs", "columns", "rows") if item.get("component") == "DataTable" else ("children", "tabs")
+        for key in keys:
             if key not in item:
                 continue
             raw = item[key]
@@ -284,6 +391,22 @@ def normalize_components(value: Any, where: str) -> list:
             if unwrapped is not raw:
                 # A wrapped single ID/tab is also an unambiguous one-element array.
                 item[key] = unwrapped if isinstance(unwrapped, list) else [unwrapped]
+        children = item.get("children")
+        if (isinstance(children, list) and len(children) == 1
+                and isinstance(children[0], list) and all(isinstance(child, str) for child in children[0])):
+            item["children"] = children[0]
+        if item.get("component") == "DataTable":
+            columns = item.get("columns")
+            rows = item.get("rows")
+            if isinstance(columns, list) and isinstance(rows, list):
+                keys = [column.get("key") if isinstance(column, dict) else None for column in columns]
+                if all(isinstance(key, str) and key for key in keys):
+                    records = []
+                    for row in rows:
+                        cells = _unwrap_items(row) if "item" not in keys else row
+                        records.append(dict(zip(keys, cells))
+                                       if isinstance(cells, list) and len(cells) == len(keys) else row)
+                    item["rows"] = records
         result.append(item)
     return result
 
@@ -323,6 +446,7 @@ def normalize_envelope(envelope: Any, index: int) -> Any:
 def apply_messages(surfaces: dict[str, SurfaceView], messages: list[Any], *, run_id: str,
                    conversation_id: str) -> list[SurfaceView]:
     """Validate and apply envelopes. Raises ValueError with an actionable message."""
+    messages = _unwrap_items(messages)
     if isinstance(messages, dict):
         messages = [messages]
     if not isinstance(messages, list) or not messages:
@@ -466,6 +590,8 @@ def render_recovery(error: str) -> dict:
         repair = "Define every listed child ID or remove its reference. Do not invent empty placeholder results."
     elif "does not exist" in error:
         repair = "Only update/delete IDs listed in available_surface_ids. Failed createSurface calls created nothing."
+    if any(word in error for word in ("DataTable", "columns", "rows", "children")):
+        repair += " For a result table call show_result_table; for headed sections call show_result_sections."
     return {"repair": repair,
             "navigation": "For Classic buttons use show_classic_page/show_classic_pages with saved IDs; no A2UI is required.",
             "example": {"version": "1.0", "createSurface": {"surfaceId": "summary", "components": [
@@ -517,9 +643,7 @@ def a2ui_tools(store: SurfaceStore, publish) -> FunctionToolset:
         )
         return result
 
-    @tools.tool(description="Render or update interactive UI surfaces in the user's workspace.\n"
-                + CATALOG_GUIDE)
-    def render_ui(ctx: RunContext, messages: list[dict] | dict) -> dict:
+    def publish_surfaces(ctx: RunContext, messages: list[dict] | dict) -> dict:
         ctx.deps.check_binding()
         run_id = ctx.deps.run_id
         surfaces = store.load(run_id)
@@ -543,6 +667,43 @@ def a2ui_tools(store: SurfaceStore, publish) -> FunctionToolset:
             {"surfaceId": item.surface_id, "version": item.version,
              "deleted": item.deleted, "actions": item.actions} for item in changed],
             "next_step": "UI is already published. Do not recreate it or render a second copy."}
+
+    @tools.tool(description="Render or update interactive UI surfaces in the user's workspace.\n"
+                + CATALOG_GUIDE)
+    def render_ui(ctx: RunContext, request: RenderUiRequest) -> dict:
+        return publish_surfaces(ctx, request.messages)
+
+    def present(ctx: RunContext, surface_id: str, title: str, components: list[dict]) -> dict:
+        ctx.deps.check_binding()
+        prior = store.load(ctx.deps.run_id).get(surface_id)
+        if prior and not prior.deleted:
+            # A complete replacement keeps shorter revisions from leaving old child components.
+            messages = [{"deleteSurface": {"surfaceId": surface_id}}]
+        else:
+            messages = []
+        messages.append({"createSurface": {"surfaceId": surface_id, "title": title, "components": components}})
+        return publish_surfaces(ctx, messages)
+
+    @tools.tool
+    def show_result_table(ctx: RunContext, title: ResultTitle, columns: ResultColumns, rows: ResultRows) -> dict:
+        """Publish an A2UI comparison or findings table before the final answer.
+
+        Pass title and columns first so the table can preview while you write rows. Use the same
+        column order for every row, null for unknown cells, and an observed source URL if available.
+        Example: columns ["型号", "定位"], rows [{"cells": ["型号名", "定位说明"], "source_url": "https://source.example"}].
+        """
+        if any(len(row.cells) != len(columns) for row in rows):
+            return {"status": "invalid", "error": "Each row must have one cell per column; use null for unknowns."}
+        return present(ctx, "result-table", title, result_table_components(columns, rows))
+
+    @tools.tool
+    def show_result_sections(ctx: RunContext, title: ResultTitle, sections: ResultSections) -> dict:
+        """Publish an A2UI summary with headed sections, without constructing component JSON.
+
+        Pass the title first. Each section has a heading and concise text. Text supports Markdown
+        and source links. Use for distinct topics, recommendations or grouped findings.
+        """
+        return present(ctx, "result-sections", title, result_section_components(sections))
 
     @tools.tool
     def show_classic_page(
@@ -571,7 +732,7 @@ def a2ui_tools(store: SurfaceStore, publish) -> FunctionToolset:
             return {"status": "invalid", "rendered": [], "error_code": "invalid_classic_target",
                     "error": error.title if isinstance(error, UserError) else str(error),
                     "recovery": "Use saved IDs from fresh bindings or read_workspace_context/read_observation; correct the target, not the UI schema."}
-        return render_ui(ctx, {"version": A2UI_VERSION, "createSurface": {
+        return publish_surfaces(ctx, {"version": A2UI_VERSION, "createSurface": {
             "surfaceId": "classic-" + uid(), "catalogId": CATALOG_ID,
             "components": [component | {"id": "root"}],
         }})
@@ -633,7 +794,7 @@ def a2ui_tools(store: SurfaceStore, publish) -> FunctionToolset:
             "components": [{"id": "root", "component": "Column", "children": [
                 item["id"] for item in components]}] + components,
         }})
-        result = render_ui(ctx, messages)
+        result = publish_surfaces(ctx, messages)
         if result.get("status") == "rendered":
             result["link_count"] = len(components)
             result["unavailable_pages"] = unavailable

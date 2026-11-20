@@ -3,13 +3,13 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { authorizedFetch } from '../api/client'
 import { t } from '../app/i18n'
 /** Images from the local backend need the bearer token, so they load as object URLs. */
-const props = defineProps<{ src: string; alt?: string }>()
+const props = defineProps<{ src: string; alt?: string; scope?: string }>()
 const url = ref('')
 const failed = ref(false)
 let current = ''
 watch(
-  () => props.src,
-  async (src, _, onCleanup) => {
+  () => [props.src, props.scope] as const,
+  async ([src, scope], _, onCleanup) => {
     let active = true
     const controller = new AbortController()
     onCleanup(() => {
@@ -24,7 +24,10 @@ watch(
       return
     }
     try {
-      const response = await authorizedFetch(src, { signal: controller.signal })
+      const response = await authorizedFetch(src, {
+        signal: controller.signal,
+        headers: scope === 'home' ? { 'X-Agent-Scope': 'home' } : {},
+      })
       if (!response.ok) throw new Error(String(response.status))
       const blob = await response.blob()
       if (!active) return

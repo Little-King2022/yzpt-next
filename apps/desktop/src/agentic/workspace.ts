@@ -12,7 +12,8 @@ export type PanelTab =
 export type DockDocument = DocumentType
 export type PreviewTarget =
   | { kind: 'artifact'; id: string }
-  | { kind: 'attachment'; id: string }
+  | { kind: 'attachment'; id: string; scope?: 'home' }
+  | { kind: 'web'; runId: string; selected?: number }
   | { kind: 'task'; runId: string; id: string }
 
 const KEY = 'yzpt.agentic.layout.v1'

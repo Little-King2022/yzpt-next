@@ -2,6 +2,9 @@
 import { formatShortcut } from '../app/shortcuts'
 import { computed, onMounted, ref } from 'vue'
 import { api, unwrap } from '../api/client'
+import { useAgent } from '../stores/agent'
+import type { components } from '../api/schema'
+import YSelect from '../ui/YSelect.vue'
 import { useWorkbench } from '../stores/workbench'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
@@ -18,7 +21,26 @@ import { useDeveloper } from '../stores/developer'
 import { useSettingsDialog } from '../stores/settings'
 
 const store = useWorkbench(),
-  developer = useDeveloper()
+  developer = useDeveloper(),
+  agent = useAgent()
+const voice = ref<components['schemas']['SettingsView']['deepseek_tts_voice']>('stella')
+const savingChat = ref(false)
+const voices = [
+  { value: 'stella' as const, label: t('ttsStella') },
+  { value: 'tide' as const, label: t('ttsTide') },
+]
+async function saveChat(body: components['schemas']['SettingsUpdate']) {
+  savingChat.value = true
+  try {
+    const settings = await store.perform(async () => unwrap(await api().PUT('/api/v1/settings', { body })))
+    if (!settings) return
+    voice.value = settings.deepseek_tts_voice
+    agent.webSearchEnabled = settings.agent_web_search
+    if (!agent.webSearchEnabled) agent.deepSearch = false
+  } finally {
+    savingChat.value = false
+  }
+}
 const resources = ref<SystemResources | null>(null),
   mode = ref<CacheMode>('auto')
 const manual = ref<number>(),
@@ -48,6 +70,8 @@ async function load() {
       api().GET('/api/v1/system/resources'),
     ])
     const settings = unwrap(settingsResponse)
+    voice.value = settings.deepseek_tts_voice
+    agent.webSearchEnabled = settings.agent_web_search
     resources.value = unwrap(resourceResponse)
     mode.value = settings.jobs?.gdal_cache_mode || 'auto'
     manual.value = savedManual.value = settings.jobs?.gdal_cache_mb ?? resources.value.auto_cache_mb
@@ -87,6 +111,19 @@ onMounted(() => store.perform(load))
 </script>
 <template>
   <div class="settings-form runtime-settings">
+    <h3>{{ t('agentChatSettings') }}</h3>
+    <div class="settings-group">
+      <div class="settings-row">
+        <span>{{ t('webSearch') }}</span>
+        <YSwitch :model-value="agent.webSearchEnabled" :aria-label="t('webSearch')"
+          :disabled="loading || savingChat" @update:model-value="saveChat({ agent_web_search: $event })" />
+      </div>
+      <div class="settings-row">
+        <span>{{ t('ttsVoice') }}</span>
+        <YSelect :model-value="voice" :options="voices" :aria-label="t('ttsVoice')"
+          :disabled="loading || savingChat" @update:model-value="saveChat({ deepseek_tts_voice: $event })" />
+      </div>
+    </div>
     <h3>{{ t('runtimeEnvironment') }}</h3>
     <div class="settings-group">
       <div class="settings-row">

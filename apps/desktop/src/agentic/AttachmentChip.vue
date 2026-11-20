@@ -8,7 +8,7 @@ import AuthorizedImage from './AuthorizedImage.vue'
 /** Shared attachment card; without `item` it is the placeholder of a file still uploading. */
 type AttachmentCard = Pick<Attachment, 'id' | 'name'> &
   Partial<Pick<Attachment, 'kind' | 'size_bytes' | 'summary'>>
-const props = defineProps<{ item?: AttachmentCard; name: string; readonly?: boolean }>()
+const props = defineProps<{ item?: AttachmentCard; name: string; readonly?: boolean; scope?: string }>()
 defineEmits<{ remove: []; open: [] }>()
 
 const ICONS: Record<string, string> = {
@@ -40,7 +40,7 @@ const size = computed(() => {
   <li class="attachment-chip" :class="[kind, { pending: !item }]" :title="item?.summary || name">
     <button type="button" class="attachment-open" :disabled="!item" @click="$emit('open')">
       <span class="attachment-tile">
-        <AuthorizedImage v-if="thumbnail" :src="thumbnail" :alt="name" />
+        <AuthorizedImage v-if="thumbnail" :src="thumbnail" :alt="name" :scope="scope" />
         <span v-else-if="!item" class="attachment-ring" />
         <Icon v-else :name="ICONS[kind] || 'attach'" :size="15" />
       </span>

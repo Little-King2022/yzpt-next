@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from 'electron'
 import { dirname, join } from 'node:path'
-import { readFile, copyFile, realpath, stat } from 'node:fs/promises'
+import { readFile, copyFile, realpath, stat, writeFile } from 'node:fs/promises'
 import log from 'electron-log/main'
 import { Backend } from './backend'
 
@@ -225,6 +225,7 @@ else {
               'xlsx',
               'xls',
               'docx',
+              'pptx',
               'txt',
               'md',
               'log',
@@ -273,6 +274,17 @@ else {
         if (!result.filePath || result.canceled) return null
         await backend.grant(result.filePath)
         return result.filePath
+      })
+      ipcMain.handle('history:save', async (_event, json: unknown) => {
+        if (typeof json !== 'string' || Buffer.byteLength(json) > 20 * 1024 * 1024)
+          throw new Error('历史归档超过 20 MB')
+        const result = await dialog.showSaveDialog(window!, {
+          defaultPath: 'YZPT-对话历史.json',
+          filters: [{ name: 'YZPT 对话历史', extensions: ['json'] }],
+        })
+        if (result.canceled || !result.filePath) return false
+        await writeFile(result.filePath, json, 'utf8')
+        return true
       })
       ipcMain.handle('dialog:recent', async (_event, path: string) => {
         const settings = JSON.parse(

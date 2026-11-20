@@ -60,7 +60,10 @@ async function bottom(smooth = false) {
 watch(signature, () => (atBottom.value ? void bottom() : (unread.value = true)))
 watch(
   () => agent.conversationId,
-  () => void bottom(),
+  () => {
+    editing.value = false
+    void bottom()
+  },
 )
 let observer: ResizeObserver | undefined
 onMounted(() => {
@@ -71,12 +74,17 @@ onMounted(() => {
 onBeforeUnmount(() => observer?.disconnect())
 
 const editing = ref(false),
-  draft = ref('')
-function startRename() {
+  draft = ref(''),
+  titleInput = ref<HTMLInputElement>()
+async function startRename() {
   draft.value = session.value?.title || ''
   editing.value = true
+  await nextTick()
+  titleInput.value?.focus()
+  titleInput.value?.select()
 }
 function commitRename() {
+  if (!editing.value) return
   editing.value = false
   if (draft.value.trim() && draft.value !== session.value?.title)
     void workbench.perform(() => agent.rename(draft.value))
@@ -112,7 +120,7 @@ const projectName = computed(() => workbench.workspace.project?.name)
     <header class="pane-header">
       <button v-if="panel.sidebarCollapsed" class="agent-icon-button" :aria-label="t('expandSidebar')" :title="t('expandSidebar')" @click="panel.sidebarCollapsed = false"><Icon name="panel_left" :size="17" /></button>
       <template v-if="session">
-        <input v-if="editing" v-model="draft" class="title-input" :aria-label="t('taskName')" maxlength="120" @keydown.enter="commitRename" @keydown.escape="editing = false" @blur="commitRename" />
+        <input v-if="editing" ref="titleInput" v-model="draft" class="title-input" :aria-label="t('taskName')" maxlength="120" @keydown.enter="commitRename" @keydown.escape="editing = false" @blur="commitRename" />
         <button v-else class="title-button" :title="t('rename')" @dblclick="startRename" @click="startRename">{{ session.title }}</button>
         <span v-if="agent.selected" class="status-tag" :class="agent.selected.status">{{ t(agent.selected.status as TextKey) }}</span>
       </template>

@@ -120,6 +120,8 @@ const names = [
   'pause',
   'play',
   'data_usage',
+  'speaker_2',
+  'arrow_download',
 ]
 const imports = [],
   items = []

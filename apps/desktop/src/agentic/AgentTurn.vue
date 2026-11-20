@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { AgentRun, Attachment } from '../stores/agent'
 import type { Block, Transcript } from './agui'
 import { t, format, type TextKey } from '../app/i18n'
@@ -17,6 +17,10 @@ import { useWorkbench } from '../stores/workbench'
 import { useAgentic } from './workspace'
 import DevTurnMeta from './DevTurnMeta.vue'
 import { useDeveloper } from '../stores/developer'
+import { confirmAction } from '../app/confirm'
+import { spokenText, useReadAloud } from './readAloud'
+import WebSiteIcon from './WebSiteIcon.vue'
+import { webSources } from './webSources'
 
 const props = defineProps<{ run: AgentRun; transcript: Transcript }>()
 const developer = useDeveloper()
@@ -35,6 +39,7 @@ const segments = computed<Segment[]>(() => {
   const result: Segment[] = []
   for (const block of props.transcript.blocks) {
     if (block.kind === 'text' && !block.text && !block.streaming) continue
+    if (block.kind === 'surface-draft' && !['queued', 'running', 'waiting_job'].includes(props.run.status)) continue
     const step = block.kind === 'tool' || block.kind === 'reasoning' || block.kind === 'subagent' || block.kind === 'activity'
     const last = result.at(-1)
     if (step && last?.kind === 'steps') last.blocks.push(block)
@@ -43,6 +48,13 @@ const segments = computed<Segment[]>(() => {
   }
   return result
 })
+function segmentKey(segment: Segment) {
+  if (segment.kind === 'steps') return 'steps:' + segment.id
+  const { block } = segment
+  if (block.kind === 'surface' && block.viewKey) return block.viewKey
+  if (block.kind === 'surface-draft') return block.id
+  return block.kind + ':' + block.id
+}
 const live = computed(() => props.transcript.status === 'running')
 const answer = computed(() =>
   props.transcript.blocks
@@ -50,6 +62,25 @@ const answer = computed(() =>
     .map((block) => block.text)
     .join('\n\n'),
 )
+const sources = computed(() => webSources(props.transcript.blocks))
+const speech = useReadAloud()
+const speaking = computed(() => speech.current.value === props.run.id)
+const icons = computed(() => [...new Map(sources.value.map((source) => [source.origin, source])).values()].slice(0, 4))
+function openSources(selected?: number) {
+  panel.openPreview({ kind: 'web', runId: props.run.id, selected })
+}
+async function toggleSpeech() {
+  if (speaking.value) return speech.stop(props.run.id)
+  const text = spokenText(answer.value)
+  if (!text) throw new Error(t('speechNoText'))
+  await speech.speak(props.run.id, text)
+}
+function stopSpeech() {
+  void speech.stop(props.run.id).catch(() => undefined)
+}
+watch(() => agent.deepseekTtsAvailable, (available) => { if (!available) stopSpeech() })
+onBeforeUnmount(stopSpeech)
+
 const open = ref<Record<string, boolean>>({})
 const expanded = (id: string, blocks: Block[]) =>
   open.value[id] ?? (live.value && blocks.some((block) => isActive(block)))
@@ -141,7 +172,19 @@ const duration = computed(() => {
   const end = props.run.finished_at ? parseTime(props.run.finished_at) : working.value ? clock.value : null
   return start === null || end === null ? '' : formatDuration(end - start).replace(/\.\d+/g, '')
 })
-const canEdit = computed(() => !working.value && !agent.active && !agent.streaming && !agent.submitting)
+const canEdit = computed(() => !!agent.config?.configured &&
+  !working.value && !agent.active && !agent.streaming && !agent.submitting)
+const canRegenerate = computed(() => canEdit.value && !!userText.value.trim() &&
+  !props.run.answer_continuation && !action.value)
+async function replay(text: string) {
+  if (agent.turns.at(-1)?.id !== props.run.id) {
+    const confirmed = await confirmAction(t('replaceTurnConfirm'), '', {
+      confirmButtonText: t('regenerateAnswer'), cancelButtonText: t('cancel'),
+    }).then(() => true, () => false)
+    if (!confirmed) return
+  }
+  return workbench.perform(() => agent.submit(text, props.run))
+}
 const editing = ref(false),
   draft = ref('')
 function startEdit() {
@@ -151,7 +194,7 @@ function startEdit() {
 async function resend() {
   const text = draft.value.trim()
   if (!text || !canEdit.value) return
-  const sent = await workbench.perform(() => agent.submit(text, props.run))
+  const sent = await replay(text)
   if (sent) editing.value = false
 }
 /** A2UI actions arrive as structured prompts; show them as the action the user took. */
@@ -173,7 +216,7 @@ const action = computed(() => {
 </script>
 <template>
   <article class="turn" :data-run="run.id">
-    <div class="user-block" :class="{ editing, 'has-attachments': run.attachments?.length, 'single-attachment': run.attachments?.length === 1 }">
+    <div v-if="!run.answer_continuation && (userText || run.archived_attachments?.length)" class="user-block" :class="{ editing, 'has-attachments': run.attachments?.length, 'single-attachment': run.attachments?.length === 1 }">
     <div class="user-bubble agent-message user" :class="{ action: userText.startsWith('[A2UI action]'), editing }">
       <div v-if="editing" class="user-edit">
         <el-input v-model="draft" type="textarea" :autosize="{ minRows: 2, maxRows: 10 }" :aria-label="t('edit')" @keydown.escape="editing = false" />
@@ -197,13 +240,16 @@ const action = computed(() => {
       <ul v-if="run.attachments?.length" class="turn-attachments">
         <AttachmentChip v-for="item in run.attachments" :key="String(item.id)"
           :item="{ id: String(item.id), name: String(item.name), kind: item.kind as Attachment['kind'], size_bytes: Number(item.size_bytes || 0), summary: String(item.summary || '') }"
-          :name="String(item.name)" readonly @open="panel.openPreview({ kind: 'attachment', id: String(item.id) })" />
+          :name="String(item.name)" :scope="agent.globalConversation ? 'home' : undefined" readonly @open="panel.openPreview({ kind: 'attachment', id: String(item.id), scope: agent.globalConversation || !workbench.workspace.path ? 'home' : undefined })" />
+      </ul>
+      <ul v-if="run.archived_attachments?.length" class="archived-attachments" :aria-label="t('archivedAttachments')">
+        <li v-for="(name, index) in run.archived_attachments" :key="index"><Icon name="attach" :size="13" />{{ name }}</li>
       </ul>
     </div>
-    <UserMessageActions v-if="!editing" :time="run.created_at" :text="userText" :editable="!action" :can-edit="canEdit" @edit="startEdit" />
+    <UserMessageActions v-if="!editing" :time="run.archived_at || run.created_at" :text="userText" :editable="canRegenerate || (!action && !!userText)" :can-edit="canEdit" @edit="startEdit" />
     </div>
     <div class="agent-block agent-message assistant" :class="{ live }" :aria-busy="live">
-      <template v-for="segment in segments" :key="segment.kind === 'steps' ? 's' + segment.id : segment.block.kind + segment.block.id">
+      <template v-for="segment in segments" :key="segmentKey(segment)">
         <section
           v-if="segment.kind === 'steps'"
           class="spine"
@@ -250,8 +296,9 @@ const action = computed(() => {
             </div>
           </div>
         </section>
-        <AgentMarkdown v-else-if="segment.block.kind === 'text'" :text="segment.block.text" :copyable="false" :streaming="segment.block.streaming" :class="{ streaming: segment.block.streaming }" />
-        <A2uiSurface v-else-if="segment.block.kind === 'surface'" :surface="segment.block.content" />
+        <AgentMarkdown v-else-if="segment.block.kind === 'text'" :text="segment.block.text" :copyable="false" :streaming="segment.block.streaming" :sources="sources" @citation="openSources" :class="{ streaming: segment.block.streaming }" />
+        <A2uiSurface v-else-if="segment.block.kind === 'surface' || segment.block.kind === 'surface-draft'"
+          :surface="segment.block.content" :draft="segment.block.kind === 'surface-draft'" />
       </template>
       <div v-if="live && !transcript.blocks.length" class="thinking-pulse" role="status"><span class="spine-node" /><span class="thinking-label">{{ t('agentWorking') }}</span></div>
       <p v-if="transcript.error || (statusTerminal && run.message)" class="turn-error" role="alert">
@@ -260,9 +307,28 @@ const action = computed(() => {
       <div v-if="officeArtifacts.length" class="office-deliverables">
         <OfficeArtifact v-for="item in officeArtifacts" :key="String(item.id)" :artifact="item" />
       </div>
-      <footer v-if="(!live && answer) || duration || developer.enabled" class="turn-actions">
+      <button v-if="sources.length" type="button" class="web-source-trigger" @click="openSources()"
+        :title="t('webSources')">
+        <span class="web-source-icons"><WebSiteIcon v-for="site in icons" :key="site.origin" :origin="site.origin" :icon-url="site.iconUrl" /></span>
+        {{ format('webPageCount', sources.length) }}
+      </button>
+      <footer v-if="(!live && answer) || canRegenerate || duration || developer.enabled" class="turn-actions">
         <button v-if="!live && answer" type="button" class="agent-icon-button" :aria-label="t(copied ? 'copied' : 'copy')" :title="t(copied ? 'copied' : 'copy')" @click="copyAnswer">
           <Icon :name="copied ? 'checkmark' : 'copy'" :size="15" />
+        </button>
+        <button v-if="!working && answer && agent.deepseekTtsAvailable" type="button" class="agent-icon-button"
+          :aria-label="t(speaking ? 'stopReadAloud' : 'readAloud')" :title="t(speaking ? 'stopReadAloud' : 'readAloud')"
+          :aria-pressed="speaking" @click="workbench.perform(toggleSpeech)">
+          <Icon :name="speaking ? 'stop' : 'speaker_2'" :size="15" />
+        </button>
+        <button v-if="canRegenerate" type="button" class="agent-icon-button"
+          :aria-label="t('regenerateAnswer')" :title="t('regenerateAnswer')" @click="replay(userText)">
+          <Icon name="arrow_clockwise" :size="15" />
+        </button>
+        <button v-if="!working && answer && agent.canContinueAnswer(run)" type="button" class="agent-icon-button"
+          :disabled="agent.submitting" :aria-label="t('continueAnswer')" :title="t('continueAnswer')"
+          @click="workbench.perform(() => agent.continueRun(undefined, true))">
+          <Icon name="play" :size="15" />
         </button>
         <span v-if="statusTerminal && !live" class="status-tag" :class="run.status">{{ t(run.status as TextKey) }}</span>
         <span v-if="duration" class="turn-elapsed" :class="{ live: working }"><Icon name="history" :size="13" />{{ format('elapsedTime', duration) }}</span>

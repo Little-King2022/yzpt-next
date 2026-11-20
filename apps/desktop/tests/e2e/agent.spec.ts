@@ -1,6 +1,6 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import { createServer } from 'node:http'
-import { mkdtemp, mkdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -239,15 +239,11 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-agent-e2e-'))
   const workspace = join(directory, '中文 Agent 项目')
   await mkdir(workspace)
-  const speechModel = join(process.env.APPDATA || '', 'YZPT', 'models', 'asr', 'sense-voice-small')
+  const speechModel = process.env.YZPT_ASR_MODEL_DIR ||
+    join(process.env.APPDATA || '', 'YZPT', 'models', 'asr', 'sense-voice-small')
   const speechReady = existsSync(join(speechModel, 'model.int8.onnx'))
   const app = await electron.launch({
-    args: [
-      resolve('.'),
-      '--use-fake-ui-for-media-stream',
-      '--use-fake-device-for-media-stream',
-      `--use-file-for-fake-audio-capture=${resolve('../../backend/tests/asr-zh.wav')}`,
-    ],
+    args: [resolve('.')],
     env: {
       ...Object.fromEntries(
         Object.entries(process.env).filter(([name]) => !name.startsWith('YZPT_AGENT_')),
@@ -272,7 +268,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await dialog.getByRole('textbox', { name: '行政区划', exact: true }).fill('320682')
     await page.getByRole('option', { name: /320682.*如皋市/ }).click()
     await dialog.getByRole('button', { name: '创建', exact: true }).click()
-    await expect(page.locator('.conversation')).toBeVisible()
+    await expect(page.locator('.agentic-workspace:not(.home) .conversation')).toBeVisible()
     const credentials = await page.evaluate(() => window.yzpt.backend())
     const rest = async (path: string, method = 'GET', body?: unknown) => {
       const response = await fetch(credentials.baseUrl + path, {
@@ -283,7 +279,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       })
-      expect(response.ok).toBe(true)
+      expect(response.ok, `${method} ${path}: ${response.status} ${await response.clone().text()}`).toBe(true)
       return response.json()
     }
     const experiment = await rest('/api/v1/experiments', 'POST', { code: 'T01', name: '协议实验' })
@@ -494,8 +490,24 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       'true',
     )
     await page.screenshot({ path: artifact('agentic-panel-map') })
-    // Live dictation: the fake microphone plays a Chinese clip through local SenseVoice-Small.
+    // Feed the recorded Chinese sample through a real Web Audio stream on all platforms.
     if (speechReady) {
+      const clip = await readFile(resolve('../../backend/tests/asr-zh.wav'))
+      await page.evaluate((encoded) => {
+        navigator.mediaDevices.getUserMedia = async () => {
+          const audio = new AudioContext()
+          const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))
+          const buffer = await audio.decodeAudioData(bytes.buffer)
+          const source = audio.createBufferSource()
+          const output = audio.createMediaStreamDestination()
+          source.buffer = buffer
+          source.connect(output)
+          await audio.resume()
+          source.start(audio.currentTime + 0.15)
+          source.onended = () => setTimeout(() => void audio.close(), 1000)
+          return output.stream
+        }
+      }, clip.toString('base64'))
       await prompt.fill('')
       const mic = page.getByRole('button', { name: '语音输入', exact: true })
       await expect(mic).toBeEnabled()

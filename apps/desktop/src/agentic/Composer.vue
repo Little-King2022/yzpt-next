@@ -155,7 +155,6 @@ function openMention() {
 }
 const basename = (path: string) => path.split(/[\\/]/).pop() || path
 async function track<T>(names: string[], work: () => Promise<T>) {
-  if (agent.globalConversation) return
   const entries = names.map((name): { key: string; name: string } => ({ key: crypto.randomUUID(), name }))
   pending.value = [...pending.value, ...entries]
   try {
@@ -166,11 +165,13 @@ async function track<T>(names: string[], work: () => Promise<T>) {
   }
 }
 async function pickFiles() {
+  const focus = agent.composerFocus
   const paths = await window.yzpt.dialogs.open('attachment', true)
-  if (paths?.length) await track(paths.map(basename), () => agent.attachPaths(paths))
+  if (focus === agent.composerFocus && paths?.length) await track(paths.map(basename), () => agent.attachPaths(paths))
 }
 async function drop(event: DragEvent) {
   dragDepth.value = 0
+  const focus = agent.composerFocus
   const files = [...(event.dataTransfer?.files || [])]
   if (!files.length) return
   await track(
@@ -181,7 +182,7 @@ async function drop(event: DragEvent) {
         const path = await window.yzpt.dialogs.dropped(file)
         if (path) paths.push(path)
       }
-      if (paths.length) await agent.attachPaths(paths)
+      if (focus === agent.composerFocus && paths.length) await agent.attachPaths(paths)
     },
   )
 }
@@ -189,7 +190,9 @@ async function paste(event: ClipboardEvent) {
   const images = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith('image/'))
   if (!images.length) return
   event.preventDefault()
+  const focus = agent.composerFocus
   for (const image of images) {
+    if (focus !== agent.composerFocus) break
     const name = image.name || `粘贴图像.${image.type.split('/')[1] || 'png'}`
     await track([name], () => agent.attachBlob(name, image))
   }
@@ -202,13 +205,18 @@ function focusInput() {
     element.selectionStart = element.selectionEnd = element.value.length
   })
 }
-watch(() => agent.composerFocus, focusInput)
 onMounted(focusInput)
 // Live dictation through the local SenseVoice-Small service; text lands at the caret.
 const speech = ref<{ available: boolean; reason?: string | null } | null>(null)
 const dictation = shallowRef<Dictation | null>(null),
   finishing = ref(false)
 let composerUnmounted = false
+watch(() => agent.composerFocus, () => {
+  const recording = dictation.value
+  dictation.value = null
+  if (recording) void workbench.perform(() => recording.stop())
+  focusInput()
+})
 async function refreshSpeech() {
   try {
     speech.value = unwrap(await api().GET('/api/v1/asr/status'))
@@ -234,13 +242,14 @@ async function toggleVoice() {
     }
     return
   }
+  const focus = agent.composerFocus
   const element = input.value
   const caret = element?.selectionStart ?? prompt.value.length
   const before = prompt.value.slice(0, caret),
     after = prompt.value.slice(element?.selectionEnd ?? caret)
   const session = new Dictation({
     onText: (committed, partial) => {
-      if (composerUnmounted) return
+      if (composerUnmounted || focus !== agent.composerFocus) return
       prompt.value = before + joinText(committed, partial) + after
     },
     onError: (error) => ElMessage.error(error.message),
@@ -248,7 +257,7 @@ async function toggleVoice() {
   finishing.value = true
   try {
     await session.start()
-    if (composerUnmounted) {
+    if (composerUnmounted || focus !== agent.composerFocus) {
       await session.stop()
       return
     }
@@ -277,7 +286,7 @@ defineExpose({ focus: () => input.value?.focus() })
     @drop.prevent="drop"
   >
     <Transition name="drop-hint">
-      <div v-if="dragging && !agent.globalConversation" class="drop-hint" aria-hidden="true">
+      <div v-if="dragging" class="drop-hint" aria-hidden="true">
         <Icon name="attach" :size="18" /><span>{{ t('attachFiles') }}</span>
       </div>
     </Transition>
@@ -298,7 +307,7 @@ defineExpose({ focus: () => input.value?.focus() })
       </button>
       <span v-if="!results.length" class="mention-empty">{{ t('noMatches') }}</span>
     </div>
-    <TransitionGroup v-if="!agent.globalConversation && (selection || agent.references.length || agent.attachments.length || pending.length)" tag="ul" name="token" class="composer-tokens">
+    <TransitionGroup v-if="selection || agent.references.length || agent.attachments.length || pending.length" tag="ul" name="token" class="composer-tokens">
       <li v-if="selection && agent.useSelection" class="token selection">
         <Icon name="layer" :size="13" /><span>{{ selection.name }}</span>
         <button type="button" :aria-label="t('remove')" @click="agent.useSelection = false"><Icon name="dismiss" :size="12" /></button>
@@ -316,8 +325,9 @@ defineExpose({ focus: () => input.value?.focus() })
         v-for="item in agent.attachments"
         :key="item.id"
         :item="item"
+        :scope="agent.globalConversation ? 'home' : undefined"
         :name="item.name"
-        @open="panel.openPreview({ kind: 'attachment', id: item.id })"
+        @open="panel.openPreview({ kind: 'attachment', id: item.id, scope: agent.globalConversation || !workbench.workspace.path ? 'home' : undefined })"
         @remove="agent.attachments = agent.attachments.filter((x) => x !== item)"
       />
       <AttachmentChip v-for="entry in pending" :key="entry.key" :name="entry.name" />
@@ -338,10 +348,15 @@ defineExpose({ focus: () => input.value?.focus() })
       @compositionend="composing = false"
     />
     <div class="composer-bar">
-      <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured || agent.globalConversation" @click="pickFiles"><Icon name="attach" :size="17" /></button>
-      <button type="button" class="agent-icon-button at" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured" @click="openMention">@</button>
+      <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured" @click="pickFiles"><Icon name="attach" :size="17" /></button>
+      <button type="button" class="agent-icon-button at" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured || agent.globalConversation" @click="openMention">@</button>
       <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="speech?.available === false ? speech.reason || t('voiceInput') : t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="!configured || speech?.available === false || finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else :name="dictation ? 'stop' : 'mic'" :size="16" /></button>
       <Transition name="voice-scope"><VoiceScope v-if="dictation" :analyser="dictation.analyser" /></Transition>
+      <button v-if="configured && agent.webSearchEnabled" type="button" class="agent-icon-button deep-search"
+        :aria-label="t('webDeepSearch')" :title="t('webDeepSearch')" :aria-pressed="agent.deepSearch"
+        :disabled="agent.active || agent.submitting" @click="agent.deepSearch = !agent.deepSearch">
+        <Icon name="brain_circuit" :size="17" />
+      </button>
       <span class="spacer" />
       <YSelect
         v-if="configured"

@@ -34,7 +34,7 @@ SUFFIX_KIND: dict[str, AttachmentKind] = {
     ".geojson": "geojson", ".shp": "shapefile", ".gpkg": "vector", ".kml": "vector",
     ".csv": "table", ".tsv": "table", ".xlsx": "table", ".txt": "text", ".md": "text",
     ".json": "text", ".log": "text", ".xml": "text", ".yaml": "text", ".yml": "text",
-    ".docx": "text", ".xls": "table", ".ini": "text", ".toml": "text",
+    ".docx": "text", ".pptx": "text", ".xls": "table", ".ini": "text", ".toml": "text",
     ".webm": "audio", ".wav": "audio", ".mp3": "audio", ".m4a": "audio", ".ogg": "audio",
 }
 BLOCKED_SUFFIXES = {".exe", ".dll", ".bat", ".cmd", ".ps1", ".vbs", ".msi", ".scr", ".lnk", ".com"}
@@ -145,6 +145,8 @@ def inspect_metadata(path: Path, kind: AttachmentKind) -> tuple[dict, str]:
         if kind in ("text", "table"):
             if path.suffix.lower() == ".docx":
                 return {"format": "DOCX"}, "Word"
+            if path.suffix.lower() == ".pptx":
+                return {"format": "PPTX"}, "PowerPoint"
             if path.suffix.lower() == ".xls":
                 import xlrd
 
@@ -379,7 +381,7 @@ def attachment_tools(*, vision: bool) -> FunctionToolset:
     @tools.tool
     def read_attachment_text(ctx: RunContext, attachment_id: str, page_start: int = 1,
                              page_end: int | None = None, offset: int = 0, limit: int = 12000) -> dict:
-        """Read bounded text: PDF pages (1-based, at most 10 per call), Word DOCX, Excel XLS/XLSX,
+        """Read bounded text: PDF and PPTX slides (1-based, at most 10 per call), Word DOCX, Excel XLS/XLSX,
         or a byte window of a text/CSV file. Office offsets are characters or rows respectively.
         Use for the parts you need, not whole documents."""
         store, view = load(ctx, attachment_id)
@@ -389,6 +391,10 @@ def attachment_tools(*, vision: bool) -> FunctionToolset:
             from .attachment_readers import read_office_text
 
             return read_office_text(path, offset)
+        if path.suffix.lower() == ".pptx":
+            from .attachment_readers import read_powerpoint
+
+            return read_powerpoint(path, page_start, page_end, limit)
         if view.kind == "pdf":
             from pypdf import PdfReader
 

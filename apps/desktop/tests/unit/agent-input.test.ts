@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAgent } from '../../src/stores/agent'
 import { useRuns } from '../../src/stores/runs'
@@ -22,32 +23,45 @@ const run: AgentRun = {
   created_at: '2026-11-16T00:00:00Z',
   context: {},
   plan: {},
+  answer_continuation: false,
+  web_mode: 'off',
+  imported: false,
+  archive_index: 0,
 }
 let agent: ReturnType<typeof useAgent>
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks()
   setActivePinia(createPinia())
   agent = useAgent()
   useRuns().runs = [{ ...run }]
-  agent.selectedId = run.id
-  requests.get.mockImplementation((path: string) =>
-    Promise.resolve({
-      data: path.endsWith('/config')
-        ? { configured: true }
-        : {
-            workspace_id: 'workspace',
-            workspace_epoch: 'epoch',
-            cursor: 1,
-            runs: [{ ...run }],
-            jobs: [],
-            controls: [],
-            artifacts: [],
-            sessions: [],
-          },
+  const session = { id: run.conversation_id, title: '观测', created_at: run.created_at, updated_at: run.created_at, pinned: false }
+  useRuns().sessionRecords = [session]
+  requests.fetch.mockImplementation((_path: string, { signal }: { signal: AbortSignal }) =>
+    new Promise<Response>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
     }),
   )
+  requests.get.mockImplementation(async (path: string) => {
+    if (path.endsWith('/runs/{run_id}')) return { data: { ...run } }
+    if (path.endsWith('/profiles')) return { data: { active: { configured: true }, available_models: [] } }
+    if (path.endsWith('/sessions')) return { data: [session] }
+    return { data: {
+      workspace_id: 'workspace',
+      workspace_epoch: 'epoch',
+      cursor: 1,
+      runs: [{ ...run }],
+      jobs: [],
+      controls: [],
+      artifacts: [],
+      sessions: [session],
+    } }
+  })
+  await agent.openConversation(run.conversation_id)
+  await nextTick()
+  requests.fetch.mockClear()
 })
-afterEach(() => {
+afterEach(async () => {
+  await agent.reset()
   agent.$dispose()
   useRuns().$dispose()
 })

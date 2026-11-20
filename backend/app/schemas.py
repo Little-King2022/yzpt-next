@@ -313,11 +313,16 @@ class JobSettings(StrictModel):
     gdal_cache_mb: int | None = Field(default=None, strict=True)
 
 
+TtsVoice = Literal["stella", "tide"]
+
+
 class SettingsUpdate(StrictModel):
     theme: Literal["light", "dark"] | None = None
     layout: Json | None = None
     preferences: Json | None = None
     jobs: JobSettings | None = None
+    agent_web_search: bool | None = None
+    deepseek_tts_voice: TtsVoice | None = None
 
 
 class DraftInput(StrictModel):
@@ -335,6 +340,8 @@ class SettingsView(BaseModel):
     layout: Json | None = None
     preferences: Json = Field(default_factory=dict)
     jobs: JobSettings = Field(default_factory=JobSettings)
+    agent_web_search: bool = True
+    deepseek_tts_voice: TtsVoice = "stella"
 
 
 class SystemResources(BaseModel):

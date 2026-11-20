@@ -55,6 +55,7 @@ const format = computed(() => {
   if (
     [
       'txt',
+      'pptx',
       'md',
       'csv',
       'tsv',
@@ -128,6 +129,7 @@ watch(
     <AuthorizedImage
       v-if="format === 'image'"
       class="preview-image"
+      :scope="scope"
       :src="`/api/v1/agent/attachments/${item.id}/preview.png?max_side=2048`"
       :alt="item.name"
     />

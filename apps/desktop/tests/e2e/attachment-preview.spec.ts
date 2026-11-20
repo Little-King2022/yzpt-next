@@ -197,7 +197,7 @@ with wave.open(str(root / 'sound.wav'), 'wb') as sound:
     await expect
       .poll(() => page.evaluate(() => window.getSelection()?.toString()))
       .toContain('Wheat PDF page 1')
-    await page.keyboard.press('Control+c')
+    await page.keyboard.press('ControlOrMeta+c')
     await expect
       .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
       .toContain('Wheat PDF page 1')
@@ -267,7 +267,7 @@ with wave.open(str(root / 'sound.wav'), 'wb') as sound:
       await text.click({ clickCount: 3 })
       const selection = await page.evaluate(() => window.getSelection()?.toString().trim() || '')
       expect(selection.length).toBeGreaterThan(0)
-      await page.keyboard.press('Control+c')
+      await page.keyboard.press('ControlOrMeta+c')
       await expect
         .poll(async () =>
           (await app.evaluate(({ clipboard }) => clipboard.readText())).replace(/\s/g, ''),

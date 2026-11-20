@@ -2,6 +2,9 @@
 import { matchesShortcut } from '../app/shortcuts'
 import { confirmAction } from '../app/confirm'
 import { computed, nextTick, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { api, unwrap } from '../api/client'
+import type { components } from '../api/schema'
 
 import { useAgent, type SortMode } from '../stores/agent'
 import { useRuns } from '../stores/runs'
@@ -35,6 +38,59 @@ const renaming = ref(''),
   dragged = ref(''),
   dropTarget = ref<string | null>(null)
 const ACTIVE = ['queued', 'running', 'waiting_job']
+const historyInput = ref<HTMLInputElement>()
+const historyBusy = ref(false)
+const maxHistoryBytes = 20 * 1024 * 1024
+
+async function downloadHistory(sessionId?: string) {
+  if (historyBusy.value) return
+  historyBusy.value = true
+  try {
+    await workbench.perform(async () => {
+      const archive = sessionId
+        ? unwrap(await api().GET('/api/v1/agent/sessions/{session_id}/history', {
+            params: { path: { session_id: sessionId } },
+          }))
+        : unwrap(await api().GET('/api/v1/agent/history'))
+      if (await window.yzpt.history.save(JSON.stringify(archive))) ElMessage.success(t('historyExported'))
+    })
+  } finally {
+    historyBusy.value = false
+  }
+}
+async function uploadHistory(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || historyBusy.value) return
+  const workspace = workbench.workspace.path
+  historyBusy.value = true
+  try {
+    await workbench.perform(async () => {
+      if (file.size > maxHistoryBytes) throw new Error(t('historyTooLarge'))
+      let body: components['schemas']['ChatHistory']
+      try {
+        body = JSON.parse(await file.text())
+      } catch {
+        throw new Error(t('historyInvalid'))
+      }
+      if (workspace !== workbench.workspace.path) throw new Error(t('classicTargetUnavailable'))
+      const result = unwrap(await api().POST('/api/v1/agent/history', { body }))
+      ElMessage.success(format('historyImported', result.conversation_ids.length))
+      if (workspace !== workbench.workspace.path) return
+      await agent.refresh()
+      if (result.conversation_ids[0]) open(result.conversation_ids[0])
+    })
+  } finally {
+    historyBusy.value = false
+  }
+}
+function historyMenu(event: MouseEvent) {
+  showContextMenu(event, [
+    { label: t('importHistory'), icon: 'arrow_upload', run: () => historyInput.value?.click() },
+    { label: t('exportHistory'), icon: 'arrow_download', run: () => downloadHistory() },
+  ], t('chatHistory'))
+}
 
 const isGlobal = (entry: (typeof agent.conversations)[number]) => runState.homeSessionIds.includes(entry.session.id)
 const globalEntries = computed(() => agent.conversations.filter(isGlobal))
@@ -125,6 +181,7 @@ function sessionMenu(event: MouseEvent, entry: Entry) {
     { label: t('openConversation'), icon: 'chat', shortcut: 'Enter', run: () => open(id) },
     { label: t('rename'), icon: 'rename', shortcut: 'F2', divided: true, run: () => command(id, title, 'rename') },
     { label: t('regenerateTitle'), icon: 'sparkle', run: () => command(id, title, 'title') },
+    { label: t('exportConversation'), icon: 'arrow_download', run: () => downloadHistory(id) },
     {
       label: t(entry.session.pinned ? 'unpin' : 'pin'),
       icon: 'pin',
@@ -256,10 +313,12 @@ const sorts: { value: SortMode; label: TextKey }[] = [
         </template>
       </nav>
     </div>
+    <input ref="historyInput" hidden type="file" accept=".json,application/json" @change="uploadHistory" />
     <div class="history-head">
       <Icon :name="workbench.workspace.path ? 'folder_open' : 'globe'" :size="13" />
       <span>{{ t(workbench.workspace.path ? 'projectConversations' : 'globalConversations') }}</span>
       <span class="spacer" />
+      <button class="agent-icon-button small" :aria-label="t('chatHistory')" :title="t('chatHistory')" :disabled="historyBusy" @click="historyMenu"><Icon name="more_horizontal" :size="15" /></button>
       <button class="agent-icon-button small" :aria-label="t('sortBy')" :title="t('sortBy')" @click="sortMenu"><Icon name="arrow_sort" :size="14" /></button>
       <button class="agent-icon-button small" :aria-label="t('newConversation')" :title="t('newConversation')" @click="newConversation"><Icon name="chat_add" :size="15" /></button>
       <button class="agent-icon-button small" :aria-label="t('newFolder')" :title="t('newFolder')" @click="addFolder"><Icon name="folder_add" :size="15" /></button>

@@ -2,11 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DOMPurify from 'dompurify'
 import { renderMarkdown } from '../markdown'
-import { t } from '../../app/i18n'
+import { renderDiagram } from '../mermaid'
+import { format, t } from '../../app/i18n'
+import { webUrl, type WebSource } from '../../agentic/webSources'
 const props = withDefaults(
-  defineProps<{ text: string; copyable?: boolean; streaming?: boolean }>(),
+  defineProps<{ text: string; copyable?: boolean; streaming?: boolean; sources?: WebSource[] }>(),
   { copyable: true, streaming: false },
 )
+const emit = defineEmits<{ citation: [number] }>()
+const sourceNumbers = computed(() => new Map(props.sources?.map((item, index) => [item.url, index + 1])))
 const bodyRef = ref<HTMLElement | null>(null)
 
 /*
@@ -27,6 +31,37 @@ let shown = 0
 let revealed = ''
 let renderedLength = 0
 let runs: Run[] = []
+let diagramRevision = 0
+const diagramUrls = new Set<string>()
+
+function clearDiagrams() {
+  diagramRevision++
+  for (const url of diagramUrls) URL.revokeObjectURL(url)
+  diagramUrls.clear()
+  bodyRef.value?.querySelectorAll('.mermaid-render').forEach((node) => node.remove())
+}
+function renderDiagrams() {
+  const revision = diagramRevision
+  for (const code of bodyRef.value?.querySelectorAll('pre[data-language="mermaid" i] > code') ?? []) {
+    const current = () => diagramRevision === revision && code.isConnected
+    void renderDiagram(code.textContent ?? '', current).then((svg) => {
+      if (!svg || !current()) return
+      const image = document.createElement('img')
+      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+      diagramUrls.add(url)
+      image.className = 'mermaid-render'
+      image.alt = t('mermaidDiagram')
+      image.src = url
+      code.parentElement?.before(image)
+    }).catch(() => {
+      if (!current()) return
+      const error = document.createElement('p')
+      error.className = 'mermaid-render mermaid-error'
+      error.textContent = t('mermaidInvalid')
+      code.parentElement?.before(error)
+    })
+  }
+}
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -82,6 +117,15 @@ function render(source: string, animate: boolean) {
   if (!container) return
   const tpl = document.createElement('template')
   tpl.innerHTML = sanitize(source)
+  for (const link of tpl.content.querySelectorAll('a[href]')) {
+    const number = sourceNumbers.value.get(webUrl(link.getAttribute('href'))?.href ?? '')
+    if (!number) continue
+    link.classList.add('web-inline-citation')
+    link.setAttribute('data-citation', String(number))
+    link.setAttribute('title', props.sources?.[number - 1]?.title ?? '')
+    link.setAttribute('aria-label', format('webCitation', number))
+    link.textContent = String(number)
+  }
   const length = tpl.content.textContent?.length ?? 0
   const now = performance.now()
   if (animate && length > renderedLength) runs.push({ from: renderedLength, to: length, at: now })
@@ -105,7 +149,9 @@ function showAll() {
   revealing.value = false
   shown = props.text.length
   revealed = props.text
+  clearDiagrams()
   render(revealed, false)
+  if (!props.streaming) renderDiagrams()
 }
 
 function tick(now: number) {
@@ -140,6 +186,7 @@ function tick(now: number) {
 
 function reveal() {
   if (reducedMotion()) return showAll()
+  if (!revealing.value) clearDiagrams()
   revealing.value = true
   if (frame) return
   lastTick = performance.now() - TICK_MS
@@ -148,10 +195,13 @@ function reveal() {
 
 onMounted(() => (props.streaming ? reveal() : showAll()))
 watch(
-  () => [props.text, props.streaming] as const,
+  () => [props.text, props.streaming, sourceNumbers.value] as const,
   () => (props.streaming || revealing.value ? reveal() : showAll()),
 )
-onBeforeUnmount(() => cancelAnimationFrame(frame))
+onBeforeUnmount(() => {
+  cancelAnimationFrame(frame)
+  clearDiagrams()
+})
 const copied = ref(false)
 const copyLabel = computed(() => t(copied.value ? 'agentCopied' : 'agentCopyAnswer'))
 async function copy() {
@@ -175,6 +225,11 @@ function openLink(event: MouseEvent) {
   const link = event.target instanceof Element ? event.target.closest('a') : null
   if (!link) return
   event.preventDefault()
+  const citation = link.getAttribute('data-citation')
+  if (citation) {
+    emit('citation', Number(citation))
+    return
+  }
   const url = link.getAttribute('href') || ''
   if (/^https?:\/\//i.test(url)) void window.yzpt.shell.openExternal(url)
 }
@@ -204,6 +259,18 @@ function openLink(event: MouseEvent) {
 }
 .markdown-body > :last-child {
   margin-bottom: 0;
+}
+.markdown-body img.mermaid-render {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1em auto;
+  border-radius: var(--yz-radius);
+  background: white;
+}
+.markdown-body .mermaid-error {
+  color: var(--yz-muted);
+  font-size: 12px;
 }
 .markdown-body p {
   margin: 0.7em 0;
@@ -246,6 +313,25 @@ function openLink(event: MouseEvent) {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.markdown-body .web-inline-citation {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.45em;
+  height: 1.45em;
+  box-sizing: border-box;
+  padding-inline: 0.2em;
+  margin-inline: 0.22em;
+  vertical-align: 0.23em;
+  font-size: 0.72em;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--yz-muted);
+  text-decoration: none;
+  background: var(--yz-hover);
+  border: 1px solid var(--yz-border);
+  border-radius: 5px;
+}
+.markdown-body .web-inline-citation:hover { color: var(--yz-accent); border-color: var(--yz-accent); }
 .markdown-body blockquote {
   margin: 1em 0;
   padding: 0.25em 1em;

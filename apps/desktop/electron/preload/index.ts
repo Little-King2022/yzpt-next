@@ -11,6 +11,9 @@ contextBridge.exposeInMainWorld('yzpt', {
     save: (format: string) => ipcRenderer.invoke('dialog:save', format),
     recent: (path: string) => ipcRenderer.invoke('dialog:recent', path),
   },
+  history: {
+    save: (json: string) => ipcRenderer.invoke('history:save', json),
+  },
   shell: {
     artifact: (id: string, action: 'open' | 'show' | 'save', scope?: string) =>
       ipcRenderer.invoke('shell:artifact', id, action, scope),

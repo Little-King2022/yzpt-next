@@ -1,7 +1,8 @@
 import { defineStore, storeToRefs } from 'pinia'
 import { computed, reactive, ref, watch } from 'vue'
 import type { components } from '../api/schema'
-import { api, unwrap } from '../api/client'
+import { api, SCOPE_HEADER, unwrap } from '../api/client'
+import { t } from '../app/i18n'
 import { useWorkbench } from './workbench'
 import { useRuns } from './runs'
 import { useWorkbenchMode } from './mode'
@@ -16,6 +17,7 @@ export type Folder = components['schemas']['FolderView']
 export type Reference = components['schemas']['ReferenceView']
 export type Attachment = components['schemas']['AttachmentView']
 export type ReasoningEffort = 'default' | 'off' | 'low' | 'medium' | 'high'
+export type WebMode = NonNullable<AgentRun['web_mode']>
 export type SortMode = 'updated' | 'created' | 'title'
 
 const ACTIVE = ['queued', 'running', 'waiting_job']
@@ -48,6 +50,9 @@ export const useAgent = defineStore('agent', () => {
   const references = ref<Reference[]>([]),
     attachments = ref<Attachment[]>([]),
     reasoningEffort = ref<ReasoningEffort>('default'),
+    deepSearch = ref(false),
+    webSearchEnabled = ref(true),
+    deepseekTtsAvailable = ref(false),
     useSelection = ref(true),
     sort = ref<SortMode>(savedSort())
   const modelChoices = ref<ProfilesView['available_models']>([])
@@ -84,6 +89,7 @@ export const useAgent = defineStore('agent', () => {
 
   function applyProfiles(profiles: ProfilesView) {
     config.value = profiles.active
+    deepseekTtsAvailable.value = profiles.deepseek_tts_available ?? false
     modelChoices.value = profiles.available_models
     if (
       !submitting.value &&
@@ -124,7 +130,8 @@ export const useAgent = defineStore('agent', () => {
     for (const run of runs.value) {
       if (run.parent_run_id) continue
       const prior = latest.get(run.conversation_id)
-      if (!prior || prior.created_at < run.created_at) latest.set(run.conversation_id, run)
+      if (!prior || prior.created_at < run.created_at ||
+        (prior.created_at === run.created_at && (prior.archive_index ?? 0) < (run.archive_index ?? 0))) latest.set(run.conversation_id, run)
     }
     return [...latest.values()].sort((a, b) => b.created_at.localeCompare(a.created_at))
   })
@@ -148,13 +155,25 @@ export const useAgent = defineStore('agent', () => {
   /** The open conversation belongs to the home workspace, not to the open project. */
   const globalConversation = computed(() => runState.homeSessionIds.includes(conversationId.value))
   const selected = computed(() => runs.value.find((run) => run.id === selectedId.value))
-  const turns = computed(() =>
-    runs.value
+  const turns = computed(() => {
+    const branch: AgentRun[] = []
+    const ordered = runs.value
       .filter((run) => !run.parent_run_id && run.conversation_id === conversationId.value)
-      .sort((a, b) => a.created_at.localeCompare(b.created_at)),
-  )
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) ||
+        (a.archive_index ?? 0) - (b.archive_index ?? 0))
+    for (const run of ordered) {
+      const replaced = run.replaces_run_id && branch.findIndex((item) => item.id === run.replaces_run_id)
+      if (typeof replaced === 'number' && replaced >= 0) branch.splice(replaced)
+      branch.push(run)
+    }
+    return branch
+  })
   const active = computed(() => !!selected.value && ACTIVE.includes(selected.value.status))
   const canContinue = computed(() => !!selected.value && RESUMABLE.includes(selected.value.status))
+  function canContinueAnswer(run: AgentRun) {
+    return !run.continuation_run_id && config.value?.configured &&
+      selectedId.value === run.id && ['completed', 'cancelled', ...RESUMABLE].includes(run.status)
+  }
   const cancelling = computed(
     () =>
       sendingControl.value === 'cancel' ||
@@ -245,17 +264,21 @@ export const useAgent = defineStore('agent', () => {
   async function refresh() {
     const epoch = generation
     const revision = configurationRevision
-    const [configuration, history] = await Promise.all([
+    const [configuration, settings] = await Promise.all([
       api().GET('/api/v1/agent/profiles'),
+      api().GET('/api/v1/settings'),
       runState.start(),
     ])
     if (epoch !== generation) return
     if (revision === configurationRevision) applyProfiles(unwrap(configuration))
-    void history
+    webSearchEnabled.value = unwrap(settings).agent_web_search ?? true
   }
   async function openConversation(id: string) {
     if (conversationId.value !== id) {
       reasoningEffort.value = 'default'
+      deepSearch.value = false
+      references.value = []
+      attachments.value = []
       pendingSubmission = undefined
       pendingInputTarget = undefined
       freshContext = false
@@ -282,21 +305,28 @@ export const useAgent = defineStore('agent', () => {
     if (!prompt.trim() || submitting.value || savingModel.value) return
     const epoch = generation
     const origin = conversationId.value
+    const global = globalConversation.value
     const focus = composerFocus.value
     const inOrigin = () =>
       epoch === generation && origin === conversationId.value && focus === composerFocus.value
     const previous = selected.value?.conversation_id === origin ? selected.value : undefined
     const preferred = preferredModel.value
-    const canAddInput = !freshContext && !replay && !references.value.length && !attachments.value.length
+    const web: WebMode = webSearchEnabled.value &&
+      (replay ? replay.web_mode === 'deep_search' : deepSearch.value) ? 'deep_search' : 'search'
+    const canAddInput = !freshContext && !replay && !references.value.length && !attachments.value.length &&
+      (!previous || (previous.web_mode === 'deep_search') === (web === 'deep_search'))
     submitting.value = true
     try {
-      const retry = pendingSubmission?.prompt === prompt.trim() ? pendingSubmission : undefined
+      const retry = pendingSubmission?.prompt === prompt.trim() &&
+        (pendingSubmission.web_mode ?? 'off') === web &&
+        (pendingSubmission.replaces_run_id ?? null) === (replay?.id ?? null)
+        ? pendingSubmission : undefined
       let inputTarget = retry ? pendingInputTarget : undefined
       const submission: components['schemas']['AgentRunCreate'] =
         retry ?? {
           request_id: crypto.randomUUID(),
           prompt: prompt.trim(),
-          ...(globalConversation.value
+          ...(global
             ? { observation_id: null, experiment_id: null }
             : replay
               ? {
@@ -305,23 +335,25 @@ export const useAgent = defineStore('agent', () => {
                 }
               : contextSelection()),
           conversation_id: origin || null,
-          references: globalConversation.value
+          replaces_run_id: replay?.id ?? null,
+          web_mode: web,
+          references: global
             ? []
             : replay
               ? (replay.references ?? []).map((item) => ({
                   type: item.type as Reference['type'],
                   id: String(item.id),
+                  experiment_id: ['material', 'trial_plot'].includes(String(item.type))
+                    ? String(item.parent_id ?? '') || undefined : undefined,
                 }))
               : references.value.map((item) => ({
                   type: item.type,
                   id: item.id,
                   experiment_id: item.type === 'material' ? item.parent_id : undefined,
                 })),
-          attachment_ids: globalConversation.value
-            ? []
-            : replay
-              ? (replay.attachments ?? []).map((item) => String(item.id))
-              : attachments.value.map((item) => item.id),
+          attachment_ids: replay
+            ? (replay.attachments ?? []).map((item) => String(item.id))
+            : attachments.value.map((item) => item.id),
           reasoning_effort:
             !composerModel.value?.model.reasoning_effort_supported ||
             reasoningEffort.value === 'default'
@@ -342,7 +374,7 @@ export const useAgent = defineStore('agent', () => {
             }),
           )
           if (epoch !== generation) return
-          runState.upsert(latest)
+          runState.upsert(latest, global)
           if (
             canAddInput &&
             (ACTIVE.includes(latest.status) ||
@@ -369,9 +401,11 @@ export const useAgent = defineStore('agent', () => {
               },
             }),
           )
-        : unwrap(await api().POST('/api/v1/agent/runs', { body: submission }))
+        : unwrap(await api().POST('/api/v1/agent/runs', {
+            body: submission, headers: global ? { [SCOPE_HEADER]: 'home' } : {},
+          }))
       if (epoch !== generation) return
-      runState.upsert(run)
+      runState.upsert(run, global)
       if (!runState.sessionRecords.some((item) => item.id === run.conversation_id))
         void runState.reloadSessions()
       if (!inOrigin()) return true
@@ -422,24 +456,27 @@ export const useAgent = defineStore('agent', () => {
   async function pause() {
     if (selected.value && !pausing.value && !cancelling.value) await control('pause')
   }
-  async function continueRun(budget?: components['schemas']['AgentBudget']) {
-    if (!selected.value || !canContinue.value || submitting.value || savingModel.value) return
+  async function continueRun(budget?: components['schemas']['AgentBudget'], answer = false) {
+    if (!selected.value || submitting.value || savingModel.value ||
+        !(answer ? canContinueAnswer(selected.value) : canContinue.value)) return
     const epoch = generation
     const focus = composerFocus.value
+    const global = globalConversation.value
     submitting.value = true
     try {
       const predecessor = selectedId.value
-      const requestId = pendingContinues.get(predecessor) || crypto.randomUUID()
-      pendingContinues.set(predecessor, requestId)
+      const intent = JSON.stringify([predecessor, answer, budget])
+      const requestId = pendingContinues.get(intent) || crypto.randomUUID()
+      pendingContinues.set(intent, requestId)
       const run = unwrap(
         await api().POST('/api/v1/agent/runs/{run_id}:continue', {
           params: { path: { run_id: predecessor } },
-          body: { request_id: requestId, budget },
+          body: { request_id: requestId, budget, answer },
         }),
       )
-      pendingContinues.delete(predecessor)
+      pendingContinues.delete(intent)
       if (epoch !== generation) return
-      runState.upsert(run)
+      runState.upsert(run, global)
       if (focus === composerFocus.value) {
         selectedId.value = run.id
         follow(run.id)
@@ -460,6 +497,7 @@ export const useAgent = defineStore('agent', () => {
     conversationId.value = ''
     draftModel.value = ''
     reasoningEffort.value = 'default'
+    deepSearch.value = false
     pendingSubmission = undefined
     pendingInputTarget = undefined
     freshContext = false
@@ -476,6 +514,7 @@ export const useAgent = defineStore('agent', () => {
     runs.value = []
     runState.reset()
     config.value = null
+    deepseekTtsAvailable.value = false
     modelChoices.value = []
   }
   async function saveProfiles(value: components['schemas']['AgentProfilesWrite']) {
@@ -507,11 +546,15 @@ export const useAgent = defineStore('agent', () => {
     if (conversationId.value === id) await newTask()
   }
   async function regenerateTitle(id: string) {
-    unwrap(
+    const epoch = generation
+    const result = unwrap(
       await api().POST('/api/v1/agent/sessions/{session_id}/title:generate', {
-        params: { path: { session_id: id } },
+        params: { path: { session_id: id }, query: { wait: true } },
       }),
     )
+    if (epoch !== generation) return
+    if (result.session) runState.upsertSession(result.session)
+    else if (result.scheduled) throw new Error(t('titleGenerationFailed'))
   }
   async function createFolder(name: string) {
     const folder = unwrap(await api().POST('/api/v1/agent/folders', { body: { name } }))
@@ -550,29 +593,35 @@ export const useAgent = defineStore('agent', () => {
   }
   async function attachPaths(paths: string[]) {
     if (!paths.length) return
+    const focus = composerFocus.value
     const added = unwrap(
       await api().POST('/api/v1/agent/attachments', {
+        headers: globalConversation.value ? { [SCOPE_HEADER]: 'home' } : {},
         body: { paths, conversation_id: conversationId.value || null },
       }),
     )
-    attachments.value = [...attachments.value, ...added]
+    if (focus === composerFocus.value) attachments.value = [...attachments.value, ...added]
   }
   async function attachBlob(name: string, blob: Blob) {
+    const focus = composerFocus.value
+    const id = conversationId.value
+    const global = globalConversation.value
     const buffer = new Uint8Array(await blob.arrayBuffer())
     let binary = ''
     for (let i = 0; i < buffer.length; i += 0x8000)
       binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000))
     const added = unwrap(
       await api().POST('/api/v1/agent/attachments:upload', {
+        headers: global ? { [SCOPE_HEADER]: 'home' } : {},
         body: {
           name,
           media_type: blob.type || 'application/octet-stream',
           data_base64: btoa(binary),
-          conversation_id: conversationId.value || null,
+          conversation_id: id || null,
         },
       }),
     )
-    attachments.value = [...attachments.value, added]
+    if (focus === composerFocus.value) attachments.value = [...attachments.value, added]
   }
   async function searchReferences(q: string) {
     return unwrap(
@@ -624,6 +673,7 @@ export const useAgent = defineStore('agent', () => {
     cancelling,
     pausing,
     canContinue,
+    canContinueAnswer,
     active,
     globalConversation,
     streaming,
@@ -631,6 +681,9 @@ export const useAgent = defineStore('agent', () => {
     references,
     attachments,
     reasoningEffort,
+    deepSearch,
+    webSearchEnabled,
+    deepseekTtsAvailable,
     useSelection,
     sort,
     composerFocus,

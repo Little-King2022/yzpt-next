@@ -26,6 +26,9 @@ declare global {
         save(format: string): Promise<string | null>
         recent(path: string): Promise<string>
       }
+      history: {
+        save(json: string): Promise<boolean>
+      }
       shell: {
         artifact(id: string, action: 'open' | 'show' | 'save', scope?: string): Promise<void>
         showResult(workspacePath: string, reference: string): Promise<void>

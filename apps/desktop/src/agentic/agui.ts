@@ -18,7 +18,8 @@ export type Block =
       result?: string
       status: ToolStatus
     }
-  | { kind: 'surface'; id: string; content: SurfaceContent }
+  | { kind: 'surface'; id: string; viewKey?: string; content: SurfaceContent }
+  | { kind: 'surface-draft'; id: string; toolCallId: string; target: string; content: SurfaceContent }
   | { kind: 'subagent'; id: string; name: string; status: 'running' | 'done' | 'error' }
   | { kind: 'activity'; id: string; activityType: string; content: Record<string, unknown> }
 
@@ -143,6 +144,7 @@ export function applyEvent(t: Transcript, event: Raw): void {
         block.result = str(event.content)
         block.status = toolFailed(block.result) ? 'error' : 'done'
       }
+      removeDrafts(t, (draft) => draft.toolCallId === str(event.toolCallId))
       break
     }
     case EventType.STATE_SNAPSHOT:
@@ -152,9 +154,21 @@ export function applyEvent(t: Transcript, event: Raw): void {
       const id = str(event.messageId)
       const content = (event.content || {}) as Record<string, unknown>
       if (event.activityType === 'a2ui') {
+        const surface = content as unknown as SurfaceContent
         const existing = find(t, 'surface', id)
-        if (existing) existing.content = content as unknown as SurfaceContent
-        else t.blocks.push({ kind: 'surface', id, content: content as unknown as SurfaceContent })
+        if (existing) existing.content = surface
+        else {
+          const index = t.blocks.findIndex((block) => block.kind === 'surface-draft' && block.target === surface.surface_id)
+          if (index < 0) t.blocks.push({ kind: 'surface', id, content: surface })
+          else t.blocks.splice(index, 1, { kind: 'surface', id, viewKey: t.blocks[index].id, content: surface })
+        }
+        removeDrafts(t, (draft) => draft.target === surface.surface_id)
+      } else if (event.activityType === 'a2ui-draft') {
+        const existing = find(t, 'surface-draft', id)
+        const surface = content as unknown as SurfaceContent
+        if (existing) existing.content = surface
+        else t.blocks.push({ kind: 'surface-draft', id, content: surface,
+          toolCallId: str(content.tool_call_id), target: str(content.target_surface_id) })
       } else if (!HIDDEN_ACTIVITIES.has(str(event.activityType))) {
         const existing = find(t, 'activity', id)
         if (existing && event.replace !== false) existing.content = content
@@ -190,7 +204,15 @@ function toolFailed(result: string) {
   }
 }
 
+function removeDrafts(t: Transcript, matches: (draft: Extract<Block, { kind: 'surface-draft' }>) => boolean) {
+  for (let index = t.blocks.length - 1; index >= 0; index--) {
+    const block = t.blocks[index]
+    if (block.kind === 'surface-draft' && matches(block)) t.blocks.splice(index, 1)
+  }
+}
+
 function closeStreaming(t: Transcript, failed = false) {
+  removeDrafts(t, () => true)
   for (const block of t.blocks) {
     if ((block.kind === 'text' || block.kind === 'reasoning') && block.streaming)
       block.streaming = false

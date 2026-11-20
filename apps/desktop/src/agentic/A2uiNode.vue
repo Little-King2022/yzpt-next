@@ -13,6 +13,9 @@ import {
 import AuthorizedImage from './AuthorizedImage.vue'
 import ClassicLink from './ClassicLink.vue'
 import AgentMarkdown from '../agent/components/AgentMarkdown.vue'
+import { t } from '../app/i18n'
+import { useWorkbench } from '../stores/workbench'
+import { webUrl } from './webSources'
 
 defineOptions({ name: 'A2uiNode' })
 const props = defineProps<{
@@ -106,6 +109,11 @@ const bars = computed(() => {
   }))
 })
 const image = computed(() => mediaUrl(v('url'), (path) => path))
+const workbench = useWorkbench()
+function openSource(event: MouseEvent) {
+  const href = (event.currentTarget as HTMLAnchorElement).href
+  void workbench.perform(() => window.yzpt.shell.openExternal(href))
+}
 const cell = (value: Json) =>
   value == null ? '' : typeof value === 'number' ? value.toLocaleString('zh-CN', { maximumFractionDigits: 4 }) : String(value)
 </script>
@@ -190,7 +198,9 @@ const cell = (value: Json) =>
       <table>
         <caption v-if="node.caption">{{ text('caption') }}</caption>
         <thead><tr><th v-for="column in columns" :key="String(column.key)">{{ column.label }}<small v-if="column.unit"> {{ column.unit }}</small></th></tr></thead>
-        <tbody><tr v-for="(row, index) in rows" :key="index"><td v-for="column in columns" :key="String(column.key)">{{ cell(row[String(column.key)]) }}</td></tr></tbody>
+        <tbody><tr v-for="(row, index) in rows" :key="index"><td v-for="column in columns" :key="String(column.key)"><a v-if="column.format === 'link' && webUrl(row[String(column.key)])"
+          :href="webUrl(row[String(column.key)])?.href" @click.prevent="openSource">{{ t('webOpenSource') }}</a>
+          <template v-else>{{ cell(row[String(column.key)]) }}</template></td></tr></tbody>
       </table>
     </div>
   </template>

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, Response
-from fastapi.responses import FileResponse, StreamingResponse
+import asyncio
 
+from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from pydantic import ValidationError
+
+from ..core import UserError
 from .a2ui import A2uiAction, SurfaceStore, action_prompt
 from .artifacts import (
     ArtifactLocalFile,
@@ -14,6 +18,13 @@ from .artifacts import (
 )
 from .attachments import AttachmentRegister, Attachments, AttachmentUpload, AttachmentView
 from .conversations import Conversations, FolderCreate, FolderView, SessionPatch
+from .history import (
+    MAX_ARCHIVE_BYTES,
+    ChatHistory,
+    HistoryImportResult,
+    export_history,
+    import_history,
+)
 from .library import (
     LibraryChange,
     LibraryEntry,
@@ -39,6 +50,7 @@ from .models import (
     AgentSessionUpdate,
     AgentSessionView,
     AgentSnapshot,
+    AgentTitleResult,
 )
 from .proposals import (
     HandoffRequest,
@@ -50,8 +62,11 @@ from .proposals import (
     ProposalView,
 )
 from .references import ReferenceView, search_references
+from .repository import visible_runs
 from .runtime import AgentRuntimeService
 from .tasks import LogPage, TaskView, read_log, run_tasks
+from .tts import SpeechText, synthesize
+from .web import site_icon
 
 
 class BearerProtectedApp:
@@ -100,6 +115,21 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     def workspace_id() -> str | None:
         return runtime.ws.binding()["workspace_id"] if runtime.ws.path else None
 
+    @router.post("/tts", responses={200: {"content": {"application/octet-stream": {}}}})
+    async def speak(body: SpeechText):
+        voice = runtime.settings.read().get("deepseek_tts_voice", "stella")
+        return await synthesize(runtime.config, body.text, voice if voice in ("stella", "tide") else "stella")
+
+    @router.get("/web/icon", responses={200: {"content": {"image/png": {}, "image/svg+xml": {}}}})
+    def web_icon(url: str):
+        if not runtime.settings.read().get("agent_web_search", True):
+            return Response(status_code=404)
+        icon = site_icon(url) if len(url) <= 2048 else None
+        if not icon:
+            return Response(status_code=404)
+        content, media_type = icon
+        return Response(content, media_type=media_type, headers={"Cache-Control": "private, max-age=86400"})
+
     @router.get("/folders", response_model=list[FolderView])
     def folders():
         return conversations().folders()
@@ -116,11 +146,46 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     def delete_folder(folder_id: str):
         return conversations().delete_folder(folder_id)
 
+    @router.get("/history", response_model=ChatHistory)
+    def export_all_conversations():
+        return export_history(runtime.repository)
+
+    @router.get("/sessions/{session_id}/history", response_model=ChatHistory)
+    def export_conversation(session_id: str):
+        return export_history(runtime.repository, session_id)
+
+    @router.post(
+        "/history", response_model=HistoryImportResult, status_code=201,
+        openapi_extra={"requestBody": {"required": True, "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/ChatHistory"}},
+        }}},
+    )
+    async def import_conversations(request: Request):
+        from starlette.concurrency import run_in_threadpool
+
+        repository = runtime.repository
+        epoch = repository.ws.epoch
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_ARCHIVE_BYTES:
+                raise UserError("历史归档超过 20 MB", "history_too_large", 413)
+            data.extend(chunk)
+
+        def restore():
+            try:
+                archive = ChatHistory.model_validate_json(data)
+            except ValidationError as error:
+                raise UserError("历史归档格式无效", "invalid_history", 422) from error
+            with repository.ws.lock:
+                if repository.ws.epoch != epoch or runtime.repository is not repository:
+                    raise UserError("项目已切换，请重新导入", "workspace_changed", 409)
+                return {"conversation_ids": import_history(repository, archive)}
+
+        return await run_in_threadpool(restore)
+
     @router.patch("/sessions/{session_id}", response_model=AgentSessionView)
     def patch_session(session_id: str, body: SessionPatch):
         if body.model_selection is not None:
-            from ..core import UserError
-
             view = runtime.config.view(body.model_selection)
             if not view.configured:
                 raise UserError("所选模型暂不可用", view.reason or "model_selection_unavailable", 409)
@@ -128,21 +193,28 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.delete("/sessions/{session_id}")
     def delete_session(session_id: str):
-        return conversations().delete_session(session_id, runtime.repository.list_runs())
+        with runtime.ws.lock:
+            return conversations().delete_session(session_id, runtime.repository.list_runs())
 
-    @router.post("/sessions/{session_id}/title:generate", status_code=202)
-    async def regenerate_title(session_id: str):
-        from ..core import UserError
-
+    @router.post("/sessions/{session_id}/title:generate", response_model=AgentTitleResult, status_code=202)
+    async def regenerate_title(session_id: str, wait: bool = False):
         with runtime.ws.lock:
             conversations().get(session_id)
             candidates = [run for run in runtime.repository.list_runs()
                           if run["conversation_id"] == session_id and not run.get("parent_run_id")]
+            candidates = visible_runs(candidates)
             if not candidates:
                 raise UserError("会话还没有任务", "conversation_empty", 409)
-            first = min(candidates, key=lambda item: item["created_at"])
-            task = runtime.titles.schedule(first, None, force=True)
-        return {"scheduled": task is not None}
+            first = candidates[0]
+            excerpt = first.get("archived_answer")
+            if first.get("imported"):
+                config = runtime.config.view()
+                if not config.configured:
+                    raise UserError("尚未配置可用模型", "model_not_configured", 409)
+                first = first | {"model_snapshot": config.config.model_dump(mode="json")}
+            task = runtime.titles.schedule(first, excerpt, force=True)
+        updated = await asyncio.shield(task) if wait and task else None
+        return {"scheduled": task is not None, "session": updated}
 
     @router.get("/references", response_model=list[ReferenceView])
     def references(q: str = "", types: str = "", limit: int = 30):
@@ -172,11 +244,19 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.get("/attachments/{attachment_id}/content")
     def attachment_content(attachment_id: str):
-        from ..core import UserError
-
         store = Attachments(runtime.ws)
         view = store.get(attachment_id)
         path = store.path(view)
+        if path.suffix.lower() == ".pptx":
+            from .attachment_readers import read_powerpoint
+
+            if not path.is_file():
+                raise UserError("附件文件不存在", "attachment_missing", 404)
+            slides = read_powerpoint(path, page_end=10, limit=4000)
+            text = "\n\n".join(f"第 {slide['page']} 页\n{slide['text']}" for slide in slides["pages"])
+            if slides["next_page"]:
+                text += f"\n\n共 {slides['page_count']} 页，预览前 10 页。"
+            return PlainTextResponse(text, headers={"Cache-Control": "no-store"})
         if path.suffix.lower() not in {
             ".pdf", ".docx", ".xlsx", ".xls", ".txt", ".md", ".csv", ".tsv", ".json",
             ".geojson", ".log", ".xml", ".yaml", ".yml", ".ini", ".toml",
@@ -422,7 +502,8 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     @router.post("/runs/{run_id}:continue", response_model=AgentRunView, status_code=202)
     async def continue_run(run_id: str, body: AgentContinue):
         return runtime.continue_run(run_id, body.request_id,
-                                    budget=body.budget.model_dump() if body.budget else None)
+                                    budget=body.budget.model_dump() if body.budget else None,
+                                    answer=body.answer)
 
     @router.post("/runs/{run_id}/inputs", response_model=AgentRunView, status_code=202)
     async def add_input(run_id: str, body: AgentInput):

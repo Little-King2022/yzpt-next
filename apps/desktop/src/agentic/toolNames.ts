@@ -1,6 +1,8 @@
 import { t, type TextKey } from '../app/i18n'
 
 const names: Record<string, TextKey> = {
+  search_web: 'webSearch',
+  read_web_page: 'webReadPage',
   create_office_document: 'agentToolOfficeCreate',
   publish_office_document: 'agentToolOfficePublish',
   list_skill_library: 'agentToolSkillCatalog',
@@ -56,6 +58,8 @@ const names: Record<string, TextKey> = {
   load_capability: 'agentToolLoad',
   delegate_task: 'agentToolDelegate',
   render_ui: 'agentToolRenderUi',
+  show_result_table: 'agentToolResultTable',
+  show_result_sections: 'agentToolResultSections',
   show_classic_page: 'agentToolClassicPage',
   show_classic_pages: 'agentToolClassicPages',
   list_classic_pages: 'agentToolClassicCatalog',
@@ -78,6 +82,8 @@ const names: Record<string, TextKey> = {
 }
 
 const icons: Record<string, string> = {
+  search_web: 'globe',
+  read_web_page: 'globe',
   read_phenotype_algorithms: 'apps',
   read_measurements: 'table',
   submit_phenotype_measurement: 'beaker',
@@ -116,6 +122,8 @@ const icons: Record<string, string> = {
   load_capability: 'apps',
   delegate_task: 'branch_fork',
   render_ui: 'shapes',
+  show_result_table: 'table',
+  show_result_sections: 'document',
   show_classic_page: 'board',
   show_classic_pages: 'board',
   list_classic_pages: 'board',

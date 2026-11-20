@@ -117,6 +117,8 @@ import icon114 from '@fluentui/svg-icons/icons/window_dev_tools_24_regular.svg?r
 import icon115 from '@fluentui/svg-icons/icons/pause_24_regular.svg?raw'
 import icon116 from '@fluentui/svg-icons/icons/play_24_regular.svg?raw'
 import icon117 from '@fluentui/svg-icons/icons/data_usage_24_regular.svg?raw'
+import icon118 from '@fluentui/svg-icons/icons/speaker_2_24_regular.svg?raw'
+import icon119 from '@fluentui/svg-icons/icons/arrow_download_24_regular.svg?raw'
 export const icons: Record<string, string> = {
   'document': icon0,
   'subtract': icon1,
@@ -236,4 +238,6 @@ export const icons: Record<string, string> = {
   'pause': icon115,
   'play': icon116,
   'data_usage': icon117,
+  'speaker_2': icon118,
+  'arrow_download': icon119,
 }

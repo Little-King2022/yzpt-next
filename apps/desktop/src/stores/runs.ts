@@ -24,9 +24,17 @@ export const useRuns = defineStore('agent-runs', () => {
   let controller: AbortController | undefined
   let lifecycle = 0
   let homeTimer: ReturnType<typeof setTimeout> | undefined
+  let homeRevision = 0
   const ACTIVE = ['queued', 'running', 'waiting_job']
   const versions = new Map<string, number>()
-  function upsert(run: components['schemas']['AgentRunView']) {
+  function upsert(run: components['schemas']['AgentRunView'], home = false) {
+    if (home) {
+      homeRevision++
+      homeScope.runs.add(run.id)
+      homeScope.sessions.add(run.conversation_id)
+      homeSessionIds.value = [...homeScope.sessions]
+      scheduleHomeSync(lifecycle)
+    }
     const index = runs.value.findIndex((item) => item.id === run.id)
     if (index < 0) runs.value.push(run)
     else runs.value[index] = run
@@ -46,20 +54,26 @@ export const useRuns = defineStore('agent-runs', () => {
   }
   function dropHome() {
     artifacts.value = artifacts.value.filter((item) => !homeScope.runs.has(String(item.run_id)))
+    controls.value = controls.value.filter((item) => !homeScope.runs.has(item.run_id))
     runs.value = runs.value.filter((item) => !homeScope.runs.has(item.id))
     sessionRecords.value = sessionRecords.value.filter((item) => !homeScope.sessions.has(item.id))
     homeScope.runs.clear()
     homeScope.sessions.clear()
     homeSessionIds.value = []
   }
+  function scheduleHomeSync(generation: number) {
+    clearTimeout(homeTimer)
+    homeTimer = setTimeout(() => void syncHome(generation).catch(() => undefined), 1500)
+  }
   /** Global conversations of the home workspace, kept fresh by polling while one of them runs. */
   async function syncHome(generation: number) {
     clearTimeout(homeTimer)
     if (!useWorkbench().workspace.path) return
+    const revision = homeRevision
     const snapshot = unwrap(
       await api().GET('/api/v1/agent/snapshot', { headers: { [SCOPE_HEADER]: 'home' } }),
     )
-    if (generation !== lifecycle) return
+    if (generation !== lifecycle || revision !== homeRevision) return
     const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
     dropHome()
     const incoming = snapshot.runs.filter((item) => !runs.value.some((run) => run.id === item.id))
@@ -69,8 +83,8 @@ export const useRuns = defineStore('agent-runs', () => {
     for (const item of snapshot.sessions || []) homeScope.sessions.add(item.id)
     homeSessionIds.value = [...homeScope.sessions]
     artifacts.value = [...artifacts.value, ...(snapshot.artifacts || [])]
-    if (incoming.some((item) => ACTIVE.includes(item.status)))
-      homeTimer = setTimeout(() => void syncHome(generation).catch(() => undefined), 2000)
+    controls.value = [...controls.value, ...(snapshot.controls || [])]
+    if (incoming.some((item) => ACTIVE.includes(item.status))) scheduleHomeSync(generation)
   }
   function stop() {
     lifecycle++

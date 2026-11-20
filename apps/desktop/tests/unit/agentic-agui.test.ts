@@ -31,6 +31,27 @@ function stream(text: string, chunk = 97) {
 }
 
 describe('AG-UI client', () => {
+  it('removes cancelled drafts and replaces a successful preview in place', () => {
+    const transcript = emptyTranscript('run')
+    function preview(call: string) {
+      applyEvent(transcript, {
+        type: 'ACTIVITY_SNAPSHOT', activityType: 'a2ui-draft', messageId: 'draft:' + call,
+        content: { tool_call_id: call, target_surface_id: 'result-table', components: {} },
+      })
+    }
+    preview('cancelled')
+    applyEvent(transcript, { type: 'RUN_ERROR', message: '取消' })
+    expect(transcript.blocks).toHaveLength(0)
+    preview('completed')
+    applyEvent(transcript, {
+      type: 'ACTIVITY_SNAPSHOT', activityType: 'a2ui', messageId: 'a2ui:result-table',
+      content: { surface_id: 'result-table', components: { root: { component: 'DataTable' } } },
+    })
+    applyEvent(transcript, { type: 'TOOL_CALL_RESULT', toolCallId: 'completed', content: '{}' })
+    expect(transcript.blocks).toHaveLength(1)
+    expect(transcript.blocks[0]).toMatchObject({ kind: 'surface', viewKey: 'draft:completed' })
+  })
+
   it('validates and reduces the real Harness stream into ordered blocks', () => {
     const transcript = emptyTranscript('run')
     for (const frame of fixture.split(/\r?\n\r?\n/)) {

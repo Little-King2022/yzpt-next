@@ -333,6 +333,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/tts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Speak */
+        post: operations["speak_api_v1_agent_tts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/web/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Web Icon */
+        get: operations["web_icon_api_v1_agent_web_icon_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/folders": {
         parameters: {
             query?: never;
@@ -364,6 +398,41 @@ export interface paths {
         post?: never;
         /** Delete Folder */
         delete: operations["delete_folder_api_v1_agent_folders__folder_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export All Conversations */
+        get: operations["export_all_conversations_api_v1_agent_history_get"];
+        put?: never;
+        /** Import Conversations */
+        post: operations["import_conversations_api_v1_agent_history_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Conversation */
+        get: operations["export_conversation_api_v1_agent_sessions__session_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2702,6 +2771,11 @@ export interface components {
         AgentContinue: {
             /** Request Id */
             request_id: string;
+            /**
+             * Answer
+             * @default false
+             */
+            answer: boolean;
             budget?: components["schemas"]["AgentBudget"] | null;
         };
         /** AgentControl */
@@ -3038,6 +3112,11 @@ export interface components {
             model_defaults: components["schemas"]["AgentModelOptions"];
             /** Available Models */
             available_models: components["schemas"]["AgentModelChoice"][];
+            /**
+             * Deepseek Tts Available
+             * @default false
+             */
+            deepseek_tts_available: boolean;
         };
         /** AgentProfilesWrite */
         AgentProfilesWrite: {
@@ -3068,6 +3147,14 @@ export interface components {
             attachment_ids?: string[];
             /** Reasoning Effort */
             reasoning_effort?: ("default" | "off" | "low" | "medium" | "high") | null;
+            /**
+             * Web Mode
+             * @default off
+             * @enum {string}
+             */
+            web_mode: "off" | "search" | "deep_search";
+            /** Replaces Run Id */
+            replaces_run_id?: string | null;
             model_selection?: components["schemas"]["AgentModelSelection"] | null;
         };
         /** AgentRunView */
@@ -3105,6 +3192,33 @@ export interface components {
             message?: string | null;
             /** Continuation Run Id */
             continuation_run_id?: string | null;
+            /**
+             * Answer Continuation
+             * @default false
+             */
+            answer_continuation: boolean;
+            /** Replaces Run Id */
+            replaces_run_id?: string | null;
+            /**
+             * Web Mode
+             * @default off
+             * @enum {string}
+             */
+            web_mode: "off" | "search" | "deep_search";
+            /**
+             * Imported
+             * @default false
+             */
+            imported: boolean;
+            /** Archived At */
+            archived_at?: string | null;
+            /**
+             * Archive Index
+             * @default 0
+             */
+            archive_index: number;
+            /** Archived Attachments */
+            archived_attachments?: string[];
             /** Usage */
             usage?: {
                 [key: string]: unknown;
@@ -3191,6 +3305,12 @@ export interface components {
             folders?: {
                 [key: string]: unknown;
             }[];
+        };
+        /** AgentTitleResult */
+        AgentTitleResult: {
+            /** Scheduled */
+            scheduled: boolean;
+            session?: components["schemas"]["AgentSessionView"] | null;
         };
         /** AlgorithmView */
         AlgorithmView: {
@@ -3623,6 +3743,21 @@ export interface components {
             tokens?: {
                 [key: string]: string;
             };
+        };
+        /** ChatHistory */
+        ChatHistory: {
+            /**
+             * Format
+             * @constant
+             */
+            format: "yzpt-chat-history";
+            /**
+             * Version
+             * @constant
+             */
+            version: 1;
+            /** Conversations */
+            conversations: components["schemas"]["HistoryConversation"][];
         };
         /** ClassProbability */
         ClassProbability: {
@@ -4155,6 +4290,43 @@ export interface components {
             gpu: {
                 [key: string]: unknown;
             };
+        };
+        /** HistoryConversation */
+        HistoryConversation: {
+            /** Title */
+            title: string;
+            /** Turns */
+            turns: components["schemas"]["HistoryTurn"][];
+        };
+        /** HistoryImportResult */
+        HistoryImportResult: {
+            /** Conversation Ids */
+            conversation_ids: string[];
+        };
+        /** HistoryTurn */
+        HistoryTurn: {
+            /**
+             * Prompt
+             * @default
+             */
+            prompt: string;
+            /**
+             * Answer
+             * @default
+             */
+            answer: string;
+            /** Attachments */
+            attachments?: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Continued
+             * @default false
+             */
+            continued: boolean;
         };
         /** IdentifyResult */
         IdentifyResult: {
@@ -6260,6 +6432,10 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             jobs?: components["schemas"]["JobSettings"] | null;
+            /** Agent Web Search */
+            agent_web_search?: boolean | null;
+            /** Deepseek Tts Voice */
+            deepseek_tts_voice?: ("stella" | "tide") | null;
         };
         /** SettingsView */
         SettingsView: {
@@ -6280,6 +6456,22 @@ export interface components {
                 [key: string]: unknown;
             };
             jobs?: components["schemas"]["JobSettings"];
+            /**
+             * Agent Web Search
+             * @default true
+             */
+            agent_web_search: boolean;
+            /**
+             * Deepseek Tts Voice
+             * @default stella
+             * @enum {string}
+             */
+            deepseek_tts_voice: "stella" | "tide";
+        };
+        /** SpeechText */
+        SpeechText: {
+            /** Text */
+            text: string;
         };
         /** Stack */
         Stack: {
@@ -8803,6 +8995,187 @@ export interface operations {
             };
         };
     };
+    speak_api_v1_agent_tts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeechText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    web_icon_api_v1_agent_web_icon_get: {
+        parameters: {
+            query: {
+                url: string;
+            };
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/png": unknown;
+                    "image/svg+xml": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     folders_api_v1_agent_folders_get: {
         parameters: {
             query?: never;
@@ -9159,6 +9532,270 @@ export interface operations {
             };
         };
     };
+    export_all_conversations_api_v1_agent_history_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatHistory"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    import_conversations_api_v1_agent_history_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatHistory"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryImportResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    export_conversation_api_v1_agent_sessions__session_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatHistory"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     rename_session_api_v1_agent_sessions__session_id__put: {
         parameters: {
             query?: never;
@@ -9433,7 +10070,9 @@ export interface operations {
     };
     regenerate_title_api_v1_agent_sessions__session_id__title_generate_post: {
         parameters: {
-            query?: never;
+            query?: {
+                wait?: boolean;
+            };
             header?: {
                 authorization?: string;
                 "x-agent-scope"?: string;
@@ -9451,7 +10090,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AgentTitleResult"];
                 };
             };
             /** @description Bad Request */

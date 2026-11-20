@@ -2220,3 +2220,27 @@
     transition: none !important;
   }
 }
+
+.archived-attachments { display: grid; gap: 4px; margin: 6px 0; padding: 0; list-style: none; }
+.archived-attachments li { display: flex; align-items: center; gap: 6px; }
+.web-source-trigger {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 4px 9px 4px 5px;
+  border: 1px solid var(--yz-border);
+  border-radius: 999px;
+  background: var(--yz-subtle);
+  color: var(--yz-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.web-source-trigger:hover { border-color: var(--yz-accent); }
+.web-source-icons { display: flex; padding-left: 3px; }
+.web-source-icons .web-site-icon { margin-left: -3px; border: 1px solid var(--yz-panel); border-radius: 50%; }
+.deep-search[aria-pressed="true"] { background: var(--yz-hover); color: var(--yz-accent); }

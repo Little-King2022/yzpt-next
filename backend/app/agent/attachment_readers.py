@@ -79,3 +79,51 @@ def pdf_page(path: Path, page: int, max_side: int) -> bytes:
         raise
     except Exception as error:
         raise UserError("无法读取该 PDF，文件可能损坏或已加密", "preview_failed", 422) from error
+
+
+def read_powerpoint(path: Path, page_start: int = 1, page_end: int | None = None,
+                    limit: int = 12000) -> dict:
+    """Extract slide text in presentation order without resolving external relationships."""
+    from posixpath import normpath
+    from xml.etree import ElementTree
+    from zipfile import BadZipFile, ZipFile
+
+    if path.stat().st_size > 25 * 1024 * 1024:
+        raise UserError("演示文稿超过 25 MB，无法读取", "document_too_large", 413)
+
+    def xml(archive, member):
+        with archive.open(member) as entry:
+            data = entry.read(2 * 1024 * 1024 + 1)
+        if len(data) > 2 * 1024 * 1024 or b"<!DOCTYPE" in data.upper().replace(b"\0", b""):
+            raise ValueError("Unsupported presentation XML")
+        return ElementTree.fromstring(data)
+
+    try:
+        with ZipFile(path) as archive:
+            presentation = xml(archive, "ppt/presentation.xml")
+            relations = xml(archive, "ppt/_rels/presentation.xml.rels")
+            targets = {
+                item.get("Id"): item.get("Target", "") for item in relations
+                if item.get("Type", "").endswith("/slide") and item.get("TargetMode") != "External"
+            }
+            slides = []
+            for item in presentation.findall("./{*}sldIdLst/{*}sldId"):
+                relation = next((value for key, value in item.attrib.items() if key.endswith("}id")), "")
+                target = targets.get(relation, "")
+                member = normpath(target.lstrip("/") if target.startswith("/") else f"ppt/{target}")
+                if not member.startswith("ppt/slides/") or not member.endswith(".xml"):
+                    raise ValueError("Invalid slide relationship")
+                slides.append(member)
+            start = max(1, page_start)
+            end = min(len(slides), page_end or start, start + 9)
+            pages = []
+            for number in range(start, end + 1):
+                root = xml(archive, slides[number - 1])
+                drawing = "http://schemas.openxmlformats.org/drawingml/2006/main"
+                paragraphs = ["".join(node.text or "" for node in para.iter(f"{{{drawing}}}t"))
+                              for para in root.iter(f"{{{drawing}}}p")]
+                pages.append({"page": number, "text": "\n".join(filter(None, paragraphs))[:limit]})
+            return {"pages": pages, "page_count": len(slides),
+                    "next_page": end + 1 if pages and end < len(slides) else None}
+    except (BadZipFile, KeyError, RuntimeError, ValueError, ElementTree.ParseError) as error:
+        raise UserError("无法读取该演示文稿，文件可能损坏或已加密", "presentation_invalid", 422) from error

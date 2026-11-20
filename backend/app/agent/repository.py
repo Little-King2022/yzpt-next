@@ -20,6 +20,20 @@ def payload_hash(payload: dict) -> str:
     ).hexdigest()
 
 
+def visible_runs(runs: list[dict]) -> list[dict]:
+    """Reduce root runs to the current transcript, retaining replaced runs for audit."""
+    branch: list[dict] = []
+    for run in sorted(runs, key=lambda item: (item["created_at"], item.get("archive_index", 0))):
+        target = run.get("replaces_run_id")
+        if target:
+            for index, previous in enumerate(branch):
+                if previous["id"] == target:
+                    del branch[index:]
+                    break
+        branch.append(run)
+    return branch
+
+
 class AgentRepository:
     def __init__(self, workspace: Workspace):
         self.ws = workspace
@@ -38,7 +52,7 @@ class AgentRepository:
     @staticmethod
     def _session_record(session: Session, data: dict) -> None:
         row = session.get(Entity, data["conversation_id"])
-        if row is not None and row.kind != "agent_session":
+        if row is not None and (row.kind != "agent_session" or row.deleted_at):
             raise UserError("会话编号冲突", "conversation_conflict", 409)
         stamp = now()
         if row is None:
@@ -65,6 +79,12 @@ class AgentRepository:
         elif not data.get("parent_run_id"):
             row.data = row.data | {"current_run_id": data["id"], "updated_at": stamp}
             row.updated_at = stamp
+
+    @staticmethod
+    def _session_record_exists(session: Session, conversation_id: str) -> None:
+        row = session.get(Entity, conversation_id)
+        if row is None or row.kind != "agent_session" or row.deleted_at:
+            raise UserError("会话不存在", "conversation_not_found", 404)
 
     def _event(self, session: Session, row: AgentRun, event_type: str, payload: dict) -> dict:
         data = {
@@ -97,6 +117,8 @@ class AgentRepository:
             | ({"references": payload["references"], "attachment_ids": payload["attachment_ids"]}
                if payload.get("references") or payload.get("attachment_ids") else {})
             | ({"model_selection": payload["model_selection"]} if payload.get("model_selection") else {})
+            | ({"replaces_run_id": payload["replaces_run_id"]} if payload.get("replaces_run_id") else {})
+            | ({"web_mode": payload["web_mode"]} if payload.get("web_mode", "off") != "off" else {})
         )
         with self.ws.session() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -105,6 +127,21 @@ class AgentRepository:
                 if existing.payload_hash != digest:
                     raise UserError("请求编号已用于不同任务", "request_conflict", 409)
                 return existing.data
+            conversation_id = payload.get("conversation_id")
+            target = payload.get("replaces_run_id")
+            if target and (not conversation_id or payload.get("parent_run_id")):
+                raise UserError("重新生成需要原消息所属会话", "replay_conflict", 409)
+            if conversation_id and not payload.get("parent_run_id"):
+                roots = self.root_runs(conversation_id, session)
+                branch = visible_runs(roots)
+                if target and (not any(item["id"] == target for item in branch)
+                               or any(item["status"] in {"queued", "running", "waiting_job"} for item in roots)):
+                    raise UserError("原消息已更新或会话仍在运行", "replay_conflict", 409)
+                if target:
+                    branch = branch[:next(i for i, item in enumerate(branch) if item["id"] == target)]
+                history_run_id = branch[-1]["id"] if branch else None
+            else:
+                history_run_id = None
             identifier = payload.get("id") or uid()
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", identifier):
                 raise UserError("运行编号无效", "invalid_run_id")
@@ -136,6 +173,9 @@ class AgentRepository:
                 "references": payload.get("resolved_references", []),
                 "attachments": payload.get("attachments", []),
                 "reasoning_effort": payload.get("reasoning_effort"),
+                "web_mode": payload.get("web_mode", "off"),
+                "history_run_id": history_run_id,
+                "replaces_run_id": payload.get("replaces_run_id"),
             }
             session.add(
                 AgentRun(
@@ -155,6 +195,12 @@ class AgentRepository:
                 },
             )
             return data
+
+    def root_runs(self, conversation_id: str, session: Session) -> list[dict]:
+        return [row.data for row in session.scalars(select(AgentRun).where(
+            AgentRun.data["conversation_id"].as_string() == conversation_id,
+            AgentRun.data["parent_run_id"].as_string().is_(None),
+        ))]
 
     def get_run(self, run_id: str) -> dict:
         with self.ws.session() as session:
@@ -392,19 +438,29 @@ class AgentRepository:
             )
             if cancellation:
                 raise UserError("运行正在取消，无法继续", "control_superseded", 409)
+            self._session_record_exists(session, predecessor.data["conversation_id"])
+            updates = payload or {}
+            if updates.get("answer_continuation") and not predecessor.data.get("continuation_run_id"):
+                branch = visible_runs(self.root_runs(predecessor.data["conversation_id"], session))
+                if not branch or branch[-1]["id"] != run_id:
+                    raise UserError("只能从会话中的最后一段回答继续", "run_not_resumable", 409)
             if predecessor.data.get("continuation_run_id"):
                 successor = self._run(session, predecessor.data["continuation_run_id"])
             else:
-                if predecessor.data["status"] not in {
+                allowed = {
                     "paused",
                     "waiting_input",
                     "budget_exhausted",
                     "interrupted",
                     "failed",
-                }:
+                }
+                if updates.get("answer_continuation"):
+                    allowed |= {"completed", "cancelled"}
+                    if not predecessor.data.get("archived_answer") and not session.get(AgentCheckpoint, run_id):
+                        raise UserError("该回答没有可续写的上下文", "run_not_resumable", 409)
+                if predecessor.data["status"] not in allowed:
                     raise UserError("运行当前无法继续", "run_not_resumable", 409)
                 identifier = uid()
-                updates = payload or {}
                 data = predecessor.data | {
                     "id": identifier,
                     "request_id": request_id,
@@ -424,6 +480,14 @@ class AgentRepository:
                     "references": [],
                     "attachments": [],
                     "a2ui_surfaces": {},
+                    "replaces_run_id": None,
+                    "answer_continuation": bool(updates.get("answer_continuation")),
+                    "imported": False,
+                    "archived_at": None,
+                    "archived_answer": "",
+                    "archived_attachments": [],
+                    "archive_index": 0,
+                    "provider_context_required": False,
                 }
                 successor = AgentRun(
                     id=identifier,

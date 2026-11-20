@@ -17,6 +17,7 @@ from typing import Any
 from ag_ui.core import BaseEvent
 from pydantic_ai.ui.ag_ui import AGUIEventStream
 
+from .a2ui_preview import SurfaceDrafts
 from .thinking_filter import PublicTextEvents
 
 AG_UI_VERSION = "1.0.0"
@@ -42,6 +43,7 @@ class AguiRecorder:
         self.persist, self.show_reasoning, self.error_message = persist, show_reasoning, error_message
         self.finished = False
         self.text_filter = PublicTextEvents()
+        self.surface_drafts = SurfaceDrafts(run_id)
 
     def record(self, event: BaseEvent | dict) -> None:
         data = encode(event)
@@ -55,6 +57,8 @@ class AguiRecorder:
             self.finished = True
         for public_event in self.text_filter.process(data):
             self.persist(public_event)
+        if preview := self.surface_drafts.event(data):
+            self.persist(preview)
 
     async def consume(self, native: AsyncIterator[Any]) -> None:
         async for event in self.stream.transform_stream(native):
