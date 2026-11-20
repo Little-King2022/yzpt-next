@@ -1,3 +1,4 @@
+# Note: comment line added on 2026-11-20 for local traceability (no code change).
 """Plot2Phenome flight-ground estimator and DSM-grid canopy height differences."""
 
 from __future__ import annotations
@@ -45,8 +46,129 @@ def _xy(transform: rasterio.Affine, rows: np.ndarray | float, cols: np.ndarray |
 def _design(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     return np.stack([np.ones_like(u), u, v, u * u, u * v, v * v], axis=-1)
 
+SEED_CLUSTER_MIN_SEPARATION_M = 0.5
+SEED_CLUSTER_MIN_SHARE = 0.2
+SEED_CLUSTER_MAX_VALLEY_RATIO = 0.25
+SEED_CLUSTER_MIN_SEEDS = 20
+SEED_CLUSTER_MIN_HULL_SHARE = 0.25
 
-def _fit(seeds: list[tuple[float, float, float]]) -> dict:
+
+def _surface_value(surface: dict, x, y) -> np.ndarray:
+    u = (np.asarray(x, dtype=float) - surface["center"][0]) / surface["scale"]
+    v = (np.asarray(y, dtype=float) - surface["center"][1]) / surface["scale"]
+    return _design(u, v) @ np.asarray(surface["coefficients"], dtype=float)
+
+
+def _seed_ground_cluster(seeds: list[tuple[float, float, float]]):
+    """分离过道种子中的裸土簇与冠层簇。
+
+    冠层闭合后过道不再裸露，P10 取样会落到叶面而不是土壤，种子高程随之裂成两簇，
+    光滑二次曲面无法同时拟合，残差会突破质检上限。此处只在分布确实双峰、低簇占比
+    足够且低簇在空间上铺满过道时给出裸土簇，其余情况保持原样。
+    """
+    heights = np.asarray([seed[2] for seed in seeds], dtype=float)
+    total = len(seeds)
+    info = {
+        "mode": "all",
+        "seed_count_total": total,
+        "ground_seed_count": total,
+        "canopy_seed_count": 0,
+        "cluster_separation_m": None,
+        "cluster_split_z_m": None,
+        "cluster_valley_ratio": None,
+        "cluster_hull_share": None,
+    }
+    if total < 4 * SEED_CLUSTER_MIN_SEEDS:
+        return list(seeds), list(seeds), info
+    low, high = (float(value) for value in np.percentile(heights, [2, 98]))
+    span = high - low
+    if span < 2 * SEED_CLUSTER_MIN_SEPARATION_M:
+        return list(seeds), list(seeds), info
+    width = max(0.05, min(0.25, span / 60.0))
+    edges = np.arange(low, high + width, width)
+    counts, _ = np.histogram(heights, bins=edges)
+    if counts.size < 5 or counts.max() == 0:
+        return list(seeds), list(seeds), info
+    peaks = [
+        index for index in range(1, counts.size - 1)
+        if counts[index] >= counts[index - 1] and counts[index] > counts[index + 1]
+        and counts[index] >= 0.08 * counts.max()
+    ]
+    if len(peaks) < 2:
+        return list(seeds), list(seeds), info
+    all_hull = MultiPoint(np.column_stack([
+        np.asarray([seed[0] for seed in seeds]), np.asarray([seed[1] for seed in seeds])
+    ])).convex_hull.area
+    candidates = []
+    for left, right in zip(peaks, peaks[1:]):
+        valley = int(np.argmin(counts[left + 1:right])) + left + 1
+        ratio = float(counts[valley] / min(counts[left], counts[right]))
+        if ratio > SEED_CLUSTER_MAX_VALLEY_RATIO:
+            continue
+        split = float((edges[valley] + edges[valley + 1]) / 2.0)
+        below = [seed for seed in seeds if seed[2] <= split]
+        above = [seed for seed in seeds if seed[2] > split]
+        if len(below) < max(SEED_CLUSTER_MIN_SEEDS, int(SEED_CLUSTER_MIN_SHARE * total)):
+            continue
+        if len(above) < SEED_CLUSTER_MIN_SEEDS:
+            continue
+        separation = float(np.median([seed[2] for seed in above]) - np.median([seed[2] for seed in below]))
+        if separation < SEED_CLUSTER_MIN_SEPARATION_M:
+            continue
+        hull = MultiPoint(np.column_stack([
+            np.asarray([seed[0] for seed in below]), np.asarray([seed[1] for seed in below])
+        ])).convex_hull.area
+        share = float(hull / all_hull) if all_hull > 0 else 0.0
+        if share < SEED_CLUSTER_MIN_HULL_SHARE:
+            continue
+        candidates.append((separation, split, below, above, ratio, share))
+    if not candidates:
+        return list(seeds), list(seeds), info
+    separation, split, below, above, ratio, share = max(candidates, key=lambda item: item[0])
+    info.update({
+        "mode": "ground_cluster",
+        "ground_seed_count": len(below),
+        "canopy_seed_count": len(above),
+        "cluster_separation_m": separation,
+        "cluster_split_z_m": split,
+        "cluster_valley_ratio": ratio,
+        "cluster_hull_share": share,
+    })
+    return below, above, info
+
+
+def _fit_ground(seeds: list[tuple[float, float, float]]) -> tuple[dict, dict]:
+    """按标准流程拟合全部种子；质检未通过时改用裸土簇重试一次。
+
+    只有标准拟合失败、且过道种子确实呈现裸土/冠层双峰时才回退，
+    因此对原本就能通过的航次没有任何行为变化。
+    """
+    info = {
+        "mode": "all",
+        "seed_count_total": len(seeds),
+        "ground_seed_count": len(seeds),
+        "canopy_seed_count": 0,
+        "cluster_separation_m": None,
+        "cluster_split_z_m": None,
+        "cluster_valley_ratio": None,
+        "cluster_hull_share": None,
+    }
+    try:
+        return _fit(seeds), info
+    except UserError as original:
+        below, above, cluster = _seed_ground_cluster(seeds)
+        if cluster["mode"] != "ground_cluster":
+            raise original
+        surface = _fit(below, cluster)
+        offset = np.asarray([seed[2] for seed in above]) - _surface_value(
+            surface, [seed[0] for seed in above], [seed[1] for seed in above]
+        )
+        if float(np.median(offset)) <= 0:
+            raise original
+        return surface, cluster
+
+
+def _fit(seeds: list[tuple[float, float, float]], context: dict | None = None) -> dict:
     error = UserError("可用地面种子不足或分布过窄，请提供裸土 DTM", "insufficient_ground")
     if len(seeds) < 7:
         raise error
@@ -73,9 +195,14 @@ def _fit(seeds: list[tuple[float, float, float]]) -> dict:
     rmse = float(np.sqrt(np.mean(residual[keep] ** 2)))
     slope = float(np.degrees(np.arctan(np.hypot(*coef[1:3]) / scale)))
     if slope > 8 or rmse > 0.30 or keep.mean() < 0.5:
+        note = ""
+        if context and context.get("mode") == "ground_cluster":
+            note = (f"；过道种子受冠层污染（裸土簇 {context['ground_seed_count']}/"
+                    f"{context['seed_count_total']} 个，冠层簇高出 "
+                    f"{context['cluster_separation_m']:.2f} m）")
         raise UserError(
             f"地面拟合未通过质检（坡度 {slope:.1f}°，残差 {rmse:.2f} m，"
-            f"内点 {keep.sum()}/{len(z)}），请提供裸土 DTM",
+            f"内点 {keep.sum()}/{len(z)}）{note}，请提供裸土 DTM 或在冠层闭合前采集 DSM",
             "ground_fit_failed",
         )
     hull = MultiPoint(np.column_stack([x[keep], y[keep]])).convex_hull
@@ -151,13 +278,15 @@ def flight_ground(source: DatasetReader, layout: dict, factor: float,
                         x, y = _xy(tr, r[low].mean(), c[low].mean())
                         seeds.append((x, y, values[low].mean()))
             progress(0.02 + 0.03 * min(ny, j + 32) / ny, "拟合过道地面")
-    return _fit(seeds) | {
+    surface, selection = _fit_ground(seeds)
+    return surface | {
         "crs": metric,
         "cell_m": 1.5,
         "buffer_m": 0.5,
         "ridge": 0.16,
         "seed_percentile": 10,
         "seed_min_pixels": 15,
+        "seed_selection": selection,
     }
 
 

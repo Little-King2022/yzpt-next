@@ -8,7 +8,7 @@ from shapely.geometry import box, mapping
 
 from app.core import UserError
 from app.phenotyping import run
-from app.phenotyping.height import _fit
+from app.phenotyping.height import _fit, _fit_ground
 from app.phenotyping.schemas import MeasurementRequest
 from app.services.phenotyping import list_measurements, prepare_measurement, publish_measurements
 
@@ -298,3 +298,19 @@ def test_agent_two_stages_publish_to_classic_measurements(client, observation):
     }
     assert len({row["analysis_key"] for row in rows}) == 1
     assert len({row["plot_code"] for row in rows}) == 1
+
+def test_ground_fit_falls_back_to_bare_cluster_when_canopy_covers_the_alley():
+    x, y = np.meshgrid(np.linspace(-12, 12, 17), np.linspace(-12, 12, 17))
+    ground = 100 + 0.004 * (x ** 2 + y ** 2)
+    cover = (np.arange(x.size).reshape(x.shape) % 2) == 0
+    heights = ground.ravel()
+    heights[cover.ravel()] += 1.5
+    points = list(zip(x.ravel().tolist(), y.ravel().tolist(), heights.tolist(), strict=True))
+    with pytest.raises(UserError, match="残差"):
+        _fit(points)
+    surface, selection = _fit_ground(points)
+    assert selection["mode"] == "ground_cluster"
+    assert selection["canopy_seed_count"] > 0
+    assert selection["cluster_separation_m"] > 0.5
+    assert surface["rmse_m"] < 0.3
+    assert surface["inlier_count"] > 7
