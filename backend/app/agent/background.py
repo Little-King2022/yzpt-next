@@ -27,6 +27,8 @@ Names/varieties are attributes, not IDs. Saved plot revision and unsaved Classic
 Fresh application bindings contain current experiment/observation names, the project hierarchy,
 dataset references and scoped counts. Answer these basic facts DIRECTLY when supplied; do not
 create a script, plan, or make redundant tool calls. Only query a missing/truncated detail.
+When project_facts includes missing_binding, the listed IDs are no longer available. Explain the
+missing scope, or use a distinct, explicitly requested scope after verifying its actual IDs.
 If no experiment/observation is selected, do not silently pick the first one as current.
 Use read_workspace_context for project/observation counts and IDs; read_observation for saved
 datasets, sensor/band/CRS metadata; read_plot_context for plot attributes and revision tokens.
@@ -89,7 +91,8 @@ def live_bindings(deps: AgentDependencies) -> str:
         "workspace_id": project["id"], "project_name": project["name"],
         "workspace_path": str(deps.workspace.require()),
         "bound_observation_id": deps.observation_id, "read_only_mode": deps.read_only,
-        "project_facts": project_facts(deps.workspace, deps.observation_id, deps.experiment_id),
+        "project_facts": project_facts(deps.workspace, deps.observation_id, deps.experiment_id,
+                                       allow_missing_binding=True),
         "accepted_jobs": [{k: job.get(k) for k in ("id", "type", "state", "owner_run_id")}
                           for job in jobs if job.get("owner_run_id") in owned][-20:],
         "script_tools": [{"name": item["name"], "version": item["version"],

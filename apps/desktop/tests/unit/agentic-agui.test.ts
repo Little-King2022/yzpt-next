@@ -96,6 +96,29 @@ describe('AG-UI client', () => {
     expect(parseEvent('{"type":"RUN_ERROR","message":"模型服务请求失败"}')).not.toBeNull()
   })
 
+  it('renders provider reasoning in a separate block from the answer', () => {
+    const transcript = emptyTranscript('run')
+    for (const event of [
+      { type: 'REASONING_START', messageId: 'reasoning' },
+      { type: 'REASONING_MESSAGE_START', messageId: 'reasoning', role: 'reasoning' },
+      { type: 'REASONING_MESSAGE_CONTENT', messageId: 'reasoning', delta: '先核对' },
+      { type: 'REASONING_MESSAGE_CONTENT', messageId: 'reasoning', delta: '输入' },
+      { type: 'REASONING_MESSAGE_END', messageId: 'reasoning' },
+      { type: 'REASONING_END', messageId: 'reasoning' },
+      { type: 'TEXT_MESSAGE_START', messageId: 'answer', role: 'assistant' },
+      { type: 'TEXT_MESSAGE_CONTENT', messageId: 'answer', delta: '分析已完成' },
+      { type: 'TEXT_MESSAGE_END', messageId: 'answer' },
+    ]) {
+      const parsed = parseEvent(JSON.stringify(event))
+      expect(parsed).not.toBeNull()
+      applyEvent(transcript, parsed!)
+    }
+    expect(transcript.blocks).toEqual([
+      { kind: 'reasoning', id: 'reasoning', text: '先核对输入', streaming: false },
+      { kind: 'text', id: 'answer', text: '分析已完成', streaming: false },
+    ])
+  })
+
   it('closes streaming parts and records the classified error on RUN_ERROR', () => {
     const transcript = emptyTranscript('run')
     applyEvent(transcript, { type: 'RUN_STARTED', threadId: 't', runId: 'run' })

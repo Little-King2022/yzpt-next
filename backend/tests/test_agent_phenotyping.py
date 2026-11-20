@@ -4,13 +4,52 @@ import json
 
 import pytest
 from pydantic_ai.messages import ToolReturnPart
-from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from test_agent_harness import start, tool
 from test_agent_runtime import configure, wait_run
+from test_agentic_workspace import agui_events, install_model, validate_agui
 from test_phenotyping import measurement_source as measurement_source
 
 from app.capabilities.phenotyping import analysis_tools, phenotyping_tools
 from app.phenotyping.schemas import MeasurementRequest
+
+
+def test_wrong_analysis_record_type_does_not_abort_parallel_tool_calls(client, observation):
+    configure(client)
+    runtime = client.app.state.agent_runtime
+    experiment_id = observation["experiment"]["id"]
+    result_set = runtime.ws.add("phenotype_result_set", {"name": "结果集"}, experiment_id)
+    analysis = runtime.ws.add("analysis", {"result": {"n": 1}}, experiment_id)
+    calls = []
+
+    async def stream(messages, _info):
+        results = {part.tool_call_id: part for message in messages for part in message.parts
+                   if isinstance(part, ToolReturnPart)}
+        calls.append(results)
+        if len(calls) == 1:
+            yield tool("load_capability", {"id": "phenotype_analysis"}, "load")
+        elif len(calls) == 2:
+            yield {index: DeltaToolCall(name="read_phenotype_analysis", tool_call_id=label,
+                                        json_args=json.dumps({"analysis_id": record["id"]}))
+                   for index, (label, record) in enumerate((("analysis", analysis), ("result-set", result_set)))}
+        else:
+            yield "已读取有效分析和错误详情"
+
+    install_model(client, stream)
+    run = wait_run(client, start(client, observation_id=observation["observation"]["id"])["id"])
+    assert run["status"] == "completed", run
+    assert len(calls) == 3
+    assert calls[-1]["analysis"].content["result"]["n"] == 1
+    assert calls[-1]["result-set"].outcome == "failed"
+    error = json.loads(calls[-1]["result-set"].content)
+    assert error["code"] == "not_found" and "result_set_id" in error["error"]
+    events, _ = agui_events(client, run["id"])
+    validate_agui(events)
+    assert not any(event["type"] == "RUN_ERROR" for event in events)
+    failure = next(event for event in events if event["type"] == "TOOL_CALL_RESULT"
+                   and event["toolCallId"] == "result-set")
+    assert json.loads(failure["content"]) == error
+    assert any(item["type"] == "tool.failed" for item in runtime.repository.list_events(run["id"]))
 
 
 @pytest.fixture

@@ -225,6 +225,10 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
           '\n\n| 数据 | 结果 |\n| --- | --- |\n| 观测 | 已读取 |\n\n```python\nprint("中文")\n```\n\n<img src=x onerror=alert(1)>',
         ]
     write({ role: 'assistant', content: '' })
+    if (scenario === 'normal') {
+      write({ reasoning_content: '先核对观测数据，' })
+      write({ reasoning_content: '再整理结果。' })
+    }
     let index = 0
     const timer = setInterval(() => {
       if (index < text.length) write({ content: text[index++] })
@@ -321,7 +325,8 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await rest('/api/v1/agent/profiles', 'PUT', {
       active_profile_id: 'fixture',
       profiles: [{ id: 'fixture', name: 'Fixture', base_url: `http://127.0.0.1:${address.port}/v1`,
-        selected_model_id: 'controlled-http-fixture', models: [{ model_id: 'controlled-http-fixture' }] }],
+        selected_model_id: 'controlled-http-fixture',
+        models: [{ model_id: 'controlled-http-fixture', show_reasoning: true }] }],
     })
     await page.reload()
     await expect(page.locator('.conversation')).toBeVisible()
@@ -383,6 +388,12 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await expect(page.locator('.markdown-body table')).toBeVisible()
     await expect(page.locator('.markdown-body pre code')).toContainText('print')
     await expect(page.locator('.markdown-body img')).toHaveCount(0)
+    const reasoning = page.locator('details.reasoning')
+    const reasoningGroup = page.locator('.spine').filter({ has: reasoning }).locator('.spine-head')
+    if ((await reasoningGroup.getAttribute('aria-expanded')) === 'false') await reasoningGroup.click()
+    await reasoning.locator('summary').click()
+    await expect(reasoning.locator('p')).toHaveText('先核对观测数据，再整理结果。')
+    await expect(page.locator('.agent-message.assistant .message-text')).not.toContainText('先核对观测数据')
     expect(submitted).toBe(1)
     expect(toolRequests).toBe(1)
     expect(results).toContainEqual(expect.objectContaining({ id: observationId, name: '协议观测' }))

@@ -53,6 +53,7 @@ from .script_tools import script_tools
 from .skill_tools import skill_tools
 from .skills import configured_skills
 from .subagents import SubrunLifecycle
+from .tool_errors import tool_error_hooks
 from .web import web_tools
 
 TERMINAL = {
@@ -63,6 +64,9 @@ INSTRUCTIONS = """You are the breeding phenotype workbench agent. Answer in Chin
 Choose tools and revise your own plan from actual observations. Use fenced mermaid code for diagrams
 when it makes a workflow or relationship clearer. Use fresh application bindings
 for basic project facts; query missing details. Read saved metadata before selecting an analysis.
+If a tool fails, use its error and any results from sibling calls to revise the next step.
+For missing records, verify the expected entity type and exact ID against current saved lists.
+If the bound records are unavailable, ask the user to select the correct scope before writing.
 Report evidence IDs and data limitations. Never invent measurements, algorithms, progress or
 successful jobs. RGB does not provide NIR, calibrated height, agricultural accuracy or ground truth.
 For Word, Excel or PDF authoring, load office_documents, then office-word, office-excel or office-pdf.
@@ -358,6 +362,7 @@ class AgentRuntimeService:
                 name="independent_task", description="Perform a self-contained check or analysis when useful",
                 instructions=INSTRUCTIONS + PROJECT_BACKGROUND,
                 toolsets=[enabled_tools(context_tools()), enabled_tools(clock_tools())], capabilities=[
+                    tool_error_hooks(),
                     SubrunLifecycle(self.repository, run, lambda: self._check(binding)),
                     StepPersistence(store=step_store, capture_frontier=True),
                     Toolset(toolset=enabled_tools(proposal_tools(read_only=True)), id="plot_proposals", defer_loading=True,
@@ -473,6 +478,7 @@ class AgentRuntimeService:
                             if memory_settings.enabled else []),
                           *mcp_client_toolsets(connections)], capabilities=[
                     hooks,
+                    tool_error_hooks(),
                     *([Planning(tools=planning_tools)] if planning_tools else []),
                     ToolOutputLimits(store=LocalFileStore(base_dir=root / "tool-output")),
                     ManagedCompaction(config, self.repository, self._persist_history),

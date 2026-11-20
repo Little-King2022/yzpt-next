@@ -89,17 +89,19 @@ def context_tools() -> FunctionToolset[AgentDependencies]:
         observations = list_observations(deps.workspace)
         counts = saved_plot_counts(deps.workspace)
         page = observations[offset:offset + 50]
+        hierarchy = project_facts(deps.workspace, deps.observation_id, deps.experiment_id,
+                                  allow_missing_binding=True)
         return WorkspaceContext(
             project_id=project["id"], project_name=project["name"],
             observation_id=deps.observation_id,
-            hierarchy=project_facts(deps.workspace, deps.observation_id, deps.experiment_id),
+            hierarchy=hierarchy,
             observations=[ObservationRef(
                 id=item["id"], name=item["name"], experiment_id=item["parent_id"],
                 revision=item["updated_at"],
                 plot_count=counts.get(item["id"], 0),
             ) for item in page], observation_count=len(observations),
             saved_plot_count=sum(counts.get(item["id"], 0) for item in observations),
-            observation_plot_count=counts.get(deps.observation_id, 0) if deps.observation_id else None,
+            observation_plot_count=hierarchy["observation_plot_count"],
             next_offset=offset + len(page) if offset + len(page) < len(observations) else None,
         )
 

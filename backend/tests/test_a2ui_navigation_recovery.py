@@ -7,7 +7,7 @@ from pydantic_ai.models.function import DeltaToolCall
 from test_agent_runtime import configure, wait_run
 from test_agentic_workspace import install_model, tool_results
 
-from app.agent.a2ui import MAX_SURFACES, SurfaceView, a2ui_tools, apply_messages
+from app.agent.a2ui import MAX_SURFACES, RenderUiRequest, SurfaceView, a2ui_tools, apply_messages
 from app.agent.classic_navigation import select_classic_targets
 
 
@@ -66,7 +66,7 @@ def test_recovery_reports_actual_fields_example_and_repeated_error_without_publi
     store = SimpleNamespace(load=lambda _: {}, save=lambda *args: saved.append(args))
     ctx = SimpleNamespace(deps=SimpleNamespace(check_binding=lambda: None, run_id="r", conversation_id="c"))
     render = a2ui_tools(store, lambda *args: published.append(args)).tools["render_ui"].function
-    bad = {"createSurface": {"surfaceId": "s", "components": [], "surprise": 1}}
+    bad = RenderUiRequest(messages={"createSurface": {"surfaceId": "s", "components": [], "surprise": 1}})
     first, second = render(ctx, bad), render(ctx, bad)
     assert first["status"] == "invalid" and second["same_error_count"] == 2
     assert "surprise" in first["error"]

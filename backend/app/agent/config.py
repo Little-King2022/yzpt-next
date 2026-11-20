@@ -29,6 +29,7 @@ from .models import (
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEEPSEEK_ORIGIN = ("https", "api.deepseek.com", 443)
+MINIMAX_ORIGINS = {("https", "api.minimax.cn", 443), ("https", "api.minimax.io", 443)}
 SETTINGS_KEY = "agent_profiles"
 PRESET_PROFILES = (
     StoredAgentProfile(id="preset-openai", name="OpenAI", provider="openai", base_url=OPENAI_BASE_URL),
@@ -274,5 +275,10 @@ class ModelConfiguration:
         key = read_credential(self.settings, config.credential_ref)
         if reason := self._reason(config, bool(key)):
             raise UserError("尚未配置可用模型", reason, 409)
-        provider = OpenAIProvider(api_key=key or "local-model-no-key", base_url=endpoint(config))
+        base_url = endpoint(config)
+        provider = OpenAIProvider(api_key=key or "local-model-no-key", base_url=base_url)
+        if config.model_id.casefold() == "minimax-m3" and origin(base_url) in MINIMAX_ORIGINS:
+            # Request a separate reasoning field for protocol replay even when display is off.
+            return OpenAIChatModel(config.model_id, provider=provider,
+                                   settings={"extra_body": {"reasoning_split": True}})
         return OpenAIChatModel(config.model_id, provider=provider)

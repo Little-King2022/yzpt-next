@@ -216,7 +216,8 @@ def analysis_tools(*, read_only: bool = False) -> FunctionToolset[AgentDependenc
     def read_phenotype_analysis(
         ctx: RunContext[AgentDependencies], analysis_id: str | None = None,
     ) -> dict:
-        """Read analysis evidence. Long arrays are bounded to 100 items; full JSON/CSV stays in registered files."""
+        """List completed analyses when analysis_id is omitted. Otherwise use an analysis ID from that list,
+        not a phenotype_result_set, measurement_batch or Job ID. Long arrays are bounded to 100 items."""
         from ..services.analysis import list_analyses
 
         ctx.deps.check_binding()
@@ -225,7 +226,15 @@ def analysis_tools(*, read_only: bool = False) -> FunctionToolset[AgentDependenc
             return {"items": [{key: row.model_dump().get(key) for key in (
                 "id", "kind", "title", "job_id", "created_at", "files",
             )} for row in values[:100]], "total": len(values)}
-        result = dict(ctx.deps.workspace.get("analysis", analysis_id)["data"])
+        try:
+            result = dict(ctx.deps.workspace.get("analysis", analysis_id)["data"])
+        except UserError as error:
+            if error.code != "not_found":
+                raise
+            raise UserError(
+                "找不到该表型分析。请省略 analysis_id 列出已完成的分析，再使用其中的分析 ID。"
+                "表型结果集 ID 用于分析输入的 result_set_id。", error.code, error.status,
+            ) from error
         summary = dict(result.get("result", {}))
         truncated = {}
         for key, value in summary.items():
@@ -244,8 +253,10 @@ def analysis_tools(*, read_only: bool = False) -> FunctionToolset[AgentDependenc
 
     @tools.tool
     def read_trial_workflow(ctx: RunContext[AgentDependencies], experiment_id: str) -> dict:
-        """List saved layout, design, comparisons, batches, result sets, field observations and selections."""
+        """List saved layout, design, comparisons, batches, result sets, field observations and selections.
+        phenotype_result_set IDs select measurement inputs for analysis, never completed analysis records."""
         ctx.deps.check_binding()
+        ctx.deps.workspace.get("experiment", experiment_id)
         return {kind: [{"id": row["id"], "name": row["name"], "created_at": row["created_at"]}
                        for row in ctx.deps.workspace.list(kind, experiment_id)[-50:]]
                 for kind in ("trial_layout", "trial_assignment", "plot_comparison", "measurement_batch",

@@ -96,6 +96,97 @@ def test_real_workspace_tool_stream_is_persisted_and_replayable(client, observat
     (artifacts / "agent-protocol-fixture.sse").write_text(stream.text, encoding="utf-8")
 
 
+def test_deleted_bound_observation_remains_visible_as_missing_to_agent(client, observation):
+    configure(client)
+    runtime = client.app.state.agent_runtime
+    identifier = observation["observation"]["id"]
+    contexts = []
+
+    async def fixture_stream(messages, info):
+        if "Name this conversation" in (info.instructions or ""):
+            yield "观测记录核对"
+            return
+        results = [part for message in messages for part in message.parts if isinstance(part, ToolReturnPart)]
+        if not results:
+            runtime.ws.delete("observation", identifier, cascade=True)
+            yield {0: DeltaToolCall(name="read_workspace_context", json_args="{}", tool_call_id="refresh")}
+        else:
+            assert '"missing_binding"' in info.instructions
+            contexts.append(results[-1].content)
+            yield "绑定观测已删除，请选择观测"
+
+    runtime.model_factory = lambda _config: FunctionModel(stream_function=fixture_stream)
+    response = client.post("/api/v1/agent/runs", json={
+        "request_id": "deleted-bound-observation", "prompt": "核对绑定观测", "observation_id": identifier,
+    })
+    assert response.status_code == 202, response.text
+    run = wait_run(client, response.json()["id"])
+    assert run["status"] == "completed" and run["observation_id"] == identifier
+    assert contexts[0].hierarchy["missing_binding"] == {"observation_id": identifier}
+    assert contexts[0].observation_plot_count is None
+
+
+def test_exhausted_explicit_tool_retry_returns_a_failed_call(client):
+    configure(client)
+    runtime = client.app.state.agent_runtime
+    seen = []
+
+    async def fixture_stream(messages, info):
+        if "Name this conversation" in (info.instructions or ""):
+            yield "观测记录核对"
+            return
+        returns = [part for message in messages for part in message.parts if isinstance(part, ToolReturnPart)]
+        if returns and returns[-1].outcome == "failed":
+            seen.extend(returns)
+            yield "缺少有效的观测，请核对"
+        else:
+            yield {0: DeltaToolCall(name="read_observation", json_args='{"observation_id":"missing"}',
+                                    tool_call_id=f"read-missing-{len(returns)}")}
+
+    runtime.model_factory = lambda _config: FunctionModel(stream_function=fixture_stream)
+    response = client.post("/api/v1/agent/runs", json={"request_id": "explicit-retry", "prompt": "核对观测"})
+    assert response.status_code == 202, response.text
+    run = wait_run(client, response.json()["id"])
+    assert run["status"] == "completed", run
+    assert [item.outcome for item in seen] == ["retried", "failed"]
+    assert json.loads(seen[-1].content)["code"] == "tool_retry_exhausted"
+
+
+def test_file_disappearing_during_tool_read_returns_failure_to_agent(client, monkeypatch):
+    from test_agent_harness import start, tool
+    from test_agentic_workspace import install_model
+
+    configure(client)
+    path = client.app.state.workspace.require() / "临时数据.txt"
+    path.write_text("测试", encoding="utf-8")
+    original_open = Path.open
+
+    def open_file(self, *args, **kwargs):
+        if self == path:
+            raise FileNotFoundError("internal file detail")
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_file)
+    results = []
+
+    async def script(messages, _info):
+        returns = [part for message in messages for part in message.parts if isinstance(part, ToolReturnPart)]
+        if not returns:
+            yield tool("load_capability", {"id": "native_files"}, "load-files")
+        elif len(returns) == 1:
+            yield tool("read_file", {"path": path.name}, "read-file")
+        else:
+            results.append(returns[-1])
+            yield "需要重新确认文件"
+
+    install_model(client, script)
+    run = wait_run(client, start(client)["id"])
+    assert run["status"] == "completed", run
+    assert results[0].outcome == "failed"
+    assert json.loads(results[0].content)["code"] == "file_access_failed"
+    assert "internal file detail" not in results[0].content
+
+
 def test_provider_failure_does_not_persist_raw_exception(client):
     configure(client)
 
