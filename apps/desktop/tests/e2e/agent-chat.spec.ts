@@ -69,7 +69,9 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
       '',
       '```mermaid',
       'flowchart TD',
-      '  A[田间数据] --> B[核对]',
+      '  A["田间数据"] --> G{"质检通过？"}',
+      '  F["返回复核"]',
+      '  G -->|否| F  G -->|是| H["生成结果"]',
       '```',
     ].join('\n')
     response.end(chunk({ role: 'assistant', content }) + chunk({}, 'stop') + 'data: [DONE]\n\n')
@@ -178,13 +180,23 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
     await composer.fill('原始问题')
     await page.getByRole('button', { name: '发送', exact: true }).click()
     await expect(page.getByRole('heading', { name: '回答 1' })).toBeVisible()
-    const followUp = page.locator('.recommendation-slot:not(.recommendation-home) .recommendation-entry')
+    const graph = page.getByRole('img', { name: 'Mermaid 图表' })
+    await expect.poll(() => graph.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+    const diagram = await graph.evaluate(async (image: HTMLImageElement) => {
+      const svg = new DOMParser().parseFromString(await (await fetch(image.src)).text(), 'image/svg+xml')
+      return { labels: svg.documentElement.textContent, edges: svg.querySelectorAll('.flowchart-link').length }
+    })
+    expect(diagram.labels).toContain('返回复核')
+    expect(diagram.labels).toContain('生成结果')
+    expect(diagram.edges).toBe(3)
+    await expect(page.locator('pre[data-language="mermaid"] code')).toContainText('G -->|否| F  G -->|是|')
+    const followUpSlot = page.locator('.recommendation-slot:not(.recommendation-home)')
+    await followUpSlot.scrollIntoViewIfNeeded()
+    const followUp = followUpSlot.locator('.recommendation-entry')
     await expect(followUp.first()).toBeVisible()
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await expect(followUp.first()).toHaveCSS('animation-name', 'none')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
-    const graph = page.getByRole('img', { name: 'Mermaid 图表' })
-    await expect.poll(() => graph.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
     expect(JSON.stringify(requests[0].tools)).toContain('search_web')
     await expect(page.locator('.a2-table')).toContainText('样方调查')
     await expect(page.locator('.a2-table').getByRole('link', { name: '查看来源' })).toHaveAttribute('href', 'https://example.com/trial')
