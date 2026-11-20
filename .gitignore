@@ -28,3 +28,4 @@ cache/
 
 # macOS Finder metadata
 .DS_Store
+package-lock.json
