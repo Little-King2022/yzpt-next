@@ -1038,3 +1038,9 @@ Excel 仍使用 vue-office 的只读组件。通过 `ResizeObserver` 将容器�
 - 真实株高任务通过原生 Python 命令直接修改了 `height.py` 和相关测试。该路径只记录原生执行活动，会话中没有代码差异事件。工作树里的既有修改可从 Git 基线查看。新修订通过会话草稿产生持久差异，并由桌面监督器应用。[Harness 受管修订](13-agent-harness.md#83-后端源码修订与重启2026-11-20)
 - 原会话第二张 Mermaid 流程图第 8 行并列了两条独立连线，缺少分隔。渲染器按解析错误位置补充分隔后重试，保留原始文本。以真实会话的图表验证两张图可渲染，受影响的图保留全部 11 条连线。
 - Windows 隔离 Electron 验证使用受控模型、真实 Python 服务和中文路径项目。一次修订通过定向 pytest、重启并恢复项目，另一修订因指定测试失败回滚到上一个可用源码版本，桌面重新连接。差异卡、Mermaid 对话和原 Agentic 流程的 Electron 回归通过。后端定向测试 12 项、前端定向单测 15 项通过。
+
+## 2026-11-21 · 11-19 至 11-21 Agent 改动审阅
+
+- DeepSeek 端点改用 Pydantic AI `DeepSeekProvider` 的模型档案，由框架处理 `reasoning_content` 回传与恢复会话的工具调用补字段、思考模式下的强制工具选择限制和 `max_tokens`；保留用户填写的 API 地址。其他 OpenAI 兼容端点与 MiniMax 不变。
+- `read_web_page` 改用 Pydantic AI `web_fetch`（逐跳公网地址校验、压缩响应、HTML 转 Markdown），新增 `pydantic-ai-slim[web-fetch]` 依赖。返回字段不变，仅不再从页面 `<link rel=icon>` 取图标，站点图标沿用 `/favicon.ico` 与图标服务回退。Bing 搜索和图标下载仍走原有下载函数。
+- 全量后端 `pytest`：448 项通过、2 项跳过、3 项失败。3 项在改动前的 `9485755` 同样失败：`test_terminal_stream_drains_more_than_one_database_page`（文本块计数 1136≠1205）、`test_read_only_science_tools_and_real_library_metadata`（工具集多出 `read_phenotype_result_set`）、历史标题测试（见上文 11-20 记录）。ruff 通过。未运行 Electron E2E，也未用真实 DeepSeek 或真实网页做在线验证。

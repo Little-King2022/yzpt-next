@@ -42,6 +42,20 @@ def test_new_credential_does_not_use_native_protection(client, monkeypatch):
     assert not key_path(settings, reference).exists()
 
 
+@pytest.mark.parametrize(("base_url", "thinking_field"), [
+    ("https://api.deepseek.com", "reasoning_content"),
+    ("https://api.deepseek.com/v1", "reasoning_content"),
+    ("https://openai-compatible.example/v1", None),
+])
+def test_deepseek_endpoint_uses_framework_provider_profile(client, protected_store, base_url, thinking_field):
+    protected_store["synthetic-ref"] = "synthetic-local-test-key"
+    model = client.app.state.agent_runtime.config.model(config.AgentModelConfig(
+        model_id="deepseek-flash", base_url=base_url, credential_ref="synthetic-ref",
+    ))
+    assert model.profile.get("openai_chat_thinking_field") == thinking_field
+    assert str(model.client.base_url).rstrip("/") == base_url
+
+
 def test_presets_prefill_endpoints_without_enabling_models_or_making_requests(client, monkeypatch):
     def unexpected_client(*_args, **_kwargs):
         pytest.fail("Unconfigured presets must not connect to a provider")

@@ -277,6 +277,11 @@ class ModelConfiguration:
             raise UserError("尚未配置可用模型", reason, 409)
         base_url = endpoint(config)
         provider = OpenAIProvider(api_key=key or "local-model-no-key", base_url=base_url)
+        if origin(base_url) == DEEPSEEK_ORIGIN:
+            from pydantic_ai.providers.deepseek import DeepSeekProvider
+
+            # The DeepSeek profile handles reasoning_content replay, forced tool choice and max_tokens.
+            return OpenAIChatModel(config.model_id, provider=DeepSeekProvider(openai_client=provider.client))
         if config.model_id.casefold() == "minimax-m3" and origin(base_url) in MINIMAX_ORIGINS:
             # Request a separate reasoning field for protocol replay even when display is off.
             return OpenAIChatModel(config.model_id, provider=provider,

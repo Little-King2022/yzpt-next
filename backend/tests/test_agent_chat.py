@@ -136,9 +136,10 @@ def test_web_tool_scope_and_sources(client, monkeypatch, mode, enabled):
     monkeypatch.setattr(web, "_search", lambda query: {
         "provider": "Bing", "results": [{"url": url, "title": query, "snippet": "公开来源"}],
     })
-    monkeypatch.setattr(web, "_page", lambda target, offset: {
-        "url": target, "title": "资料页", "text": "网页正文", "next_offset": None,
-    })
+    async def page(target, offset):
+        return {"url": target, "title": "资料页", "text": "网页正文", "next_offset": None}
+
+    monkeypatch.setattr(web, "_page", page)
 
     async def script(messages, info):
         observed.append({item.name for item in info.function_tools} & {"search_web", "read_web_page"})
@@ -168,8 +169,8 @@ def test_reader_rejects_private_dns_addresses(monkeypatch):
     def resolve(*_args, **_kwargs):
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("192.168.1.1", 443))]
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
-    with pytest.raises(web.WebError, match="公网"):
-        web._page("https://example.com/", 0)
+    result = asyncio.run(web._page("https://example.com/", 0))
+    assert "private" in result["error"] and "text" not in result
 
 
 def test_powerpoint_text_respects_presentation_order_and_paging(tmp_path):
