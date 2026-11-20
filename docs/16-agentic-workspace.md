@@ -82,6 +82,22 @@ Vue：agui.ts 校验+归约 → Pinia useAgent → AgentTurn / ContextPanel；�
 ## 8. 已知限制
 
 - 推理强度与视觉输入需用户在模型配置中声明支持；应用不探测供应商能力。
-- 项目会话与主页会话分别保存，不互相迁移；用户级记忆跨两者可用。
-- 语音模型需单独安装（约 237 MB），打包脚本尚未自动包含。
+- 项目会话与主页会话分别保存。可通过历史归档复制可见对话内容；用户级记忆跨两者可用。
+- 语音模型约 237 MB，由应用数据目录加载。Windows 安装包会包含构建时已安装并通过校验的模型。
 - AG-UI interrupt/resume 与 A2UI 远端函数调用未启用。
+
+
+## 9. 对话与联网
+
+- **联网**：默认开放 `search_web` 与 `read_web_page`，由模型决定何时调用。可在「设置 → 通用 → Agentic 对话」关闭。输入框的「深度搜索」图标启用多轮查询和来源交叉核对，在模型支持时提高推理强度。搜索使用 Bing。联网工具沿用运行预算。点击正文编号或回答下方的网页数量可在右栏查看搜索结果、站点图标、标题和摘要。链接阅读支持公开 HTML 和纯文本。
+- **附件**：项目和全局会话均支持文件选择、拖放和剪贴板图片。PDF、Word、Excel、PowerPoint、文本和图片按需读取。PowerPoint 按幻灯片顺序抽取文字，侧栏预览前 10 页。模型读取图片及 PDF 页面图像仍需要启用视觉输入。
+- **消息**：编辑提问或重新生成从该条消息之前的上下文开始，复用原消息的附件和业务绑定。原运行、后续运行和业务结果保留在工作区供审计，当前对话呈现重新生成后的内容。「继续生成」接在最近的公开回答之后，使用独立的 Run 保存，和带预算控制的「继续运行」入口并存。
+- **朗读与显示**：启用带 API 密钥的 DeepSeek 模型后，回答可调用 DeepSeek 语音合成朗读和停止，音色在「设置 → 通用 → Agentic 对话」切换。点击朗读时，应用将该回答的可朗读正文发送给 DeepSeek。Mermaid 围栏在回答完成后渲染为静态图表，代码仍可复制。
+- **归档**：会话菜单可导出单个会话。「对话历史」菜单可导出当前工作区或导入 JSON。归档 v1 的上限为 20 MB，包含活动分支的标题、时间、可见问答、续写及附件名称。导入创建新的本地会话，可继续对话。文件原件、凭据、设置、工具调用、业务对象绑定和任务记录属于工作区数据。
+
+- **结构化结果**：系列概览、并列比较或含同类字段的结果可通过 `show_result_table` 直接发布为 A2UI 表格，支持逐行附原始来源。Harness 将界面作为 AG-UI 活动流发送并持久化。数字图表、表单和选择器继续走 `render_ui`。
+- **站点图标**：优先采用网页声明的图标，其次请求站点的标准图标地址。找不到时，仅将公开站点域名交给 Google 图标服务查询。图标加载失败时使用链接标记。
+
+- **流式生成**：通用组件仍走 `render_ui`。对照表和分节说明优先走 `show_result_table`、`show_result_sections`。Harness 从已有的 AG-UI 工具参数增量构建只读草稿，数据就绪时逐步显示列、行和章节。工具成功返回后在原位置替换为已校验的正式界面。运行出错或停止时清除草稿。既有界面兼容模型在表格行列和容器子节点中生成的 `item` 包装。
+
+公开实现参考：[OpenAI 流式工具调用](https://developers.openai.com/api/docs/guides/function-calling)、[ChatGPT 的 MCP Apps 界面桥接](https://developers.openai.com/plugins/build/chatgpt-ui)、[MCP Apps 的部分参数通知](https://apps.extensions.modelcontextprotocol.io/api/classes/app-bridge.AppBridge.html#sendtoolinputpartial)、[A2UI 数据绑定](https://a2ui.org/concepts/data-binding/)。
