@@ -27,6 +27,9 @@ from sqlalchemy.pool import NullPool
 
 from .core import Settings, UserError, inside, now, sqlite_readonly_uri, uid
 
+# Alembic's `op` and `context` are process-wide proxies, so two databases cannot migrate at once.
+_MIGRATION_LOCK = threading.Lock()
+
 
 class Base(DeclarativeBase):
     pass
@@ -150,7 +153,7 @@ class Workspace:
                 with sqlite3.connect(backup) as target:
                     source.backup(target)
         try:
-            with self.engine.begin() as connection:
+            with _MIGRATION_LOCK, self.engine.begin() as connection:
                 config.attributes["connection"] = connection
                 command.upgrade(config, "head")
         except Exception:

@@ -137,7 +137,7 @@ Job supervisor独立于Agent task执行期限检查、心跳/进度监测、取�
 
 `native_files` 提供项目文件列表、读取、信息查询、通配符查找、文本检索、SHA-256、创建目录及复制。复制分块进行并拒绝覆盖目标。`code_workspace` 支持会话草稿的复制、移动和重命名，改动时检查源版本。已登记的附件、作业结果和其他项目数据由领域工具管理。
 
-`delete_files` 接受明确指定的普通文件，`code_delete_file` 处理指定的会话草稿。默认进入系统回收站。用户须在当前请求明确要求永久删除，程序才开放该模式。回收站操作失败时返回该项失败。删除前核对实际位置和文件状态，保护项目数据库、应用私有文件、目录及链接。会话和成果引用保留，以便恢复文件后重新访问。
+`delete_files` 接受明确指定的普通文件，`code_delete_file` 处理指定的会话草稿。默认进入系统回收站。永久删除使用 Pydantic AI 的工具审批：工具抛出 `ApprovalRequired`，运行以 `DeferredToolRequests` 结束并置为 `waiting_approval`，AG-UI `RUN_FINISHED` 带 interrupt；用户在对话卡片中确认或保留后，`POST /agent/runs/{id}:approve` 创建续跑运行，以 `DeferredToolResults` 执行或拒绝该调用。用户未确认而发送新消息时，该调用记为未获批准，不会执行。回收站操作失败时返回该项失败。删除前核对实际位置和文件状态，保护项目数据库、应用私有文件、目录及链接。会话和成果引用保留，以便恢复文件后重新访问。
 
 Windows 使用 `IFileOperation` 的 `FOFX_RECYCLEONDELETE`。macOS 和 Linux 使用 Send2Trash。Agent 将文件操作和领域写入交给专用工具，原生执行继续用于临时分析、诊断和受管计算。 [Windows 回收标志](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags) · [Send2Trash](https://pypi.org/project/Send2Trash/)
 

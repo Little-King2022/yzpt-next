@@ -1282,6 +1282,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/runs/{run_id}:approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve */
+        post: operations["approve_api_v1_agent_runs__run_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/runs/{run_id}/inputs": {
         parameters: {
             query?: never;
@@ -2797,6 +2814,20 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** AgentApproval */
+        AgentApproval: {
+            /** Request Id */
+            request_id: string;
+            /** Decisions */
+            decisions: components["schemas"]["AgentApprovalDecision"][];
+        };
+        /** AgentApprovalDecision */
+        AgentApprovalDecision: {
+            /** Tool Call Id */
+            tool_call_id: string;
+            /** Approved */
+            approved: boolean;
+        };
         /** AgentBudget */
         AgentBudget: {
             /**
@@ -3061,6 +3092,21 @@ export interface components {
             /** Model Id */
             model_id: string;
         };
+        /** AgentPendingApproval */
+        AgentPendingApproval: {
+            /** Tool Call Id */
+            tool_call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /** Args */
+            args?: {
+                [key: string]: unknown;
+            };
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
         /** AgentProfile */
         AgentProfile: {
             /** Id */
@@ -3242,7 +3288,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "queued" | "running" | "waiting_job" | "waiting_input" | "paused" | "completed" | "failed" | "cancelled" | "interrupted" | "budget_exhausted";
+            status: "queued" | "running" | "waiting_job" | "waiting_input" | "waiting_approval" | "paused" | "completed" | "failed" | "cancelled" | "interrupted" | "budget_exhausted";
             /** Observation Id */
             observation_id?: string | null;
             /** Experiment Id */
@@ -3319,6 +3365,8 @@ export interface components {
             a2ui_surfaces?: {
                 [key: string]: unknown;
             };
+            /** Pending Approvals */
+            pending_approvals?: components["schemas"]["AgentPendingApproval"][];
         };
         /** AgentSessionUpdate */
         AgentSessionUpdate: {
@@ -6829,7 +6877,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "running" | "succeeded" | "failed" | "cancelled";
+            status: "running" | "awaiting_approval" | "succeeded" | "failed" | "cancelled";
             /** Started At */
             started_at?: string | null;
             /** Finished At */
@@ -15273,6 +15321,98 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AgentContinue"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    approve_api_v1_agent_runs__run_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentApproval"];
             };
         };
         responses: {

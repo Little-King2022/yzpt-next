@@ -105,7 +105,7 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
     await dialog.getByRole('button', { name: '选择', exact: true }).click()
     await dialog.getByRole('textbox', { name: '行政区划', exact: true }).fill('320682')
     await dialog.getByRole('button', { name: '创建', exact: true }).click()
-    await expect(page.locator('.conversation')).toBeVisible()
+    await expect(page.locator('.agentic-workspace:not(.home)')).toBeVisible()
     const credentials = await page.evaluate(() => window.yzpt.backend())
     const rest = async (path: string, method = 'GET', body?: unknown) => {
       const response = await fetch(credentials.baseUrl + path, {
@@ -148,7 +148,7 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
       )
       .toBe('succeeded')
     await page.reload()
-    await expect(page.locator('.conversation')).toBeVisible()
+    await expect(page.locator('.agentic-workspace:not(.home)')).toBeVisible()
     await page.evaluate(async (id) => {
       const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
       await useWorkbench().openObservation(id)
@@ -161,7 +161,7 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
       }, style)
       await expect(root).toHaveAttribute('data-style', style)
       await page.getByRole('button', { name: 'Agentic', exact: true }).click()
-      await expect(page.locator('.conversation')).toBeVisible()
+      await expect(page.locator('.agentic-workspace:not(.home)')).toBeVisible()
       await shot(page, style, 'agentic')
       await page.getByRole('button', { name: 'Classic', exact: true }).click()
       await expect(page.locator('.ribbon')).toBeVisible()

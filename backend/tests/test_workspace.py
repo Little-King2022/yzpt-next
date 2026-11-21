@@ -175,3 +175,37 @@ def test_ulid():
     identifiers = [uid() for _ in range(100)]
     assert len(set(identifiers)) == 100
     assert all(len(value) == 26 for value in identifiers)
+
+
+def test_independent_databases_migrate_concurrently(tmp_path):
+    import threading
+
+    from sqlalchemy import inspect
+
+    from app.core import Settings
+    from app.db import Workspace
+
+    settings = Settings(tmp_path / "config")
+    workspaces = [Workspace(settings) for _ in range(4)]
+    barrier = threading.Barrier(len(workspaces))
+    errors = []
+
+    def migrate(workspace, index):
+        try:
+            path = tmp_path / f"项目 {index}"
+            path.mkdir()
+            workspace.connect(path)
+            barrier.wait()
+            workspace.migrate()
+        except Exception as error:  # collected for the assertion below
+            errors.append(error)
+
+    threads = [threading.Thread(target=migrate, args=(item, index)) for index, item in enumerate(workspaces)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert errors == []
+    for workspace in workspaces:
+        assert "plot" in inspect(workspace.engine).get_table_names()
+        workspace.engine.dispose()

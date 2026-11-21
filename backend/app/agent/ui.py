@@ -38,6 +38,7 @@ from .library import (
 from .mcp import MCPConnection
 from .memory import MemoryCreate, MemorySettings, MemoryUpdate, MemoryView
 from .models import (
+    AgentApproval,
     AgentConfigView,
     AgentContinue,
     AgentControl,
@@ -485,7 +486,7 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.post("/runs", response_model=AgentRunView, status_code=202)
     async def create_run(body: AgentRunCreate):
-        return runtime.create(body, user_authored=True)
+        return runtime.create(body)
 
     @router.get("/runs", response_model=list[AgentRunView])
     def runs():
@@ -522,6 +523,12 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
         return runtime.continue_run(run_id, body.request_id,
                                     budget=body.budget.model_dump() if body.budget else None,
                                     answer=body.answer)
+
+    @router.post("/runs/{run_id}:approve", response_model=AgentRunView, status_code=202)
+    async def approve(run_id: str, body: AgentApproval):
+        return runtime.resolve_approvals(
+            run_id, body.request_id, {item.tool_call_id: item.approved for item in body.decisions},
+        )
 
     @router.post("/runs/{run_id}/inputs", response_model=AgentRunView, status_code=202)
     async def add_input(run_id: str, body: AgentInput):

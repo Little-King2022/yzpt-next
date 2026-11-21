@@ -2,7 +2,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from pydantic_ai import ModelRetry
+from pydantic_ai.exceptions import ApprovalRequired
 from test_agent_harness import start, tool
 from test_agent_runtime import configure, wait_run
 from test_agentic_workspace import install_model, tool_results
@@ -13,31 +13,11 @@ from app.capabilities.files import FileRemovalResult, file_tools
 from app.core import UserError
 
 
-def context(client, *, read_only=False, permanent=False):
+def context(client, *, read_only=False, approved=False):
     workspace = client.app.state.workspace
     return SimpleNamespace(deps=AgentDependencies(
         workspace, "file-test", None, lambda: None, read_only=read_only,
-        allow_permanent_file_removal=permanent,
-    ))
-
-
-@pytest.mark.parametrize(("prompt", "allowed"), [
-    ("这些都没用了，可以删除", False),
-    ("永久删除这三个文件", True),
-    ("请直接删除 logo.svg", True),
-    ("请删掉，别放进回收站", True),
-    ("请永久删除附件，但不要永久删除报告", False),
-    ("只移入回收站，别直接删除", False),
-    ("除非我明确要求永久删除，否则都移到回收站", False),
-    ("如果无法回收，才永久删除", False),
-    ("如何永久删除文件？", False),
-    ("请解释 `永久删除` 的含义", False),
-    ("Please permanently delete this file.", True),
-    ("Do not permanently delete this file.", False),
-    ("If the trash is unavailable, permanently delete it.", False),
-])
-def test_only_explicit_user_intent_permits_permanent_deletion(prompt, allowed):
-    assert file_removal.permanent_file_removal_requested(prompt) is allowed
+    ), tool_call_approved=approved)
 
 
 def test_default_trash_and_partial_failure_never_fall_back_to_unlink(client, monkeypatch, tmp_path):
@@ -90,54 +70,92 @@ def test_protected_paths_and_nonregular_targets_abort_preflight(client, monkeypa
     assert ordinary.read_bytes() == b"keep"
 
 
-def test_permanent_mode_permission_and_read_only(client, monkeypatch):
+def test_permanent_mode_waits_for_approval_and_respects_read_only(client, monkeypatch):
     ctx = context(client)
     target = ctx.deps.workspace.require() / "废弃.txt"
     target.write_bytes(b"fixture")
     monkeypatch.setattr(file_removal, "move_to_system_trash", lambda p: pytest.fail(f"Unexpected move: {p}"))
     delete = file_tools().tools["delete_files"].function
-    with pytest.raises(ModelRetry, match="明确要求"):
-        delete(ctx, [target.name], "permanent")
+    with pytest.raises(ApprovalRequired) as pending:
+        delete(ctx, [target.name, f"./{target.name}"], "permanent")
+    assert pending.value.metadata == {"action": "permanent_delete", "paths": [target.name]}
+    with pytest.raises(UserError, match="项目|应用管理"):
+        delete(ctx, ["yzpt.db"], "permanent")
     with pytest.raises(UserError, match="只读"):
-        delete(context(client, read_only=True, permanent=True), [target.name], "permanent")
+        delete(context(client, read_only=True, approved=True), [target.name], "permanent")
     assert target.exists()
-    assert delete(context(client, permanent=True), [target.name], "permanent").items[0].status == "deleted"
+    assert delete(context(client, approved=True), [target.name], "permanent").items[0].status == "deleted"
     assert not target.exists()
 
 
-@pytest.mark.parametrize(("prompt", "expected"), [
-    ("请删除废弃文件.txt", "retry"),
-    ("请永久删除废弃文件.txt", "deleted"),
-])
-def test_live_harness_file_discovery_and_user_intent(client, prompt, expected):
-    configure(client)
-    target = client.app.state.workspace.require() / "废弃文件.txt"
-    target.write_bytes(b"fixture")
-    seen = {}
-
+def permanent_deletion_model(client, target, seen):
     async def stream(messages, _info):
         results = {item.tool_call_id: item for item in tool_results(messages)}
         if "discover" not in results:
             yield tool("discover_capabilities", {"capability_id": "native_files"}, "discover")
         elif "load" not in results:
-            assert results["discover"].content[0]["capability_id"] == "native_files"
             yield tool("load_capability", {"id": "native_files"}, "load")
         elif "remove" not in results:
             yield tool("delete_files", {"paths": [target.name], "mode": "permanent"}, "remove")
         else:
-            removal = results["remove"]
-            seen["outcome"] = removal.outcome
-            if removal.outcome == "success":
-                seen["status"] = FileRemovalResult.model_validate(removal.content).items[0].status
+            seen["outcome"] = results["remove"].outcome
+            seen["content"] = results["remove"].content
             yield "处理完成"
 
     install_model(client, stream)
-    run = wait_run(client, start(client, prompt=prompt)["id"])
-    assert run["status"] == "completed", run
-    if expected == "retry":
-        assert seen["outcome"] == "retried" and target.exists()
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_permanent_deletion_runs_only_after_user_decision(client, approved):
+    configure(client)
+    target = client.app.state.workspace.require() / "废弃文件.txt"
+    target.write_bytes(b"fixture")
+    seen = {}
+    permanent_deletion_model(client, target, seen)
+    waiting = wait_run(client, start(client, prompt="请永久删除废弃文件.txt")["id"])
+    assert waiting["status"] == "waiting_approval", waiting
+    [pending] = waiting["pending_approvals"]
+    assert pending["tool_name"] == "delete_files" and pending["metadata"]["paths"] == [target.name]
+    assert target.exists() and not seen
+    tasks = client.get(f"/api/v1/agent/runs/{waiting['id']}/tasks").json()
+    assert {task["id"]: task["status"] for task in tasks}["remove"] == "awaiting_approval"
+    body = {"request_id": "approve-" + str(approved),
+            "decisions": [{"tool_call_id": pending["tool_call_id"], "approved": approved}]}
+    response = client.post(f"/api/v1/agent/runs/{waiting['id']}:approve", json=body)
+    assert response.status_code == 202, response.text
+    assert client.post(f"/api/v1/agent/runs/{waiting['id']}:approve", json=body).json()["id"] == response.json()["id"]
+    resumed = wait_run(client, response.json()["id"])
+    assert resumed["status"] == "completed", resumed
+    record = client.app.state.agent_runtime.repository.get_run(resumed["id"])
+    assert resumed["prompt"] == "" and record["predecessor_run_id"] == waiting["id"]
+    assert client.get(f"/api/v1/agent/runs/{waiting['id']}").json()["status"] == "completed"
+    previous = {task["id"]: task["status"] for task in client.get(f"/api/v1/agent/runs/{waiting['id']}/tasks").json()}
+    assert previous.get("remove") == (None if approved else "cancelled")
+    if approved:
+        assert seen["outcome"] == "success" and not target.exists()
+        assert FileRemovalResult.model_validate(seen["content"]).items[0].status == "deleted"
     else:
-        assert seen["status"] == expected and not target.exists()
+        assert seen["outcome"] == "denied" and target.exists()
+    # A later decision never resumes the calls a second time.
+    again = client.post(f"/api/v1/agent/runs/{waiting['id']}:approve", json=body | {"request_id": "again"})
+    assert again.json()["id"] == resumed["id"]
+
+
+def test_new_message_declines_unanswered_permanent_deletion(client):
+    configure(client)
+    target = client.app.state.workspace.require() / "废弃文件.txt"
+    target.write_bytes(b"fixture")
+    seen = {}
+    permanent_deletion_model(client, target, seen)
+    waiting = wait_run(client, start(client, prompt="请永久删除废弃文件.txt")["id"])
+    assert waiting["status"] == "waiting_approval", waiting
+    later = wait_run(client, start(client, prompt="先不删了", conversation_id=waiting["conversation_id"])["id"])
+    assert later["status"] == "completed", later
+    assert seen["content"] == {"status": "not_approved", "replay_allowed": False}
+    assert target.exists()
+    assert client.get(f"/api/v1/agent/runs/{waiting['id']}").json()["status"] == "completed"
+    tasks = client.get(f"/api/v1/agent/runs/{waiting['id']}/tasks").json()
+    assert {task["id"]: task["status"] for task in tasks}["remove"] == "cancelled"
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])

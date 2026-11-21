@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { components } from '../api/schema'
+import Icon from '../app/Icon.vue'
+import { t } from '../app/i18n'
+import { useAgent } from '../stores/agent'
+import { useWorkbench } from '../stores/workbench'
+
+const props = defineProps<{ run: components['schemas']['AgentRunView'] }>()
+const agent = useAgent()
+const workbench = useWorkbench()
+const paths = computed(() =>
+  (props.run.pending_approvals ?? []).flatMap((item) => {
+    const listed = item.metadata?.paths
+    return Array.isArray(listed) ? listed.map(String) : []
+  }),
+)
+function decide(approved: boolean) {
+  return workbench.perform(() => agent.resolveApproval(props.run, approved))
+}
+</script>
+
+<template>
+  <section class="approval-card" role="group" :aria-label="t('permanentDeleteApproval')">
+    <header><Icon name="delete" :size="15" />{{ t('permanentDeleteApproval') }}</header>
+    <ul>
+      <li v-for="path in paths" :key="path">{{ path }}</li>
+    </ul>
+    <footer>
+      <button type="button" class="button" :disabled="agent.submitting" @click="decide(false)">{{ t('keepFiles') }}</button>
+      <button type="button" class="button primary danger" :disabled="agent.submitting" @click="decide(true)">{{ t('approvePermanentDelete') }}</button>
+    </footer>
+  </section>
+</template>
+
+<style scoped>
+.approval-card {
+  display: grid;
+  gap: 8px;
+  max-width: 560px;
+  margin-block: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--yz-danger) 35%, var(--yz-border));
+  border-radius: 10px;
+  background: var(--yz-danger-soft);
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+</style>

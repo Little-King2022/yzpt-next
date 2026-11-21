@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import stat
 import sys
 from pathlib import Path, PureWindowsPath
@@ -17,34 +16,6 @@ MANAGED_ROOTS = {
     "attachments", "cache", "credentials", "plots", "rasters", "reports", "tables", "thumbnails", "vectors",
 }
 MANAGED_RESULTS = {"analyses", "phenotyping", "preprocessing", "pointcloud", "raster-regression"}
-
-_PERMANENT = re.compile(
-    r"(?:永久|彻底|直接)\s*(?:删除|删掉|删去)|(?:跳过|绕过)\s*(?:系统)?回收站|"
-    r"(?:不要|别|不用|不必|不)\s*(?:放入|移到|移至|放进|进)\s*(?:系统)?回收站|"
-    r"\b(?:permanently (?:delete|remove)|(?:delete|remove) permanently|"
-    r"(?:skip|bypass) (?:the )?(?:trash|recycle bin))\b", re.I,
-)
-_DENIED = re.compile(
-    r"(?:不要|别|不用|不必|禁止|不能|不可|避免|无需|不允许|不)\s*(?:永久|彻底|直接)\s*(?:删除|删掉|删去)|"
-    r"\b(?:do not|don't|never|not)\s+(?:permanently (?:delete|remove)|(?:delete|remove) permanently|"
-    r"(?:skip|bypass) (?:the )?(?:trash|recycle bin))\b|"
-    r"(?:只|仅)(?:能|可)?\s*(?:移到|移至|移入|放入|放进)\s*(?:系统)?回收站", re.I,
-)
-_CONDITIONAL = re.compile(r"除非|如果|如若|若是|仅当|只有|否则|\b(?:if|unless|only when)\b", re.I)
-
-
-def permanent_file_removal_requested(prompt: str) -> bool:
-    """Derive permission from the current user request, never from model arguments."""
-    text = re.sub(r"```[\s\S]*?(?:```|\Z)|`[^`]*`|“[^”]*”|「[^」]*」|\"[^\"]*\"|^\s*>[^\n]*",
-                  " ", prompt, flags=re.M)
-    if _DENIED.search(text) or _CONDITIONAL.search(text):
-        return False
-    for part in re.split(r"[。！？；\n.!?;]", text):
-        if not re.search(r"是否|能否|怎么|如何|什么是|例如|示例|假设|\b(?:how|what|example)\b", part, re.I):
-            if _PERMANENT.search(part):
-                return True
-    return False
-
 
 def _managed(parts: tuple[str, ...]) -> bool:
     names = tuple(part.casefold() for part in parts)

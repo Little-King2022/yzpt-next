@@ -163,7 +163,7 @@ def test_read_only_science_tools_and_real_library_metadata(client):
     }
     assert set(analysis_tools(read_only=True).tools) == {
         "read_phenotype_analysis", "preflight_phenotype_analysis", "read_trial_workflow",
-        "read_trial_selection", "preview_trial_layout", "preview_trial_table",
+        "read_phenotype_result_set", "read_trial_selection", "preview_trial_layout", "preview_trial_table",
     }
     entries = client.get("/api/v1/agent/library").json()
     if isinstance(entries, dict):

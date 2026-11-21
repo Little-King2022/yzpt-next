@@ -123,7 +123,7 @@ def test_transfer_and_trash_drafts_keep_revision_and_never_overwrite(client, mon
             yield tool("code_delete_file", {"path": moved, "mode": "permanent",
                                             "expected_hash": results["move"].content["content_hash"]}, "denied")
         elif stage == 8:
-            assert results["denied"].outcome == "retried"
+            assert results["denied"].outcome == "denied"
             yield tool("code_delete_file", {"path": moved,
                                             "expected_hash": results["move"].content["content_hash"]}, "trash")
         else:
@@ -131,8 +131,16 @@ def test_transfer_and_trash_drafts_keep_revision_and_never_overwrite(client, mon
             yield "草稿已整理"
 
     install_model(client, stream)
-    run = wait_run(client, start(client, prompt="整理当前会话代码草稿")["id"])
-    events, _ = agui_events(client, run["id"])
+    waiting = wait_run(client, start(client, prompt="整理当前会话代码草稿")["id"])
+    assert waiting["status"] == "waiting_approval", waiting
+    assert waiting["pending_approvals"][0]["metadata"] == {"action": "permanent_delete", "paths": [moved]}
+    decision = client.post(f"/api/v1/agent/runs/{waiting['id']}:approve", json={
+        "request_id": "keep-draft",
+        "decisions": [{"tool_call_id": "denied", "approved": False}],
+    })
+    assert decision.status_code == 202, decision.text
+    run = wait_run(client, decision.json()["id"])
+    events = agui_events(client, waiting["id"])[0] + agui_events(client, run["id"])[0]
     assert run["status"] == "completed", (stage, run.get("error_code"), events[-5:])
     changes = [event["content"] for event in events if event.get("activityType") == "yzpt.code_change"]
     actions = [(change["file_action"], change.get("source_path"), change["path"])

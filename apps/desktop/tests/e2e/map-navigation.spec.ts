@@ -40,7 +40,7 @@ test('Classic compass, V rotation, swipe rendering and view recovery', async () 
     await dialog.getByRole('button', { name: '选择', exact: true }).click()
     await dialog.getByRole('textbox', { name: '行政区划', exact: true }).fill('320682')
     await dialog.getByRole('button', { name: '创建', exact: true }).click()
-    await expect(page.locator('.conversation')).toBeVisible()
+    await expect(page.locator('.agentic-workspace:not(.home)')).toBeVisible()
     const credentials = await page.evaluate(() => window.yzpt.backend())
     const rest = async (path: string, method = 'GET', body?: unknown) => {
       const response = await fetch(credentials.baseUrl + path, {
@@ -82,7 +82,7 @@ test('Classic compass, V rotation, swipe rendering and view recovery', async () 
         .toBe('succeeded')
     }
     await page.reload()
-    await expect(page.locator('.conversation')).toBeVisible()
+    await expect(page.locator('.agentic-workspace:not(.home)')).toBeVisible()
     await page.evaluate(async (id) => {
       const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
       await useWorkbench().openObservation(id)
@@ -107,6 +107,8 @@ test('Classic compass, V rotation, swipe rendering and view recovery', async () 
           }),
         )
       })
+    // The observation's initial fit animates, then persists; interact only with the fitted view.
+    await expect.poll(async () => (await state()).camera.resolution ?? Infinity, { timeout: 15000 }).toBeLessThan(1)
     const rotate = async () => {
       await canvas.focus()
       await page.keyboard.down('v')

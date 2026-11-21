@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai.exceptions import ApprovalRequired
 from pydantic_ai.toolsets import FunctionToolset
 
 from ..agent.artifacts import register_file
@@ -165,15 +166,18 @@ def file_tools() -> FunctionToolset[AgentDependencies]:
     ) -> FileRemovalResult:
         """Move specified ordinary project files to the OS trash. Use exact paths from the
         user's request or a preceding file listing. Never use native execution as a deletion
-        fallback. Set mode=permanent only if the user explicitly requested permanent deletion.
+        fallback. Set mode=permanent only if the user asked to bypass the trash; the user then
+        confirms the listed files before anything is removed.
         This does not delete folders, links, research project data or registered tools.
         Report failures accurately and leave all unrelated files untouched."""
         deps = ctx.deps
         deps.check_binding()
         if deps.read_only:
             raise UserError("只读运行不能删除文件", "file_read_only", 403)
-        if mode == "permanent" and not deps.allow_permanent_file_removal:
-            raise ModelRetry("用户尚未明确要求永久删除。请改用默认回收站模式。")
+        if mode == "permanent" and not ctx.tool_call_approved:
+            root = deps.workspace.require().resolve()
+            targets = dict.fromkeys(mutation_path(root, item).relative_to(root).as_posix() for item in paths)
+            raise ApprovalRequired(metadata={"action": "permanent_delete", "paths": list(targets)})
         with deps.workspace.lock:
             deps.check_binding()
             root = deps.workspace.require().resolve()

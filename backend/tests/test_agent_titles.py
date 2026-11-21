@@ -57,7 +57,7 @@ def test_regenerate_historical_title_after_reopening_publishes_session_update(cl
     )
     session_id = run["conversation_id"]
     response = client.post(f"/api/v1/agent/sessions/{session_id}/title:generate")
-    assert response.status_code == 202 and response.json() == {"scheduled": True}
+    assert response.status_code == 202 and response.json() == {"scheduled": True, "session": None}
 
     def updates():
         return [event["data"] for event in client.app.state.events.after(0)

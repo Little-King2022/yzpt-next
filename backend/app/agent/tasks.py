@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from ..core import UserError, inside
 from .repository import AgentRepository
 
-TaskStatus = Literal["running", "succeeded", "failed", "cancelled"]
+TaskStatus = Literal["running", "awaiting_approval", "succeeded", "failed", "cancelled"]
 PREVIEW = 4000
 
 
@@ -173,6 +173,16 @@ def run_tasks(repository: AgentRepository, run_id: str) -> list[TaskView]:
         if task.run_id != run_id and task.kind == "tool":
             task.parent_task_id = "subrun:" + task.run_id
     run_status = by_id[run_id]["status"]
+    # Calls that waited for the user: the successor run records the approved execution.
+    pending = {item["tool_call_id"] for item in by_id[run_id].get("pending_approvals") or []}
+    decisions = (by_id.get(by_id[run_id].get("continuation_run_id") or "") or {}).get("approval_decisions") or {}
+    for call in pending & tasks.keys():
+        if run_status == "waiting_approval":
+            tasks[call].status = "awaiting_approval"
+        elif decisions.get(call):
+            order.remove(call)
+        else:
+            tasks[call].status = "cancelled"
     if run_status in {"failed", "cancelled", "interrupted", "budget_exhausted", "paused"}:
         for task in tasks.values():
             if task.status == "running" and task.kind == "tool":

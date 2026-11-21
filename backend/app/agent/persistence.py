@@ -127,9 +127,14 @@ def portable_history(messages):
     return history
 
 
-def reconcile_history(messages, jobs: list[dict], predecessor_ids: set[str]):
-    """Resolve orphan tool calls from accepted Jobs; never replay an unknown side effect."""
-    answered = {
+def reconcile_history(messages, jobs: list[dict], predecessor_ids: set[str], *,
+                      awaiting: set[str] = frozenset(), declined: set[str] = frozenset()):
+    """Resolve orphan tool calls from accepted Jobs; never replay an unknown side effect.
+
+    `awaiting` calls are answered by this run's approval decisions. `declined` calls waited for an
+    approval the user left unanswered by sending a new message.
+    """
+    answered = set(awaiting) | {
         part.tool_call_id for message in messages for part in message.parts
         if isinstance(part, ToolReturnPart)
     }
@@ -142,8 +147,12 @@ def reconcile_history(messages, jobs: list[dict], predecessor_ids: set[str]):
                 job.get("operation_key") == f"agent:{owner}:{part.tool_call_id}"
                 for owner in predecessor_ids
             )), None)
-            content = ({"status": "accepted", "job_id": job["id"], "state": job["state"]}
-                       if job else {"status": "unknown_after_crash", "replay_allowed": False})
+            if part.tool_call_id in declined:
+                content = {"status": "not_approved", "replay_allowed": False}
+            elif job:
+                content = {"status": "accepted", "job_id": job["id"], "state": job["state"]}
+            else:
+                content = {"status": "unknown_after_crash", "replay_allowed": False}
             returns.append(ToolReturnPart(
                 tool_name=part.tool_name, tool_call_id=part.tool_call_id, content=content,
             ))

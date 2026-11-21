@@ -1039,8 +1039,17 @@ Excel 仍使用 vue-office 的只读组件。通过 `ResizeObserver` 将容器�
 - 原会话第二张 Mermaid 流程图第 8 行并列了两条独立连线，缺少分隔。渲染器按解析错误位置补充分隔后重试，保留原始文本。以真实会话的图表验证两张图可渲染，受影响的图保留全部 11 条连线。
 - Windows 隔离 Electron 验证使用受控模型、真实 Python 服务和中文路径项目。一次修订通过定向 pytest、重启并恢复项目，另一修订因指定测试失败回滚到上一个可用源码版本，桌面重新连接。差异卡、Mermaid 对话和原 Agentic 流程的 Electron 回归通过。后端定向测试 12 项、前端定向单测 15 项通过。
 
-## 2026-11-21 · 11-19 至 11-21 Agent 改动审阅
+## 2026-11-21 · 11-19 至 11-21 Agent 改动审阅与修复
 
 - DeepSeek 端点改用 Pydantic AI `DeepSeekProvider` 的模型档案，由框架处理 `reasoning_content` 回传与恢复会话的工具调用补字段、思考模式下的强制工具选择限制和 `max_tokens`；保留用户填写的 API 地址。其他 OpenAI 兼容端点与 MiniMax 不变。
-- `read_web_page` 改用 Pydantic AI `web_fetch`（逐跳公网地址校验、压缩响应、HTML 转 Markdown），新增 `pydantic-ai-slim[web-fetch]` 依赖。返回字段不变，仅不再从页面 `<link rel=icon>` 取图标，站点图标沿用 `/favicon.ico` 与图标服务回退。Bing 搜索和图标下载仍走原有下载函数。
-- 全量后端 `pytest`：448 项通过、2 项跳过、3 项失败。3 项在改动前的 `9485755` 同样失败：`test_terminal_stream_drains_more_than_one_database_page`（文本块计数 1136≠1205）、`test_read_only_science_tools_and_real_library_metadata`（工具集多出 `read_phenotype_result_set`）、历史标题测试（见上文 11-20 记录）。ruff 通过。未运行 Electron E2E，也未用真实 DeepSeek 或真实网页做在线验证。
+- `read_web_page` 改用 Pydantic AI `web_fetch` 转换 Markdown（压缩响应、标题实体解码），新增 `pydantic-ai-slim[web-fetch]` 依赖。按 D-67 允许私网与本机地址（兼容代理 fake-IP 的 198.18.0.0/15），云元数据地址仍拦截；站点图标下载同样不再限制私网。返回字段不变，仅不再取页面 `<link rel=icon>`。
+- 永久删除（`delete_files`、`code_delete_file`）改用框架工具审批，删除原提示词正则授权：运行以 `waiting_approval` 结束，对话显示确认卡片，`POST /agent/runs/{id}:approve` 以 `DeferredToolResults` 续跑；拒绝时模型收到拒绝结果，未确认而发新消息时该调用记为 `not_approved`。进度面板显示“等待确认”，处理后原运行置为已完成。
+- 修复两个并发问题：不同数据库在两个线程同时执行 alembic 迁移会互相串连接（`no such table: main.plot` / `KeyError: 'script'`），迁移改为进程级串行；外观、地图、附件、办公成果 E2E 在点“创建”后等待 `.conversation`（主页已存在），未等项目真正打开，改为等待 `.agentic-workspace:not(.home)`。地图 E2E 在初始适配动画与视图保存完成前开始操作，导致返回上一视图后栅格低于 `minZoom` 不显示，改为先等待已保存的适配视图。
+- 修正 3 个过期的后端测试：标识过滤合并相邻增量后按完整文本校验分页回放；只读分析工具清单加入 `read_phenotype_result_set`；标题接口响应含 `session: null`。`CodeEditor.vue` 改用 CodeMirror `EditorState.lineSeparator` 保留 CRLF。
+- 验证：后端全量 440 通过、2 跳过；前端 22 个文件 263 项单测、typecheck、lint 通过；Electron E2E 21 通过、7 跳过（需私有演示数据或 MiniMax 的用例），0 失败，新增确认卡片 E2E 覆盖确认与保留。真实 DeepSeek（`deepseek-flash`、`deepseek-v4-pro`）在线验证：思考模式多步工具调用、去思考内容恢复会话、结构化输出、审批拒绝与确认续跑全部通过；应用内用真实 DeepSeek 跑通推荐用例与永久删除确认流程（使用临时配置与项目副本，未写入原配置和项目）。真实网页读取验证了农业农村部、中国政府网、中国农科院、Python 文档与维基百科。
+
+## 2026-11-21 · 联网搜索结果跑偏修复（D-68）
+
+- 会话 `01M7YC98JVSVXQEBDE7CQN7K1W` 中，模型给出的检索词正确，但 `search_web` 返回的 Bing RSS 结果与查询无关（“Gemini” 返回澳大利亚人、“Gemini 4 Pro benchmark announcement blog.google” 返回语言教学与香港鱼档新闻）。复现确认 `bing.com/search?format=rss` 对自动请求结果不稳定，“水稻 株高 无人机” 在各种参数组合下均无相关结果。该实现自 `ec7fa17` 起即为 Bing RSS，仓库历史中未接入过 DeepSeek 搜索。
+- `search_web` 改为：有启用的 DeepSeek 档案与密钥时调用 DeepSeek Search API（`ori_question` 传本轮问题，返回摘要、发布时间、站点图标与排序分数）；否则使用 Pydantic AI `duckduckgo_search_tool`（新增 `duckduckgo` extra）。移除 Bing RSS 解析代码。查询长度上限按 DeepSeek 接口改为 128 字。
+- 验证：同一组查询下 DeepSeek Search API 0.4–0.6 秒返回相关结果，DDGS 回退 3–14 秒且相关；以原会话提示词用真实 `deepseek-flash` 重放，14 次搜索全部相关，并读取 Google 官方博客页面后给出带链接的时间线（46.6 秒）。后端定向测试覆盖请求体、结果映射、错误提示和无密钥回退。

@@ -33,6 +33,21 @@ function stream(text: string, chunk = 97) {
 }
 
 describe('AG-UI client', () => {
+  it('marks tool calls of an interrupt outcome as awaiting the user', () => {
+    const transcript = emptyTranscript('run')
+    for (const [id, name] of [['remove', 'delete_files'], ['list', 'list_files']]) {
+      applyEvent(transcript, { type: 'TOOL_CALL_START', toolCallId: id, toolCallName: name })
+      applyEvent(transcript, { type: 'TOOL_CALL_END', toolCallId: id })
+    }
+    applyEvent(transcript, {
+      type: 'RUN_FINISHED', threadId: 't', runId: 'run',
+      outcome: { type: 'interrupt', interrupts: [{ id: 'pyd_ai_remove', reason: 'tool_call', toolCallId: 'remove' }] },
+    })
+    const status = Object.fromEntries(transcript.blocks.map((block) => [block.id, 'status' in block && block.status]))
+    expect(status).toEqual({ remove: 'approval', list: 'done' })
+    expect(transcript.status).toBe('finished')
+  })
+
   it('keeps deleted drafts read-only and distinguishes the two file removal modes', () => {
     const transcript = emptyTranscript('run')
     applyEvent(transcript, {

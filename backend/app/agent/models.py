@@ -159,6 +159,23 @@ class AgentContinue(AgentControl):
     budget: AgentBudget | None = None
 
 
+class AgentApprovalDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool_call_id: str = Field(min_length=1, max_length=200)
+    approved: bool
+
+
+class AgentApproval(AgentControl):
+    decisions: list[AgentApprovalDecision] = Field(min_length=1, max_length=32)
+
+
+class AgentPendingApproval(BaseModel):
+    tool_call_id: str
+    tool_name: str
+    args: dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
 class AgentSessionView(BaseModel):
     id: str
     title: str
@@ -188,8 +205,8 @@ class AgentRunView(BaseModel):
     root_run_id: str | None = None
     prompt: str
     status: Literal[
-        "queued", "running", "waiting_job", "waiting_input", "paused", "completed", "failed",
-        "cancelled", "interrupted", "budget_exhausted",
+        "queued", "running", "waiting_job", "waiting_input", "waiting_approval", "paused", "completed",
+        "failed", "cancelled", "interrupted", "budget_exhausted",
     ]
     observation_id: str | None = None
     experiment_id: str | None = None
@@ -216,6 +233,7 @@ class AgentRunView(BaseModel):
     reasoning_effort: str | None = None
     model_selection: AgentModelSelection | None = None
     a2ui_surfaces: dict[str, Any] = Field(default_factory=dict)
+    pending_approvals: list[AgentPendingApproval] = Field(default_factory=list)
 
 
 class AgentEventView(BaseModel):

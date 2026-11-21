@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from loguru import logger
-from pydantic_ai import Agent, CancellationToken
+from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
 from pydantic_ai.capabilities import Hooks, Toolset
 from pydantic_ai.exceptions import ModelHTTPError, RunCancelled, RunTimedOut, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessagesTypeAdapter
@@ -31,7 +31,6 @@ from pydantic_ai_harness.tool_output_limits import LocalFileStore, ToolOutputLim
 
 from ..capabilities.compute import compute_tools
 from ..capabilities.context import AgentDependencies, context_tools
-from ..capabilities.file_removal import permanent_file_removal_requested
 from ..capabilities.files import file_tools
 from ..capabilities.importing import import_tools
 from ..capabilities.office import office_tools
@@ -62,6 +61,7 @@ from .web import web_tools
 
 TERMINAL = {
     "completed", "failed", "cancelled", "interrupted", "budget_exhausted", "paused", "waiting_input",
+    "waiting_approval",
 }
 
 INSTRUCTIONS = """You are the breeding phenotype workbench agent. Answer in Chinese.
@@ -209,7 +209,7 @@ class AgentRuntimeService:
                     return view
         return self.config.view()
 
-    def create(self, body: AgentRunCreate, *, user_authored: bool = False) -> dict:
+    def create(self, body: AgentRunCreate) -> dict:
         with self.ws.lock:
             if self.library_busy:
                 raise UserError("工具正在验证，请稍后创建任务", "library_busy", 409)
@@ -238,9 +238,6 @@ class AgentRuntimeService:
                 "workspace_id": binding[1], "workspace_epoch": binding[2], "context": context,
                 "experiment_id": experiment_id, "observation_id": observation_id,
                 "resolved_references": references, "attachments": attached,
-                "allow_permanent_file_removal": (
-                    user_authored and not body.replaces_run_id and permanent_file_removal_requested(body.prompt)
-                ),
             }
             run = self.repository.create_run(
                 body.request_id, payload, view.config.model_dump(mode="json")
@@ -340,7 +337,6 @@ class AgentRuntimeService:
                 experiment_id=run.get("experiment_id") or run.get("context", {}).get("experiment_id"),
                 conversation_id=run["conversation_id"],
                 memory_settings=self.settings.read().get("agent_memory") or {},
-                allow_permanent_file_removal=run.get("allow_permanent_file_removal") is True,
             )
             from ..capabilities.observation_rasters import observation_raster_tools
             from .a2ui import RESULT_UI_GUIDE, SurfaceStore, a2ui_tools
@@ -525,7 +521,7 @@ class AgentRuntimeService:
                           enabled_tools(project_tools(self.settings, home=self.home, read_only=deps.read_only,
                                          publish=self._agui, project_workspace=self.project_workspace)),
                           enabled_tools(clock_tools()),
-                          *([web_tools(web_enabled_now)] if web_enabled else []),
+                          *([web_tools(web_enabled_now, self.config.deepseek_key, run["prompt"])] if web_enabled else []),
                           enabled_tools(attachment_tools(vision=config.supports_vision)),
                           enabled_tools(a2ui_tools(SurfaceStore(self.repository), self._agui)),
                           *([enabled_tools(memory_tools(self.memory, read_only=deps.read_only))]
@@ -594,10 +590,12 @@ class AgentRuntimeService:
             for event_type in (PlanCreatedEvent, PlanUpdatedEvent, PlanStatusChangedEvent,
                                PlanCompletedEvent, PlanDeletedEvent):
                 agent.on_event(event_type)(plan_changed)
+            # An approval decision resumes the predecessor's pending tool calls without a new prompt.
+            decisions: dict[str, bool] | None = run.get("approval_decisions")
             adapter = VercelAIAdapter(
                 agent=agent, sdk_version=7, server_message_id="assistant-" + run_id,
                 run_input=SubmitMessage(
-                    id=run["conversation_id"], messages=[UIMessage(
+                    id=run["conversation_id"], messages=[] if decisions is not None else [UIMessage(
                         id="user-" + run_id, role="user", parts=[TextUIPart(
                         text=run["prompt"] + reference_block(run.get("references") or [],
                                                              run.get("attachments") or []),
@@ -625,9 +623,14 @@ class AgentRuntimeService:
                     else:
                         history = portable_history(ModelMessagesTypeAdapter.validate_python(saved))
                     jobs = getattr(self, "jobs", None)
+                    pending = {item["tool_call_id"] for item in prior.get("pending_approvals") or []}
                     history = reconcile_history(
                         history, jobs.list() if jobs else [], set(predecessors) | {predecessor},
+                        awaiting=pending if decisions is not None else set(),
+                        declined=pending if decisions is None else set(),
                     )
+                    if decisions is None and prior["status"] == "waiting_approval":
+                        self.repository.update_run(predecessor, status="completed")
                     from pydantic_ai.messages import ModelRequest, UserPromptPart
 
                     transcript = ModelMessagesTypeAdapter.dump_json(history).decode("utf-8")
@@ -636,7 +639,7 @@ class AgentRuntimeService:
                     while parent:
                         history_ids.add(parent)
                         parent = self.repository.get_run(parent).get("predecessor_run_id")
-                    for input_run, item in self._input_records(history_ids):
+                    for input_run, item in ([] if decisions is not None else self._input_records(history_ids)):
                         marker = f"[input:{item['request_id']}]"
                         if marker not in transcript:
                             history.append(ModelRequest(parts=[UserPromptPart(
@@ -657,8 +660,11 @@ class AgentRuntimeService:
                 try:
                     async for event in adapter.run_stream_native(
                         deps=deps, run_id=run_id, conversation_id=run["conversation_id"],
-                        workspace=code_workspace,
+                        workspace=code_workspace, output_type=[str, DeferredToolRequests],
                         message_history=history, cancellation_token=cancellation,
+                        deferred_tool_results=(
+                            DeferredToolResults(approvals=decisions) if decisions is not None else None
+                        ),
                         timeout=config.max_runtime_seconds,
                         model_settings=model_settings,
                         usage_limits=UsageLimits(
@@ -773,6 +779,16 @@ class AgentRuntimeService:
         usage = asdict(result.usage)
         # Decimal costs are optional; only persist JSON-safe usage figures.
         usage = json.loads(json.dumps(usage, default=str))
+        if isinstance(result.output, DeferredToolRequests) and result.output.approvals:
+            approvals = [{
+                "tool_call_id": call.tool_call_id, "tool_name": call.tool_name,
+                "args": call.args_as_dict(), "metadata": result.output.metadata.get(call.tool_call_id) or {},
+            } for call in result.output.approvals]
+            self.repository.update_run(
+                run_id, status="waiting_approval", pending_approvals=approvals, usage=usage, finished_at=now(),
+            )
+            self._emit(run_id, "budget.updated", usage)
+            return
         pending_input = any(item["status"] == "pending" for _, item in self._input_records({run_id}))
         self.repository.update_run(
             run_id, status="waiting_input" if pending_input else "completed",
@@ -924,6 +940,19 @@ class AgentRuntimeService:
             )
             if new_intent and successor["status"] == "queued":
                 successor = self.repository.update_run(successor["id"], reuse_prior_effects=False)
+            if successor["status"] == "queued" and successor["id"] not in self.active:
+                self._schedule(successor, self._binding())
+            return successor
+
+    def resolve_approvals(self, run_id: str, request_id: str, decisions: dict[str, bool]) -> dict:
+        """Resume the pending tool calls of a run with the user's decisions."""
+        with self.ws.lock:
+            control = self.repository.request_control(run_id, request_id, "continue", {"approvals": decisions})
+            if control.get("successor_run_id"):
+                return self.repository.get_run(control["successor_run_id"])
+            successor = self.repository.create_successor(
+                run_id, request_id, {"prompt": "", "approval_decisions": decisions},
+            )
             if successor["status"] == "queued" and successor["id"] not in self.active:
                 self._schedule(successor, self._binding())
             return successor

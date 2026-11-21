@@ -21,6 +21,7 @@ import { confirmAction } from '../app/confirm'
 import { spokenText, useReadAloud } from './readAloud'
 import WebSiteIcon from './WebSiteIcon.vue'
 import CodeChange from './CodeChange.vue'
+import ApprovalCard from './ApprovalCard.vue'
 import { webSources } from './webSources'
 
 const props = defineProps<{ run: AgentRun; transcript: Transcript }>()
@@ -123,6 +124,8 @@ function stepIcon(block: Block) {
 function headIcon(blocks: Block[]) {
   const current = activeBlock(blocks)
   if (current) return stepIcon(current)
+  const awaiting = blocks.find((block) => block.kind === 'tool' && block.status === 'approval')
+  if (awaiting) return stepIcon(awaiting)
   if (failedSteps(blocks)) return 'error_circle'
   return blocks.length === 1 ? stepIcon(blocks[0]) : 'checkmark_circle'
 }
@@ -166,6 +169,8 @@ const statusTerminal = computed(() =>
   ['failed', 'cancelled', 'interrupted', 'budget_exhausted', 'paused'].includes(props.run.status),
 )
 const userText = computed(() => props.run.prompt)
+const awaitingApproval = computed(() => props.run.status === 'waiting_approval' &&
+  !!props.run.pending_approvals?.length && agent.turns.at(-1)?.id === props.run.id)
 const working = computed(() => live.value || ['queued', 'running', 'waiting_job'].includes(props.run.status))
 /** Wall-clock time of this task: ticking while it runs, fixed once it has finished. */
 const duration = computed(() => {
@@ -302,6 +307,7 @@ const action = computed(() => {
         <A2uiSurface v-else-if="segment.block.kind === 'surface' || segment.block.kind === 'surface-draft'"
           :surface="segment.block.content" :draft="segment.block.kind === 'surface-draft'" />
       </template>
+      <ApprovalCard v-if="awaitingApproval" :run="run" />
       <div v-if="live && !transcript.blocks.length" class="thinking-pulse" role="status"><span class="spine-node" /><span class="thinking-label">{{ t('agentWorking') }}</span></div>
       <p v-if="transcript.error || (statusTerminal && run.message)" class="turn-error" role="alert">
         <Icon name="error_circle" :size="14" />{{ transcript.error || run.message }}

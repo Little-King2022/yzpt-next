@@ -119,7 +119,6 @@ class AgentRepository:
             | ({"model_selection": payload["model_selection"]} if payload.get("model_selection") else {})
             | ({"replaces_run_id": payload["replaces_run_id"]} if payload.get("replaces_run_id") else {})
             | ({"web_mode": payload["web_mode"]} if payload.get("web_mode", "off") != "off" else {})
-            | ({"allow_permanent_file_removal": True} if payload.get("allow_permanent_file_removal") else {})
         )
         with self.ws.session() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -177,7 +176,6 @@ class AgentRepository:
                 "web_mode": payload.get("web_mode", "off"),
                 "history_run_id": history_run_id,
                 "replaces_run_id": payload.get("replaces_run_id"),
-                "allow_permanent_file_removal": payload.get("allow_permanent_file_removal") is True,
             }
             session.add(
                 AgentRun(
@@ -460,6 +458,13 @@ class AgentRepository:
                     allowed |= {"completed", "cancelled"}
                     if not predecessor.data.get("archived_answer") and not session.get(AgentCheckpoint, run_id):
                         raise UserError("该回答没有可续写的上下文", "run_not_resumable", 409)
+                if (decisions := updates.get("approval_decisions")) is not None:
+                    pending = {item["tool_call_id"] for item in predecessor.data.get("pending_approvals", [])}
+                    branch = visible_runs(self.root_runs(predecessor.data["conversation_id"], session))
+                    if (predecessor.data["status"] != "waiting_approval" or set(decisions) != pending
+                            or not branch or branch[-1]["id"] != run_id):
+                        raise UserError("确认请求已失效", "approval_not_pending", 409)
+                    allowed = {"waiting_approval"}
                 if predecessor.data["status"] not in allowed:
                     raise UserError("运行当前无法继续", "run_not_resumable", 409)
                 identifier = uid()
@@ -490,7 +495,8 @@ class AgentRepository:
                     "archived_attachments": [],
                     "archive_index": 0,
                     "provider_context_required": False,
-                    "allow_permanent_file_removal": False,
+                    "pending_approvals": [],
+                    "approval_decisions": updates.get("approval_decisions"),
                 }
                 successor = AgentRun(
                     id=identifier,
@@ -513,7 +519,7 @@ class AgentRepository:
                 predecessor.data = predecessor.data | {
                     "continuation_run_id": identifier,
                     "continued_at": now(),
-                }
+                } | ({"status": "completed"} if updates.get("approval_decisions") is not None else {})
                 self._event(
                     session,
                     predecessor,

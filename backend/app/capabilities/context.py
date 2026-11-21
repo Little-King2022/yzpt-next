@@ -33,7 +33,6 @@ class AgentDependencies:
     experiment_id: str | None = None
     conversation_id: str | None = None
     memory_settings: dict | None = None
-    allow_permanent_file_removal: bool = False
 
 
 class ObservationRef(BaseModel):

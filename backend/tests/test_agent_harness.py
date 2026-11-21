@@ -210,7 +210,10 @@ def test_terminal_stream_drains_more_than_one_database_page(client):
         }))
     runtime.repository.update_run(run["id"], status="completed")
     text = client.get(f"/api/v1/agent/runs/{run['id']}/stream").text
-    assert text.count("text-delta") == 1205
+    chunks = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: {")]
+    # The public text filter may coalesce adjacent deltas; every page must still be replayed.
+    assert "".join(chunk.get("delta", "") for chunk in chunks if chunk["type"] == "text-delta") == "".join(
+        str(number) for number in range(1205))
     assert text.endswith('data: {"type": "finish"}\n\ndata: [DONE]\n\n')
 
 

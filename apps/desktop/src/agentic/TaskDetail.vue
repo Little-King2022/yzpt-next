@@ -61,6 +61,7 @@ const duration = computed(() => {
 const time = (value?: string | null) => (value ? new Date(value).toLocaleTimeString('zh-CN') : '—')
 const statusKey: Record<string, TextKey> = {
   running: 'running',
+  awaiting_approval: 'waiting_approval',
   succeeded: 'completed',
   failed: 'failed',
   cancelled: 'cancelled',

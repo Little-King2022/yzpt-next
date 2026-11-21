@@ -22,6 +22,7 @@ const element = ref<HTMLDivElement>()
 const languageSlot = new Compartment()
 const access = new Compartment()
 const attributes = new Compartment()
+const lineEnding = new Compartment()
 let editor: EditorView | undefined
 
 const styles = HighlightStyle.define([
@@ -41,6 +42,12 @@ const languageConfig = () => {
     default: return []
   }
 }
+// Keep CRLF sources intact: CodeMirror then splits on and joins with the file's own separator.
+const separatorOf = (text: string) => (text.includes('\r\n') ? '\r\n' : undefined)
+const lineEndingConfig = (text: string) => {
+  const separator = separatorOf(text)
+  return separator ? EditorState.lineSeparator.of(separator) : []
+}
 const accessConfig = () => [EditorState.readOnly.of(props.readOnly), EditorView.editable.of(!props.readOnly)]
 const contentAttributes = () => EditorView.contentAttributes.of({
   'aria-label': props.label || t('codeEditor'),
@@ -57,13 +64,13 @@ onMounted(() => {
         basicSetup,
         syntaxHighlighting(styles),
         languageSlot.of(languageConfig()),
+        lineEnding.of(lineEndingConfig(model.value)),
         access.of(accessConfig()),
         attributes.of(contentAttributes()),
         EditorState.phrases.of(codeEditorPhrases),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged || update.transactions.some((transaction) => transaction.annotation(Transaction.userEvent) === 'model.sync')) return
-          const source = update.state.doc.toString()
-          model.value = model.value.includes('\r\n') ? source.replace(/\n/g, '\r\n') : source
+          model.value = update.state.sliceDoc()
         }),
         keymap.of([{
           key: 'Mod-s',
@@ -79,6 +86,8 @@ onMounted(() => {
 })
 watch(model, (value) => {
   if (!editor) return
+  if (editor.state.facet(EditorState.lineSeparator) !== separatorOf(value))
+    editor.dispatch({ effects: lineEnding.reconfigure(lineEndingConfig(value)) })
   const next = editor.state.toText(value)
   if (editor.state.doc.eq(next)) return
   editor.dispatch({

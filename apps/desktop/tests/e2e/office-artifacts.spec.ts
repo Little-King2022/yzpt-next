@@ -103,7 +103,7 @@ test('office tools deliver real files with preview and desktop actions in conver
     await dialog.getByRole('button', { name: '选择', exact: true }).click()
     await dialog.getByRole('textbox', { name: '行政区划', exact: true }).fill('320682')
     await dialog.getByRole('button', { name: '创建', exact: true }).click()
-    await expect(page.locator('.conversation')).toBeVisible()
+    await expect(page.locator('.agentic-workspace:not(.home)')).toBeVisible()
     await page.evaluate(async (port) => {
       const { api, unwrap } = await import('/src/api/client.ts' as string)
       unwrap(

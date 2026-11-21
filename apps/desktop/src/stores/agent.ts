@@ -489,6 +489,34 @@ export const useAgent = defineStore('agent', () => {
       submitting.value = false
     }
   }
+  /** Answer the tool calls a run left for the user's decision; the successor resumes them. */
+  async function resolveApproval(run: AgentRun, approved: boolean) {
+    if (submitting.value || run.status !== 'waiting_approval' || !run.pending_approvals?.length) return
+    const epoch = generation
+    const global = globalConversation.value
+    submitting.value = true
+    try {
+      const intent = JSON.stringify([run.id, 'approve', approved])
+      const requestId = pendingContinues.get(intent) || crypto.randomUUID()
+      pendingContinues.set(intent, requestId)
+      const next = unwrap(
+        await api().POST('/api/v1/agent/runs/{run_id}:approve', {
+          params: { path: { run_id: run.id } },
+          body: {
+            request_id: requestId,
+            decisions: run.pending_approvals.map((item) => ({ tool_call_id: item.tool_call_id, approved })),
+          },
+        }),
+      )
+      pendingContinues.delete(intent)
+      if (epoch !== generation) return
+      runState.upsert(next, global)
+      selectedId.value = next.id
+      follow(next.id)
+    } finally {
+      submitting.value = false
+    }
+  }
   async function reconnect() {
     for (const run of turns.value) {
       following.get(run.id)?.abort()
@@ -698,6 +726,7 @@ export const useAgent = defineStore('agent', () => {
     cancel,
     pause,
     continueRun,
+    resolveApproval,
     handoff,
     reconnect,
     newTask,

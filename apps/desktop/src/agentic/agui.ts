@@ -6,7 +6,7 @@ import { EventType, type BaseEvent } from '@ag-ui/core'
 import { EventSchemas } from '@ag-ui/core/schemas'
 import { authorizedFetch } from '../api/client'
 
-export type ToolStatus = 'streaming' | 'running' | 'done' | 'error'
+export type ToolStatus = 'streaming' | 'running' | 'done' | 'error' | 'approval'
 export type Block =
   | { kind: 'text'; id: string; text: string; streaming: boolean }
   | { kind: 'reasoning'; id: string; text: string; streaming: boolean }
@@ -90,11 +90,17 @@ export function applyEvent(t: Transcript, event: Raw): void {
       t.status = 'running'
       t.error = undefined
       break
-    case EventType.RUN_FINISHED:
+    case EventType.RUN_FINISHED: {
       t.status = 'finished'
       t.usage = event.usage
-      closeStreaming(t)
+      // Tool calls that wait for the user's decision end the run as AG-UI interrupts.
+      const outcome = event.outcome as { type?: string; interrupts?: { toolCallId?: unknown }[] } | undefined
+      const awaiting = outcome?.type === 'interrupt'
+        ? new Set((outcome.interrupts ?? []).map((item) => str(item.toolCallId)))
+        : undefined
+      closeStreaming(t, false, awaiting)
       break
+    }
     case EventType.RUN_ERROR:
       t.status = 'error'
       t.error = str(event.message)
@@ -246,13 +252,13 @@ function removeDrafts(t: Transcript, matches: (draft: Extract<Block, { kind: 'su
   }
 }
 
-function closeStreaming(t: Transcript, failed = false) {
+function closeStreaming(t: Transcript, failed = false, awaiting?: Set<string>) {
   removeDrafts(t, () => true)
   for (const block of t.blocks) {
     if ((block.kind === 'text' || block.kind === 'reasoning') && block.streaming)
       block.streaming = false
     if (block.kind === 'tool' && (block.status === 'streaming' || block.status === 'running'))
-      block.status = failed ? 'error' : 'done'
+      block.status = awaiting?.has(block.id) ? 'approval' : failed ? 'error' : 'done'
   }
 }
 

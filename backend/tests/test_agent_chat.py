@@ -2,12 +2,12 @@
 
 import asyncio
 import json
-import socket
 import time
 from zipfile import ZipFile
 
 import httpx
 import pytest
+from pydantic_ai import ModelRetry
 from pydantic_ai.messages import UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall
 from test_agent_runtime import configure, wait_run
@@ -133,9 +133,10 @@ def test_web_tool_scope_and_sources(client, monkeypatch, mode, enabled):
     prompt = "阅读 https://example.com/report"
     observed = []
     url = "https://example.com/report"
-    monkeypatch.setattr(web, "_search", lambda query: {
-        "provider": "Bing", "results": [{"url": url, "title": query, "snippet": "公开来源"}],
-    })
+    async def search(query):
+        return {"provider": "DDGS", "results": [{"url": url, "title": query, "snippet": "公开来源"}]}
+
+    monkeypatch.setattr(web, "_metasearch", search)
     async def page(target, offset):
         return {"url": target, "title": "资料页", "text": "网页正文", "next_offset": None}
 
@@ -165,12 +166,34 @@ def test_web_tool_scope_and_sources(client, monkeypatch, mode, enabled):
         assert any("网页正文" in result and url in result for result in results)
 
 
-def test_reader_rejects_private_dns_addresses(monkeypatch):
-    def resolve(*_args, **_kwargs):
-        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("192.168.1.1", 443))]
-    monkeypatch.setattr(socket, "getaddrinfo", resolve)
-    result = asyncio.run(web._page("https://example.com/", 0))
-    assert "private" in result["error"] and "text" not in result
+def test_reader_reads_local_network_pages_as_markdown_but_not_cloud_metadata():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    class Page(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            body = ("<html><head><title>内网 资料</title></head><body><h1>水稻株高</h1>"
+                    "<p>见 <a href='https://example.com/a'>说明</a></p></body></html>").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        page = asyncio.run(web._page(f"http://127.0.0.1:{server.server_port}/doc", 0))
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert page["title"] == "内网 资料", page
+    assert "水稻株高\n====" in page["text"] and "[说明](https://example.com/a)" in page["text"]
+    metadata = asyncio.run(web._page("http://169.254.169.254/latest/meta-data/", 0))
+    assert "error" in metadata and "text" not in metadata
 
 
 def test_powerpoint_text_respects_presentation_order_and_paging(tmp_path):
@@ -193,7 +216,10 @@ def test_powerpoint_text_respects_presentation_order_and_paging(tmp_path):
 
 
 def test_web_tools_have_no_separate_call_quota(monkeypatch):
-    monkeypatch.setattr(web, "_search", lambda query: {"query": query})
+    async def metasearch(query):
+        return {"query": query}
+
+    monkeypatch.setattr(web, "_metasearch", metasearch)
     search = web.web_tools(lambda: True).tools["search_web"].function
 
     async def make_calls():
@@ -201,6 +227,44 @@ def test_web_tools_have_no_separate_call_quota(monkeypatch):
             assert await search(str(index)) == {"query": str(index)}
 
     asyncio.run(make_calls())
+
+
+def test_search_uses_deepseek_search_api_with_the_user_question(monkeypatch):
+    real_client = httpx.AsyncClient
+    status = {"code": 200}
+
+    def provider(request: httpx.Request):
+        assert str(request.url) == web.DEEPSEEK_SEARCH
+        assert request.headers["Authorization"] == "Bearer fixture"
+        assert json.loads(request.content) == {
+            "query": "Gemini 4 release", "count": web.SEARCH_RESULTS, "ori_question": "联网搜索 Gemini 4 系列模型的最新信息",
+        }
+        return httpx.Response(status["code"], json={"results": [
+            {"rerank_score": 2.2, "title": "Gemini 4 is almost ready", "url": "https://example.com/gemini-4",
+             "snippet": "短摘要", "summary": "长摘要" * 400, "site_name": "Example", "date": "2026-11-18T00:00:00+00:00",
+             "site_icon": "https://example.com/favicon.ico", "content": "", "authority": 3},
+            {"title": "不可用链接", "url": "javascript:alert(1)", "snippet": "", "summary": ""},
+        ]} if status["code"] == 200 else {"error": {"message": "x"}})
+
+    monkeypatch.setattr(web.httpx, "AsyncClient",
+                        lambda **kwargs: real_client(transport=httpx.MockTransport(provider), **kwargs))
+
+    async def unexpected(_query):
+        raise AssertionError("A configured DeepSeek key must not fall back to metasearch")
+
+    monkeypatch.setattr(web, "_metasearch", unexpected)
+    search = web.web_tools(lambda: True, lambda: "fixture",
+                           "联网搜索  Gemini 4 系列模型的最新信息").tools["search_web"].function
+    result = asyncio.run(search(" Gemini   4 release "))
+    assert result["provider"] == "DeepSeek" and len(result["results"]) == 1
+    [item] = result["results"]
+    assert item["url"] == "https://example.com/gemini-4" and item["snippet"] == "短摘要"
+    assert len(item["summary"]) == 500 and item["published_at"].startswith("2026-11-18")
+    assert item["icon_url"] == "https://example.com/favicon.ico" and item["score"] == 2.2
+    status["code"] = 402
+    assert asyncio.run(search("Gemini 4 release")) == {"error": "DeepSeek API 余额不足"}
+    with pytest.raises(ModelRetry):
+        asyncio.run(search("x" * 129))
 
 
 def test_deepseek_tts_streams_chosen_voice_without_using_chat_provider_key(client, monkeypatch):

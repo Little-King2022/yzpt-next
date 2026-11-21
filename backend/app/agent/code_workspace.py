@@ -14,6 +14,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.capabilities import Hooks
+from pydantic_ai.exceptions import ApprovalRequired
 from pydantic_ai.toolsets import CombinedToolset, FunctionToolset
 from pydantic_ai.workspaces import FileEntry, WorkspaceReadOnlyError, WorkspaceRef
 from pydantic_ai_harness.filesystem import FileChangeRequestedEvent, FileSystem
@@ -348,13 +349,16 @@ def code_file_operations() -> FunctionToolset[AgentDependencies]:
                                mode: Literal["trash", "permanent"] = "trash") -> dict:
         """Send one draft file to the system trash using its current source hash.
 
-        Use a conversation-relative path. Permanent removal requires explicit authorization in
-        the user's current request. Use the default trash mode for an ordinary deletion request.
+        Use a conversation-relative path. Use the default trash mode for an ordinary deletion
+        request; permanent mode waits for the user to confirm this file.
         """
         if ctx.deps.read_only:
             raise ModelRetry("只读模式无法删除代码草稿")
-        if mode == "permanent" and not ctx.deps.allow_permanent_file_removal:
-            raise ModelRetry("当前请求未明确要求永久删除。普通删除请使用回收站模式。")
+        if mode == "permanent" and not ctx.tool_call_approved:
+            draft = _get_draft(ctx.deps, path)
+            if not _matching_hash(draft, expected_hash):
+                raise ModelRetry("代码草稿已更新，请重新读取再删除")
+            raise ApprovalRequired(metadata={"action": "permanent_delete", "paths": [draft.path]})
         with ctx.deps.workspace.lock:
             draft = _drafts(ctx.deps).delete(path, expected_hash, mode)
         return {"path": draft.path, "mode": mode, "file_action": "delete",

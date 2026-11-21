@@ -173,6 +173,7 @@ const size = (bytes: number) =>
   bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`
 const statusKey: Record<string, TextKey> = {
   running: 'running',
+  awaiting_approval: 'waiting_approval',
   succeeded: 'completed',
   failed: 'failed',
   cancelled: 'cancelled',
@@ -211,7 +212,7 @@ function taskStateLabel(task: Task) {
           <ol v-if="topTasks.length" class="task-list">
             <li v-for="task in topTasks" :key="task.id">
               <button class="ag-task" :class="task.status" :data-task="task.id" @click="panel.openTask(task.run_id, task.id)">
-                <span class="task-state" :class="taskState(task)"><span v-if="['running', 'queued'].includes(taskState(task))" class="spinner small" /><Icon v-else :name="taskState(task) === 'succeeded' ? 'checkmark' : taskState(task) === 'cancelled' ? 'dismiss' : 'error_circle'" :size="12" /></span>
+                <span class="task-state" :class="taskState(task)"><span v-if="['running', 'queued'].includes(taskState(task))" class="spinner small" /><Icon v-else :name="taskState(task) === 'succeeded' ? 'checkmark' : taskState(task) === 'cancelled' ? 'dismiss' : taskState(task) === 'awaiting_approval' ? 'pause' : 'error_circle'" :size="12" /></span>
                 <span class="task-name">{{ task.kind === 'subagent' ? task.title || t('agentToolDelegate') : toolLabel(task.tool_name, task.input) }}</span>
                 <span class="task-time">{{ task.job_id ? taskStateLabel(task) : elapsed(task) }}</span>
               </button>
