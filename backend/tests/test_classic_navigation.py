@@ -59,10 +59,10 @@ def test_harness_generates_validated_classic_buttons_without_followup_runs(clien
     assert len(surfaces) == 2
     for surface in surfaces:
         assert surface["actions"] == []
-        root = surface["components"]["root"]
-        assert root["component"] == "ClassicLink"
-        assert root["experimentId"] == observation["experiment"]["id"]
-        assert root["workspaceId"] == client.app.state.workspace.list("project")[0]["id"]
+        program = surface["program"]
+        assert program.count("ClassicLink(") == 1
+        assert observation["experiment"]["id"] in program
+        assert client.app.state.workspace.list("project")[0]["id"] in program
     events, _ = agui_events(client, run["id"])
-    assert len([e for e in events if e.get("activityType") == "a2ui"]) == 2
+    assert len([e for e in events if e.get("activityType") == "openui"]) == 2
     assert len(client.get("/api/v1/agent/runs").json()) == 1

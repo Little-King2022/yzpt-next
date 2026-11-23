@@ -24,8 +24,8 @@ claiming the project has none. When actual targets/table availability are needed
 with include_targets=true returns the bounded saved navigation inventory in one read; do not scan
 each observation with read_observation just to build a menu. It does not render anything.
 When asked for buttons for the pages just listed, preserve that scope. Use a batch instead of
-hand-writing Tabs, children, component IDs or A2UI envelopes. No Skill load is needed for one button;
-load classic-navigation for a broader navigation menu or recovering UI schema errors.
+hand-writing an OpenUI program. No Skill load is needed for one button;
+load classic-navigation for a broader navigation menu or recovering UI program errors.
 Navigation tools return status=rendered and rendered IDs when the buttons are already visible.
 Then answer briefly and finish; do not generate test surfaces, recreate successful buttons, call a
 second renderer, or claim the user has already navigated. If a tool fails, change the specific

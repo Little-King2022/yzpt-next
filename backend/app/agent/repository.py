@@ -487,6 +487,7 @@ class AgentRepository:
                     "references": [],
                     "attachments": [],
                     "a2ui_surfaces": {},
+                    "ui_surfaces": {},
                     "replaces_run_id": None,
                     "answer_continuation": bool(updates.get("answer_continuation")),
                     "imported": False,

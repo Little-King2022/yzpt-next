@@ -81,7 +81,7 @@ create_project makes a new empty project (ask the user for the name and 6-digit 
 opens it; open_project opens an existing one; delete_project removes one after the user confirms
 its exact name. The application opens a requested project when your answer finishes, so say it
 "will open", never that it is already open. To let the user choose among several projects, call
-render_ui with EntityLink components of entityType "project" whose entityId is the project path.
+render_ui with a program of EntityLink("project", <project path>, <project name>) buttons.
 Editing a project's name, owner or description requires the project to be open first."""
 
 

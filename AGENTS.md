@@ -8,7 +8,7 @@
 - 使用 **Pydantic AI Harness**；LLM 自主理解任务、选择工具、调整计划和按需委派子 Agent。不引入显式 LangGraph / 固定业务 DAG 约束任务推理，不重新做框架选型。
 - **原生环境执行代码，不采用代码沙箱**。调用受管理的 Python 解释器和原生命令；不把 Docker、WSL、云沙箱作为前置条件。工作目录和子进程不是安全隔离；仍需任务记录、取消、错误反馈与成果登记。
 - **Agentic / Classic 双模式共享同一项目、领域服务与 Job 系统**（原 Agent 模式已更名 Agentic，D-53）。Agentic 是三栏主工作区，不以右下角悬浮聊天框交付；Classic 保留现有 Ribbon、地图与检查器。
-- Agentic 前端事件协议为 AG-UI 1.0，生成式界面为受信目录的 A2UI v1.0（D-54/D-55）；AI SDK UI 流仅为兼容保留。保留 Vue。AI Elements / shadcn 官方组件的 React 实现不能直接当 Vue 包使用；选择兼容协议版本并实现 Vue 交互原语，详见 14。前端不另建第二套 LLM 编排器。
+- Agentic 前端事件协议为 AG-UI 1.0，生成式界面为受信组件库的 OpenUI Lang（D-54/D-69，取代 D-55 的 A2UI；模型直连，不经 OpenUI Gateway）；AI SDK UI 流仅为兼容保留。保留 Vue。AI Elements / shadcn 官方组件的 React 实现不能直接当 Vue 包使用；选择兼容协议版本并实现 Vue 交互原语，详见 14。前端不另建第二套 LLM 编排器。
 - 领域能力、原生 executor、Skills、MCP、SubAgent 和 Job 的职责见 13。A0–A7 保留能力分组；2026-11-18 的下一轮建议按 08 与 24 的 W0–W5 贯通真实表型鉴选流程，23 为目标契约，全部新任务仍待实现。不得重复开发已完成的多期解析、Recipe、QC、统计和报告。
 - 这些已获用户确认的选择不重复请求许可。普通实现选择自主完成；新增产品范围、改变已定技术路线等实质决策再提出具体方案。本次文档任务的写入授权不等于以后自动获得提交/推送授权，第 6 条继续适用。
 

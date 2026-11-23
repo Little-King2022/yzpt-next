@@ -1,4 +1,4 @@
-"""Agentic workspace backend: organisation, titles, AG-UI, A2UI, memory, files, references, tasks.
+"""Agentic workspace backend: organisation, titles, AG-UI, OpenUI, memory, files, references, tasks.
 
 Controlled FunctionModel fixtures drive the real Harness, tools and persistence; they verify
 protocol and integration behaviour, not provider model quality.
@@ -191,95 +191,91 @@ def test_folders_and_conversation_lifecycle(client, observation):
     assert client.get("/api/v1/agent/runs/" + run["id"]).status_code == 200
 
 
-def test_a2ui_surface_validation_and_actions(client, observation):
+def test_openui_surface_validation_and_actions(client, observation):
     configure(client)
-    surface = {"version": "1.0", "createSurface": {
-        "surfaceId": "pick", "catalogId": "yzpt://a2ui/catalog/v1", "title": "选择观测",
-        "components": [
-            {"id": "root", "component": "Column", "children": ["metric", "choice", "go"]},
-            {"id": "metric", "component": "Metric", "label": "小区", "value": {"@path": "/count"}},
-            {"id": "choice", "component": "ChoicePicker", "label": "观测",
-             "options": [{"label": "R01", "value": "a"}], "value": {"@path": "/selected"},
-             "variant": "mutuallyExclusive"},
-            {"id": "go_label", "component": "Text", "text": "确认"},
-            {"id": "go", "component": "Button", "child": "go_label", "variant": "primary",
-             "action": {"event": {"name": "confirm_observation",
-                                  "context": {"selected": {"@path": "/selected"}}}}},
-        ], "dataModel": {"count": 120, "selected": []}}}
+    program = "\n".join([
+        "root = Stack([metric, form])",
+        'metric = Metric("小区", 120)',
+        'form = Form("pick", [choice], go)',
+        'choice = Choice("observation", "观测", [Option("a", "R01")])',
+        'go = Button("确认观测", null, "primary")',
+    ])
     calls = []
 
     async def script(messages, _info):
         results = tool_results(messages)
         if not results:
-            # First attempt references an unknown child and must be rejected with feedback.
-            bad = json.loads(json.dumps(surface))
-            bad["createSurface"]["components"][0]["children"].append("ghost")
+            # First attempt references an undefined statement and must be rejected with feedback.
             calls.append("bad")
-            yield {0: DeltaToolCall(name="render_ui", json_args=json.dumps({"messages": [bad]}),
-                                    tool_call_id="ui-bad")}
+            yield {0: DeltaToolCall(name="render_ui", tool_call_id="ui-bad", json_args=json.dumps({
+                "program": program.replace("[metric, form]", "[metric, form, ghost]"), "surface_id": "pick"}))}
         elif len(calls) == 1:
             calls.append("good")
-            yield {0: DeltaToolCall(name="render_ui", json_args=json.dumps({"messages": [surface]}),
-                                    tool_call_id="ui-good")}
+            assert "ghost" in results[-1].content["error"]
+            assert results[-1].content["recovery"]["issues"][0]["code"] == "unresolved"
+            yield {0: DeltaToolCall(name="render_ui", tool_call_id="ui-good", json_args=json.dumps({
+                "program": program, "surface_id": "pick", "title": "选择观测"}))}
         else:
             yield "请选择"
 
     install_model(client, script)
     run = wait_run(client, client.post("/api/v1/agent/runs", json={
-        "request_id": "a2ui", "prompt": "让我选观测"}).json()["id"])
+        "request_id": "openui", "prompt": "让我选观测"}).json()["id"])
     assert run["status"] == "completed", run
     assert calls == ["bad", "good"]
     surfaces = client.get(f"/api/v1/agent/runs/{run['id']}/surfaces").json()
-    assert len(surfaces) == 1 and surfaces[0]["actions"] == ["confirm_observation"]
+    assert len(surfaces) == 1 and surfaces[0]["actions"] == ["确认观测"]
+    assert surfaces[0]["program"].startswith("root = Stack(") and surfaces[0]["title"] == "选择观测"
     events, _ = agui_events(client, run["id"])
     validate_agui(events)
     activity = [event for event in events if event["type"] == "ACTIVITY_SNAPSHOT"
-                and event["activityType"] == "a2ui"]
+                and event["activityType"] == "openui"]
     assert len(activity) == 1 and activity[0]["content"]["surface_id"] == "pick"
     start = next(i for i, e in enumerate(events) if e["type"] == "TOOL_CALL_START" and e["toolCallId"] == "ui-good")
     assert events.index(activity[0]) > start
+    drafts = [event for event in events if event.get("activityType") == "openui-draft"]
+    assert drafts and drafts[-1]["content"]["target_surface_id"] == "pick"
 
-    undeclared = client.post(f"/api/v1/agent/runs/{run['id']}/a2ui/pick/actions", json={
-        "request_id": "x1", "name": "delete_everything", "source_component_id": "go"})
+    undeclared = client.post(f"/api/v1/agent/runs/{run['id']}/openui/pick/actions", json={
+        "request_id": "x1", "message": "删除全部数据"})
     assert undeclared.status_code == 403
-    wrong_source = client.post(f"/api/v1/agent/runs/{run['id']}/a2ui/pick/actions", json={
-        "request_id": "x2", "name": "confirm_observation", "source_component_id": "metric"})
-    assert wrong_source.status_code == 403
 
     async def follow(messages, _info):
         yield "已收到选择"
 
     install_model(client, follow)
-    accepted = client.post(f"/api/v1/agent/runs/{run['id']}/a2ui/pick/actions", json={
-        "request_id": "x3", "name": "confirm_observation", "source_component_id": "go",
-        "context": {"selected": ["a"]}})
+    accepted = client.post(f"/api/v1/agent/runs/{run['id']}/openui/pick/actions", json={
+        "request_id": "x3", "message": "确认观测", "form_name": "pick",
+        "form_state": {"observation": "a"}})
     assert accepted.status_code == 202, accepted.text
     successor = wait_run(client, accepted.json()["id"])
     assert successor["conversation_id"] == run["conversation_id"]
-    assert successor["prompt"].startswith("[A2UI action]") and "confirm_observation" in successor["prompt"]
+    assert successor["prompt"].startswith("[OpenUI action]") and "确认观测" in successor["prompt"]
+    assert '"observation": "a"' in successor["prompt"]
 
 
-def test_a2ui_rejects_untrusted_content():
-    from app.agent.a2ui import apply_messages
-
-    def attempt(component):
-        return apply_messages({}, [{"version": "1.0", "createSurface": {
-            "surfaceId": "s", "components": [{"id": "root", "component": "Column", "children": ["x"]},
-                                             component | {"id": "x"}]}}], run_id="r", conversation_id="c")
-
+def test_openui_rejects_untrusted_content():
     import pytest
 
-    for component in (
-        {"component": "Html", "html": "<script>"},
-        {"component": "Text", "text": "a", "onClick": "alert(1)"},
-        {"component": "Image", "url": "https://tracker.example/pixel.png"},
-        {"component": "Text", "text": {"@call": "openUrl", "args": {"url": "https://x"}}},
-        {"component": "Button", "child": "root", "action": {"functionCall": {"call": "openUrl"}}},
+    from app.agent.openui_lang import OpenUiInvalid, parse_program
+
+    def attempt(statement):
+        return parse_program("root = Stack([x])\n" + statement)
+
+    for statement in (
+        'x = Html("<script>")',
+        'x = Text("a", "body", "alert(1)")',
+        'x = Image("https://tracker.example/pixel.png", "像素")',
+        'x = Button("打开", @OpenUrl("javascript:alert(1)"))',
+        'x = Button("运行", @Run(job))',
+        'x = Metric("a", $count)',
+        'x = Query("list", {}, {})',
+        'x = Text("a" + "b")',
     ):
-        with pytest.raises(ValueError):
-            attempt(component)
-    ok = attempt({"component": "Image", "url": "attachment:ABC", "description": "预览"})
-    assert ok[0].components["x"]["url"] == "attachment:ABC"
+        with pytest.raises(OpenUiInvalid):
+            attempt(statement)
+    ok = attempt('x = Image("attachment:ABC", "预览")')
+    assert ok.actions == [] and 'Image("attachment:ABC"' in ok.source
 
 
 def test_memory_api_tools_and_bounded_recall(client, observation):
@@ -450,10 +446,10 @@ def test_agentic_home_without_open_project(client, observation):
             yield {0: DeltaToolCall(name="list_recent_projects", json_args="{}", tool_call_id="recent")}
         elif len(results) == 1:
             seen["recent"] = results[-1].content
-            surface = {"version": "1.0", "createSurface": {"surfaceId": "projects", "components": [
-                {"id": "root", "component": "EntityLink", "entityType": "project",
-                 "entityId": seen["recent"][0]["path"], "label": seen["recent"][0]["name"]}]}}
-            yield {0: DeltaToolCall(name="render_ui", json_args=json.dumps({"messages": [surface]}),
+            program = "root = Stack([p])\np = EntityLink(\"project\", {}, {})".format(
+                json.dumps(seen["recent"][0]["path"], ensure_ascii=False),
+                json.dumps(seen["recent"][0]["name"], ensure_ascii=False))
+            yield {0: DeltaToolCall(name="render_ui", json_args=json.dumps({"program": program}),
                                     tool_call_id="ui")}
         else:
             seen["tools"] = [tool for tool in info.function_tools]
@@ -471,7 +467,7 @@ def test_agentic_home_without_open_project(client, observation):
     names = {tool.name for tool in seen["tools"]}
     assert "list_recent_projects" in names and "read_workspace_context" not in names
     assert "No project is open" in seen["instructions"][0]
-    assert client.get(f"/api/v1/agent/runs/{run['id']}/surfaces").json()[0]["components"]["root"]["entityType"] == "project"
+    assert 'EntityLink("project"' in client.get(f"/api/v1/agent/runs/{run['id']}/surfaces").json()[0]["program"]
     home_sessions = client.get("/api/v1/agent/sessions").json()
     assert [item["id"] for item in home_sessions] == [run["conversation_id"]]
     # The home workspace is private: not a recent project, and project conversations stay apart.
@@ -516,35 +512,26 @@ def test_agent_creates_and_requests_open_project(client, tmp_path):
     assert client.get("/api/v1/workspace").json()["path"] is None
 
 
-def test_a2ui_accepts_model_envelope_variants_and_chart():
-    """Envelope spellings seen from MiniMax-M3.1 in real runs; component validation stays strict."""
-    from app.agent.a2ui import apply_messages
-
-    chart = [{"id": "root", "component": "Column", "children": ["bars", "go"]},
-             {"id": "bars", "component": "BarChart", "data": {"@path": "/rows"},
-              "labelKey": "cat", "valueKey": "val", "unit": "cm"},
-             {"id": "go", "component": "Button", "text": "重新生成",
-              "action": {"event": {"name": "regenerate"}}}]
-    model = {"rows": [{"cat": "小区 1", "val": 92.4}, {"cat": "小区 2", "val": 57.3}]}
-    variants = [
-        [{"version": 1.0, "createSurface": {"surfaceId": "a", "components": chart, "dataModel": model}}],
-        [{"createSurface": {"version": 1.0, "surfaceId": "b", "components": chart, "dataModel": model}}],
-        [{"catalogId": "yzpt://a2ui/catalog/v1", "components": chart, "dataModel": model}],
-        {"version": "1", "createSurface": {"surfaceId": "d", "components": chart, "dataModel": model}},
-    ]
-    for messages in variants:
-        surface = apply_messages({}, messages, run_id="r", conversation_id="c")[0]
-        assert surface.components["bars"]["component"] == "BarChart"
-        assert surface.actions == ["regenerate"]
+def test_openui_accepts_fenced_commented_programs_and_chart():
+    """Models wrap programs in fences and add comments; the content stays strictly validated."""
     import pytest
 
-    with pytest.raises(ValueError, match="unsupported A2UI version"):
-        apply_messages({}, [{"version": "0.8", "createSurface": {"surfaceId": "x", "components": chart}}],
-                       run_id="r", conversation_id="c")
-    with pytest.raises(ValueError, match="child .* or text"):
-        apply_messages({}, [{"createSurface": {"surfaceId": "y", "components": [
-            {"id": "root", "component": "Button", "action": {"event": {"name": "go"}}}]}}],
-            run_id="r", conversation_id="c")
+    from app.agent.openui_lang import OpenUiInvalid, parse_program
+
+    body = "\n".join([
+        "root = Stack([bars, go])  // shell first",
+        'bars = BarChart(["小区 1", "小区 2"], [92.4, 57.3], "cm")',
+        'go = Button("重新生成")',
+    ])
+    for program in (body, "```openui-lang\n" + body + "\n```", "说明\n```\n" + body + "\n```"):
+        parsed = parse_program(program)
+        assert parsed.root.name == "Stack" and parsed.actions == ["重新生成"]
+    with pytest.raises(OpenUiInvalid, match="Button requires label"):
+        parse_program("root = Stack([go])\ngo = Button()")
+    with pytest.raises(OpenUiInvalid, match="same length"):
+        parse_program('root = Stack([b])\nb = BarChart(["A", "B"], [1])')
+    with pytest.raises(OpenUiInvalid, match="no-root|first statement"):
+        parse_program('title = Text("x")')
 
 
 def test_repeated_invalid_render_ui_does_not_abort_run(client, observation):
@@ -556,15 +543,12 @@ def test_repeated_invalid_render_ui_does_not_abort_run(client, observation):
         results = tool_results(messages)
         if len(results) < 3:
             attempts.append(len(results))
-            bad = {"version": 1.0, "createSurface": {"surfaceId": "s", "components": [
-                {"id": "root", "component": "Column", "children": ["missing"]}]}}
-            yield {0: DeltaToolCall(name="render_ui", json_args=json.dumps({"messages": [bad]}),
-                                    tool_call_id=f"bad-{len(results)}")}
+            yield {0: DeltaToolCall(name="render_ui", json_args=json.dumps({
+                "program": "root = Stack([missing])", "surface_id": "s"}), tool_call_id=f"bad-{len(results)}")}
         elif len(results) == 3:
-            good = {"version": 1.0, "createSurface": {"surfaceId": "s", "components": [
-                {"id": "root", "component": "BarChart", "data": [{"label": "A", "value": 1}]}]}}
-            yield {0: DeltaToolCall(name="render_ui", json_args=json.dumps({"messages": [good]}),
-                                    tool_call_id="good")}
+            yield {0: DeltaToolCall(name="render_ui", json_args=json.dumps({
+                "program": 'root = Stack([bars])\nbars = BarChart(["A"], [1])', "surface_id": "s"}),
+                tool_call_id="good")}
         else:
             yield "已渲染"
 
@@ -574,10 +558,10 @@ def test_repeated_invalid_render_ui_does_not_abort_run(client, observation):
     assert run["status"] == "completed", run
     assert attempts == [0, 1, 2]
     surfaces = client.get(f"/api/v1/agent/runs/{run['id']}/surfaces").json()
-    assert surfaces[0]["components"]["root"]["component"] == "BarChart"
+    assert "BarChart(" in surfaces[0]["program"]
     events, _ = agui_events(client, run["id"])
     rejected = [e for e in events if e["type"] == "TOOL_CALL_RESULT" and e["toolCallId"].startswith("bad-")]
-    assert len(rejected) == 3 and all("Invalid A2UI" in e["content"] for e in rejected)
+    assert len(rejected) == 3 and all("Invalid OpenUI program" in e["content"] for e in rejected)
 
 
 def test_tool_retry_exhaustion_is_not_reported_as_connection_failure():
@@ -589,21 +573,31 @@ def test_tool_retry_exhaustion_is_not_reported_as_connection_failure():
     assert code == "model_behavior_invalid" and status == "failed" and "连接" not in message
 
 
-def test_a2ui_component_shape_variants_and_precise_errors():
-    import pytest
+def test_legacy_a2ui_surfaces_convert_to_openui_programs():
+    from app.agent.openui_lang import parse_program
+    from app.agent.openui_legacy import legacy_surface
 
-    from app.agent.a2ui import apply_messages
-
-    keyed = {"root": {"component": "Column", "children": ["t"]}, "t": {"component": "Text", "text": "a"}}
-    surface = apply_messages({}, [{"createSurface": {"surfaceId": "k", "components": keyed}}],
-                             run_id="r", conversation_id="c")[0]
-    assert set(surface.components) == {"root", "t"}
-    as_text = [json.dumps({"id": "root", "component": "Text", "text": "b"})]
-    assert apply_messages({}, [{"createSurface": {"surfaceId": "j", "components": as_text}}],
-                          run_id="r", conversation_id="c")[0].components["root"]["text"] == "b"
-    with pytest.raises(ValueError, match=r"components\[1\] must be an object .* got int"):
-        apply_messages({}, [{"createSurface": {"surfaceId": "e", "components": [
-            {"id": "root", "component": "Text", "text": "x"}, 3]}}], run_id="r", conversation_id="c")
+    stored = {
+        "surface_id": "old", "run_id": "r", "conversation_id": "c", "catalog_id": "yzpt://a2ui/catalog/v1",
+        "title": "旧界面", "version": 2, "updated_at": "now", "deleted": False,
+        "components": {
+            "root": {"id": "root", "component": "Column", "children": ["rows", "table", "go"]},
+            "rows": {"id": "rows", "component": "List", "children": {"path": "/rows", "componentId": "item"}},
+            "item": {"id": "item", "component": "Text", "text": {"@path": "name"}},
+            "table": {"id": "table", "component": "DataTable", "columns": [{"key": "n", "label": "株高", "unit": "cm"}],
+                      "rows": {"@path": "/rows"}},
+            "go_label": {"id": "go_label", "component": "Text", "text": "确认"},
+            "go": {"id": "go", "component": "Button", "child": "go_label",
+                   "action": {"event": {"name": "confirm", "context": {"n": {"@path": "/rows/0/n"}}}}},
+        },
+        "data_model": {"rows": [{"name": "P001", "n": 80.5}, {"name": "P002", "n": 76}]},
+    }
+    surface = legacy_surface(stored)
+    assert surface.legacy and surface.title == "旧界面" and surface.version == 2
+    assert surface.actions == ["确认"]
+    parsed = parse_program(surface.program)
+    assert 'Text("P001")' in parsed.source and 'Text("P002")' in parsed.source
+    assert '[[80.5], [76]]' in parsed.source and '\\"action\\": \\"confirm\\"' in parsed.source
 
 
 def test_provider_stream_error_is_classified_as_service_error():

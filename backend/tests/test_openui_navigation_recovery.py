@@ -1,4 +1,4 @@
-"""Reproduce the wrapper/envelope mistakes observed in a real navigation run."""
+"""OpenUI program recovery and Classic navigation surfaces."""
 import json
 from types import SimpleNamespace
 
@@ -7,72 +7,41 @@ from pydantic_ai.models.function import DeltaToolCall
 from test_agent_runtime import configure, wait_run
 from test_agentic_workspace import install_model, tool_results
 
-from app.agent.a2ui import MAX_SURFACES, RenderUiRequest, SurfaceView, a2ui_tools, apply_messages
 from app.agent.classic_navigation import select_classic_targets
+from app.agent.openui import MAX_SURFACES, SurfaceView, openui_tools, publish_program
 
 
-@pytest.mark.parametrize("wrapped", [True, False])
-def test_normalizes_navigation_arrays_and_kind_envelopes_without_changing_data(wrapped):
-    wrap = (lambda value: {"item": {"item": value}}) if wrapped else (lambda value: value)
-    components = [
-        {"id": "root", "component": "Column", "children": wrap(["tabs"])},
-        {"id": "tabs", "component": "Tabs", "tabs": wrap([{"title": "试验", "child": "link"}])},
-        {"id": "link", "component": "ClassicLink", "page": "overview", "experimentId": "actual-id"},
-    ]
-    data = {"item": {"item": ["user data stays wrapped"]}}
-    surface = apply_messages({}, [{"kind": "createSurface", "surfaceId": "navigation",
-        "components": wrap(components), "dataModel": data}], run_id="r", conversation_id="c")[0]
-    assert surface.components["root"]["children"] == ["tabs"]
-    assert surface.components["tabs"]["tabs"] == [{"title": "试验", "child": "link"}]
-    assert surface.data_model == data
-
-
-def test_preserves_component_named_item_and_template_children():
-    surface = apply_messages({}, {"createSurface": {"surfaceId": "s", "components": {
-        "root": {"component": "Column", "children": {"path": "/rows", "componentId": "item"}},
-        "item": {"component": "Text", "text": {"@path": "label"}},
-    }}}, run_id="r", conversation_id="c")[0]
-    assert surface.components["item"]["id"] == "item"
-    assert surface.components["root"]["children"]["componentId"] == "item"
-
-
-def test_rejects_unknown_components_and_duplicate_ids_atomically():
-    surfaces = {}
-    with pytest.raises(ValueError, match="not in the catalog"):
-        apply_messages(surfaces, {"kind": "createSurface", "surfaceId": "s", "components": {
-            "item": [{"id": "root", "component": "JavaScript", "source": "alert(1)"}]}},
-            run_id="r", conversation_id="c")
-    assert surfaces == {}
-    with pytest.raises(ValueError, match="duplicate component IDs"):
-        apply_messages(surfaces, {"createSurface": {"surfaceId": "s", "components": [
-            {"id": "root", "component": "Text", "text": "a"},
-            {"id": "root", "component": "Text", "text": "b"}]}}, run_id="r", conversation_id="c")
-    assert surfaces == {}
-
-
-def test_surface_replacement_at_limit_preserves_monotonic_version():
+def test_program_limit_keeps_replacements_and_monotonic_versions():
     surfaces = {f"s{i}": SurfaceView(surface_id=f"s{i}", run_id="r", conversation_id="c",
-        catalog_id="yzpt://a2ui/catalog/v1", components={}, updated_at="now", version=3)
-        for i in range(MAX_SURFACES)}
-    replacement = {"createSurface": {"surfaceId": "s0", "components": [
-        {"id": "root", "component": "Text", "text": "replacement"}]}}
-    result = apply_messages(surfaces, [{"deleteSurface": {"surfaceId": "s0"}}, replacement],
-                            run_id="r", conversation_id="c")
-    assert result[0].version == 5 and len(surfaces) == MAX_SURFACES
+        program="root = Stack([])", updated_at="now", version=3) for i in range(MAX_SURFACES)}
+    result = publish_program(surfaces, surface_id="s0", program='root = Stack([t])\nt = Text("替换")',
+                             title=None, run_id="r", conversation_id="c")
+    assert result.version == 4 and len(surfaces) == MAX_SURFACES
+    with pytest.raises(ValueError, match="too many surfaces"):
+        publish_program(surfaces, surface_id="new", program="root = Stack([])", title=None,
+                        run_id="r", conversation_id="c")
 
 
-def test_recovery_reports_actual_fields_example_and_repeated_error_without_publishing():
+def test_recovery_reports_actual_issues_example_and_repeated_error_without_publishing():
     saved, published = [], []
     store = SimpleNamespace(load=lambda _: {}, save=lambda *args: saved.append(args))
-    ctx = SimpleNamespace(deps=SimpleNamespace(check_binding=lambda: None, run_id="r", conversation_id="c"))
-    render = a2ui_tools(store, lambda *args: published.append(args)).tools["render_ui"].function
-    bad = RenderUiRequest(messages={"createSurface": {"surfaceId": "s", "components": [], "surprise": 1}})
+    ctx = SimpleNamespace(tool_call_id="call", deps=SimpleNamespace(check_binding=lambda: None, run_id="r",
+                                                                    conversation_id="c"))
+    render = openui_tools(store, lambda *args: published.append(args)).tools["render_ui"].function
+    bad = 'root = Stack([tabs])\ntabs = Tabs([Tab("试验", [link])], "extra")'
     first, second = render(ctx, bad), render(ctx, bad)
     assert first["status"] == "invalid" and second["same_error_count"] == 2
-    assert "surprise" in first["error"]
-    assert first["recovery"]["example"]["createSurface"]["components"][0]["id"] == "root"
+    codes = {issue["code"] for issue in first["recovery"]["issues"]}
+    assert {"excess-args", "unresolved"} <= codes
+    assert first["recovery"]["example"].startswith("root = Stack(")
     assert "show_classic_pages" in first["recovery"]["navigation"]
     assert saved == published == []
+
+
+def test_render_ui_description_carries_the_generated_library_prompt():
+    tool = openui_tools(None, None).tools["render_ui"]
+    assert "root = Stack(" in tool.description and "ClassicLink(page:" in tool.description
+    assert "openui-lang" in tool.description
 
 
 def test_navigation_inventory_returns_only_bounded_table_targets_without_dataset_details(client, observation):
@@ -82,7 +51,7 @@ def test_navigation_inventory_returns_only_bounded_table_targets_without_dataset
     for index in range(51):
         ws.add("dataset", {"name": f"表格{index}", "kind": "table", "path_rel": "private.csv"}, obs)
     ctx = SimpleNamespace(deps=SimpleNamespace(check_binding=lambda: None, workspace=ws))
-    listing = a2ui_tools(None, None).tools["list_classic_pages"].function
+    listing = openui_tools(None, None).tools["list_classic_pages"].function
     assert "table_datasets" not in listing(ctx)
     first, second = listing(ctx, True), listing(ctx, True, 50)
     assert first["counts"]["table_datasets"] == 51 and first["next_offset"] == 50
@@ -120,9 +89,9 @@ def test_harness_recovers_missing_observation_id_then_renders_by_page_selector(c
     assert run["status"] == "completed", run
     surfaces = client.get(f"/api/v1/agent/runs/{run['id']}/surfaces").json()
     assert len(surfaces) == 1
-    links = [node for node in surfaces[0]["components"].values() if node["component"] == "ClassicLink"]
-    assert len(links) == 3
-    assert {node["observationId"] for node in links if node["page"] == "map"} == {observation["observation"]["id"]}
+    program = surfaces[0]["program"]
+    assert program.count("ClassicLink(") == 3
+    assert 'ClassicLink("map", ' in program and observation["observation"]["id"] in program
 
 
 def test_harness_batch_validates_all_targets_and_replaces_without_duplicate_surfaces(client, observation):
@@ -151,9 +120,25 @@ def test_harness_batch_validates_all_targets_and_replaces_without_duplicate_surf
     assert seen[0]["invalid_index"] == 4 and seen[0]["rendered"] == []
     assert all(result["link_count"] == 4 for result in seen[1:])
     surfaces = client.get(f"/api/v1/agent/runs/{run['id']}/surfaces").json()
-    assert len(surfaces) == 1 and surfaces[0]["version"] == 3
-    assert len(surfaces[0]["components"]) == 5
+    assert len(surfaces) == 1 and surfaces[0]["version"] == 2
+    assert surfaces[0]["program"].count("ClassicLink(") == 4
     tasks = client.get(f"/api/v1/agent/runs/{run['id']}/tasks").json()
     assert tasks[0]["status"] == "failed" and tasks[1]["status"] == "succeeded"
     entries = client.get("/api/v1/agent/library").json()["entries"]
     assert {"show_classic_page", "show_classic_pages", "render_ui"} <= {row["name"] for row in entries}
+
+
+def test_replay_serves_legacy_a2ui_activity_as_openui_and_drops_drafts():
+    from app.agent.agui import _current
+
+    legacy = {"type": "ACTIVITY_SNAPSHOT", "messageId": "a2ui:nav", "activityType": "a2ui", "replace": True,
+              "content": {"surface_id": "nav", "run_id": "r", "conversation_id": "c", "version": 1,
+                          "updated_at": "now", "deleted": False, "data_model": {},
+                          "components": {"root": {"id": "root", "component": "ClassicLink", "page": "tasks",
+                                                  "workspaceId": "ws", "label": "作业"}}}}
+    converted = _current(legacy)
+    assert converted["activityType"] == "openui" and converted["messageId"] == "openui:nav"
+    assert converted["content"]["program"] == 'root = Stack([ClassicLink("tasks", "ws", "作业")])'
+    assert _current({"type": "ACTIVITY_SNAPSHOT", "messageId": "d", "activityType": "a2ui-draft", "content": {}}) is None
+    text = {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "x"}
+    assert _current(text) is text

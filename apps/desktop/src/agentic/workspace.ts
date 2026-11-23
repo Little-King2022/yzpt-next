@@ -100,7 +100,7 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     selectedTask.value = { runId, id }
     show('progress')
   }
-  /** Context-aware routing of entity links from answers, references and A2UI surfaces. */
+  /** Context-aware routing of entity links from answers, references and OpenUI surfaces. */
   function openEntity(type: string, id: string, workspaceId?: string) {
     const workbench = useWorkbench()
     if (type === 'artifact' || type === 'attachment') return openPreview({ kind: type, id })

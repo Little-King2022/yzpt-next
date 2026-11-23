@@ -735,7 +735,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/runs/{run_id}/a2ui/{surface_id}/actions": {
+    "/api/v1/agent/runs/{run_id}/openui/{surface_id}/actions": {
         parameters: {
             query?: never;
             header?: never;
@@ -744,8 +744,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A2Ui Action */
-        post: operations["a2ui_action_api_v1_agent_runs__run_id__a2ui__surface_id__actions_post"];
+        /** Openui Action */
+        post: operations["openui_action_api_v1_agent_runs__run_id__openui__surface_id__actions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2796,19 +2796,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** A2uiAction */
-        A2uiAction: {
-            /** Request Id */
-            request_id: string;
-            /** Name */
-            name: string;
-            /** Source Component Id */
-            source_component_id: string;
-            /** Context */
-            context?: {
-                [key: string]: unknown;
-            };
-        };
         /** About */
         About: {
             /** Version */
@@ -3361,8 +3348,8 @@ export interface components {
             /** Reasoning Effort */
             reasoning_effort?: string | null;
             model_selection?: components["schemas"]["AgentModelSelection"] | null;
-            /** A2Ui Surfaces */
-            a2ui_surfaces?: {
+            /** Ui Surfaces */
+            ui_surfaces?: {
                 [key: string]: unknown;
             };
             /** Pending Approvals */
@@ -5391,6 +5378,21 @@ export interface components {
             pointclouds: number;
             /** Thumbnail Dataset Id */
             thumbnail_dataset_id?: string | null;
+        };
+        /** OpenUiAction */
+        OpenUiAction: {
+            /** Request Id */
+            request_id: string;
+            /** Message */
+            message: string;
+            /** Context */
+            context?: string | null;
+            /** Form Name */
+            form_name?: string | null;
+            /** Form State */
+            form_state?: {
+                [key: string]: unknown;
+            };
         };
         /** PairingRequest */
         PairingRequest: {
@@ -12273,7 +12275,7 @@ export interface operations {
             };
         };
     };
-    a2ui_action_api_v1_agent_runs__run_id__a2ui__surface_id__actions_post: {
+    openui_action_api_v1_agent_runs__run_id__openui__surface_id__actions_post: {
         parameters: {
             query?: never;
             header?: {
@@ -12288,7 +12290,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["A2uiAction"];
+                "application/json": components["schemas"]["OpenUiAction"];
             };
         };
         responses: {

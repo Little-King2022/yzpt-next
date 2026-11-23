@@ -198,8 +198,8 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
     await expect(followUp.first()).toHaveCSS('animation-name', 'none')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     expect(JSON.stringify(requests[0].tools)).toContain('search_web')
-    await expect(page.locator('.a2-table')).toContainText('样方调查')
-    await expect(page.locator('.a2-table').getByRole('link', { name: '查看来源' })).toHaveAttribute('href', 'https://example.com/trial')
+    await expect(page.locator('.ou-table')).toContainText('样方调查')
+    await expect(page.locator('.ou-table').getByRole('link', { name: '查看来源' })).toHaveAttribute('href', 'https://example.com/trial')
     await expect(page.getByRole('button', { name: '朗读回答', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '1 个网页' })).toBeVisible()
     await expect.poll(() =>
@@ -304,9 +304,9 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
     await settings.getByRole('button', { name: '关闭', exact: true }).click()
     await expect(page.getByRole('button', { name: '深度搜索', exact: true })).toHaveCount(0)
 
-    await composer.fill('使用 A2UI 预览结构化结果')
+    await composer.fill('使用 OpenUI 预览结构化结果')
     await page.getByRole('button', { name: '发送', exact: true }).click()
-    const draft = page.locator('.a2ui-surface.surface-draft')
+    const draft = page.locator('.openui-surface.surface-draft')
     await expect(draft).toContainText('第一行')
     await expect(draft).toHaveAttribute('aria-busy', 'true')
     await expect(page.locator('[data-surface="result-table"]').filter({ hasText: '实时预览' })).toHaveCount(0)

@@ -96,15 +96,15 @@ class ToolLibrary:
         self.ws, self.settings = runtime.ws, runtime.settings
 
     def entries(self, *, details: bool = False) -> list[LibraryEntry]:
-        from .a2ui import SurfaceStore, a2ui_tools
         from .backend_repair import repair_enabled, repair_tools
+        from .openui import SurfaceStore, openui_tools
 
         switches = library_state(self.ws)
         disabled = switches.get("disabled_tools", [])
         entries = []
         # Inventory only reads tool schemas; skill tools build this library without a full runtime.
         surfaces = SurfaceStore(getattr(self.runtime, "repository", None))
-        inventory = builtin_tools() | a2ui_tools(surfaces, getattr(self.runtime, "_agui", None)).tools
+        inventory = builtin_tools() | openui_tools(surfaces, getattr(self.runtime, "_agui", None)).tools
         if repair_enabled() and not getattr(self.runtime, "home", False):
             inventory |= repair_tools(self.settings, getattr(self.runtime, "_agui", None)).tools
         for name, tool in inventory.items():

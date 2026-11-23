@@ -339,10 +339,10 @@ class AgentRuntimeService:
                 memory_settings=self.settings.read().get("agent_memory") or {},
             )
             from ..capabilities.observation_rasters import observation_raster_tools
-            from .a2ui import RESULT_UI_GUIDE, SurfaceStore, a2ui_tools
             from .attachments import attachment_tools
             from .home import HOME_INSTRUCTIONS, home_tools
             from .memory import MemorySettings, memory_guide, memory_tools, recall_block
+            from .openui import RESULT_UI_GUIDE, SurfaceStore, openui_tools
             from .references import reference_block
 
             memory_settings = MemorySettings.model_validate(deps.memory_settings or {})
@@ -523,7 +523,7 @@ class AgentRuntimeService:
                           enabled_tools(clock_tools()),
                           *([web_tools(web_enabled_now, self.config.deepseek_key, run["prompt"])] if web_enabled else []),
                           enabled_tools(attachment_tools(vision=config.supports_vision)),
-                          enabled_tools(a2ui_tools(SurfaceStore(self.repository), self._agui)),
+                          enabled_tools(openui_tools(SurfaceStore(self.repository), self._agui)),
                           *([enabled_tools(memory_tools(self.memory, read_only=deps.read_only))]
                             if memory_settings.enabled else []),
                           *mcp_client_toolsets(connections)], capabilities=[

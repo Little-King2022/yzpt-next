@@ -13,7 +13,6 @@ import {
   parseFrame,
   type Block,
 } from '../../src/agentic/agui'
-import { getPointer, mediaUrl, resolveValue, setPointer } from '../../src/agentic/a2ui'
 import { toolIcon, toolLabel } from '../../src/agentic/toolNames'
 
 // Emitted by backend/tests/test_agentic_workspace.py through the real Harness and AG-UI encoder.
@@ -92,8 +91,8 @@ describe('AG-UI client', () => {
     const transcript = emptyTranscript('run')
     function preview(call: string) {
       applyEvent(transcript, {
-        type: 'ACTIVITY_SNAPSHOT', activityType: 'a2ui-draft', messageId: 'draft:' + call,
-        content: { tool_call_id: call, target_surface_id: 'result-table', components: {} },
+        type: 'ACTIVITY_SNAPSHOT', activityType: 'openui-draft', messageId: 'draft:' + call,
+        content: { tool_call_id: call, target_surface_id: 'result-table', program: 'root = Stack([' },
       })
     }
     preview('cancelled')
@@ -101,8 +100,8 @@ describe('AG-UI client', () => {
     expect(transcript.blocks).toHaveLength(0)
     preview('completed')
     applyEvent(transcript, {
-      type: 'ACTIVITY_SNAPSHOT', activityType: 'a2ui', messageId: 'a2ui:result-table',
-      content: { surface_id: 'result-table', components: { root: { component: 'DataTable' } } },
+      type: 'ACTIVITY_SNAPSHOT', activityType: 'openui', messageId: 'openui:result-table',
+      content: { surface_id: 'result-table', program: 'root = Stack([table])\ntable = Table([Col("A")], [[1]])' },
     })
     applyEvent(transcript, { type: 'TOOL_CALL_RESULT', toolCallId: 'completed', content: '{}' })
     expect(transcript.blocks).toHaveLength(1)
@@ -216,7 +215,7 @@ describe('AG-UI client', () => {
     expect((transcript.blocks[0] as Extract<Block, { kind: 'tool' }>).status).toBe('error')
   })
 
-  it('marks a tool result carrying an error (rejected A2UI surface) as a failed step', () => {
+  it('marks a tool result carrying an error (rejected OpenUI program) as a failed step', () => {
     const transcript = emptyTranscript('run')
     applyEvent(transcript, { type: 'TOOL_CALL_START', toolCallId: 'u', toolCallName: 'render_ui' })
     applyEvent(transcript, { type: 'TOOL_CALL_END', toolCallId: 'u' })
@@ -224,18 +223,18 @@ describe('AG-UI client', () => {
       type: 'TOOL_CALL_RESULT',
       messageId: 'm',
       toolCallId: 'u',
-      content: JSON.stringify({ rendered: [], error: 'Invalid A2UI: version' }),
+      content: JSON.stringify({ rendered: [], error: 'Invalid OpenUI program: root: no-root' }),
     })
     applyEvent(transcript, { type: 'TOOL_CALL_START', toolCallId: 'v', toolCallName: 'render_ui' })
     applyEvent(transcript, { type: 'TOOL_CALL_RESULT', messageId: 'n', toolCallId: 'v', content: '{"rendered":[{"surfaceId":"s"}]}' })
     expect(transcript.blocks.map((block) => 'status' in block && block.status)).toEqual(['error', 'done'])
   })
 
-  it('upserts A2UI surfaces and tracks sub-agents and plan state', () => {
+  it('upserts OpenUI surfaces and tracks sub-agents and plan state', () => {
     const transcript = emptyTranscript('run')
-    const surface = { surface_id: 's', version: 1, components: {}, data_model: {}, actions: [] }
-    applyEvent(transcript, { type: 'ACTIVITY_SNAPSHOT', messageId: 'a2ui:s', activityType: 'a2ui', content: surface })
-    applyEvent(transcript, { type: 'ACTIVITY_SNAPSHOT', messageId: 'a2ui:s', activityType: 'a2ui', content: { ...surface, version: 2 } })
+    const surface = { surface_id: 's', version: 1, program: 'root = Stack([])', actions: [] }
+    applyEvent(transcript, { type: 'ACTIVITY_SNAPSHOT', messageId: 'openui:s', activityType: 'openui', content: surface })
+    applyEvent(transcript, { type: 'ACTIVITY_SNAPSHOT', messageId: 'openui:s', activityType: 'openui', content: { ...surface, version: 2 } })
     applyEvent(transcript, { type: 'SUBAGENT_STARTED', subagentRunId: 'child', name: '检查' })
     applyEvent(transcript, { type: 'SUBAGENT_FINISHED', subagentRunId: 'child' })
     applyEvent(transcript, { type: 'STATE_SNAPSHOT', snapshot: { plan: { version: 3 } } })
@@ -243,25 +242,5 @@ describe('AG-UI client', () => {
     expect((transcript.blocks[0] as Extract<Block, { kind: 'surface' }>).content.version).toBe(2)
     expect(transcript.blocks.find((b) => b.kind === 'subagent')).toMatchObject({ status: 'done' })
     expect(transcript.state).toEqual({ plan: { version: 3 } })
-  })
-})
-
-describe('A2UI bindings', () => {
-  const model = { rows: [{ name: 'P001', yield: 1.5 }], count: 120 }
-  it('resolves absolute and template-relative paths and allowed functions', () => {
-    expect(resolveValue({ '@path': '/count' }, { model, base: '' })).toBe(120)
-    expect(resolveValue({ '@path': 'name' }, { model, base: '/rows/0', index: 0 })).toBe('P001')
-    expect(resolveValue({ '@call': '@index' }, { model, base: '/rows/0', index: 0 })).toBe(0)
-    expect(resolveValue({ '@call': 'formatNumber', args: { value: 1234.5, decimals: 1 } }, { model, base: '' })).toBe('1,234.5')
-    expect(resolveValue({ '@call': 'openUrl', args: { url: 'https://x' } }, { model, base: '' })).toBeNull()
-  })
-  it('writes two-way bindings by JSON pointer', () => {
-    const next = setPointer(structuredClone(model), '/form/selected', ['a'])
-    expect(getPointer(next, '/form/selected')).toEqual(['a'])
-  })
-  it('loads only application media and inline images', () => {
-    expect(mediaUrl('https://tracker.example/p.png', (p) => p)).toBeNull()
-    expect(mediaUrl('attachment:ABC123', (p) => p)).toContain('/api/v1/agent/attachments/ABC123/preview.png')
-    expect(mediaUrl('data:image/png;base64,AAAA', (p) => p)).toMatch(/^data:image\/png/)
   })
 })

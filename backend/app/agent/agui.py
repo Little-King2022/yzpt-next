@@ -2,7 +2,7 @@
 
 The Harness keeps orchestration. Its native event stream is encoded by Pydantic AI's official
 ``AGUIEventStream`` and persisted per run, so a client can replay from any cursor after a
-reconnect. Application facts that are not model events (plan, sub-agents, A2UI surfaces) are
+reconnect. Application facts that are not model events (plan, sub-agents, OpenUI surfaces) are
 added as standard ``STATE_SNAPSHOT``, ``SUBAGENT_*`` and ``ACTIVITY_SNAPSHOT`` events.
 Runs recorded before AG-UI support are served by converting their stored UI chunks.
 """
@@ -17,7 +17,8 @@ from typing import Any
 from ag_ui.core import BaseEvent
 from pydantic_ai.ui.ag_ui import AGUIEventStream
 
-from .a2ui_preview import SurfaceDrafts
+from .openui_legacy import legacy_activity
+from .openui_preview import SurfaceDrafts
 from .public_identifiers import identifiers_requested
 from .thinking_filter import PublicTextEvents
 
@@ -70,7 +71,7 @@ def tee(source: AsyncIterator[Any]) -> tuple[AsyncIterator[Any], AsyncIterator[A
     """Split one native stream: the primary consumer drives the agent; the secondary is buffered.
 
     The primary consumer finishes encoding an event before the agent proceeds, so side effects
-    persisted by tools (for example A2UI surfaces) are ordered after the tool-call start.
+    persisted by tools (for example OpenUI surfaces) are ordered after the tool-call start.
     """
     queue: asyncio.Queue = asyncio.Queue()
     done = object()
@@ -182,8 +183,8 @@ async def sse(repository, run_id: str, after: int = 0) -> AsyncIterator[str]:
         events = repository.list_events(run_id, after=cursor, limit=1000)
         for event in events:
             cursor = max(cursor, event["event_id"])
-            if event["type"] == EVENT_TYPE:
-                for public_event in text_filter.process(event["payload"]):
+            if event["type"] == EVENT_TYPE and (payload := _current(event["payload"])) is not None:
+                for public_event in text_filter.process(payload):
                     if event["event_id"] > after:
                         yield f"id: {event['event_id']}\ndata: {json.dumps(public_event, ensure_ascii=False)}\n\n"
         if events:
@@ -198,6 +199,13 @@ async def sse(repository, run_id: str, after: int = 0) -> AsyncIterator[str]:
         if idle % 200 == 0:
             yield ": heartbeat\n\n"
         await asyncio.sleep(0.05)
+
+
+def _current(event: dict) -> dict | None:
+    """Serve A2UI snapshots of runs recorded before D-69 as OpenUI; drop their transient drafts."""
+    if event.get("type") != "ACTIVITY_SNAPSHOT" or event.get("activityType") not in ("a2ui", "a2ui-draft"):
+        return event
+    return legacy_activity(event)
 
 
 def _events(repository, run_id: str, after: int, kind: str, limit: int = 100000) -> list[dict]:

@@ -1010,8 +1010,8 @@
   transform: translateX(-50%) translateY(10px) scale(0.95);
 }
 
-/* ---------- A2UI surfaces ---------- */
-.a2ui-surface {
+/* ---------- OpenUI surfaces ---------- */
+.openui-surface {
   border: 1px solid var(--ag-line);
   border-radius: var(--yz-radius-lg);
   padding: 13px 15px;
@@ -1019,14 +1019,14 @@
   box-shadow: var(--yz-shadow-sm);
   animation: agent-enter 280ms var(--yz-ease-spring);
 }
-.a2ui-surface > header {
+.openui-surface > header {
   display: flex;
   align-items: center;
   gap: 7px;
   margin-bottom: 10px;
   color: var(--yz-accent);
 }
-.a2ui-surface.navigation-surface {
+.openui-surface.navigation-surface {
   align-self: flex-start;
   max-width: 100%;
   border: 0;
@@ -1034,97 +1034,113 @@
   padding: 0;
   background: transparent;
 }
-.a2ui-surface > header strong {
+.openui-surface > header strong {
   color: var(--yz-text);
   font-size: 13px;
 }
-.a2-flex {
+.ou-flex {
   display: flex;
   gap: 10px;
 }
-.a2-flex.column,
-.a2-flex.list:not(.horizontal) {
+.ou-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ou-form > .ou-button {
+  margin-top: 2px;
+}
+.ou-card-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ou-dialog {
+  align-self: flex-start;
+}
+.ou-flex.column,
+.ou-flex.list:not(.horizontal) {
   flex-direction: column;
 }
-.a2-flex.row {
+.ou-flex.row {
   flex-wrap: wrap;
 }
-.a2-flex.justify-center {
+.ou-flex.justify-center {
   justify-content: center;
 }
-.a2-flex.justify-end {
+.ou-flex.justify-end {
   justify-content: flex-end;
 }
-.a2-flex.justify-spaceBetween {
+.ou-flex.justify-spaceBetween {
   justify-content: space-between;
 }
-.a2-flex.align-center {
+.ou-flex.align-center {
   align-items: center;
 }
-.a2-flex.align-start {
+.ou-flex.align-start {
   align-items: flex-start;
 }
-.a2-text.caption .markdown-body {
+.ou-text.caption .markdown-body {
   font-size: 12px;
   color: var(--yz-muted);
 }
-.a2-text.title .markdown-body,
-.a2-text.heading .markdown-body {
+.ou-text.title .markdown-body,
+.ou-text.heading .markdown-body {
   font-size: 15px;
   font-weight: 600;
 }
-.a2-metric {
+.ou-metric {
   display: flex;
   flex-direction: column;
   min-width: 96px;
 }
-.a2-metric-value {
+.ou-metric-value {
   font-size: 22px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
-.a2-metric-value small {
+.ou-metric-value small {
   font-size: 12px;
   font-weight: 400;
   color: var(--yz-muted);
   margin-left: 3px;
 }
-.a2-metric-label {
+.ou-metric-label {
   color: var(--yz-muted);
   font-size: 12px;
 }
-.a2-badge {
+.ou-badge {
   align-self: flex-start;
   font-size: 11px;
   border-radius: var(--yz-radius-sm);
   padding: 1px 7px;
   background: var(--yz-subtle);
 }
-.a2-badge.success {
+.ou-badge.success {
   background: var(--yz-accent-soft);
   color: var(--yz-accent);
 }
-.a2-badge.warning {
+.ou-badge.warning {
   background: var(--yz-warning-soft);
   color: var(--yz-warning);
 }
-.a2-badge.danger {
+.ou-badge.danger {
   background: var(--yz-danger-soft);
   color: var(--yz-danger);
 }
-.a2-card {
+.ou-card {
   border: 1px solid var(--ag-line);
   border-radius: var(--yz-radius-lg);
   padding: 10px 12px;
 }
-.a2-divider {
+.ou-divider {
   border: 0;
   border-top: 1px solid var(--ag-line);
   margin: 2px 0;
   width: 100%;
 }
-.a2-button {
+.ou-button {
   align-self: flex-start;
   border: 1px solid var(--yz-border-strong);
   background: var(--yz-panel);
@@ -1138,38 +1154,38 @@
     border-color 140ms var(--yz-ease),
     transform 120ms var(--yz-ease-snappy);
 }
-.a2-button:hover:not(:disabled) {
+.ou-button:hover:not(:disabled) {
   background: var(--yz-subtle);
   border-color: color-mix(in srgb, var(--yz-text) 25%, var(--yz-border-strong));
 }
-.a2-button:active:not(:disabled) {
+.ou-button:active:not(:disabled) {
   transform: scale(0.98);
 }
-.a2-button .markdown-body {
+.ou-button .markdown-body {
   font-size: 13px;
   line-height: 1.4;
 }
-.a2-button.primary {
+.ou-button.primary {
   background: var(--yz-accent);
   border-color: var(--yz-accent);
   color: var(--yz-on-accent);
 }
-.a2-button.borderless {
+.ou-button.borderless {
   border-color: transparent;
 }
-.a2-button:disabled {
+.ou-button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.a2-field {
+.ou-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
   color: var(--yz-muted);
 }
-.a2-field input,
-.a2-field textarea {
+.ou-field input,
+.ou-field textarea {
   font: inherit;
   font-size: 13px;
   color: var(--yz-text);
@@ -1178,12 +1194,12 @@
   padding: 5px 8px;
   background: var(--yz-panel);
 }
-.a2-check {
+.ou-check {
   display: flex;
   align-items: center;
   gap: 7px;
 }
-.a2-choices {
+.ou-choices {
   border: 0;
   padding: 0;
   margin: 0;
@@ -1191,13 +1207,13 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.a2-choices legend {
+.ou-choices legend {
   font-size: 12px;
   color: var(--yz-muted);
   margin-bottom: 5px;
   padding: 0;
 }
-.a2-chip {
+.ou-chip {
   border: 1px solid var(--yz-border-strong);
   border-radius: 999px;
   background: transparent;
@@ -1206,12 +1222,12 @@
   font: inherit;
   cursor: pointer;
 }
-.a2-chip[aria-pressed='true'] {
+.ou-chip[aria-pressed='true'] {
   background: var(--yz-accent-soft);
   border-color: var(--yz-accent);
   color: var(--yz-accent);
 }
-.a2-entity {
+.ou-entity {
   border: 0;
   background: transparent;
   color: var(--yz-accent);
@@ -1222,82 +1238,82 @@
   cursor: pointer;
   align-self: flex-start;
 }
-.a2-bars {
+.ou-bars {
   margin: 0;
   display: grid;
   gap: 6px;
 }
-.a2-bars figcaption {
+.ou-bars figcaption {
   color: var(--yz-muted);
   font-size: 12px;
   margin-bottom: 2px;
 }
-.a2-bar {
+.ou-bar {
   display: grid;
   grid-template-columns: minmax(56px, 22%) minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   font-size: 12.5px;
 }
-.a2-bar-label {
+.ou-bar-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--yz-muted);
 }
-.a2-bar-track {
+.ou-bar-track {
   height: 14px;
   border-radius: var(--yz-radius-sm);
   background: var(--yz-subtle);
   overflow: hidden;
 }
-.a2-bar-fill {
+.ou-bar-fill {
   display: block;
   height: 100%;
   border-radius: var(--yz-radius-sm);
   background: var(--yz-accent);
   transition: width 420ms var(--yz-ease-spring);
 }
-.a2-bar-value {
+.ou-bar-value {
   font-variant-numeric: tabular-nums;
   min-width: 48px;
   text-align: right;
 }
-.a2-table {
+.ou-table {
   overflow: auto;
   max-height: 360px;
 }
-.a2-table table {
+.ou-table table {
   border-collapse: collapse;
   width: 100%;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
-.a2-table caption {
+.ou-table caption {
   text-align: left;
   color: var(--yz-muted);
   padding-bottom: 6px;
 }
-.a2-table th,
-.a2-table td {
+.ou-table th,
+.ou-table td {
   text-align: left;
   padding: 5px 10px 5px 0;
   border-bottom: 1px solid var(--ag-line);
   white-space: nowrap;
 }
-.a2-table th {
+.ou-table th {
   font-weight: 600;
   color: var(--yz-muted);
   position: sticky;
   top: 0;
   background: var(--ag-sheet);
 }
-.a2-tablist {
+.ou-tablist {
   display: flex;
   gap: 4px;
   margin-bottom: 8px;
 }
-.a2-tablist button {
+.ou-tablist button {
   border: 0;
   background: transparent;
   padding: 4px 9px;
@@ -1306,11 +1322,11 @@
   color: var(--yz-muted);
   cursor: pointer;
 }
-.a2-tablist button.active {
+.ou-tablist button.active {
   background: var(--yz-subtle);
   color: var(--yz-text);
 }
-.a2-image img {
+.ou-image img {
   max-width: 100%;
   border-radius: var(--yz-radius);
 }

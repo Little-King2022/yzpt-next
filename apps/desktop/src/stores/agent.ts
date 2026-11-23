@@ -246,7 +246,7 @@ export const useAgent = defineStore('agent', () => {
     for (const controller of following.values()) controller.abort()
     following.clear()
   }
-  // New runs in the open conversation (continuations, A2UI actions) start streaming on arrival.
+  // New runs in the open conversation (continuations, OpenUI actions) start streaming on arrival.
   watch(
     () => turns.value.map((run) => run.id + run.status),
     () => {

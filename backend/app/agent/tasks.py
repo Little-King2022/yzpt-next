@@ -78,7 +78,7 @@ def _apply_output(task: TaskView, output: Any) -> None:
         task.batch_id = output.get("id")
         task.job_ids = [item["job_id"] for item in data.get("items", []) if item.get("job_id")]
     if output.get("status") == "invalid" and output.get("error_code") in {
-        "invalid_a2ui", "invalid_classic_target",
+        "invalid_openui", "invalid_a2ui", "invalid_classic_target",
     }:
         task.status, task.error = "failed", str(output.get("error") or "界面生成失败")[:2000]
     execution = output.get("execution")

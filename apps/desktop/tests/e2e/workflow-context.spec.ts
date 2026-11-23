@@ -111,7 +111,7 @@ test('table requests stay with their dataset and metadata drafts survive externa
 
     const runCount = (await rest('/agent/runs')).length
     await page.getByRole('button', { name: 'Agentic', exact: true }).press('Enter')
-    // Send the same typed link as an A2UI button and assert the visible shared workbench.
+    // Send the same typed link as an OpenUI button and assert the visible shared workbench.
     await page.evaluate(
       async ({ id }) => {
         const { useAgentic } = await import('/src/agentic/workspace.ts' as string)

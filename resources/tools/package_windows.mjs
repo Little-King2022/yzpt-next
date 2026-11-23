@@ -97,6 +97,7 @@ const config = {
     { from: join(root, 'backend/algorithms'), to: 'backend/algorithms', filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc'] },
     { from: join(root, 'resources/seed'), to: 'resources/seed' },
     { from: join(root, 'resources/agent-skills'), to: 'resources/agent-skills' },
+    { from: join(root, 'resources/openui'), to: 'resources/openui' },
     { from: models, to: 'resources/models' },
     ...(includeAsr ? [{ from: asrModel, to: 'resources/models/asr/sense-voice-small' }] : []),
     ...(existsSync(join(demoData, 'demo-manifest.json'))

@@ -28,6 +28,8 @@
     "@fontsource-variable/noto-sans-sc": "5.3.1",
     "@fontsource-variable/noto-serif-sc": "5.3.1",
     "@lezer/highlight": "1.2.5",
+    "@openuidev/lang-core": "0.4.1",
+    "@openuidev/vue-lang": "0.4.2",
     "@pierre/diffs": "1.6.4",
     "@vscode/markdown-it-katex": "1.1.2",
     "@vue-office/docx": "1.6.3",

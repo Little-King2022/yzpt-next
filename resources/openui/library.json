@@ -1,0 +1,988 @@
+{
+  "langCore": "0.4.1",
+  "root": "Stack",
+  "spec": {
+    "root": "Stack",
+    "components": {
+      "Stack": {
+        "signature": "Stack(children: (Stack | Card | Text | Badge | Metric | Table | BarChart | Tabs | Dialog | Divider | Button | Form | TextField | Checkbox | Choice | Slider | DateInput | Image | EntityLink | ClassicLink | ClassicResultLink)[], direction?: \"column\" | \"row\", align?: \"start\" | \"center\" | \"end\" | \"stretch\")",
+        "description": "Vertical (default) or horizontal group. The root of every program."
+      },
+      "Card": {
+        "signature": "Card(children: (Stack | Card | Text | Badge | Metric | Table | BarChart | Tabs | Dialog | Divider | Button | Form | TextField | Checkbox | Choice | Slider | DateInput | Image | EntityLink | ClassicLink | ClassicResultLink)[], title?: string)",
+        "description": "Bordered group with an optional heading."
+      },
+      "Text": {
+        "signature": "Text(text: string, variant?: \"body\" | \"caption\" | \"title\" | \"heading\")",
+        "description": "Markdown text. variant: body (default), caption = secondary note, title, heading = section heading."
+      },
+      "Badge": {
+        "signature": "Badge(text: string, tone?: \"neutral\" | \"success\" | \"warning\" | \"danger\")",
+        "description": "Short status label."
+      },
+      "Metric": {
+        "signature": "Metric(label: string, value: string | number, unit?: string, tone?: \"neutral\" | \"success\" | \"warning\" | \"danger\")",
+        "description": "One key figure. value is a number or preformatted text; unit e.g. \"cm\", \"%\"."
+      },
+      "Table": {
+        "signature": "Table(columns: Col[], rows: (string | number | boolean | any)[][], caption?: string)",
+        "description": "Comparison or result table. Each row lists one cell per column in column order; null = unknown."
+      },
+      "Col": {
+        "signature": "Col(label: string, unit?: string, format?: \"text\" | \"link\")",
+        "description": "Table column. format \"link\" renders an http(s) cell as a source link."
+      },
+      "BarChart": {
+        "signature": "BarChart(labels: string[], values: number[], unit?: string, caption?: string, max?: number)",
+        "description": "Horizontal bars for real numeric values; labels and values have equal length. max fixes the scale."
+      },
+      "Tabs": {
+        "signature": "Tabs(items: Tab[])",
+        "description": "Tabbed groups."
+      },
+      "Tab": {
+        "signature": "Tab(title: string, children: (Stack | Card | Text | Badge | Metric | Table | BarChart | Tabs | Dialog | Divider | Button | Form | TextField | Checkbox | Choice | Slider | DateInput | Image | EntityLink | ClassicLink | ClassicResultLink)[])",
+        "description": "One tab of Tabs."
+      },
+      "Dialog": {
+        "signature": "Dialog(label: string, children: (Stack | Card | Text | Badge | Metric | Table | BarChart | Tabs | Dialog | Divider | Button | Form | TextField | Checkbox | Choice | Slider | DateInput | Image | EntityLink | ClassicLink | ClassicResultLink)[], title?: string)",
+        "description": "Button labelled label that opens children in a dialog."
+      },
+      "Divider": {
+        "signature": "Divider()",
+        "description": "Horizontal rule."
+      },
+      "Button": {
+        "signature": "Button(label: string, action?: ActionExpression, variant?: \"default\" | \"primary\" | \"borderless\")",
+        "description": "Without action, a click sends label to you as the user's next message. Use @ToAssistant(\"message\") for a different message."
+      },
+      "Form": {
+        "signature": "Form(name: string, fields: (TextField | Checkbox | Choice | Slider | DateInput)[], submit: Button)",
+        "description": "Input group. Clicking submit sends its message together with every field value keyed by field name."
+      },
+      "TextField": {
+        "signature": "TextField(name: string, label: string, placeholder?: string, variant?: \"text\" | \"long\" | \"number\", required?: boolean, value?: string | number)",
+        "description": "Text input; variant long = multi-line, number = numeric."
+      },
+      "Checkbox": {
+        "signature": "Checkbox(name: string, label: string, value?: boolean)",
+        "description": "Boolean input."
+      },
+      "Choice": {
+        "signature": "Choice(name: string, label: string, options: Option[], multiple?: boolean, value?: string | string[])",
+        "description": "Single choice, or several when multiple is true."
+      },
+      "Option": {
+        "signature": "Option(value: string, label: string)",
+        "description": "One Choice option."
+      },
+      "Slider": {
+        "signature": "Slider(name: string, label: string, min: number, max: number, step?: number, value?: number)",
+        "description": "Numeric range input."
+      },
+      "DateInput": {
+        "signature": "DateInput(name: string, label: string, variant?: \"date\" | \"time\" | \"datetime\", value?: string)",
+        "description": "Date and/or time input; value in ISO 8601."
+      },
+      "Image": {
+        "signature": "Image(src: string, description: string)",
+        "description": "Image from \"attachment:<id>\", \"artifact:<id>\" or a data:image/(png|jpeg|webp|gif);base64 URI only."
+      },
+      "EntityLink": {
+        "signature": "EntityLink(entityType: \"experiment\" | \"observation\" | \"dataset\" | \"field\" | \"plot\" | \"artifact\" | \"attachment\" | \"job\" | \"project\" | \"analysis\" | \"measurement\" | \"measurement_job\" | \"report\" | \"recipe\" | \"pointcloud_result\" | \"raster_regression\" | \"selection_set\" | \"plot_comparison\" | \"measurement_batch\" | \"phenotype_result_set\" | \"trial_plot\" | \"material\", entityId: string, label: string, workspaceId?: string)",
+        "description": "Opens a saved record in the side panel. entityType \"project\" takes the project path as entityId."
+      },
+      "ClassicLink": {
+        "signature": "ClassicLink(page: \"overview\" | \"map\" | \"attributes\" | \"tasks\" | \"catalog\" | \"table\" | \"phenotyping\", workspaceId: string, label: string, experimentId?: string, observationId?: string, datasetId?: string)",
+        "description": "Local button to a Classic page. Prefer show_classic_page(s) over writing this by hand."
+      },
+      "ClassicResultLink": {
+        "signature": "ClassicResultLink(entityType: \"job\" | \"measurement\" | \"measurement_job\" | \"phenotype_result_set\" | \"measurement_batch\" | \"analysis\" | \"report\" | \"selection_set\" | \"plot_comparison\" | \"pointcloud_result\" | \"raster_regression\" | \"recipe\", entityId: string, workspaceId: string, label: string)",
+        "description": "Local button to a saved result in Classic. Prefer show_classic_results over writing this by hand."
+      }
+    },
+    "componentGroups": [
+      {
+        "name": "Layout",
+        "components": [
+          "Stack",
+          "Card",
+          "Tabs",
+          "Tab",
+          "Dialog",
+          "Divider"
+        ]
+      },
+      {
+        "name": "Content",
+        "components": [
+          "Text",
+          "Badge",
+          "Metric",
+          "Table",
+          "Col",
+          "BarChart",
+          "Image"
+        ]
+      },
+      {
+        "name": "Input",
+        "components": [
+          "Button",
+          "Form",
+          "TextField",
+          "Checkbox",
+          "Choice",
+          "Option",
+          "Slider",
+          "DateInput"
+        ],
+        "notes": [
+          "Field values travel with every click inside the same Form. Use fields only when you need an answer."
+        ]
+      },
+      {
+        "name": "Navigation",
+        "components": [
+          "EntityLink",
+          "ClassicLink",
+          "ClassicResultLink"
+        ]
+      }
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "Stack": {
+          "$ref": "#/$defs/Stack"
+        },
+        "Card": {
+          "$ref": "#/$defs/Card"
+        },
+        "Text": {
+          "$ref": "#/$defs/Text"
+        },
+        "Badge": {
+          "$ref": "#/$defs/Badge"
+        },
+        "Metric": {
+          "$ref": "#/$defs/Metric"
+        },
+        "Table": {
+          "$ref": "#/$defs/Table"
+        },
+        "Col": {
+          "$ref": "#/$defs/Col"
+        },
+        "BarChart": {
+          "$ref": "#/$defs/BarChart"
+        },
+        "Tabs": {
+          "$ref": "#/$defs/Tabs"
+        },
+        "Tab": {
+          "$ref": "#/$defs/Tab"
+        },
+        "Dialog": {
+          "$ref": "#/$defs/Dialog"
+        },
+        "Divider": {
+          "$ref": "#/$defs/Divider"
+        },
+        "Button": {
+          "$ref": "#/$defs/Button"
+        },
+        "Form": {
+          "$ref": "#/$defs/Form"
+        },
+        "TextField": {
+          "$ref": "#/$defs/TextField"
+        },
+        "Checkbox": {
+          "$ref": "#/$defs/Checkbox"
+        },
+        "Choice": {
+          "$ref": "#/$defs/Choice"
+        },
+        "Option": {
+          "$ref": "#/$defs/Option"
+        },
+        "Slider": {
+          "$ref": "#/$defs/Slider"
+        },
+        "DateInput": {
+          "$ref": "#/$defs/DateInput"
+        },
+        "Image": {
+          "$ref": "#/$defs/Image"
+        },
+        "EntityLink": {
+          "$ref": "#/$defs/EntityLink"
+        },
+        "ClassicLink": {
+          "$ref": "#/$defs/ClassicLink"
+        },
+        "ClassicResultLink": {
+          "$ref": "#/$defs/ClassicResultLink"
+        }
+      },
+      "required": [
+        "Stack",
+        "Card",
+        "Text",
+        "Badge",
+        "Metric",
+        "Table",
+        "Col",
+        "BarChart",
+        "Tabs",
+        "Tab",
+        "Dialog",
+        "Divider",
+        "Button",
+        "Form",
+        "TextField",
+        "Checkbox",
+        "Choice",
+        "Option",
+        "Slider",
+        "DateInput",
+        "Image",
+        "EntityLink",
+        "ClassicLink",
+        "ClassicResultLink"
+      ],
+      "additionalProperties": false,
+      "$defs": {
+        "Stack": {
+          "type": "object",
+          "properties": {
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/__schema0"
+              }
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "column",
+                "row"
+              ]
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end",
+                "stretch"
+              ]
+            }
+          },
+          "required": [
+            "children"
+          ],
+          "additionalProperties": false,
+          "description": "Vertical (default) or horizontal group. The root of every program."
+        },
+        "__schema0": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stack"
+            },
+            {
+              "$ref": "#/$defs/Card"
+            },
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "$ref": "#/$defs/Badge"
+            },
+            {
+              "$ref": "#/$defs/Metric"
+            },
+            {
+              "$ref": "#/$defs/Table"
+            },
+            {
+              "$ref": "#/$defs/BarChart"
+            },
+            {
+              "$ref": "#/$defs/Tabs"
+            },
+            {
+              "$ref": "#/$defs/Dialog"
+            },
+            {
+              "$ref": "#/$defs/Divider"
+            },
+            {
+              "$ref": "#/$defs/Button"
+            },
+            {
+              "$ref": "#/$defs/Form"
+            },
+            {
+              "$ref": "#/$defs/TextField"
+            },
+            {
+              "$ref": "#/$defs/Checkbox"
+            },
+            {
+              "$ref": "#/$defs/Choice"
+            },
+            {
+              "$ref": "#/$defs/Slider"
+            },
+            {
+              "$ref": "#/$defs/DateInput"
+            },
+            {
+              "$ref": "#/$defs/Image"
+            },
+            {
+              "$ref": "#/$defs/EntityLink"
+            },
+            {
+              "$ref": "#/$defs/ClassicLink"
+            },
+            {
+              "$ref": "#/$defs/ClassicResultLink"
+            }
+          ]
+        },
+        "Card": {
+          "type": "object",
+          "properties": {
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/__schema0"
+              }
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "children"
+          ],
+          "additionalProperties": false,
+          "description": "Bordered group with an optional heading."
+        },
+        "Text": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "variant": {
+              "type": "string",
+              "enum": [
+                "body",
+                "caption",
+                "title",
+                "heading"
+              ]
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false,
+          "description": "Markdown text. variant: body (default), caption = secondary note, title, heading = section heading."
+        },
+        "Badge": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "tone": {
+              "type": "string",
+              "enum": [
+                "neutral",
+                "success",
+                "warning",
+                "danger"
+              ]
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false,
+          "description": "Short status label."
+        },
+        "Metric": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "unit": {
+              "type": "string"
+            },
+            "tone": {
+              "type": "string",
+              "enum": [
+                "neutral",
+                "success",
+                "warning",
+                "danger"
+              ]
+            }
+          },
+          "required": [
+            "label",
+            "value"
+          ],
+          "additionalProperties": false,
+          "description": "One key figure. value is a number or preformatted text; unit e.g. \"cm\", \"%\"."
+        },
+        "Table": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Col"
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "caption": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "columns",
+            "rows"
+          ],
+          "additionalProperties": false,
+          "description": "Comparison or result table. Each row lists one cell per column in column order; null = unknown."
+        },
+        "Col": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "text",
+                "link"
+              ]
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "additionalProperties": false,
+          "description": "Table column. format \"link\" renders an http(s) cell as a source link."
+        },
+        "BarChart": {
+          "type": "object",
+          "properties": {
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "unit": {
+              "type": "string"
+            },
+            "caption": {
+              "type": "string"
+            },
+            "max": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "labels",
+            "values"
+          ],
+          "additionalProperties": false,
+          "description": "Horizontal bars for real numeric values; labels and values have equal length. max fixes the scale."
+        },
+        "Tabs": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Tab"
+              }
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false,
+          "description": "Tabbed groups."
+        },
+        "Tab": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/__schema0"
+              }
+            }
+          },
+          "required": [
+            "title",
+            "children"
+          ],
+          "additionalProperties": false,
+          "description": "One tab of Tabs."
+        },
+        "Dialog": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/__schema0"
+              }
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "children"
+          ],
+          "additionalProperties": false,
+          "description": "Button labelled label that opens children in a dialog."
+        },
+        "Divider": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false,
+          "description": "Horizontal rule."
+        },
+        "Button": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "action": {},
+            "variant": {
+              "type": "string",
+              "enum": [
+                "default",
+                "primary",
+                "borderless"
+              ]
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "additionalProperties": false,
+          "description": "Without action, a click sends label to you as the user's next message. Use @ToAssistant(\"message\") for a different message."
+        },
+        "Form": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TextField"
+                  },
+                  {
+                    "$ref": "#/$defs/Checkbox"
+                  },
+                  {
+                    "$ref": "#/$defs/Choice"
+                  },
+                  {
+                    "$ref": "#/$defs/Slider"
+                  },
+                  {
+                    "$ref": "#/$defs/DateInput"
+                  }
+                ]
+              }
+            },
+            "submit": {
+              "$ref": "#/$defs/Button"
+            }
+          },
+          "required": [
+            "name",
+            "fields",
+            "submit"
+          ],
+          "additionalProperties": false,
+          "description": "Input group. Clicking submit sends its message together with every field value keyed by field name."
+        },
+        "TextField": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "placeholder": {
+              "type": "string"
+            },
+            "variant": {
+              "type": "string",
+              "enum": [
+                "text",
+                "long",
+                "number"
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "value": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "label"
+          ],
+          "additionalProperties": false,
+          "description": "Text input; variant long = multi-line, number = numeric."
+        },
+        "Checkbox": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "label"
+          ],
+          "additionalProperties": false,
+          "description": "Boolean input."
+        },
+        "Choice": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Option"
+              }
+            },
+            "multiple": {
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "label",
+            "options"
+          ],
+          "additionalProperties": false,
+          "description": "Single choice, or several when multiple is true."
+        },
+        "Option": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value",
+            "label"
+          ],
+          "additionalProperties": false,
+          "description": "One Choice option."
+        },
+        "Slider": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "step": {
+              "type": "number"
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "name",
+            "label",
+            "min",
+            "max"
+          ],
+          "additionalProperties": false,
+          "description": "Numeric range input."
+        },
+        "DateInput": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "variant": {
+              "type": "string",
+              "enum": [
+                "date",
+                "time",
+                "datetime"
+              ]
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "label"
+          ],
+          "additionalProperties": false,
+          "description": "Date and/or time input; value in ISO 8601."
+        },
+        "Image": {
+          "type": "object",
+          "properties": {
+            "src": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "src",
+            "description"
+          ],
+          "additionalProperties": false,
+          "description": "Image from \"attachment:<id>\", \"artifact:<id>\" or a data:image/(png|jpeg|webp|gif);base64 URI only."
+        },
+        "EntityLink": {
+          "type": "object",
+          "properties": {
+            "entityType": {
+              "type": "string",
+              "enum": [
+                "experiment",
+                "observation",
+                "dataset",
+                "field",
+                "plot",
+                "artifact",
+                "attachment",
+                "job",
+                "project",
+                "analysis",
+                "measurement",
+                "measurement_job",
+                "report",
+                "recipe",
+                "pointcloud_result",
+                "raster_regression",
+                "selection_set",
+                "plot_comparison",
+                "measurement_batch",
+                "phenotype_result_set",
+                "trial_plot",
+                "material"
+              ]
+            },
+            "entityId": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "workspaceId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "entityType",
+            "entityId",
+            "label"
+          ],
+          "additionalProperties": false,
+          "description": "Opens a saved record in the side panel. entityType \"project\" takes the project path as entityId."
+        },
+        "ClassicLink": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "string",
+              "enum": [
+                "overview",
+                "map",
+                "attributes",
+                "tasks",
+                "catalog",
+                "table",
+                "phenotyping"
+              ]
+            },
+            "workspaceId": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "experimentId": {
+              "type": "string"
+            },
+            "observationId": {
+              "type": "string"
+            },
+            "datasetId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "page",
+            "workspaceId",
+            "label"
+          ],
+          "additionalProperties": false,
+          "description": "Local button to a Classic page. Prefer show_classic_page(s) over writing this by hand."
+        },
+        "ClassicResultLink": {
+          "type": "object",
+          "properties": {
+            "entityType": {
+              "type": "string",
+              "enum": [
+                "job",
+                "measurement",
+                "measurement_job",
+                "phenotype_result_set",
+                "measurement_batch",
+                "analysis",
+                "report",
+                "selection_set",
+                "plot_comparison",
+                "pointcloud_result",
+                "raster_regression",
+                "recipe"
+              ]
+            },
+            "entityId": {
+              "type": "string"
+            },
+            "workspaceId": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "entityType",
+            "entityId",
+            "workspaceId",
+            "label"
+          ],
+          "additionalProperties": false,
+          "description": "Local button to a saved result in Classic. Prefer show_classic_results over writing this by hand."
+        }
+      }
+    }
+  },
+  "prompt": "render_ui publishes an interactive surface in the user's conversation. Its `program` argument is openui-lang, a declarative UI language: write only openui-lang there, no markdown fences and no prose.\n\n## Syntax Rules\n\n1. Each statement is on its own line: `identifier = Expression`\n2. `root` is the entry point — every program must define `root = Stack(...)`\n3. Expressions are: strings (\"...\"), numbers, booleans (true/false), null, arrays ([...]), objects ({...}), or component calls TypeName(arg1, arg2, ...)\n4. Use references for readability: define `name = ...` on one line, then use `name` later\n5. EVERY variable (except root) MUST be referenced by at least one other variable. Unreferenced variables are silently dropped and will NOT render. Always include defined variables in their parent's children/items array.\n6. Arguments are POSITIONAL (order matters, not names). Write `SomeComp([children], \"row\", \"l\")` NOT `SomeComp([children], direction: \"row\", gap: \"l\")` — colon syntax is NOT supported and silently breaks\n7. Optional arguments can be omitted from the end\n- Strings use double quotes with backslash escaping\n\n## Component Signatures\n\nArguments marked with ? are optional. Sub-components can be inline or referenced; prefer references for better streaming.\nProps typed `ActionExpression` accept an Action([@steps...]) expression. See the Action section for available steps (@ToAssistant, @OpenUrl).\n\n### Layout\nStack(children: (Stack | Card | Text | Badge | Metric | Table | BarChart | Tabs | Dialog | Divider | Button | Form | TextField | Checkbox | Choice | Slider | DateInput | Image | EntityLink | ClassicLink | ClassicResultLink)[], direction?: \"column\" | \"row\", align?: \"start\" | \"center\" | \"end\" | \"stretch\") — Vertical (default) or horizontal group. The root of every program.\nCard(children: (Stack | Card | Text | Badge | Metric | Table | BarChart | Tabs | Dialog | Divider | Button | Form | TextField | Checkbox | Choice | Slider | DateInput | Image | EntityLink | ClassicLink | ClassicResultLink)[], title?: string) — Bordered group with an optional heading.\nTabs(items: Tab[]) — Tabbed groups.\nTab(title: string, children: (Stack | Card | Text | Badge | Metric | Table | BarChart | Tabs | Dialog | Divider | Button | Form | TextField | Checkbox | Choice | Slider | DateInput | Image | EntityLink | ClassicLink | ClassicResultLink)[]) — One tab of Tabs.\nDialog(label: string, children: (Stack | Card | Text | Badge | Metric | Table | BarChart | Tabs | Dialog | Divider | Button | Form | TextField | Checkbox | Choice | Slider | DateInput | Image | EntityLink | ClassicLink | ClassicResultLink)[], title?: string) — Button labelled label that opens children in a dialog.\nDivider() — Horizontal rule.\n\n### Content\nText(text: string, variant?: \"body\" | \"caption\" | \"title\" | \"heading\") — Markdown text. variant: body (default), caption = secondary note, title, heading = section heading.\nBadge(text: string, tone?: \"neutral\" | \"success\" | \"warning\" | \"danger\") — Short status label.\nMetric(label: string, value: string | number, unit?: string, tone?: \"neutral\" | \"success\" | \"warning\" | \"danger\") — One key figure. value is a number or preformatted text; unit e.g. \"cm\", \"%\".\nTable(columns: Col[], rows: (string | number | boolean | any)[][], caption?: string) — Comparison or result table. Each row lists one cell per column in column order; null = unknown.\nCol(label: string, unit?: string, format?: \"text\" | \"link\") — Table column. format \"link\" renders an http(s) cell as a source link.\nBarChart(labels: string[], values: number[], unit?: string, caption?: string, max?: number) — Horizontal bars for real numeric values; labels and values have equal length. max fixes the scale.\nImage(src: string, description: string) — Image from \"attachment:<id>\", \"artifact:<id>\" or a data:image/(png|jpeg|webp|gif);base64 URI only.\n\n### Input\nButton(label: string, action?: ActionExpression, variant?: \"default\" | \"primary\" | \"borderless\") — Without action, a click sends label to you as the user's next message. Use @ToAssistant(\"message\") for a different message.\nForm(name: string, fields: (TextField | Checkbox | Choice | Slider | DateInput)[], submit: Button) — Input group. Clicking submit sends its message together with every field value keyed by field name.\nTextField(name: string, label: string, placeholder?: string, variant?: \"text\" | \"long\" | \"number\", required?: boolean, value?: string | number) — Text input; variant long = multi-line, number = numeric.\nCheckbox(name: string, label: string, value?: boolean) — Boolean input.\nChoice(name: string, label: string, options: Option[], multiple?: boolean, value?: string | string[]) — Single choice, or several when multiple is true.\nOption(value: string, label: string) — One Choice option.\nSlider(name: string, label: string, min: number, max: number, step?: number, value?: number) — Numeric range input.\nDateInput(name: string, label: string, variant?: \"date\" | \"time\" | \"datetime\", value?: string) — Date and/or time input; value in ISO 8601.\nField values travel with every click inside the same Form. Use fields only when you need an answer.\n\n### Navigation\nEntityLink(entityType: \"experiment\" | \"observation\" | \"dataset\" | \"field\" | \"plot\" | \"artifact\" | \"attachment\" | \"job\" | \"project\" | \"analysis\" | \"measurement\" | \"measurement_job\" | \"report\" | \"recipe\" | \"pointcloud_result\" | \"raster_regression\" | \"selection_set\" | \"plot_comparison\" | \"measurement_batch\" | \"phenotype_result_set\" | \"trial_plot\" | \"material\", entityId: string, label: string, workspaceId?: string) — Opens a saved record in the side panel. entityType \"project\" takes the project path as entityId.\nClassicLink(page: \"overview\" | \"map\" | \"attributes\" | \"tasks\" | \"catalog\" | \"table\" | \"phenotyping\", workspaceId: string, label: string, experimentId?: string, observationId?: string, datasetId?: string) — Local button to a Classic page. Prefer show_classic_page(s) over writing this by hand.\nClassicResultLink(entityType: \"job\" | \"measurement\" | \"measurement_job\" | \"phenotype_result_set\" | \"measurement_batch\" | \"analysis\" | \"report\" | \"selection_set\" | \"plot_comparison\" | \"pointcloud_result\" | \"raster_regression\" | \"recipe\", entityId: string, workspaceId: string, label: string) — Local button to a saved result in Classic. Prefer show_classic_results over writing this by hand.\n\n## Action — Button Behavior\n\nAction([@steps...]) wires button clicks to operations. Steps are @-prefixed built-in actions. Steps execute in order.\nButtons without an explicit Action prop automatically send their label to the assistant (equivalent to Action([@ToAssistant(label)])).\n\nAvailable steps:\n- @ToAssistant(\"message\") — Send a message to the assistant (for conversational buttons like \"Tell me more\", \"Explain this\")\n- @OpenUrl(\"https://...\") — Navigate to a URL\n\nExample — simple nav:\n```\nviewBtn = Button(\"View\", Action([@OpenUrl(\"https://example.com\")]))\n```\n\n- Action can be assigned to a variable or inlined: Button(\"Go\", onSubmit) and Button(\"Go\", Action([...])) both work\n\n## Hoisting & Streaming (CRITICAL)\n\nopenui-lang supports hoisting: a reference can be used BEFORE it is defined. The parser resolves all references after the full input is parsed.\n\nDuring streaming, the output is re-parsed on every chunk. Undefined references are temporarily unresolved and appear once their definitions stream in. This creates a progressive top-down reveal — structure first, then data fills in.\n\n**Recommended statement order for optimal streaming:**\n1. `root = Stack(...)` — UI shell appears immediately\n2. Component definitions — fill in as they stream\n3. Data values — leaf content last\n\nAlways write the root = Stack(...) statement first so the UI shell appears immediately, even before child data has streamed in.\n\n## Examples\n\nroot = Stack([title, kpis, table, next])\ntitle = Text(\"株高结果\", \"heading\")\nkpis = Stack([m1, m2], \"row\")\nm1 = Metric(\"小区数\", 120)\nm2 = Metric(\"平均株高\", 78.4, \"cm\")\ntable = Table([Col(\"小区\"), Col(\"株高\", \"cm\")], [[\"P001\", 80.2], [\"P002\", 76.6]])\nnext = Button(\"导出明细\", @ToAssistant(\"导出株高明细表\"), \"primary\")\n\nroot = Stack([head, scope, tabs, pick, more])\nhead = Text(\"三个品种如何选择\", \"heading\")\nscope = Text(\"依据本次观测的株高与覆盖度\", \"caption\")\ntabs = Tabs([compare, choose])\ncompare = Tab(\"对比\", [table, bars])\ntable = Table([Col(\"品种\"), Col(\"株高\", \"cm\"), Col(\"覆盖度\", \"%\")], [[\"甲\", 82.1, 64], [\"乙\", 75.4, 71], [\"丙\", 79.9, 58]])\nbars = BarChart([\"甲\", \"乙\", \"丙\"], [64, 71, 58], \"%\", \"覆盖度\")\nchoose = Tab(\"如何选择\", [advice])\nadvice = Card([Text(\"- **看重覆盖度**：乙\\n- **看重株高**：甲\")], \"建议\")\npick = Form(\"preference\", [goal], submit)\ngoal = Choice(\"goal\", \"更看重\", [Option(\"cover\", \"覆盖度\"), Option(\"height\", \"株高\")])\nsubmit = Button(\"按我的偏好推荐\", null, \"primary\")\nmore = Stack([ask1, ask2], \"row\")\nask1 = Button(\"查看小区明细\", @ToAssistant(\"列出三个品种的小区明细\"), \"borderless\")\nask2 = Button(\"比较往期观测\", @ToAssistant(\"比较三个品种在往期观测中的表现\"), \"borderless\")\n\n## Important Rules\n- Choose components that best represent the content (tables for comparisons, charts for trends, forms for input, etc.)\n\n## Final Verification\nBefore finishing, walk your output and verify:\n1. root = Stack(...) is the FIRST line (for optimal streaming).\n2. Every referenced name is defined. Every defined name (other than root) is reachable from root.\n\n- Write every visible label and text in the user's language (Simplified Chinese by default).\n- Use only values from tool results or the conversation. Never invent rows, numbers, IDs or links to fill the UI.\n- Keep internal IDs in navigation component arguments only; labels show names, dates, traits and units.\n- Query, Mutation, $variables and @-functions other than the Action steps are unavailable.\n- @OpenUrl accepts public http(s) URLs only.\n- To revise a surface, call render_ui again with the same surface_id and the complete new program."
+}

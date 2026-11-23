@@ -349,12 +349,12 @@ def test_favicon_fallback_sends_only_public_hostname(monkeypatch):
         web.site_icon.cache_clear()
 
 
-def test_result_table_publishes_a_durable_a2ui_surface(client):
+def test_result_table_publishes_a_durable_openui_surface(client):
     configure(client)
     calls = []
 
     async def script(messages, info):
-        assert "call show_result_table once" in info.instructions
+        assert "Answer with generated UI" in info.instructions
         if not tool_results(messages):
             yield {0: DeltaToolCall(
                 name="show_result_table", json_args=json.dumps({
@@ -374,30 +374,23 @@ def test_result_table_publishes_a_durable_a2ui_surface(client):
     run = wait_run(client, response.json()["id"])
     assert run["status"] == "completed"
     assert calls[0]["status"] == "rendered"
-    surface = run["a2ui_surfaces"]["result-table"]
-    table = surface["components"]["root"]
-    assert table["component"] == "DataTable"
-    assert table["rows"][0]["source"] == "https://example.com/research"
-    assert table["rows"][1]["col1"] is None
+    surface = run["ui_surfaces"]["result-table"]
+    assert surface["title"] == "资料对照"
+    assert 'Col("来源", null, "link")' in surface["program"]
+    assert '["正射影像", "可见光观测", "https://example.com/research"]' in surface["program"]
+    assert '["数字地表模型", null, null]' in surface["program"]
     events, _ = agui_events(client, run["id"])
-    assert any(event["type"] == "ACTIVITY_SNAPSHOT" and event.get("activityType") == "a2ui"
+    assert any(event["type"] == "ACTIVITY_SNAPSHOT" and event.get("activityType") == "openui"
                and event["content"]["surface_id"] == "result-table" for event in events)
 
 
-def test_a2ui_recovers_provider_wrappers_seen_in_minimax():
-    from app.agent.a2ui import RenderUiRequest, apply_messages
+def test_result_rows_accept_provider_list_wrappers_seen_in_minimax():
+    from pydantic import TypeAdapter
 
-    saved = {}
-    request = RenderUiRequest.model_validate({"surfaceId": "table", "version": 1, "messages": {"createSurface": {
-        "surfaceId": "table", "components": {"item": [
-            {"id": "root", "component": "Column", "children": [["grid"]]},
-            {"id": "grid", "component": "DataTable",
-             "columns": {"item": [{"key": "model", "label": "型号"}, {"key": "use", "label": "用途"}]},
-             "rows": {"item": [{"item": ["A", "识别"]}, {"item": ["B", None]}]}},
-        ]},
-    }}})
-    apply_messages(saved, request.messages, run_id="run", conversation_id="conversation")
-    assert saved["table"].components["root"]["children"] == ["grid"]
-    assert saved["table"].components["grid"]["rows"] == [
-        {"model": "A", "use": "识别"}, {"model": "B", "use": None},
-    ]
+    from app.agent.openui import ResultColumns, ResultRows, result_table_program
+    from app.agent.openui_lang import parse_program
+
+    columns = TypeAdapter(ResultColumns).validate_python({"item": ["型号", "用途"]})
+    rows = TypeAdapter(ResultRows).validate_python({"item": [{"item": ["A", "识别"]}, {"cells": ["B", None]}]})
+    program = parse_program(result_table_program(columns, rows))
+    assert '[["A", "识别"], ["B", null]]' in program.source

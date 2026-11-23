@@ -7177,13 +7177,13 @@
         }
       }
     },
-    "/api/v1/agent/runs/{run_id}/a2ui/{surface_id}/actions": {
+    "/api/v1/agent/runs/{run_id}/openui/{surface_id}/actions": {
       "post": {
         "tags": [
           "agent"
         ],
-        "summary": "A2Ui Action",
-        "operationId": "a2ui_action_api_v1_agent_runs__run_id__a2ui__surface_id__actions_post",
+        "summary": "Openui Action",
+        "operationId": "openui_action_api_v1_agent_runs__run_id__openui__surface_id__actions_post",
         "parameters": [
           {
             "name": "run_id",
@@ -7229,7 +7229,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/A2uiAction"
+                "$ref": "#/components/schemas/OpenUiAction"
               }
             }
           }
@@ -23129,41 +23129,6 @@
   },
   "components": {
     "schemas": {
-      "A2uiAction": {
-        "properties": {
-          "request_id": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Request Id"
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Name"
-          },
-          "source_component_id": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Source Component Id"
-          },
-          "context": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Context"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "request_id",
-          "name",
-          "source_component_id"
-        ],
-        "title": "A2uiAction"
-      },
       "About": {
         "properties": {
           "version": {
@@ -24509,10 +24474,10 @@
               }
             ]
           },
-          "a2ui_surfaces": {
+          "ui_surfaces": {
             "additionalProperties": true,
             "type": "object",
-            "title": "A2Ui Surfaces"
+            "title": "Ui Surfaces"
           },
           "pending_approvals": {
             "items": {
@@ -30000,6 +29965,58 @@
           "pointclouds"
         ],
         "title": "ObservationStats"
+      },
+      "OpenUiAction": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "form_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form Name"
+          },
+          "form_state": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Form State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "message"
+        ],
+        "title": "OpenUiAction"
       },
       "PairingRequest": {
         "properties": {

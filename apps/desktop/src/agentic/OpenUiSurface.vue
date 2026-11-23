@@ -1,0 +1,87 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { BuiltinActionType, Renderer, type ActionEvent, type OpenUIError } from '@openuidev/vue-lang'
+import type { SurfaceContent } from './agui'
+import { library, NAVIGATION_COMPONENTS } from './openui/library'
+import { formValues } from './openui/actions'
+import { webUrl } from './webSources'
+import { api, unwrap } from '../api/client'
+import { useRuns } from '../stores/runs'
+import { useWorkbench } from '../stores/workbench'
+import { t } from '../app/i18n'
+import Icon from '../app/Icon.vue'
+
+const props = defineProps<{ surface: SurfaceContent; draft?: boolean }>()
+const submitted = ref(false)
+const busy = ref(false)
+const workbench = useWorkbench()
+
+/** Pure navigation menus render as bare buttons instead of a framed card. */
+const navigation = computed(() => {
+  const calls = [...props.surface.program.matchAll(/\b([A-Z]\w*)\(/g)].map((match) => match[1])
+  const links = calls.filter((name) => NAVIGATION_COMPONENTS.has(name))
+  return !props.draft && links.length > 0 && calls.every((name) => name === 'Stack' || NAVIGATION_COMPONENTS.has(name))
+})
+
+async function send(event: ActionEvent) {
+  busy.value = true
+  try {
+    const context = event.params?.context
+    const run = unwrap(
+      await api().POST('/api/v1/agent/runs/{run_id}/openui/{surface_id}/actions', {
+        params: { path: { run_id: props.surface.run_id, surface_id: props.surface.surface_id } },
+        body: {
+          request_id: crypto.randomUUID(),
+          message: event.humanFriendlyMessage,
+          context: typeof context === 'string' && context ? context : null,
+          form_name: event.formName ?? null,
+          form_state: formValues(event.formState, event.formName),
+        },
+      }),
+    )
+    useRuns().upsert(run)
+    submitted.value = true
+  } finally {
+    busy.value = false
+  }
+}
+
+function onAction(event: ActionEvent) {
+  if (props.draft || busy.value) return
+  if (event.type === BuiltinActionType.OpenUrl) {
+    const url = webUrl(event.params?.url)
+    if (url) void workbench.perform(() => window.yzpt.shell.openExternal(url.href))
+  } else if (event.type === BuiltinActionType.ContinueConversation && event.humanFriendlyMessage) {
+    void workbench.perform(() => send(event))
+  }
+}
+
+function onError(errors: OpenUIError[]) {
+  if (errors.length && !props.draft) console.warn('openui render issues', props.surface.surface_id, errors)
+}
+</script>
+<template>
+  <section
+    v-if="!surface.deleted"
+    class="openui-surface"
+    :class="{ 'surface-draft': draft, 'navigation-surface': navigation }"
+    :data-surface="surface.surface_id"
+    :aria-label="surface.title || (draft ? t('surfaceGenerating') : undefined)"
+    :aria-busy="draft || busy"
+  >
+    <header v-if="surface.title || draft">
+      <Icon name="board" :size="15" /><strong>{{ surface.title || t('surfaceGenerating') }}</strong>
+      <span v-if="draft" class="spinner small" role="status" :aria-label="t('surfaceGenerating')" />
+      <span v-if="submitted" class="status-tag completed">{{ t('surfaceSubmitted') }}</span>
+    </header>
+    <div :inert="draft || busy ? true : undefined">
+      <Renderer
+        :response="surface.program"
+        :library="library"
+        :is-streaming="!!draft"
+        :on-action="onAction"
+        :on-error="onError"
+      />
+    </div>
+  </section>
+</template>

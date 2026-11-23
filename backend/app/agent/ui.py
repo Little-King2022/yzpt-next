@@ -7,7 +7,6 @@ from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import ValidationError
 
 from ..core import UserError
-from .a2ui import A2uiAction, SurfaceStore, action_prompt
 from .artifacts import (
     ArtifactLocalFile,
     ArtifactPreview,
@@ -54,6 +53,7 @@ from .models import (
     AgentSnapshot,
     AgentTitleResult,
 )
+from .openui import OpenUiAction, SurfaceStore, action_prompt
 from .proposals import (
     HandoffRequest,
     HandoffView,
@@ -343,16 +343,16 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     def run_surfaces(run_id: str):
         return [item.model_dump(mode="json") for item in surfaces().load(run_id).values()]
 
-    @router.post("/runs/{run_id}/a2ui/{surface_id}/actions", response_model=AgentRunView,
+    @router.post("/runs/{run_id}/openui/{surface_id}/actions", response_model=AgentRunView,
                  status_code=202)
-    async def a2ui_action(run_id: str, surface_id: str, body: A2uiAction):
+    async def openui_action(run_id: str, surface_id: str, body: OpenUiAction):
         run = runtime.repository.get_run(run_id)
         surface = surfaces().record_action(run_id, surface_id, body)
         prompt = action_prompt(surface, body)
         if run["status"] in {"queued", "running", "waiting_job"}:
-            return runtime.add_input(run_id, "a2ui-" + body.request_id, prompt)
+            return runtime.add_input(run_id, "openui-" + body.request_id, prompt)
         return runtime.create(AgentRunCreate(
-            request_id="a2ui-" + body.request_id, prompt=prompt,
+            request_id="openui-" + body.request_id, prompt=prompt,
             conversation_id=run["conversation_id"], observation_id=run.get("observation_id"),
             experiment_id=run.get("experiment_id"),
         ))

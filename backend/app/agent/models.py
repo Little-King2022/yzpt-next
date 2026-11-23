@@ -232,7 +232,7 @@ class AgentRunView(BaseModel):
     attachments: list[dict[str, Any]] = Field(default_factory=list)
     reasoning_effort: str | None = None
     model_selection: AgentModelSelection | None = None
-    a2ui_surfaces: dict[str, Any] = Field(default_factory=dict)
+    ui_surfaces: dict[str, Any] = Field(default_factory=dict)
     pending_approvals: list[AgentPendingApproval] = Field(default_factory=list)
 
 

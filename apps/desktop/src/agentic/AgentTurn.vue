@@ -5,7 +5,8 @@ import type { Block, Transcript } from './agui'
 import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import AgentMarkdown from '../agent/components/AgentMarkdown.vue'
-import A2uiSurface from './A2uiSurface.vue'
+import OpenUiSurface from './OpenUiSurface.vue'
+import { parseActionPrompt } from './openui/actions'
 import UserMessageActions from './UserMessageActions.vue'
 import AttachmentChip from './AttachmentChip.vue'
 import OfficeArtifact from './OfficeArtifact.vue'
@@ -203,27 +204,20 @@ async function resend() {
   const sent = await replay(text)
   if (sent) editing.value = false
 }
-/** A2UI actions arrive as structured prompts; show them as the action the user took. */
+/** Surface clicks arrive as structured prompts; show them as the action the user took. */
 const action = computed(() => {
-  if (!userText.value.startsWith('[A2UI action]')) return null
-  try {
-    const value = JSON.parse(userText.value.slice('[A2UI action]'.length)) as {
-      action: string
-      context?: Record<string, unknown>
-    }
-    const values = Object.entries(value.context || {}).map(
-      ([key, item]) => `${key}: ${Array.isArray(item) ? item.join(', ') : String(item)}`,
-    )
-    return { name: value.action, values }
-  } catch {
-    return null
-  }
+  const value = parseActionPrompt(userText.value)
+  if (!value) return null
+  const values = Object.entries(value.values || {}).map(
+    ([key, item]) => `${key}: ${Array.isArray(item) ? item.join(', ') : String(item)}`,
+  )
+  return { name: value.message, values }
 })
 </script>
 <template>
   <article class="turn" :data-run="run.id">
     <div v-if="!run.answer_continuation && (userText || run.archived_attachments?.length)" class="user-block" :class="{ editing, 'has-attachments': run.attachments?.length, 'single-attachment': run.attachments?.length === 1 }">
-    <div class="user-bubble agent-message user" :class="{ action: userText.startsWith('[A2UI action]'), editing }">
+    <div class="user-bubble agent-message user" :class="{ action: !!action, editing }">
       <div v-if="editing" class="user-edit">
         <el-input v-model="draft" type="textarea" :autosize="{ minRows: 2, maxRows: 10 }" :aria-label="t('edit')" @keydown.escape="editing = false" />
         <div class="user-edit-actions">
@@ -304,7 +298,7 @@ const action = computed(() => {
         </section>
         <CodeChange v-else-if="segment.block.kind === 'code-change'" :change="segment.block.content" :conversation-id="run.conversation_id" />
         <AgentMarkdown v-else-if="segment.block.kind === 'text'" :text="segment.block.text" :copyable="false" :streaming="segment.block.streaming" :sources="sources" @citation="openSources" :class="{ streaming: segment.block.streaming }" />
-        <A2uiSurface v-else-if="segment.block.kind === 'surface' || segment.block.kind === 'surface-draft'"
+        <OpenUiSurface v-else-if="segment.block.kind === 'surface' || segment.block.kind === 'surface-draft'"
           :surface="segment.block.content" :draft="segment.block.kind === 'surface-draft'" />
       </template>
       <ApprovalCard v-if="awaitingApproval" :run="run" />

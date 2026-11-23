@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import secrets
 import sys
 import time
@@ -81,10 +82,10 @@ def main():
             assert not any(item["toolName"] == "render_ui" for item in calls), "unnecessary_raw_renderer"
             active = [item for item in surfaces if not item["deleted"]]
             assert len(active) == 1, "duplicate_or_missing_navigation_surface"
-            links = [node for node in active[0]["components"].values() if node["component"] == "ClassicLink"]
+            links = re.findall(r'ClassicLink\("(\w+)"', active[0]["program"])
             assert len(links) > 1, "missing_batch_links"
             assert report["runs"][-1]["usage"]["requests"] <= 6, "too_many_roundtrips"
-            report["pages"] = sorted({link["page"] for link in links})
+            report["pages"] = sorted(set(links))
             report["link_count"] = len(links)
             report["copied_domain_unchanged"] = copied_before == domain_hash(target / "yzpt.db")
             assert report["copied_domain_unchanged"], "business_data_changed"

@@ -69,7 +69,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       .find(
         (message) =>
           message.role === 'user' &&
-          /读取本次观测|取消测试|失败测试|界面测试|代码草稿测试|A2UI action/.test(
+          /读取本次观测|取消测试|失败测试|界面测试|代码草稿测试|OpenUI action/.test(
             JSON.stringify(message.content),
           ),
       )
@@ -94,68 +94,26 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
         `data: ${JSON.stringify({ id: `test-${modelRequests}`, object: 'chat.completion.chunk', created: 1, model: 'controlled-http-fixture', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
       )
     if (
-      goalText.includes('A2UI action') ||
+      goalText.includes('OpenUI action') ||
       (goalText.includes('界面测试') && lastTool > lastUser)
     ) {
       write({
         role: 'assistant',
-        content: goalText.includes('A2UI action') ? '已收到选择 R01' : '请选择观测',
+        content: goalText.includes('OpenUI action') ? '已收到选择 R01' : '请选择观测',
       })
       write({}, 'stop')
       response.end('data: [DONE]\n\n')
       return
     }
     if (goalText.includes('界面测试')) {
-      const surface = {
-        version: '1.0',
-        createSurface: {
-          surfaceId: 'pick',
-          catalogId: 'yzpt://a2ui/catalog/v1',
-          title: '选择观测',
-          components: [
-            { id: 'root', component: 'Column', children: ['count', 'chart', 'choice', 'go'] },
-            {
-              id: 'chart',
-              component: 'BarChart',
-              data: { '@path': '/bars' },
-              unit: 'cm',
-            },
-            {
-              id: 'count',
-              component: 'Metric',
-              label: '小区',
-              value: { '@path': '/count' },
-              unit: '个',
-            },
-            {
-              id: 'choice',
-              component: 'ChoicePicker',
-              label: '观测',
-              options: [{ label: 'R01', value: 'r01' }],
-              value: { '@path': '/selected' },
-              variant: 'mutuallyExclusive',
-            },
-            { id: 'go_label', component: 'Text', text: '确认' },
-            {
-              id: 'go',
-              component: 'Button',
-              child: 'go_label',
-              variant: 'primary',
-              action: {
-                event: { name: 'confirm', context: { selected: { '@path': '/selected' } } },
-              },
-            },
-          ],
-          dataModel: {
-            count: 6,
-            selected: [],
-            bars: [
-              { label: 'R01', value: 92.4 },
-              { label: 'R02', value: 46.2 },
-            ],
-          },
-        },
-      }
+      const program = [
+        'root = Stack([count, chart, form])',
+        'count = Metric("小区", 6, "个")',
+        'chart = BarChart(["R01", "R02"], [92.4, 46.2], "cm")',
+        'form = Form("pick", [choice], go)',
+        'choice = Choice("observation", "观测", [Option("r01", "R01")])',
+        'go = Button("确认", null, "primary")',
+      ].join('\n')
       write({
         role: 'assistant',
         tool_calls: [
@@ -163,7 +121,10 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
             index: 0,
             id: 'ui-1',
             type: 'function',
-            function: { name: 'render_ui', arguments: JSON.stringify({ messages: [surface] }) },
+            function: {
+              name: 'render_ui',
+              arguments: JSON.stringify({ program, surface_id: 'pick', title: '选择观测' }),
+            },
           },
         ],
       })
@@ -686,17 +647,17 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
     await expect(page.locator('.conversation')).toContainText('模型服务请求失败')
     await expect(page.locator('.conversation')).not.toContainText('sensitive-test-provider-detail')
 
-    // A2UI: the Agent renders a validated surface; the user's action returns as a new turn.
+    // OpenUI: the Agent renders a validated program; the user's action returns as a new turn.
     scenario = 'ui'
     await prompt.fill('界面测试')
     await page.getByRole('button', { name: '发送', exact: true }).click()
-    const surface = page.locator('.a2ui-surface[data-surface="pick"]')
+    const surface = page.locator('.openui-surface[data-surface="pick"]')
     await expect(surface).toContainText('选择观测')
-    await expect(surface.locator('.a2-metric-value')).toContainText('6')
-    await expect(surface.locator('.a2-bar')).toHaveCount(2)
+    await expect(surface.locator('.ou-metric-value')).toContainText('6')
+    await expect(surface.locator('.ou-bar')).toHaveCount(2)
     expect(
       await surface
-        .locator('.a2-bar-fill')
+        .locator('.ou-bar-fill')
         .evaluateAll((items) => items.map((item) => (item as HTMLElement).style.width)),
     ).toEqual(['100%', '50%'])
     // Act after the run settles; during a run an action is delivered as supplemental input.
@@ -709,12 +670,12 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       'aria-pressed',
       'true',
     )
-    await page.screenshot({ path: artifact('agentic-a2ui') })
-    const action = page.waitForResponse((response) => /\/a2ui\/pick\/actions$/.test(response.url()))
+    await page.screenshot({ path: artifact('agentic-openui') })
+    const action = page.waitForResponse((response) => /\/openui\/pick\/actions$/.test(response.url()))
     await surface.getByRole('button', { name: '确认', exact: true }).click()
     const actionRun = await (await action).json()
-    expect(actionRun.prompt).toContain('"selected": ["r01"]')
-    await expect(page.locator('.user-bubble.action')).toContainText('confirm')
+    expect(actionRun.prompt).toContain('"observation": "r01"')
+    await expect(page.locator('.user-bubble.action')).toContainText('确认')
     await expect(page.locator('.agent-message.assistant .message-text').last()).toContainText(
       '已收到选择 R01',
     )

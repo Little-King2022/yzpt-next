@@ -24,12 +24,12 @@ export type Block =
   | { kind: 'subagent'; id: string; name: string; status: 'running' | 'done' | 'error' }
   | { kind: 'activity'; id: string; activityType: string; content: Record<string, unknown> }
 
+/** An OpenUI surface (D-69): a validated OpenUI Lang program, or a partial one while drafting. */
 export interface SurfaceContent {
   surface_id: string
   run_id: string
   title?: string | null
-  components: Record<string, Record<string, unknown>>
-  data_model: unknown
+  program: string
   actions: string[]
   deleted: boolean
   version: number
@@ -178,7 +178,7 @@ export function applyEvent(t: Transcript, event: Raw): void {
     case EventType.ACTIVITY_SNAPSHOT: {
       const id = str(event.messageId)
       const content = (event.content || {}) as Record<string, unknown>
-      if (event.activityType === 'a2ui') {
+      if (event.activityType === 'openui') {
         const surface = content as unknown as SurfaceContent
         const existing = find(t, 'surface', id)
         if (existing) existing.content = surface
@@ -188,7 +188,7 @@ export function applyEvent(t: Transcript, event: Raw): void {
           else t.blocks.splice(index, 1, { kind: 'surface', id, viewKey: t.blocks[index].id, content: surface })
         }
         removeDrafts(t, (draft) => draft.target === surface.surface_id)
-      } else if (event.activityType === 'a2ui-draft') {
+      } else if (event.activityType === 'openui-draft') {
         const existing = find(t, 'surface-draft', id)
         const surface = content as unknown as SurfaceContent
         if (existing) existing.content = surface
@@ -235,7 +235,7 @@ export function applyEvent(t: Transcript, event: Raw): void {
   }
 }
 
-/** A result object carrying a non-empty `error` (e.g. a rejected A2UI surface) is a failed step. */
+/** A result object carrying a non-empty `error` (e.g. a rejected OpenUI program) is a failed step. */
 function toolFailed(result: string) {
   try {
     const value = JSON.parse(result) as unknown
