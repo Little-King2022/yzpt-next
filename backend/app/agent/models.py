@@ -10,7 +10,7 @@ from .artifacts import ArtifactView
 from .proposals import HandoffView, ProposalView
 from .references import EntityReference
 
-ProviderProtocol = Literal["openai", "openai-compatible"]
+ProviderProtocol = Literal["openai", "openai-compatible", "google-vertex"]
 ProfileId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
 ModelId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 MAX_MODEL_PROFILES = 50

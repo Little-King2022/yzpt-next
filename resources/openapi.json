@@ -9441,6 +9441,16 @@
             }
           },
           {
+            "name": "check_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Check Only"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -23583,7 +23593,8 @@
             "type": "string",
             "enum": [
               "openai",
-              "openai-compatible"
+              "openai-compatible",
+              "google-vertex"
             ],
             "title": "Provider",
             "default": "openai-compatible"
@@ -23771,7 +23782,8 @@
             "type": "string",
             "enum": [
               "openai",
-              "openai-compatible"
+              "openai-compatible",
+              "google-vertex"
             ],
             "title": "Provider",
             "default": "openai-compatible"
@@ -23943,7 +23955,8 @@
             "type": "string",
             "enum": [
               "openai",
-              "openai-compatible"
+              "openai-compatible",
+              "google-vertex"
             ],
             "title": "Provider",
             "default": "openai-compatible"

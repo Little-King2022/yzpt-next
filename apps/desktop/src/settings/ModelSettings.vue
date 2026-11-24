@@ -18,9 +18,11 @@ type ProfileModel = components['schemas']['AgentProfileModel']
 type ProfilesView = components['schemas']['AgentProfilesView']
 
 const openAIAddress = 'https://api.openai.com/v1'
+const vertexAddress = 'https://aiplatform.googleapis.com/v1'
 const protocols = [
   { value: 'openai-compatible', label: t('providerCompatible') },
   { value: 'openai', label: t('providerOpenAI') },
+  { value: 'google-vertex', label: t('providerGoogleVertex') },
 ]
 const palette = ['green', 'blue', 'violet', 'orange']
 const agent = useAgent()
@@ -76,6 +78,14 @@ function origin(value: string) {
   }
 }
 const requestAddress = computed(() => (current.value ? address(current.value) : ''))
+const isVertex = computed(() => profile.value.provider === 'google-vertex')
+const requestPath = computed(() =>
+  isVertex.value ? '/publishers/google/models/{model}:streamGenerateContent' : '/chat/completions',
+)
+const addressPlaceholder = computed(() => {
+  if (isVertex.value) return `${vertexAddress}/projects/PROJECT_ID/locations/global`
+  return profile.value.provider === 'openai' ? openAIAddress : 'https://api.example.com/v1'
+})
 const changedOrigin = computed(
   () =>
     !!current.value &&
@@ -268,7 +278,10 @@ async function loadCatalog(importModels: boolean) {
     await workbench.perform(async () => {
       const ids = unwrap(
         await api().GET('/api/v1/agent/profiles/{profile_id}/models', {
-          params: { path: { profile_id: profile.id } },
+          params: {
+            path: { profile_id: profile.id },
+            query: isVertex.value ? { check_only: true } : undefined,
+          },
         }),
       )
       if (!profiles.value.includes(profile) || address(profile) !== source) return
@@ -500,7 +513,9 @@ function profileKeys(event: KeyboardEvent) {
             <button
               type="button"
               class="button"
-              :disabled="!canFetch || !!discovering || !!checking"
+              :disabled="
+                !canFetch || !!discovering || !!checking || (isVertex && !savedProfile?.models?.length)
+              "
               @click="loadCatalog(false)"
             >
               <span v-if="checking === profile.id" class="spinner small" />
@@ -523,9 +538,7 @@ function profileKeys(event: KeyboardEvent) {
             <el-input
               v-model="profile.base_url"
               aria-labelledby="profile-api-address"
-              :placeholder="
-                profile.provider === 'openai' ? openAIAddress : 'https://api.example.com/v1'
-              "
+              :placeholder="addressPlaceholder"
               maxlength="2048"
             />
             <button
@@ -539,7 +552,7 @@ function profileKeys(event: KeyboardEvent) {
           </div>
           <div v-if="requestAddress" class="profile-endpoint">
             <span>{{ t('modelRequestAddress') }}</span
-            ><code>{{ requestAddress }}/chat/completions</code>
+            ><code>{{ requestAddress }}{{ requestPath }}</code>
           </div>
           <div v-if="changedOrigin && !keyPending" class="profile-endpoint" role="status">
             {{ t('modelApiKeyOriginChanged') }}
@@ -554,6 +567,7 @@ function profileKeys(event: KeyboardEvent) {
             </h4>
             <div class="profile-actions">
               <button
+                v-if="!isVertex"
                 type="button"
                 class="button"
                 :disabled="!canFetch || !!discovering || !!checking"

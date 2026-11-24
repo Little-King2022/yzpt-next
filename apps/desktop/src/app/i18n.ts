@@ -241,6 +241,7 @@ export const zh = {
   credentialReference: '凭据引用',
   providerOpenAI: 'OpenAI',
   providerCompatible: 'OpenAI Compatible',
+  providerGoogleVertex: 'Google Vertex AI',
   modelProfiles: '供应商',
   modelProfileSearch: '搜索供应商',
   modelProfileNew: '添加供应商',

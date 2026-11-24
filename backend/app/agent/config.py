@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit
 
 import httpx
@@ -28,6 +29,9 @@ from .models import (
 )
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
+GOOGLE_VERTEX_ORIGIN = ("https", "aiplatform.googleapis.com", 443)
+GOOGLE_VERTEX_PATH = re.compile(r"/v1(?:/projects/[a-z0-9-]+/locations/global)?")
+GOOGLE_VERTEX_MODEL_ID = re.compile(r"[a-z0-9]+(?:[.-][a-z0-9]+)*")
 DEEPSEEK_ORIGIN = ("https", "api.deepseek.com", 443)
 MINIMAX_ORIGINS = {("https", "api.minimax.cn", 443), ("https", "api.minimax.io", 443)}
 SETTINGS_KEY = "agent_profiles"
@@ -64,7 +68,12 @@ def with_presets(profiles: list[StoredAgentProfile]) -> list[StoredAgentProfile]
 
 
 def requires_key(profile: StoredAgentProfile | AgentModelConfig) -> bool:
-    return bool(profile.credential_ref) or profile.provider == "openai" or origin(endpoint(profile)) in PRESET_ORIGINS
+    return (bool(profile.credential_ref) or profile.provider in {"openai", "google-vertex"}
+            or origin(endpoint(profile)) in PRESET_ORIGINS)
+
+
+def valid_vertex_endpoint(address: str | None) -> bool:
+    return bool(address and origin(address) == GOOGLE_VERTEX_ORIGIN and GOOGLE_VERTEX_PATH.fullmatch(urlsplit(address).path))
 
 
 class ModelConfiguration:
@@ -187,6 +196,11 @@ class ModelConfiguration:
             models = {model.model_id for model in profile.models}
             if len(models) != len(profile.models) or (profile.selected_model_id and profile.selected_model_id not in models):
                 raise UserError("模型重复或所选模型不存在", "invalid_profile_models")
+            if profile.provider == "google-vertex":
+                if profile.base_url and not valid_vertex_endpoint(profile.base_url):
+                    raise UserError("Google Vertex AI 全局 API 地址无效", "invalid_model_endpoint")
+                if any(not GOOGLE_VERTEX_MODEL_ID.fullmatch(model) for model in models):
+                    raise UserError("Gemini 模型 ID 格式无效", "invalid_profile_models")
         with self.settings.lock:
             previous = {item.id: item for item in self._profiles()[0]}
             stored: list[StoredAgentProfile] = []
@@ -224,7 +238,7 @@ class ModelConfiguration:
                     delete_credential(self.settings, item.credential_ref)
             return self.profiles_view()
 
-    async def discover_models(self, profile_id: str) -> list[str]:
+    async def discover_models(self, profile_id: str, *, check_only: bool = False) -> list[str]:
         profile = next((item for item in self._profiles()[0] if item.id == profile_id), None)
         if not profile:
             raise UserError("供应商不存在", "model_profile_missing", 404)
@@ -234,6 +248,28 @@ class ModelConfiguration:
         key = read_credential(self.settings, profile.credential_ref)
         if requires_key(profile) and not key:
             raise UserError("API 密钥不可用", "model_credential_missing", 409)
+        if profile.provider == "google-vertex":
+            if not check_only:
+                raise UserError("请手动添加 Gemini 模型 ID", "model_discovery_failed", 502)
+            enabled = [item.model_id for item in profile.models if item.enabled]
+            model = profile.selected_model_id if profile.selected_model_id in enabled else next(iter(enabled), None)
+            if not model:
+                raise UserError("请先添加 Gemini 模型", "model_not_configured", 409)
+            if not valid_vertex_endpoint(address) or not GOOGLE_VERTEX_MODEL_ID.fullmatch(model):
+                raise UserError("Gemini API 地址或模型 ID 无效", "invalid_model_config", 409)
+            try:
+                async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+                    response = await client.post(
+                        f"{address}/publishers/google/models/{model}:countTokens",
+                        headers={"x-goog-api-key": key},
+                        json={"contents": [{"role": "user", "parts": [{"text": "ping"}]}]},
+                    )
+                    if response.status_code in (401, 403):
+                        raise UserError("供应商拒绝访问，请检查 API 密钥", "model_credential_rejected", 502)
+                    response.raise_for_status()
+                return []
+            except httpx.HTTPError:
+                raise UserError("Gemini 连接检查失败，请检查 API 地址和模型 ID", "model_discovery_failed", 502) from None
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         try:
             async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
@@ -276,6 +312,21 @@ class ModelConfiguration:
         if reason := self._reason(config, bool(key)):
             raise UserError("尚未配置可用模型", reason, 409)
         base_url = endpoint(config)
+        if config.provider == "google-vertex":
+            from google.genai import Client
+            from google.genai.types import HttpOptions, ResourceScope
+            from pydantic_ai.models.google import GoogleModel
+            from pydantic_ai.providers.google_cloud import GoogleCloudProvider
+
+            if not valid_vertex_endpoint(base_url) or not GOOGLE_VERTEX_MODEL_ID.fullmatch(config.model_id):
+                raise UserError("Gemini API 地址或模型 ID 无效", "invalid_model_config", 409)
+            # The configured URL already includes the API version and optional project location.
+            client = Client(vertexai=True, api_key=key, http_options=HttpOptions(
+                base_url=base_url, base_url_resource_scope=ResourceScope.COLLECTION,
+                timeout=int(config.request_timeout * 1000),
+                client_args={"follow_redirects": False}, async_client_args={"follow_redirects": False},
+            ))
+            return GoogleModel(config.model_id, provider=GoogleCloudProvider(client=client))
         provider = OpenAIProvider(api_key=key or "local-model-no-key", base_url=base_url)
         if origin(base_url) == DEEPSEEK_ORIGIN:
             from pydantic_ai.providers.deepseek import DeepSeekProvider

@@ -99,11 +99,21 @@ class ApplicationStepStore(FileStepStore):
 
 
 def public_history(messages):
-    """Preserve resumable tool history without persisting provider reasoning text."""
+    """Preserve tool history while keeping private continuation data out of public checkpoints."""
     return [replace(message, parts=[
-        replace(part, content=public_text(part.content)) if isinstance(part, TextPart) else part
+        _public_part(part)
         for part in message.parts if not isinstance(part, ThinkingPart)
     ]) for message in messages]
+
+
+def _public_part(part):
+    if isinstance(part, TextPart):
+        part = replace(part, content=public_text(part.content))
+    details = getattr(part, "provider_details", None)
+    if details and "thought_signature" in details:
+        part = replace(part, provider_details={key: value for key, value in details.items()
+                                               if key != "thought_signature"} or None)
+    return part
 
 
 def portable_history(messages):

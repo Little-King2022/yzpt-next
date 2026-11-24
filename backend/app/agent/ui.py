@@ -431,8 +431,8 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
         return runtime.config.save_profiles(body)
 
     @router.get("/profiles/{profile_id}/models", response_model=list[str])
-    async def profile_models(profile_id: str):
-        return await runtime.config.discover_models(profile_id)
+    async def profile_models(profile_id: str, check_only: bool = False):
+        return await runtime.config.discover_models(profile_id, check_only=check_only)
 
     @router.get("/snapshot", response_model=AgentSnapshot)
     def snapshot():

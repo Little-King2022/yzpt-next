@@ -7,13 +7,31 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from ag_ui.core import Event
 from pydantic import TypeAdapter
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from test_agent_harness import start
 from test_agent_runtime import configure, profile_body, wait_run
 from test_agentic_workspace import agui_events
 
 from app.agent import config as agent_config
+from app.agent.persistence import public_history
 from app.agent.protocol_context import context_path, load_protocol_context
 from app.core import UserError
+
+
+def test_google_thought_signatures_are_kept_only_in_private_history():
+    details = {"thought_signature": "opaque-signature"}
+    text = TextPart("visible reply", provider_name="google-cloud", provider_details=details)
+    tool = ToolCallPart("read_workspace_context", {}, "read-call", provider_name="google-cloud",
+                        provider_details=details | {"other": "retained"})
+    protected = [ModelResponse(parts=[text, tool])]
+
+    public = public_history(protected)
+
+    assert public[0].parts[0].content == "visible reply"
+    assert public[0].parts[0].provider_details is None
+    assert public[0].parts[1].tool_call_id == "read-call"
+    assert public[0].parts[1].provider_details == {"other": "retained"}
+    assert all(part.provider_details["thought_signature"] == "opaque-signature" for part in protected[0].parts)
 
 
 @pytest.mark.parametrize(("model_id", "fragmented", "show_reasoning"), [

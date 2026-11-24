@@ -3002,7 +3002,7 @@ export interface components {
              * @default openai-compatible
              * @enum {string}
              */
-            provider: "openai" | "openai-compatible";
+            provider: "openai" | "openai-compatible" | "google-vertex";
             /**
              * Model Id
              * @default
@@ -3105,7 +3105,7 @@ export interface components {
              * @default openai-compatible
              * @enum {string}
              */
-            provider: "openai" | "openai-compatible";
+            provider: "openai" | "openai-compatible" | "google-vertex";
             /** Base Url */
             base_url?: string | null;
             /** Enabled */
@@ -3192,7 +3192,7 @@ export interface components {
              * @default openai-compatible
              * @enum {string}
              */
-            provider: "openai" | "openai-compatible";
+            provider: "openai" | "openai-compatible" | "google-vertex";
             /** Base Url */
             base_url?: string | null;
             /** Enabled */
@@ -13892,7 +13892,9 @@ export interface operations {
     };
     profile_models_api_v1_agent_profiles__profile_id__models_get: {
         parameters: {
-            query?: never;
+            query?: {
+                check_only?: boolean;
+            };
             header?: {
                 authorization?: string;
                 "x-agent-scope"?: string;

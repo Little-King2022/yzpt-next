@@ -191,7 +191,7 @@ def exercise(arguments, output: Path, report: dict) -> None:
             "prompt": (
                 "执行一次严格只读的模型验收。必须实际调用 read_workspace_context，随后调用 "
                 f"read_observation(observation_id='{observation_id}') 读取已保存元信息。"
-                "用简洁中文回答观测名称、观测ID、数据集数量、各数据集ID及实际CRS和波段/尺寸；"
+                "用简洁中文回答观测名称、数据集数量及实际CRS和波段/尺寸。显示完整的观测 ID 和各数据集 ID。"
                 "缺失字段写未知。只读元信息，不读像元，不计算、不创建产物、不加载计算或文件能力，"
                 "不调用原生命令、MCP或子Agent，不展示思考过程，也不虚构测量或农业准确率。"
             ),
@@ -255,6 +255,7 @@ def exercise(arguments, output: Path, report: dict) -> None:
                     "继续上一会话，仍严格只读。上次回答可能混淆项目ID和观测ID，请重新核对："
                     "再次实际调用read_workspace_context和"
                     f"read_observation(observation_id='{observation_id}')。"
+                    "显示完整的项目 ID 和观测 ID。"
                     "最终仅输出一个JSON对象，键为project_id、observation_id、dataset_count，"
                     "值必须与这次工具实际返回一致，不增加其他内容。"
                     "不计算、不创建产物，不使用原生命令、MCP或子Agent。"
