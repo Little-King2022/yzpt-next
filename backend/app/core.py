@@ -79,12 +79,16 @@ def same_file(left: Path, right: Path) -> bool:
         return False
 
 
-def sqlite_readonly_uri(database: PurePath, *, immutable: bool = False) -> str:
+def sqlite_file_uri(database: PurePath) -> str:
     path = (database if database.is_absolute() else Path(database).absolute()).as_posix()
     # SQLite accepts an empty URI authority. Keep a UNC server in the path.
     prefix = "file://" if path.startswith("//") else "file:"
+    return prefix + quote(path, safe="/:")
+
+
+def sqlite_readonly_uri(database: PurePath, *, immutable: bool = False) -> str:
     flags = "?mode=ro&immutable=1" if immutable else "?mode=ro"
-    return prefix + quote(path, safe="/:") + flags
+    return sqlite_file_uri(database) + flags
 
 
 def merge_params(*layers: tuple[str, dict[str, Any]]) -> dict[str, Any]:

@@ -1,5 +1,6 @@
 import os
 import shutil
+import sqlite3
 from pathlib import PureWindowsPath
 from types import SimpleNamespace
 
@@ -47,6 +48,34 @@ def test_windows_sqlite_uri_path_format():
     assert sqlite_readonly_uri(PureWindowsPath("//server/share/Trial #1/yzpt.db")) == (
         "file:////server/share/Trial%20%231/yzpt.db?mode=ro"
     )
+
+
+def test_open_recovers_when_readonly_wal_cannot_open(client, monkeypatch):
+    root = client.app.state.workspace.require()
+    assert client.post("/api/v1/workspace/close").status_code == 200
+    original_connect = sqlite3.connect
+    readonly_uri = sqlite_readonly_uri(root / "yzpt.db")
+    recovery_connections = []
+
+    class UnavailableWAL(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            error = sqlite3.OperationalError("unable to open database file")
+            error.sqlite_errorcode = sqlite3.SQLITE_CANTOPEN
+            error.sqlite_errorname = "SQLITE_CANTOPEN"
+            raise error
+
+    def connect(database, *args, **kwargs):
+        if database == readonly_uri:
+            return original_connect(database, *args, factory=UnavailableWAL, **kwargs)
+        if database == readonly_uri.removesuffix("ro") + "rw":
+            recovery_connections.append(database)
+        return original_connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    response = client.post("/api/v1/workspace/open", json={"path": str(root)})
+    assert response.status_code == 200, response.text
+    assert response.json()["project"]["name"] == "测试项目"
+    assert len(recovery_connections) == 1
 
 
 def test_workspace_path_resolution_and_registered_file_reveal(client, tmp_path):

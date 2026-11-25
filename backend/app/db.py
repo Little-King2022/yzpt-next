@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -11,6 +11,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from loguru import logger
 from sqlalchemy import (
     JSON,
     URL,
@@ -25,7 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import NullPool
 
-from .core import Settings, UserError, inside, now, sqlite_readonly_uri, uid
+from .core import Settings, UserError, inside, now, sqlite_file_uri, sqlite_readonly_uri, uid
 
 # Alembic's `op` and `context` are process-wide proxies, so two databases cannot migrate at once.
 _MIGRATION_LOCK = threading.Lock()
@@ -205,17 +206,30 @@ class Workspace:
             return self.view()
 
     def open(self, path: Path) -> dict:
-        if not (path / "yzpt.db").is_file():
+        database = path / "yzpt.db"
+        if not database.is_file():
             raise UserError("该文件夹不是育种表型项目", "not_workspace")
+
+        def validate(connection: sqlite3.Connection) -> None:
+            connection.execute("SELECT version_num FROM alembic_version").fetchone()
+            exists = connection.execute("SELECT id FROM entity WHERE kind='project'").fetchone()
+            if exists is None:
+                raise ValueError("project missing")
+
         try:
-            with sqlite3.connect(
-                sqlite_readonly_uri(path / "yzpt.db"), uri=True
-            ) as connection:
-                connection.execute("SELECT version_num FROM alembic_version").fetchone()
-                exists = connection.execute("SELECT id FROM entity WHERE kind='project'").fetchone()
-                if exists is None:
-                    raise ValueError("project missing")
+            try:
+                with closing(sqlite3.connect(sqlite_readonly_uri(database), uri=True)) as connection:
+                    validate(connection)
+            except sqlite3.OperationalError as error:
+                if error.sqlite_errorcode not in {sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY_RECOVERY}:
+                    raise
+                # A writable handle can initialize or recover WAL before checking the schema.
+                logger.debug("Retrying workspace validation with WAL recovery: {}", error.sqlite_errorname)
+                with closing(sqlite3.connect(sqlite_file_uri(database) + "?mode=rw", uri=True)) as connection:
+                    connection.execute("PRAGMA query_only=ON")
+                    validate(connection)
         except (sqlite3.DatabaseError, ValueError) as error:
+            logger.warning("Workspace database validation failed: {}", error)
             raise UserError("项目数据库无效或版本不兼容", "invalid_workspace") from error
         with self.lock:
             previous_path = self.path
