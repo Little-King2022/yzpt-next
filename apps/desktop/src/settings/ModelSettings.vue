@@ -2,6 +2,7 @@
 import { matchesShortcut } from '../app/shortcuts'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { showErrorToast } from '../ui/errorToast'
 import type { components } from '../api/schema'
 import { api, unwrap } from '../api/client'
 import { confirmAction } from '../app/confirm'
@@ -308,7 +309,7 @@ function revert() {
 async function save() {
   if (!dirty.value || saving.value || discovering.value) return
   if (invalid.value) {
-    ElMessage.error(t('modelSettingsInvalid'))
+    showErrorToast(t('modelSettingsInvalid'))
     return
   }
   saving.value = true

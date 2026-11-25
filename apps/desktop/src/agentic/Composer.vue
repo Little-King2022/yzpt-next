@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { showErrorToast } from '../ui/errorToast'
 import { api, unwrap } from '../api/client'
 import { Dictation, joinText } from './speech'
 import { modelKey, useAgent, type Reference } from '../stores/agent'
@@ -259,7 +259,7 @@ async function toggleVoice() {
       if (composerUnmounted || focus !== agent.composerFocus) return
       prompt.value = before + joinText(committed, partial) + after
     },
-    onError: (error) => ElMessage.error(error.message),
+    onError: (error) => showErrorToast(error.message),
   })
   finishing.value = true
   try {

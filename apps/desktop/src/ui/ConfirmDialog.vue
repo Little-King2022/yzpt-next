@@ -18,7 +18,7 @@ function openChange(open: boolean) {
 <template>
   <AlertDialogRoot :open="confirmState.open" @update:open="openChange">
     <AlertDialogPortal>
-      <AlertDialogOverlay class="y-overlay" />
+      <AlertDialogOverlay class="y-overlay confirm-overlay" />
       <AlertDialogContent
         v-if="confirmState.current"
         class="y-dialog confirm-dialog"

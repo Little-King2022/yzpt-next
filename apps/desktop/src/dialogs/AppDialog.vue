@@ -3,6 +3,7 @@ import { computed, watch } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
+import { useDialogLayer } from '../ui/layers'
 
 const props = withDefaults(
   defineProps<{
@@ -21,6 +22,7 @@ const emit = defineEmits<{ open: [name: string]; submit: [] }>()
 const store = useWorkbench()
 const names = computed(() => (Array.isArray(props.name) ? props.name : [props.name]))
 const visible = computed(() => !!store.dialog && names.value.includes(store.dialog))
+const { layer, canCloseOnEscape } = useDialogLayer(() => visible.value)
 watch(
   visible,
   (value) => {
@@ -35,6 +37,8 @@ function close() {
 <template>
   <el-dialog
     :model-value="visible"
+    :z-index="layer"
+    :close-on-press-escape="canCloseOnEscape"
     :width="width"
     :close-on-click-modal="false"
     class="app-dialog"

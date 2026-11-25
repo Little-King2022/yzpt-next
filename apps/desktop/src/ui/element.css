@@ -71,6 +71,10 @@
 }
 
 /* ---------- Popper surfaces: select lists, dropdowns, date pickers ---------- */
+.el-popper {
+  /* Element Plus sets an inline z-index from its own counter. */
+  z-index: var(--yz-layer-popover) !important;
+}
 .el-popper.is-light,
 .el-select__popper.el-popper,
 .el-dropdown__popper.el-popper,
@@ -202,6 +206,7 @@
 /* ---------- Dialogs ---------- */
 .el-overlay {
   background: color-mix(in srgb, var(--yz-text) 28%, transparent);
+  pointer-events: auto;
 }
 .el-dialog {
   --el-dialog-padding-primary: 22px;
@@ -240,6 +245,9 @@
 .el-message {
   --el-message-bg-color: var(--yz-panel);
   --el-message-border-color: var(--yz-border);
+  /* Element Plus assigns an inline z-index below the application's dialog and menu layers. */
+  z-index: var(--yz-layer-toast) !important;
+  pointer-events: auto;
   min-width: 0;
   padding: 9px 14px;
   gap: 8px;

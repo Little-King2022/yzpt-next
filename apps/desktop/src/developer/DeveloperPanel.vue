@@ -10,7 +10,7 @@ import {
 } from 'reka-ui'
 import { useDeveloper } from '../stores/developer'
 import { useAgent } from '../stores/agent'
-import { keepForMenus } from '../ui/layers'
+import { keepForFloatingUi, useDialogLayer } from '../ui/layers'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import DeveloperContent from './DeveloperContent.vue'
@@ -18,6 +18,7 @@ import './developer.css'
 
 const developer = useDeveloper(),
   agent = useAgent()
+const { layer, onEscapeKeyDown } = useDialogLayer(() => developer.open)
 watch(
   () => developer.open,
   (open) => {
@@ -29,12 +30,14 @@ watch(
 <template>
   <DialogRoot v-model:open="developer.open">
     <DialogPortal>
-      <DialogOverlay class="y-overlay" />
+      <DialogOverlay class="y-overlay" :style="{ zIndex: layer }" />
       <DialogContent
         class="y-dialog bare developer-panel"
+        :style="{ zIndex: layer + 1 }"
         :aria-describedby="undefined"
         data-testid="developer-panel"
-        @interact-outside="keepForMenus"
+        @interact-outside="keepForFloatingUi"
+        @escape-key-down="onEscapeKeyDown"
       >
         <DeveloperContent :active="developer.open">
           <template #title>

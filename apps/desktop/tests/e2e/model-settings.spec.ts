@@ -6,6 +6,71 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
+test('provider deletion confirmation stays above model settings', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'yzpt-remove-provider-'))
+  const app = await electron.launch({
+    args: [resolve('.')],
+    env: {
+      ...process.env,
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
+      YZPT_USER_DATA: directory,
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
+    const settings = page.locator('.settings-dialog')
+    const openModels = async () => {
+      await page.keyboard.press('ControlOrMeta+,')
+      await settings.getByRole('tab', { name: '模型', exact: true }).click()
+    }
+    await openModels()
+
+    const name = '待删除测试供应商'
+    const provider = settings.getByRole('button', { name: new RegExp(name) })
+    const save = settings.getByRole('button', { name: '保存', exact: true })
+    await settings.getByRole('button', { name: '添加供应商' }).click()
+    const nameField = settings.getByRole('textbox', { name: '供应商名称' })
+    await nameField.fill(name)
+    await nameField.press('Enter')
+    await save.click()
+    await expect(save).toBeDisabled()
+    await expect(provider).toBeVisible()
+
+    await settings.getByRole('button', { name: '供应商名称', exact: true }).click()
+    const remove = settings.getByRole('button', { name: '删除供应商', exact: true })
+    const confirmation = page.getByRole('alertdialog', { name: `删除供应商「${name}」？` })
+    const confirm = confirmation.getByRole('button', { name: '确认', exact: true })
+    await remove.click()
+    await expect(confirm).toBeFocused()
+    const layer = (element: Element) => Number(getComputedStyle(element).zIndex)
+    expect(await page.locator('.confirm-overlay').evaluate(layer)).toBeGreaterThan(
+      await settings.evaluate(layer),
+    )
+    expect(await confirmation.evaluate(layer)).toBeGreaterThan(
+      await page.locator('.confirm-overlay').evaluate(layer),
+    )
+    await confirmation.getByRole('button', { name: '取消', exact: true }).click({ timeout: 5000 })
+    await expect(confirmation).toHaveCount(0)
+    await expect(provider).toBeVisible()
+
+    await remove.click()
+    await confirm.click()
+    await expect(confirmation).toHaveCount(0)
+    await expect(provider).toHaveCount(0)
+    await save.click()
+    await expect(save).toBeDisabled()
+    await page.reload()
+    await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible()
+    await openModels()
+    await expect(settings.getByRole('button', { name: /OpenAI/ })).toBeVisible()
+    await expect(provider).toHaveCount(0)
+  } finally {
+    await app.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('configures independent provider profiles and imports a real HTTP model catalog', async ({}, testInfo) => {
   const directory = await mkdtemp(join(tmpdir(), 'yzpt-model-settings-'))
   const testKey = 'synthetic-profile-ui-key'

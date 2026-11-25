@@ -1011,7 +1011,7 @@ kbd {
   border: 1px solid var(--yz-border);
   border-radius: var(--yz-radius-lg);
   box-shadow: var(--yz-shadow-lg);
-  z-index: 3000;
+  z-index: var(--yz-layer-workbench-popover);
   color: var(--yz-text);
   animation: y-pop-up 160ms var(--yz-ease-spring);
 }
@@ -1417,7 +1417,7 @@ kbd {
   border: 1px solid var(--yz-border);
   border-radius: var(--yz-radius);
   box-shadow: var(--yz-shadow-lg);
-  z-index: 3100;
+  z-index: var(--yz-layer-workbench-popover);
   display: flex;
   flex-direction: column;
 }
@@ -3292,7 +3292,7 @@ button.stat-tile:hover {
 .context-menu {
   pointer-events: auto;
   position: fixed;
-  z-index: 3400;
+  z-index: var(--yz-layer-context-menu);
   min-width: 200px;
   max-width: 340px;
   padding: 4px;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { ElMessage } from 'element-plus'
+import { showErrorToast } from '../ui/errorToast'
 import type { components } from '../api/schema'
 import { api, unwrap } from '../api/client'
 import { useDeveloper, type DeveloperTab } from '../stores/developer'
@@ -66,7 +66,7 @@ const openLogs = (which: 'main' | 'backend') => async () => {
   try {
     await window.yzpt?.dev?.openLogs(which)
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    showErrorToast(error instanceof Error ? error.message : String(error))
   }
 }
 const openBackendLogs = openLogs('backend'),

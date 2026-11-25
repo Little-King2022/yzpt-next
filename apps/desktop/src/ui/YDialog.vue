@@ -10,9 +10,10 @@ import {
 } from 'reka-ui'
 import Icon from '../app/Icon.vue'
 import { t } from '../app/i18n'
-import { keepForMenus } from './layers'
+import { keepForFloatingUi, useDialogLayer } from './layers'
 
 const open = defineModel<boolean>('open', { required: true })
+const { layer, onEscapeKeyDown } = useDialogLayer(() => open.value)
 withDefaults(
   defineProps<{ title: string; width?: string; hideTitle?: boolean; bare?: boolean; contentClass?: string }>(),
   { width: '440px', contentClass: '' },
@@ -21,13 +22,14 @@ withDefaults(
 <template>
   <DialogRoot v-model:open="open">
     <DialogPortal>
-      <DialogOverlay class="y-overlay" />
+      <DialogOverlay class="y-overlay" :style="{ zIndex: layer }" />
       <DialogContent
         class="y-dialog"
         :class="[contentClass, { bare }]"
-        :style="{ width: `min(${width}, calc(100vw - 48px))` }"
+        :style="{ width: `min(${width}, calc(100vw - 48px))`, zIndex: layer + 1 }"
         :aria-describedby="undefined"
-        @interact-outside="keepForMenus"
+        @interact-outside="keepForFloatingUi"
+        @escape-key-down="onEscapeKeyDown"
       >
         <VisuallyHidden v-if="hideTitle" as-child><DialogTitle>{{ title }}</DialogTitle></VisuallyHidden>
         <header v-else class="y-dialog-head">

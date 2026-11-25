@@ -3,9 +3,18 @@
  * style tokens in app/style.css, so the three visual styles and both themes apply unchanged.
  */
 
+:root {
+  /* Ordinary modal layers start at 3000 and are assigned by useDialogLayer. */
+  --yz-layer-workbench-popover: 2900;
+  --yz-layer-popover: 3300;
+  --yz-layer-context-menu: 3400;
+  --yz-layer-confirm-overlay: 3450;
+  --yz-layer-toast: 3500;
+}
+
 /* ---------- Popover surface (select lists, menus) ---------- */
 .y-popover {
-  z-index: 3300;
+  z-index: var(--yz-layer-popover);
   min-width: var(--reka-select-trigger-width, 160px);
   max-height: min(360px, var(--reka-select-content-available-height, 360px));
   padding: 4px;
@@ -393,7 +402,6 @@
 .y-overlay {
   position: fixed;
   inset: 0;
-  z-index: 3000;
   background: color-mix(in srgb, var(--yz-text) 28%, transparent);
   animation: y-fade 140ms ease-out;
 }
@@ -406,7 +414,6 @@
   position: fixed;
   left: 50%;
   top: 50%;
-  z-index: 3001;
   transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
@@ -454,7 +461,11 @@
 }
 
 /* ---------- Confirm ---------- */
+.confirm-overlay {
+  z-index: var(--yz-layer-confirm-overlay);
+}
 .confirm-dialog {
+  z-index: calc(var(--yz-layer-confirm-overlay) + 1);
   width: min(420px, calc(100vw - 48px));
 }
 .confirm-body {

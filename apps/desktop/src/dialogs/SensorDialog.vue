@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import YSelect from '../ui/YSelect.vue'
+import { useDialogLayer } from '../ui/layers'
 import { computed, reactive, ref, watch } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { api, unwrap } from '../api/client'
@@ -7,6 +8,7 @@ import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 
 const open = defineModel<boolean>({ default: false })
+const { layer, canCloseOnEscape } = useDialogLayer(() => open.value)
 const emit = defineEmits<{ created: [id: string] }>()
 const store = useWorkbench(),
   busy = ref(false)
@@ -65,6 +67,8 @@ async function submit() {
 <template>
   <el-dialog
     v-model="open"
+    :z-index="layer"
+    :close-on-press-escape="canCloseOnEscape"
     width="560px"
     append-to-body
     :close-on-click-modal="false"

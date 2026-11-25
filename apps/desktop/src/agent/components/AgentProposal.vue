@@ -4,6 +4,7 @@ import type { components } from '../../api/schema'
 import { api, unwrap } from '../../api/client'
 import { t, type TextKey } from '../../app/i18n'
 import Icon from '../../app/Icon.vue'
+import { useDialogLayer } from '../../ui/layers'
 import { useAgent } from '../../stores/agent'
 import { useWorkbench } from '../../stores/workbench'
 const props = defineProps<{ proposal: components['schemas']['ProposalView'] }>()
@@ -11,6 +12,7 @@ const agent = useAgent(),
   workbench = useWorkbench()
 const busy = ref(false),
   previewOpen = ref(false)
+const { layer: previewLayer, canCloseOnEscape: canClosePreviewOnEscape } = useDialogLayer(() => previewOpen.value)
 const states: Record<string, TextKey> = {
   pending: 'proposalPending',
   applied: 'proposalApplied',
@@ -146,6 +148,8 @@ async function action(kind: 'apply' | 'reject' | 'rebase') {
     </div>
     <el-dialog
       v-model="previewOpen"
+      :z-index="previewLayer"
+      :close-on-press-escape="canClosePreviewOnEscape"
       class="agent-dialog proposal-dialog"
       :title="proposal.title"
       width="min(740px, 90vw)"

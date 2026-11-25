@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { matchesShortcut } from '../../app/shortcuts'
 import YSelect from '../../ui/YSelect.vue'
+import { useDialogLayer } from '../../ui/layers'
 import { confirmAction } from '../../app/confirm'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 
@@ -27,6 +28,8 @@ const detailOpen = ref(false),
   editorOpen = ref(false),
   saving = ref(false),
   scriptError = ref('')
+const { layer: detailLayer, canCloseOnEscape: canCloseDetailOnEscape } = useDialogLayer(() => detailOpen.value)
+const { layer: editorLayer, canCloseOnEscape: canCloseEditorOnEscape } = useDialogLayer(() => editorOpen.value)
 const remoteTools = ref<Record<string, unknown>[] | null>(null),
   probing = ref(false)
 const kind = ref<Exclude<Kind, 'builtin'>>('script'),
@@ -431,6 +434,8 @@ async function rowCommand(entry: LibraryEntry, command: string) {
     </main>
     <el-dialog
       v-model="detailOpen"
+      :z-index="detailLayer"
+      :close-on-press-escape="canCloseDetailOnEscape"
       :title="selected ? label(selected) : ''"
       width="700px"
       append-to-body
@@ -500,12 +505,13 @@ async function rowCommand(entry: LibraryEntry, command: string) {
     </el-dialog>
     <el-dialog
       v-model="editorOpen"
+      :z-index="editorLayer"
       :title="revision ? t('libraryEdit') : t('libraryAdd')"
       width="760px"
       append-to-body
       class="agent-dialog library-dialog"
       :close-on-click-modal="!saving"
-      :close-on-press-escape="!saving"
+      :close-on-press-escape="!saving && canCloseEditorOnEscape"
       :show-close="!saving"
     >
       <el-form label-position="top" @submit.prevent="save">

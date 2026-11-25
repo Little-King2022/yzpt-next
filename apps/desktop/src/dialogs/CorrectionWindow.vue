@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import YSelect from '../ui/YSelect.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { showErrorToast } from '../ui/errorToast'
 import { transform } from 'ol/proj'
 import { api, unwrap } from '../api/client'
 import { useWorkbench } from '../stores/workbench'
@@ -200,7 +200,7 @@ async function importCsv(event: Event) {
       edited()
     }
   } catch {
-    ElMessage.error(t('invalidPointCsv'))
+    showErrorToast(t('invalidPointCsv'))
   }
   input.value = ''
 }

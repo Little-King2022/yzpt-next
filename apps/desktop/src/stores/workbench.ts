@@ -2,6 +2,7 @@ import { confirmAction } from '../app/confirm'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { showErrorToast } from '../ui/errorToast'
 import { api, connect, eventStream, unwrap } from '../api/client'
 import type { components } from '../api/schema'
 import { History } from '../app/history'
@@ -200,7 +201,7 @@ export const useWorkbench = defineStore('workbench', () => {
     try {
       return await action()
     } catch (error) {
-      ElMessage.error(error instanceof Error ? error.message : t('error'))
+      showErrorToast(error instanceof Error ? error.message : t('error'))
     }
   }
   async function initialize() {
@@ -289,7 +290,7 @@ export const useWorkbench = defineStore('workbench', () => {
   }
   async function finished(job: Job) {
     if (job.state === 'failed') {
-      ElMessage.error(`${job.title} · ${job.message}`)
+      showErrorToast(`${job.title} · ${job.message}`)
       return
     }
     if (job.state !== 'succeeded') return

@@ -903,6 +903,7 @@ export const zh = {
   currentSelection: '当前选择',
   stopGeneration: '停止',
   copy: '复制',
+  copyFailed: '复制失败',
   refExperiment: '实验',
   refObservation: '观测',
   refDataset: '影像',

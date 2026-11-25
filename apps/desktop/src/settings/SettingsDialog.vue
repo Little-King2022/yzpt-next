@@ -13,7 +13,7 @@ import {
   TabsTrigger,
 } from 'reka-ui'
 import { useSettingsDialog, type SettingsTab } from '../stores/settings'
-import { keepForMenus } from '../ui/layers'
+import { keepForFloatingUi, useDialogLayer } from '../ui/layers'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import ModelSettings from './ModelSettings.vue'
@@ -23,6 +23,7 @@ import RuntimeSettings from './RuntimeSettings.vue'
 import AboutSettings from './AboutSettings.vue'
 
 const dialog = useSettingsDialog()
+const { layer, onEscapeKeyDown } = useDialogLayer(() => dialog.open)
 const pages: { id: SettingsTab; label: TextKey; icon: string }[] = [
   { id: 'model', label: 'settingsModel', icon: 'sparkle' },
   { id: 'memory', label: 'agenticMemory', icon: 'brain_circuit' },
@@ -38,11 +39,13 @@ function select(value: string | number) {
 <template>
   <DialogRoot v-model:open="dialog.open">
     <DialogPortal>
-      <DialogOverlay class="y-overlay" />
+      <DialogOverlay class="y-overlay" :style="{ zIndex: layer }" />
       <DialogContent
         class="y-dialog bare settings-dialog"
+        :style="{ zIndex: layer + 1 }"
         :aria-describedby="undefined"
-        @interact-outside="keepForMenus"
+        @interact-outside="keepForFloatingUi"
+        @escape-key-down="onEscapeKeyDown"
       >
         <TabsRoot
           class="settings-shell"
