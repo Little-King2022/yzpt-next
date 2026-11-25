@@ -11,7 +11,7 @@
     "test": "pnpm --filter @yzpt/desktop test",
     "test:e2e": "pnpm --filter @yzpt/desktop test:e2e",
     "openui:generate": "node resources/tools/generate_openui.mjs",
-    "api:generate":"uv run --directory backend python -m app.export_openapi && pnpm --filter @yzpt/desktop api:generate",
+    "api:generate": "uv run --directory backend python -m app.export_openapi && pnpm --filter @yzpt/desktop api:generate",
     "lint": "pnpm --filter @yzpt/desktop lint && uv run --project backend ruff check backend && uv run --project backend python resources/tools/check_source.py",
     "format": "prettier --write apps/desktop/src apps/desktop/electron apps/desktop/*.ts resources/tools/*.mjs",
     "backend:test": "uv run --project backend pytest backend/tests -q"
@@ -24,5 +24,8 @@
       "electron",
       "esbuild"
     ]
+  },
+  "dependencies": {
+    "@openuidev/lang-core": "^1.2.0"
   }
 }
