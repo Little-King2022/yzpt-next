@@ -6347,6 +6347,11 @@ export interface components {
              */
             colormap: string;
             /**
+             * Semantic Background Visible
+             * @default false
+             */
+            semantic_background_visible: boolean;
+            /**
              * Opacity
              * @default 1
              */
@@ -8210,7 +8215,10 @@ export interface components {
             candidate_id: string;
             /** Name */
             name: string;
-            /** Slug */
+            /**
+             * Slug
+             * @description 模型基础名称，由模型库自动分配版本后缀
+             */
             slug?: string | null;
             /**
              * Confidence
@@ -8225,7 +8233,7 @@ export interface components {
             applicability?: components["schemas"]["Applicability"] | null;
             /**
              * Training Gsd Cm
-             * @description 训练图像的固定地面采样距离（厘米/像素）
+             * @description 模型输入的固定训练 GSD（厘米/像元），已知时填写；可从一致的训练样本元数据推导
              */
             training_gsd_cm?: number | null;
         };
@@ -25884,6 +25892,7 @@ export interface operations {
                 bands?: string;
                 stretch?: string;
                 colormap?: string | null;
+                semantic_background_visible?: boolean | null;
             };
             header?: {
                 authorization?: string;

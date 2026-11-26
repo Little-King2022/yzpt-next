@@ -937,7 +937,10 @@ function loadRasters() {
   for (const [position, record] of records.entries()) {
     const style: Partial<components['schemas']['LayerStyle']> = record.data.style || {},
       bands = (style.bands || [1]).join(',')
-    const url = `${backendUrl(`/api/v1/tiles/${record.id}/{z}/{x}/{y}.png`)}?bands=${bands}&stretch=${style.stretch || 'percentile'}${style.colormap && (style.bands || [1]).length === 1 ? `&colormap=${style.colormap}` : ''}`
+    const background = record.data.meta?.data_role === 'semantic_class_mask'
+      ? `&semantic_background_visible=${style.semantic_background_visible === true}`
+      : ''
+    const url = `${backendUrl(`/api/v1/tiles/${record.id}/{z}/{x}/{y}.png`)}?bands=${bands}&stretch=${style.stretch || 'percentile'}${style.colormap && (style.bands || [1]).length === 1 ? `&colormap=${style.colormap}` : ''}${background}`
     const existing = previous.find(
       (layer) => layer.get('datasetId') === record.id && layer.get('rasterUrl') === url,
     )

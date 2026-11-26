@@ -65,12 +65,14 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 
 `model.json` 新增可选字段 `family`、`runtime`、`status`、`lineage`、`evaluation`、`applicability`、`reference_profile`，并增加通用任务，如 `object_detection`、`instance_segmentation`、`image_classification`、`semantic_segmentation`、`oriented_detection`、`keypoint_detection`、`feature_extraction`。现有 manifest 不改动也必须继续有效。随包模型仍然只读。表型计算、自动标注和旧模型入口都可以按 `model_id` 试用兼容的模型；历史 Job 固定使用当时模型的 SHA（D-32、D-50）。
 
+模型基础名称保留 `yolo-v8` 这类架构版本，库再分配发布后缀，例如 `rice-yolo-v8-v1`。目前保留 YOLO、ResNet 和 SAM 家族的 `-v<N>` 架构版本。
+
 ## 项目内语义覆盖度
 
-- 在工坊注册通过独立评估和 ONNX 对拍的 SegFormer。训练图像有已知的固定 GSD 时在注册表单或 `register_cv_model` 填写 `training_gsd_cm`。已有模型的 `applicability.gsd_cm` 上下限相等时可作为固定值使用。其余未记录固定训练 GSD 的模型使用影像原分辨率，结果标记「训练 GSD 未记录」。
+- 在工坊注册通过独立评估和 ONNX 对拍的 SegFormer。填写模型基础名称，模型库自动分配版本号。已知模型输入尺寸下的固定训练 GSD 时可填写 `training_gsd_cm`。留空时从冻结快照的训练子集推导，按模型输入尺寸换算后，各图像及轴向分辨率须在 1% 内一致。已有模型的 `applicability.gsd_cm` 上下限相等时可作为固定值使用。其余未记录固定训练 GSD 的模型使用影像原分辨率，运行面板和结果标记「训练 GSD 未记录」。
 - 在项目 Agent 加载 `cv_model_ops_bridge`，用 `list_cv_models(task="semantic_segmentation")` 查找注册模型，再用 `try_cv_model` 指定 `algorithm="semantic_coverage"`、模型、观测和 RGB 影像。在 Classic 进入「表型分析 → 模型解析 → 语义覆盖度」。两种入口均可计算所有已保存小区、指定小区或整幅影像，按需登记类别栅格。工坊的 `task:semantic_segmentation` 默认位置遵循 D-50 审批，试用模型只作用于当前 Job。
 - Job 以窗口读取 RGB，按固定训练 GSD 双线性重采样，使用模型输入尺寸切片并在重叠区线性加权融合 logits。地理坐标系以影像中心估计 GSD。分类使用同一语义解码规则，返回源像元格网时采用最近邻。覆盖度以小区内有效已分类像元为分母，背景也有覆盖度。米制投影下，各前景类别另登记一个 m² 面积表型，面积按源仿射行列式和分类像元数计算。
-- 类别 GeoTIFF 保留源影像的 CRS、仿射和尺寸，像元值为 0 背景、1 起按模型类别顺序编号、255 为 NoData。小区范围以保存的多边形为准。作业成果包含测量记录、JSON 和 CSV，记录模型编号、版本、ONNX SHA-256、影像记录与哈希、小区修订和实际采样参数。Classic 地图按 GeoTIFF 色表显示类别。
+- 类别 GeoTIFF 保留源影像的 CRS、仿射和尺寸，像元值为 0 背景、1 起按模型类别顺序编号、255 为 NoData。小区范围以保存的多边形为准。作业成果包含测量记录、JSON 和 CSV，记录模型编号、版本、ONNX SHA-256、影像记录与哈希、小区修订和实际采样参数。Classic 地图按 GeoTIFF 色表显示前景，背景默认透明，可在图例中切换，NoData 保持透明。
 
 ## DINOv3 特征、训练与适用性
 

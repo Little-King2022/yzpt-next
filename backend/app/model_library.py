@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -20,6 +21,8 @@ from .core import UserError
 
 MANIFEST = "model.json"
 DEFAULTS = "defaults.json"
+_VERSION_SUFFIX = re.compile(r"(?:^|-)(?:version|ver|v)-?\d+(?:-\d+)*$")
+_VERSIONED_ARCHITECTURE = re.compile(r"(?:^|-)(?:yolo|resnet|sam)-v\d+(?=-|$)")
 
 DOMAIN_TASKS = (
     "plot_segmentation", "panicle_detection", "tiller_detection", "disease_detection",
@@ -334,13 +337,23 @@ def register(source_directory: Path, manifest: ModelManifest) -> ModelAddin:
     return next(item for item in scan(task=None) if item.id == manifest.id)
 
 
-def next_version_id(slug: str) -> str:
-    import re
+def _version_base(slug: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")
+    # Preserve the architecture's own version, such as yolo-v8, before stripping release suffixes.
+    start = max((match.end() for match in _VERSIONED_ARCHITECTURE.finditer(base)), default=0)
+    suffix = base[start:]
+    while match := _VERSION_SUFFIX.search(suffix):
+        suffix = suffix[:match.start()]
+    base = base[:start] + suffix
+    return base[:54].rstrip("-") or "model"
 
-    base = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")[:54] or "model"
-    used = {item.id for item in scan(task=None)}
+
+def next_version_id(slug: str) -> str:
+    base = _version_base(slug)
+    used = {int(match[2]) for item in scan(task=None)
+            if (match := re.fullmatch(r"(.+)-v(\d+)", item.id)) and _version_base(match[1]) == base}
     version = 1
-    while f"{base}-v{version}" in used or (user_directory() / f"{base}-v{version}").exists():
+    while version in used or (user_directory() / f"{base}-v{version}").exists():
         version += 1
     return f"{base}-v{version}"
 

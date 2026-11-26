@@ -195,12 +195,16 @@ class RegisterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     candidate_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=120)
-    slug: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{1,53}$")
+    slug: str | None = Field(
+        default=None, min_length=2, max_length=54, pattern=r"^[a-z0-9][a-z0-9-]*(?:\.\d+)*$",
+        description="模型基础名称，由模型库自动分配版本后缀",
+    )
     confidence: float = Field(default=0.25, ge=0.01, le=1)
     iou: float = Field(default=0.5, gt=0, le=1)
     applicability: Applicability | None = None
     training_gsd_cm: float | None = Field(
-        default=None, gt=0, allow_inf_nan=False, description="训练图像的固定地面采样距离（厘米/像素）")
+        default=None, gt=0, allow_inf_nan=False,
+        description="模型输入的固定训练 GSD（厘米/像元），已知时填写；可从一致的训练样本元数据推导")
 
 
 class DefaultModelRequest(BaseModel):

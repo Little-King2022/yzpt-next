@@ -99,6 +99,7 @@ class LayerStyle(BaseModel):
     bands: list[int] = Field(default_factory=lambda: [1])
     stretch: str = "percentile"
     colormap: str = ""
+    semantic_background_visible: bool = False
     opacity: float = 1
     visible: bool = True
     order: int = 0

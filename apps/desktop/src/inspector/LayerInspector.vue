@@ -109,7 +109,16 @@ const number = (value: number | undefined) =>
         <div class="form-stack">
           <template v-if="categorical">
             <div v-for="(item, index) in semanticClasses" :key="index" class="form-row">
-              <span><i class="channel-dot" :style="{ backgroundColor: item.color }" />{{ index }} · {{ item.label }}</span>
+              <label v-if="index === 0">
+                <input
+                  type="checkbox"
+                  :checked="style.semantic_background_visible"
+                  :aria-label="t('semanticBackgroundVisible')"
+                  @change="apply({ semantic_background_visible: ($event.target as HTMLInputElement).checked })"
+                />
+                <i class="channel-dot" :style="{ backgroundColor: item.color }" />{{ index }} · {{ item.label }}
+              </label>
+              <span v-else><i class="channel-dot" :style="{ backgroundColor: item.color }" />{{ index }} · {{ item.label }}</span>
             </div>
           </template>
           <template v-else-if="mode === 'rgb'">

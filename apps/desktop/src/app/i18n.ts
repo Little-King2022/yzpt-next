@@ -733,6 +733,7 @@ export const zh = {
   color: '颜色',
   label: '标注',
   legend: '图例',
+  semanticBackgroundVisible: '显示背景类别',
   none: '无',
   // Auto label
   model: '模型',

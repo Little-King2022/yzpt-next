@@ -102,7 +102,11 @@ training or locked tests. Report unverified Hub references and unavailable train
 Freeze a snapshot, create a grouped split, then train. The test subset is only for evaluate_cv_candidate,
 never for tuning. Without labels never report accuracy. A model is registered only after independent
 evaluation with passed ONNX parity; switching a default model is a separate approved operation.
-For a SegFormer release, record training_gsd_cm only when the training images share a known fixed GSD.
+Use an unversioned slug for registration; the library assigns its version. Before registering a
+semantic model, use the user's known fixed training_gsd_cm or read_cv_training_gsd to derive it.
+When metadata provides it, omit the field so registration records the frozen snapshot as the
+source. If neither provides a value, ask for the fixed GSD in cm/pixel. The field may be left
+empty when the user says it is unknown or training used mixed GSDs.
 The registered model can then run in a project via try_cv_model or Classic 表型分析 → 模型解析 → 语义覆盖度.
 The separate approved project default slot is task:semantic_segmentation.
 Long work always runs as Jobs. Submit, give a brief progress update and call await_jobs to end the turn.
@@ -196,6 +200,16 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
             raise ModelRetry("请先选择或创建建模任务")
         try:
             return task_detail(ctx.deps.workspace, identifier)
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
+    def read_cv_training_gsd(ctx: RunContext[AgentDependencies], candidate_id: str) -> dict[str, float | None]:
+        """Derive the fixed GSD in cm/pixel from the candidate's frozen training subset and model
+        input size. Null means the training metadata is missing or gives no consistent fixed GSD."""
+        ctx.deps.check_binding()
+        try:
+            return {"training_gsd_cm": service.candidate_training_gsd(ctx.deps.workspace, candidate_id)}
         except UserError as error:
             raise _retry(error) from error
 
@@ -615,13 +629,17 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
     @tools.tool(sequential=True)
     def register_cv_model(ctx: RunContext[AgentDependencies], request: RegisterRequest) -> dict:
         """Register an independently evaluated candidate as an immutable user-library model version.
-        This does not change any default model."""
+        Supply a base slug only; the library assigns the version suffix. For semantic models, record
+        a user-supplied training_gsd_cm when known. Otherwise check read_cv_training_gsd and omit the
+        field to use its frozen metadata value. Ask the user if metadata provides no fixed value.
+        Registration leaves defaults unchanged."""
         ctx.deps.check_binding()
         try:
             model = service.register_candidate(ctx.deps.workspace, request)
         except UserError as error:
             raise _retry(error) from error
-        return {"model_id": model.id, "name": model.name, "task": model.task, "classes": model.classes}
+        return {"model_id": model.id, "name": model.name, "task": model.task, "classes": model.classes,
+                "training_gsd_cm": model.training_gsd_cm}
 
     @tools.tool
     def list_workshop_examples(ctx: RunContext[AgentDependencies]) -> list[dict]:

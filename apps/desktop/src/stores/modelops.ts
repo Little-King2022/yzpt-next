@@ -36,6 +36,7 @@ export const useModelops = defineStore('modelops', () => {
   const loaded = ref(false)
   let controller: AbortController | undefined
   let detailTimer: ReturnType<typeof setTimeout> | undefined
+  let modelRefresh = 0
 
   const selectedTask = computed(() => tasks.value.find((task) => task.id === selectedTaskId.value))
   const activeJobs = computed(() =>
@@ -66,12 +67,16 @@ export const useModelops = defineStore('modelops', () => {
     runtime.value = unwrap(await api().GET('/api/v1/cv/runtime'))
   }
   async function refreshModels() {
+    const refresh = ++modelRefresh
     const [library, chosen] = await Promise.all([
       api().GET('/api/v1/cv/models'),
       api().GET('/api/v1/cv/models/defaults'),
     ])
-    models.value = unwrap(library)
-    defaults.value = unwrap(chosen)
+    const nextModels = unwrap(library)
+    const nextDefaults = unwrap(chosen)
+    if (refresh !== modelRefresh) return
+    models.value = nextModels
+    defaults.value = nextDefaults
   }
   async function refreshJobs() {
     jobs.value = unwrap(await api().GET('/api/v1/cv/jobs'))
@@ -79,7 +84,7 @@ export const useModelops = defineStore('modelops', () => {
   /** Reconcile all task-derived views after Agent tools or Jobs mutate workshop records. */
   async function refreshState() {
     await refreshTasks()
-    await Promise.all([refreshDetail(), refreshJobs()])
+    await Promise.all([refreshDetail(), refreshJobs(), refreshModels()])
   }
   async function refreshExamples() {
     examples.value = unwrap(await api().GET('/api/v1/cv/examples'))
@@ -160,6 +165,16 @@ export const useModelops = defineStore('modelops', () => {
     controller = new AbortController()
     void eventStream(
       (event) => {
+        if (event.event === 'domain.changed') {
+          const record = event.data as { kind?: string; id?: string } | null
+          // An active training Job already streams progress and metrics. Refresh its records
+          // on Job creation and completion, including when individual epochs are far apart.
+          if (record?.kind === 'cv_training_run' && record.id &&
+              activeJobs.value.some((job) => job.params?.training_run_id === record.id))
+            return
+          scheduleDetail()
+          return
+        }
         if (!event.event.startsWith('job.') && event.event !== 'artifact.created') return
         const job = event.data as CvJob
         if (event.event.startsWith('job.') && job?.id) {

@@ -244,7 +244,7 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
             while not await request.is_disconnected():
                 for item in events.after(sequence):
                     sequence = item["id"]
-                    if not item["event"].startswith(("job.", "artifact.")):
+                    if item["event"] != "domain.changed" and not item["event"].startswith(("job.", "artifact.")):
                         continue
                     yield (f"id: {sequence}\nevent: {item['event']}\n"
                            f"data: {json.dumps(item['data'], ensure_ascii=False)}\n\n")

@@ -147,7 +147,12 @@ actually be scored against. See [dinov3.md](dinov3.md).
   and does not change defaults. `set_default_cv_model` switches an algorithm slot
   (`legacy:tiller_count`, `legacy:disease_detection`, `task:semantic_segmentation`, ...) after user approval; history is kept
   and old Jobs keep their model.
-- For SegFormer, include `training_gsd_cm` at registration when the fixed training GSD is known.
+- Supply a base slug such as `rice-panicle-segformer-b0`. The model library assigns the version suffix.
+- For semantic models, pass `training_gsd_cm` when the user has supplied the fixed GSD at model input
+  size. Otherwise call `read_cv_training_gsd`. A value from the frozen training subset is recorded
+  automatically when the field is omitted. If the value is null, ask the user for the fixed GSD in
+  cm/pixel. Leave the field empty if the user confirms it is unknown or the training GSDs were mixed.
+  Treat the application raster GSD as separate evidence.
   After registration, use the project Agent for `try_cv_model` with `algorithm="semantic_coverage"`
   and an explicit model, or open Classic 表型分析 → 模型解析 → 语义覆盖度. Read the Job and its
   measurements to verify per-class coverage and any published class layer.

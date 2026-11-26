@@ -19,7 +19,9 @@
   PyTorch on ≥ 99 % of pixels.
 - The registered ONNX takes `images` (1×3×S×S, ImageNet-normalized RGB) and returns `logits`
   (1×C×S×S); the manifest's `preprocessing` records resize, mean/std and labels.
-- For a fixed training resolution, record the known `training_gsd_cm` on the release. Project
+- For a fixed training resolution, record the known model-input `training_gsd_cm` on the release
+  or derive it with `read_cv_training_gsd` from the frozen training subset. If metadata does not
+  establish a fixed GSD, ask the user. Project
   inference uses the RGB raster's georeference to resample to that scale, blends logits from
   overlapping tiles and measures valid classified pixels on the source grid.
 - In the project Agent, pass the registered model ID, observation and RGB dataset to

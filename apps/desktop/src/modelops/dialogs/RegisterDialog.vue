@@ -14,14 +14,14 @@ const { layer, canCloseOnEscape } = useDialogLayer(() => open.value)
 const name = ref(''),
   confidence = ref(0.25),
   iou = ref(0.5),
-  gsd = ref<number>(),
+  gsd = ref<number | null>(null),
   busy = ref(false)
 watch(open, (value) => {
   if (value) {
     name.value = props.defaultName
-    gsd.value = undefined
+    gsd.value = null
   }
-})
+}, { immediate: true })
 async function submit() {
   if (!name.value.trim() || busy.value) return
   busy.value = true
