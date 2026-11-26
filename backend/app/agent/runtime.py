@@ -416,7 +416,7 @@ class AgentRuntimeService:
             child_retries = ModelRequestRetries(self._model_retry, config.request_timeout)
 
             def preview_attempt() -> LiveModelAttempt:
-                return LiveModelAttempt(self.live_model_frames, run, adapter.build_event_stream,
+                return LiveModelAttempt(self.live_model_frames, run,
                                         show_reasoning=config.show_reasoning, hide_identifiers=hide_identifiers)
             base_instructions = (CV_OPS_INSTRUCTIONS if self.profile == "modelops"
                                  else INSTRUCTIONS + PROJECT_BACKGROUND)
@@ -765,8 +765,7 @@ class AgentRuntimeService:
                     ):
                         if event.__class__.__name__ == "AgentRunResultEvent":
                             result_holder["result"] = event.result
-                        if not is_live_part(event):
-                            yield event
+                        yield event
                 except RunCancelled as error:
                     self._persist_history(run_id, error.all_messages())
                     result_holder["error"] = error
@@ -780,6 +779,9 @@ class AgentRuntimeService:
             # One native stream, two encodings: AG-UI (primary, drives the run) and the legacy
             # AI SDK UI stream kept for existing clients and replay of older runs.
             primary, secondary = tee(native_events())
+            # Live text already reached AG-UI. The compatibility stream sees only the graph's
+            # settled response and can use the standard AI SDK adapter for replay.
+            settled_agui_events = (event async for event in primary if not is_live_part(event))
             recorder = AguiRecorder(
                 run["conversation_id"], run_id, lambda data: self._agui(run_id, data),
                 show_reasoning=config.show_reasoning,
@@ -807,7 +809,7 @@ class AgentRuntimeService:
             legacy = asyncio.create_task(legacy_stream())
             agui_state["recorder"] = recorder
             try:
-                async for event in recorder.stream.transform_stream(primary):
+                async for event in recorder.stream.transform_stream(settled_agui_events):
                     self._check(binding)
                     recorder.record(event)
             except BaseException:
@@ -1156,11 +1158,13 @@ class AgentRuntimeService:
             for event in events:
                 cursor = max(cursor, event["event_id"])
                 if event["type"] == "ui.chunk":
+                    if event["payload"].get("type") == "data-model-attempt-retracted":
+                        continue  # Discard compatibility markers stored by earlier backends.
                     for public_event in text_filter.process(event["payload"]):
                         if event["event_id"] > after:
                             yield "data: " + json.dumps(public_event, ensure_ascii=False) + "\n\n"
             if self.repository.get_run(run_id)["status"] in TERMINAL | {"waiting_job"}:
-                if self.repository.list_events(run_id, after=cursor, limit=1):
+                if self.live_model_frames.events(run_id, after=cursor, limit=1):
                     continue
                 yield "data: [DONE]\n\n"
                 return

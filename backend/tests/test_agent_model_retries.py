@@ -129,7 +129,7 @@ def test_completed_stream_with_invalid_tool_json_gets_model_feedback(client):
     assert not any(item["type"] == "model.retrying" for item in events(client, run_id))
 
 
-def test_streams_live_then_retracts_interrupted_attempt_in_both_protocols(client, monkeypatch):
+def test_agui_retracts_live_attempt_and_legacy_receives_settled_text(client, monkeypatch):
     configure(client, show_reasoning=True)
     monkeypatch.setattr(model_retries, "MAX_BACKOFF_SECONDS", 0)
     runtime = client.app.state.agent_runtime
@@ -159,7 +159,6 @@ def test_streams_live_then_retracts_interrupted_attempt_in_both_protocols(client
     _scripted(client, runtime, script, {})
     run_id = start(client, "live-retraction")
     agui = sse(runtime.repository, run_id, live_events=runtime.live_model_frames.events)
-    legacy = runtime.stream(run_id)
 
     async def read_through(stream, predicate):
         async with asyncio.timeout(15):
@@ -174,7 +173,6 @@ def test_streams_live_then_retracts_interrupted_attempt_in_both_protocols(client
 
     try:
         first = client.portal.call(read_through, agui, lambda item: item.get("delta") == "临时答复")
-        first_legacy = client.portal.call(read_through, legacy, lambda item: item.get("delta") == "临时答复")
         assert any(item.get("delta") == "临时思考" for item in first)
         assert client.get(f"{RUNS}/{run_id}").json()["status"] == "running"
         assert "临时答复" not in str(events(client, run_id))
@@ -182,21 +180,18 @@ def test_streams_live_then_retracts_interrupted_attempt_in_both_protocols(client
 
         fail_first.set()
         retried = client.portal.call(read_through, agui, lambda item: item.get("delta") == "重试答复")
-        retried_legacy = client.portal.call(read_through, legacy, lambda item: item.get("delta") == "重试答复")
         retraction = next(item for item in retried if item.get("name") == "yzpt.model_attempt_retracted")
         assert set(retraction["value"]["messageIds"]) == {
             item["messageId"] for item in first if item.get("delta") in {"临时思考", "临时答复"}
         }
-        legacy_retraction = next(item for item in retried_legacy if item["type"] == "data-model-attempt-retracted")
-        assert legacy_retraction["data"]["messageIds"] == [first_legacy[-1]["id"]]
         assert any(item.get("activityType") == "yzpt.model_retry" for item in retried)
-        assert any(item["type"] == "data-model-retrying" for item in retried_legacy)
         assert client.get(f"{RUNS}/{run_id}").json()["status"] == "running"
+        assert not any(item["type"] == "ui.chunk" and item["payload"]["type"] == "text-delta"
+                       for item in events(client, run_id))
     finally:
         fail_first.set()
         finish_retry.set()
         client.portal.call(agui.aclose)
-        client.portal.call(legacy.aclose)
 
     assert wait_run(client, run_id)["status"] == "completed"
     assert attempts == 2 and runtime.jobs.list() == []
@@ -208,6 +203,15 @@ def test_streams_live_then_retracts_interrupted_attempt_in_both_protocols(client
     final_text = [item["payload"]["delta"] for item in durable if item["type"] == "agui"
                   and item["payload"]["type"] == "TEXT_MESSAGE_CONTENT"]
     assert "".join(final_text) == "重试答复已完成"
+    runtime.repository.append_event(run_id, "ui.chunk", {
+        "type": "data-model-attempt-retracted", "data": {"messageIds": ["old-draft"]}, "transient": True,
+    })
+    compatibility = client.get(f"{RUNS}/{run_id}/stream")
+    assert compatibility.is_success
+    chunks = [json.loads(line[6:]) for line in compatibility.text.splitlines()
+              if line.startswith("data: ") and line != "data: [DONE]"]
+    assert not any(chunk["type"] == "data-model-attempt-retracted" for chunk in chunks)
+    assert "".join(chunk["delta"] for chunk in chunks if chunk["type"] == "text-delta") == "重试答复已完成"
 
 
 def test_workshop_import_retry_wait_and_dataset_overview(workshop, tmp_path):

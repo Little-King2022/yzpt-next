@@ -193,7 +193,7 @@ async def sse(repository, run_id: str, after: int = 0, *, live_events=None) -> A
             continue
         status = repository.get_run(run_id)["status"]
         if status in TERMINAL:
-            if not repository.list_events(run_id, after=cursor, limit=1):
+            if not read_events(run_id, after=cursor, limit=1):
                 return
             continue
         idle += 1
