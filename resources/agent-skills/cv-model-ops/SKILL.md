@@ -23,7 +23,8 @@ Keep tool names, arguments and identifiers unchanged.
    mean every earlier stage must run first.
 6. Never save path authorization failures, failed/deleted import counts, source file counts, Job
    progress or other transient task facts to long-term memory. Save only an explicit durable user
-   preference or rule.
+   preference or rule. An instruction for the current task, such as working autonomously without
+   confirming each step, is not one.
 
 ## Agent-led recovery
 

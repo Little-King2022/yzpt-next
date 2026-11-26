@@ -360,8 +360,11 @@ def memory_tools(store: MemoryStore, *, read_only: bool) -> FunctionToolset:
                     pinned: bool = False) -> dict:
         """Save a durable, reusable note: scope=user for a global preference that applies in every
         project, scope=workspace for a fact, convention or procedure of the open project. One short
-        self-contained statement; never secrets, raw data, or transient task progress. Search first
-        and use update_memory when a similar entry exists. pinned=true is for rules to apply always."""
+        self-contained statement; never secrets, raw data, or transient task progress. Save a
+        preference only when the user asks you to remember it or states it as lasting (for example
+        "以后", "always", "every time"). An instruction for the current request, such as "全程自主推进"
+        or "this run, don't ask me", is not a preference. Search first and use update_memory when a
+        similar entry exists. pinned=true is for rules to apply always."""
         settings = MemorySettings.model_validate(ctx.deps.memory_settings or {})
         if not settings.agent_write:
             raise ModelRetry("Memory writing by the Agent is disabled in settings.")

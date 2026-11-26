@@ -520,8 +520,11 @@ def publish_cv(ws: Workspace, session, job_id: str, job: dict, payload: dict) ->
             "current_revision": 1, "revisions": [annotation | {"job_id": job_id, "created_at": now()}]})
     elif operation == "train":
         candidate = payload["candidate"]
-        _add(session, "cv_candidate", candidate["id"], params["task_id"], run_label(params["recipe"]), candidate)
         run = session.get(Entity, params["training_run_id"])
+        task = session.get(Entity, params["task_id"])
+        label = run.name if run is not None and run.name else run_label(params["recipe"])
+        name = f"{task.name} · {label}" if task is not None and task.name else label
+        _add(session, "cv_candidate", candidate["id"], params["task_id"], name, candidate)
         if run is not None:
             run.data = run.data | {"candidate_ids": [*run.data.get("candidate_ids", []), candidate["id"]],
                                    "val_metrics": candidate.get("val_metrics", {})}

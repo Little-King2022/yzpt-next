@@ -13,7 +13,7 @@ from test_modelops import workshop as workshop
 
 from app.agent import model_retries
 from app.agent.agui import sse
-from app.agent.language import VISIBLE_LANGUAGE
+from app.agent.language import LANGUAGE_FIRST, VISIBLE_LANGUAGE
 
 SCOPE = {"X-Agent-Scope": "modelops"}
 RUNS = "/api/v1/agent/runs"
@@ -68,6 +68,8 @@ def test_retry_only_transient_model_failures(client, monkeypatch, status):
         assert run["status"] == "completed" and attempts == 2 and len(retried) == 1
         assert retried[0]["payload"]["reason"] == {None: "timeout", 429: "rate_limit", 503: "server_error"}[status]
     assert VISIBLE_LANGUAGE in seen["instructions"][0]
+    text = seen["instructions"][0]
+    assert LANGUAGE_FIRST in text and text.index(LANGUAGE_FIRST) < text.index("You are the breeding")
 
 
 def test_exhausted_model_retries_resume_with_completed_tool_history(client, monkeypatch):

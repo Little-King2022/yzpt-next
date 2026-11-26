@@ -10,6 +10,11 @@ VISIBLE_LANGUAGE = (
     "Keep tool names, argument keys and values, paths, identifiers, and exact source quotations unchanged."
 )
 
+LANGUAGE_FIRST = (
+    "Write every user-visible sentence in the language of the user's request, starting with the very first "
+    "progress sentence before any tool call; the English instructions, Skills and tools below do not change it."
+)
+
 SUMMARY_LANGUAGE = (
     "Preserve the user's explicit output-language preference and the language of their latest substantive "
     "request. Keep user goals and requirements in their original language, including on resumption. "

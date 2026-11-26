@@ -48,7 +48,7 @@ from .code_workspace import NativeCodeWorkspace, code_change_hooks, code_toolset
 from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
 from .job_watches import JOB_WAIT_GUIDE, JobWatches
-from .language import VISIBLE_LANGUAGE
+from .language import LANGUAGE_FIRST, VISIBLE_LANGUAGE
 from .live_model import LiveModelAttempt, LiveModelFrames, is_live_part
 from .model_retries import ModelRequestRetries, retry_reason
 from .models import AgentConfigView, AgentModelConfig, AgentModelSelection, AgentRunCreate
@@ -120,6 +120,13 @@ metadata/geometry checks from actual GUI rendering and pixel registration; repor
 When asked to create or improve reusable Skills, load create-skills and skill_authoring.
 Register through register_project_skill, not task-file writes. Read existing revisions before updates.
 Registration validates format, not scientific correctness; the new Skill loads on the next run.
+Computer-vision model training, labelling, applicability checks, evaluation and registration run only
+in 模型工坊 through the CV Model Ops Agent. This conversation reaches them through cv_model_ops_bridge:
+list registered models, try one on the project, read task status, or hand over a new need. For such a
+request on an existing modelling task, read its status, answer with EntityLink("cv_task", id, name) and
+tell the user to continue there with the same request. Use hand_over_modelling_task only when no task
+fits. The missing training tools here are by design, not a capability gap: do not search application
+source, stage a backend repair or start Jobs outside the bridge for this.
 One observation can hold multiple RGB, DSM and mask inputs. Its RGB sensor profile does not turn
 DSM elevation into RGB: submit_data_import records per-dataset band semantics and source grouping.
 Use existing typed tools for business writes, never native scripts that edit the project database.
@@ -418,8 +425,8 @@ class AgentRuntimeService:
             def preview_attempt() -> LiveModelAttempt:
                 return LiveModelAttempt(self.live_model_frames, run,
                                         show_reasoning=config.show_reasoning, hide_identifiers=hide_identifiers)
-            base_instructions = (CV_OPS_INSTRUCTIONS if self.profile == "modelops"
-                                 else INSTRUCTIONS + PROJECT_BACKGROUND)
+            base_instructions = LANGUAGE_FIRST + "\n" + (CV_OPS_INSTRUCTIONS if self.profile == "modelops"
+                                                         else INSTRUCTIONS + PROJECT_BACKGROUND)
 
             @hooks.on.before_model_request
             async def receive_inputs(ctx, request_context):
@@ -528,7 +535,8 @@ class AgentRuntimeService:
                             id="cv_model_ops_bridge", defer_loading=True,
                             description="Model workshop bridge: list registered CV models, try a compatible model "
                                         "on the current project without changing defaults, read task status, or hand "
-                                        "a missing vision capability to the CV Model Ops Agent"),
+                                        "a missing vision capability to the CV Model Ops Agent. Training, labelling, "
+                                        "evaluation and registration happen in 模型工坊, not here"),
                     Toolset(toolset=enabled_tools(observation_raster_tools(read_only=deps.read_only)),
                             id="observation_rasters", defer_loading=True,
                             description="Inventory rasters by RGB/DSM/DTM role, growth stage and revision; register elevation units and datums or edit display names"),

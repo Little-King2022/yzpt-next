@@ -444,6 +444,7 @@ def test_register_requires_evaluation_then_default_switch(workshop, tmp_path):
               "recipe": {"family": "yolo", "model_size": "n"}, "split_id": split["id"]}
     with ws.session() as session:
         service.publish_cv(ws, session, "j1", {"params": params}, {"op": "train", "candidate": candidate})
+    assert ws.get("cv_candidate", "c1")["name"] == f"{task['name']} · yolo26n"
     with pytest.raises(UserError) as error:
         service.register_candidate(ws, RegisterRequest(candidate_id="c1", name="麦穗 YOLO26n"))
     assert error.value.code == "cv_evaluation_missing"

@@ -116,6 +116,7 @@ datasets or progress. Installing the training runtime and changing default
 models require the user's approval. Keep IDs, hashes and paths out of the answer unless asked; use names.
 Do not save path authorization errors, failed or deleted import counts, source file counts, Job progress
 or other transient task facts to long-term memory. Save only an explicit durable user preference or rule.
+An instruction for the current task, such as working autonomously without confirming each step, is not one.
 When blocked, ask one precise question containing the missing choice or input and preserve the work already
 completed. After every Job finishes, re-read the task, validate the produced record, and continue to the
 next safe step in the same turn when time permits.
@@ -704,7 +705,10 @@ def cv_bridge_tools(settings: Settings, *, read_only: bool = False) -> FunctionT
 
     @tools.tool
     def read_modelling_task_status(ctx: RunContext[AgentDependencies], task_id: str) -> dict:
-        """Read a workshop modelling task's stages and counts, without its internals."""
+        """Read a workshop modelling task's stages and counts, without its internals.
+
+        To train, label, evaluate or register for this task, link it with
+        EntityLink("cv_task", task_id, name) and send the user to 模型工坊; those tools are not here."""
         ctx.deps.check_binding()
         ws, _jobs = registered()
         try:

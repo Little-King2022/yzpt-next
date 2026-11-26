@@ -22,7 +22,8 @@ from .code_workspace import CODE_ACTIVITY, CodeDraftStore, read_code_draft
 
 REPAIR_GUIDE = """
 Use backend_maintenance for a user-authorized application source change or to repair a reproducible
-capability gap that blocks the user's active task. Load it to open
+capability gap that blocks the user's active task. A tool that belongs to another Agent by design,
+such as CV training in 模型工坊, is not a gap: route the user there instead. Load it to open
 the managed source into a versioned draft, then load code_workspace to read or edit that draft.
 This applies to single comments and other small edits. code_workspace cannot see the application
 checkout until you open the source with open_backend_source. Never guess source paths: use
