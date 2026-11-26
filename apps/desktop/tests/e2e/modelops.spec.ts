@@ -75,6 +75,19 @@ test('model workshop opens in Agentic and Classic with the same task', async () 
     const width = Number(await handle.getAttribute('aria-valuenow'))
     await handle.press('ArrowRight')
     await expect(handle).toHaveAttribute('aria-valuenow', String(width - 16))
+    const bounds = (await handle.boundingBox())!
+    const x = bounds.x + bounds.width / 2
+    const y = bounds.y + bounds.height / 2
+    const before = (await dock.boundingBox())!.width
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 48, y, { steps: 8 })
+    await expect(handle).toHaveClass(/is-resizing/)
+    await expect(handle).toHaveAttribute('aria-valuenow', String(width - 16))
+    expect((await dock.boundingBox())!.width).toBe(before)
+    await page.mouse.up()
+    await expect(handle).not.toHaveClass(/is-resizing/)
+    await expect(handle).toHaveAttribute('aria-valuenow', String(width - 64))
     await app.evaluate(({ dialog }, selected) => {
       const state = globalThis as typeof globalThis & { __yzptDialogProperties?: string[] }
       dialog.showOpenDialog = (async (...args: unknown[]) => {

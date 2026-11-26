@@ -47,7 +47,8 @@ const conversationAvailable = computed(
 )
 let observer: ResizeObserver | undefined
 let mounted = false
-let drag: { id: number; x: number; width: number } | undefined
+let drag: { id: number; x: number; width: number; handle: HTMLElement } | undefined
+let resizeFrame = 0
 let agentRefreshTimer: ReturnType<typeof setTimeout> | undefined
 watch([dockOpen, dockWidth], () => {
   try {
@@ -114,6 +115,7 @@ watch(
 )
 onBeforeUnmount(() => {
   mounted = false
+  clearResize()
   observer?.disconnect()
   clearTimeout(agentRefreshTimer)
   store.detach()
@@ -123,19 +125,38 @@ function clampWidth(width: number) {
   return Math.round(Math.min(maxWidth.value, Math.max(minWidth.value, width)))
 }
 function startResize(event: PointerEvent) {
-  if (event.button !== 0 || !event.isPrimary) return
+  if (event.button !== 0 || !event.isPrimary || drag) return
   const target = event.currentTarget as HTMLElement
   target.setPointerCapture(event.pointerId)
-  drag = { id: event.pointerId, x: event.clientX, width: visibleWidth.value }
+  drag = { id: event.pointerId, x: event.clientX, width: visibleWidth.value, handle: target }
+  target.classList.add('is-resizing')
 }
 function moveResize(event: PointerEvent) {
-  if (drag?.id === event.pointerId)
-    dockWidth.value = clampWidth(drag.width + drag.x - event.clientX)
+  const current = drag
+  if (current?.id !== event.pointerId) return
+  const offset = current.width - clampWidth(current.width + current.x - event.clientX)
+  cancelAnimationFrame(resizeFrame)
+  resizeFrame = requestAnimationFrame(() => {
+    current.handle.style.setProperty('--resize-offset', `${offset}px`)
+  })
 }
-function endResize(event: PointerEvent) {
-  if (drag?.id === event.pointerId) drag = undefined
+function commitResize(event: PointerEvent) {
+  if (drag?.id !== event.pointerId) return
+  const width = clampWidth(drag.width + drag.x - event.clientX)
+  if (width !== visibleWidth.value) dockWidth.value = width
+  clearResize()
+}
+function cancelResize(event: PointerEvent) {
+  if (drag?.id === event.pointerId) clearResize()
+}
+function clearResize() {
+  cancelAnimationFrame(resizeFrame)
+  drag?.handle.classList.remove('is-resizing')
+  drag?.handle.style.removeProperty('--resize-offset')
+  drag = undefined
 }
 function nudge(event: KeyboardEvent) {
+  if (drag) return
   const direction = event.key === 'ArrowLeft' ? 1 : event.key === 'ArrowRight' ? -1 : 0
   if (!direction) return
   event.preventDefault()
@@ -180,7 +201,9 @@ function nudge(event: KeyboardEvent) {
       tabindex="0"
       @pointerdown="startResize"
       @pointermove="moveResize"
-      @lostpointercapture="endResize"
+      @pointerup="commitResize"
+      @pointercancel="cancelResize"
+      @lostpointercapture="cancelResize"
       @keydown="nudge"
     />
     <aside
@@ -214,6 +237,15 @@ function nudge(event: KeyboardEvent) {
   min-width: 0;
   min-height: 0;
   background: var(--yz-bg);
+}
+.modelops-page > .column-handle {
+  touch-action: none;
+}
+.column-handle.is-resizing::after {
+  background: var(--yz-accent);
+  transform: translateX(var(--resize-offset, 0px));
+  will-change: transform;
+  transition: none;
 }
 .cv-agent-main {
   overflow: hidden;
