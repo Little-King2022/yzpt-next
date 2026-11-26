@@ -477,7 +477,7 @@ export const useAgent = defineStore('agent', () => {
   async function pause() {
     if (selected.value && !pausing.value && !cancelling.value) await control('pause')
   }
-  async function continueRun(budget?: components['schemas']['AgentBudget'], answer = false) {
+  async function continueRun(answer = false) {
     if (!selected.value || submitting.value || savingModel.value ||
         !(answer ? canContinueAnswer(selected.value) : canContinue.value)) return
     const epoch = generation
@@ -486,13 +486,13 @@ export const useAgent = defineStore('agent', () => {
     submitting.value = true
     try {
       const predecessor = selectedId.value
-      const intent = JSON.stringify([predecessor, answer, budget])
+      const intent = JSON.stringify([predecessor, answer])
       const requestId = pendingContinues.get(intent) || crypto.randomUUID()
       pendingContinues.set(intent, requestId)
       const run = unwrap(
         await api().POST('/api/v1/agent/runs/{run_id}:continue', {
           params: { path: { run_id: predecessor } },
-          body: { request_id: requestId, budget, answer },
+          body: { request_id: requestId, answer },
         }),
       )
       pendingContinues.delete(intent)

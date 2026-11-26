@@ -120,6 +120,22 @@ def classification_tensor(image: np.ndarray, preprocessing: dict) -> np.ndarray:
     return np.ascontiguousarray(((values - mean) / std).transpose(2, 0, 1)[None])
 
 
+def semantic_tensor(image: np.ndarray, preprocessing: dict) -> np.ndarray:
+    """RGB uint8 -> (1, 3, S, S); identical to the cv-train runner's canonical semantic input."""
+    size = int(preprocessing["size"])
+    resized = cv2.resize(image, (size, size), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+    mean = np.asarray(preprocessing.get("mean", [0, 0, 0]), dtype=np.float32)
+    std = np.asarray(preprocessing.get("std", [1, 1, 1]), dtype=np.float32)
+    return np.ascontiguousarray(((resized - mean) / std).transpose(2, 0, 1)[None])
+
+
+def semantic_classes(logits: np.ndarray, width: int, height: int) -> np.ndarray:
+    """(C, S, S) logits -> (H, W) uint8 classes; 0 is background and k + 1 the k-th model class."""
+    planes = [cv2.resize(np.asarray(plane, dtype=np.float32), (width, height), interpolation=cv2.INTER_LINEAR)
+              for plane in logits]
+    return np.argmax(np.stack(planes), axis=0).astype(np.uint8)
+
+
 class RuntimeModel:
     def __init__(self, params: dict):
         import onnxruntime as ort

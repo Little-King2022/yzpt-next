@@ -5,6 +5,7 @@ import Icon from '../../app/Icon.vue'
 import { useModelops, type CandidateReference, type HubDataset, type HubModel, type WorkshopView } from '../../stores/modelops'
 import { useWorkbench } from '../../stores/workbench'
 import { formatNumber, mt, mtOr, type ModelopsKey } from '../zh-CN'
+import { headlineMetric } from '../metrics'
 
 const store = useModelops(), workbench = useWorkbench()
 const query = ref(''), searching = ref(false), models = ref<HubModel[]>([]), datasets = ref<HubDataset[]>([])
@@ -39,8 +40,7 @@ async function remove(source: string, id: string) {
 }
 const compact = (value: number | null | undefined) => value == null ? '—' : new Intl.NumberFormat('zh-CN', { notation: 'compact' }).format(value)
 const metric = (item: (typeof store.models)[number]) => {
-  const values = (item.evaluation?.metrics ?? {}) as Record<string, number>
-  return values.map50 ?? values.top1
+  return headlineMetric(item.evaluation?.metrics as Record<string, number> | undefined)
 }
 const openUrl = (url: string) => workbench.perform(() => window.yzpt.shell.openExternal(url))
 </script>

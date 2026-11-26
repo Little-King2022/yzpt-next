@@ -720,7 +720,7 @@ def create_mcp_server(
     @server.tool()
     @_expected_errors
     def submit_cv_training(request: dict, operation_key: str) -> JobView:
-        """Submit YOLO training in the separately installed cv-train runtime."""
+        """Submit YOLO26 or SegFormer (semantic segmentation) training in the cv-train runtime."""
         from ..cv import service
         from ..cv.registry import workshop
         from ..cv.schemas import TrainingRequest

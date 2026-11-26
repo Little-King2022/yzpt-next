@@ -3262,29 +3262,6 @@ export interface components {
             /** Approved */
             approved: boolean;
         };
-        /** AgentBudget */
-        AgentBudget: {
-            /**
-             * Max Requests
-             * @default 128
-             */
-            max_requests: number;
-            /**
-             * Max Tool Calls
-             * @default 512
-             */
-            max_tool_calls: number;
-            /**
-             * Max Tokens
-             * @default 4000000
-             */
-            max_tokens: number;
-            /**
-             * Max Runtime Seconds
-             * @default 1800
-             */
-            max_runtime_seconds: number;
-        };
         /** AgentConfigView */
         AgentConfigView: {
             /** Configured */
@@ -3310,7 +3287,6 @@ export interface components {
              * @default false
              */
             answer: boolean;
-            budget?: components["schemas"]["AgentBudget"] | null;
         };
         /** AgentControl */
         AgentControl: {
@@ -3392,26 +3368,6 @@ export interface components {
              */
             request_timeout: number;
             /**
-             * Max Requests
-             * @default 128
-             */
-            max_requests: number;
-            /**
-             * Max Tool Calls
-             * @default 512
-             */
-            max_tool_calls: number;
-            /**
-             * Max Tokens
-             * @default 4000000
-             */
-            max_tokens: number;
-            /**
-             * Max Runtime Seconds
-             * @default 1800
-             */
-            max_runtime_seconds: number;
-            /**
              * Context Window
              * @default 256000
              */
@@ -3467,26 +3423,6 @@ export interface components {
              * @default 60
              */
             request_timeout: number;
-            /**
-             * Max Requests
-             * @default 128
-             */
-            max_requests: number;
-            /**
-             * Max Tool Calls
-             * @default 512
-             */
-            max_tool_calls: number;
-            /**
-             * Max Tokens
-             * @default 4000000
-             */
-            max_tokens: number;
-            /**
-             * Max Runtime Seconds
-             * @default 1800
-             */
-            max_runtime_seconds: number;
             /**
              * Context Window
              * @default 256000
@@ -3569,26 +3505,6 @@ export interface components {
              * @default 60
              */
             request_timeout: number;
-            /**
-             * Max Requests
-             * @default 128
-             */
-            max_requests: number;
-            /**
-             * Max Tool Calls
-             * @default 512
-             */
-            max_tool_calls: number;
-            /**
-             * Max Tokens
-             * @default 4000000
-             */
-            max_tokens: number;
-            /**
-             * Max Runtime Seconds
-             * @default 1800
-             */
-            max_runtime_seconds: number;
             /**
              * Context Window
              * @default 256000
@@ -5077,11 +4993,13 @@ export interface components {
             candidate_id: string;
             /**
              * Conf
+             * @description Detection only
              * @default 0.25
              */
             conf: number;
             /**
              * Iou
+             * @description Detection NMS only
              * @default 0.7
              */
             iou: number;
@@ -6183,7 +6101,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Family */
-            family?: ("yolo" | "sam3" | "dinov3" | "resnet" | "legacy") | null;
+            family?: ("yolo" | "segformer" | "sam3" | "dinov3" | "resnet" | "legacy") | null;
             /**
              * Runtime
              * @default onnx
@@ -8048,24 +7966,24 @@ export interface components {
             split_id: string;
             /**
              * Family
-             * @default yolo
-             * @constant
+             * @description yolo for detection, instance segmentation and classification; segformer for semantic segmentation. Default follows the task type.
              */
-            family: "yolo";
+            family?: ("yolo" | "segformer") | null;
             /**
              * Model Size
+             * @description YOLO26 n–x; for SegFormer n/s/m/l/x select MiT-B0/B1/B2/B3/B5
              * @default n
              * @enum {string}
              */
             model_size: "n" | "s" | "m" | "l" | "x";
             /**
              * Base Repo
-             * @default Ultralytics/YOLO26
+             * @description Hugging Face repository; default Ultralytics/YOLO26 or nvidia/mit-b* by size
              */
-            base_repo: string;
+            base_repo?: string | null;
             /**
              * Base File
-             * @description Weights file in base_repo; default follows size and task
+             * @description Weights file in base_repo; default follows family, size and task
              */
             base_file?: string | null;
             /** Base Revision */

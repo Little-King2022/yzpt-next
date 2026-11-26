@@ -356,7 +356,7 @@ const action = computed(() => {
         </button>
         <button v-if="!working && answer && agent.canContinueAnswer(run)" type="button" class="agent-icon-button"
           :disabled="agent.submitting" :aria-label="t('continueAnswer')" :title="t('continueAnswer')"
-          @click="workbench.perform(() => agent.continueRun(undefined, true))">
+          @click="workbench.perform(() => agent.continueRun(true))">
           <Icon name="play" :size="15" />
         </button>
         <span v-if="statusTerminal && !live" class="status-tag" :class="run.status">{{ t(run.status as TextKey) }}</span>

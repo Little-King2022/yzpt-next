@@ -6,7 +6,6 @@ import { useWorkbench } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
 import type { components } from '../api/schema'
 import Icon from '../app/Icon.vue'
-import { useDialogLayer } from '../ui/layers'
 import AgentTurn from './AgentTurn.vue'
 import Composer from './Composer.vue'
 import TaskRecommendations from './TaskRecommendations.vue'
@@ -95,30 +94,8 @@ function commitRename() {
   if (draft.value.trim() && draft.value !== session.value?.title)
     void workbench.perform(() => agent.rename(draft.value))
 }
-const budgetOpen = ref(false)
-const { layer: budgetLayer, canCloseOnEscape: canCloseBudgetOnEscape } = useDialogLayer(() => budgetOpen.value)
-const budget = ref<components['schemas']['AgentBudget']>({
-  max_requests: 128,
-  max_tool_calls: 512,
-  max_tokens: 4000000,
-  max_runtime_seconds: 1800,
-})
 function requestContinue() {
-  const config = agent.config?.config
-  if (agent.selected?.status === 'budget_exhausted') {
-    if (config)
-      budget.value = {
-        max_requests: config.max_requests,
-        max_tool_calls: config.max_tool_calls,
-        max_tokens: config.max_tokens,
-        max_runtime_seconds: config.max_runtime_seconds,
-      }
-    budgetOpen.value = true
-  } else void workbench.perform(() => agent.continueRun())
-}
-async function continueWithBudget() {
-  budgetOpen.value = false
-  await workbench.perform(() => agent.continueRun(budget.value))
+  void workbench.perform(() => agent.continueRun())
 }
 const composer = ref<InstanceType<typeof Composer>>()
 const projectName = computed(() => workbench.workspace.project?.name)
@@ -178,25 +155,5 @@ const projectName = computed(() => workbench.workspace.project?.name)
       <button v-if="available && unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
     </Transition>
     <Composer v-if="available" ref="composer" />
-    <el-dialog
-      v-model="budgetOpen"
-      :z-index="budgetLayer"
-      :close-on-press-escape="canCloseBudgetOnEscape"
-      class="agent-dialog"
-      :title="t('agentContinueBudget')"
-      width="440px"
-      append-to-body
-    >
-      <el-form label-position="top">
-        <el-form-item :label="t('agentRequestBudget')"><el-input-number v-model="budget.max_requests" :min="1" :max="1000" /></el-form-item>
-        <el-form-item :label="t('agentTokenBudget')"><el-input-number v-model="budget.max_tokens" :min="1000" :max="100000000" :step="50000" /></el-form-item>
-        <el-form-item :label="t('agentToolBudget')"><el-input-number v-model="budget.max_tool_calls" :min="1" :max="4096" /></el-form-item>
-        <el-form-item :label="t('agentTimeBudget')"><el-input-number v-model="budget.max_runtime_seconds" :min="5" :max="86400" :step="60" /></el-form-item>
-      </el-form>
-      <template #footer>
-        <button class="button" @click="budgetOpen = false">{{ t('cancel') }}</button>
-        <button class="button primary" @click="continueWithBudget">{{ t('continueRun') }}</button>
-      </template>
-    </el-dialog>
   </section>
 </template>

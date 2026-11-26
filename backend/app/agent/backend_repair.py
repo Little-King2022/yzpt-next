@@ -198,6 +198,19 @@ def repair_record(settings, workspace, identifier: str, *alternate_workspaces) -
     return record
 
 
+def draft_text(raw: bytes | None) -> str:
+    """Drafts always use LF so exact-match edits written with ``\\n`` apply to CRLF checkouts."""
+    return (raw or b"").decode("utf-8").replace("\r\n", "\n")
+
+
+def checkout_bytes(before: bytes | None, source: str) -> bytes:
+    """Restore the checkout's dominant line ending, so a repair never rewrites every line."""
+    text = source.replace("\r\n", "\n")
+    if before is not None and before.count(b"\r\n") * 2 > before.count(b"\n"):
+        text = text.replace("\n", "\r\n")
+    return text.encode("utf-8")
+
+
 def unified_patch(path: str, before: bytes | None, after: bytes | None) -> str:
     def lines(value: bytes | None) -> list[str]:
         return value.decode("utf-8-sig").replace("\r\n", "\n").splitlines(keepends=True) if value is not None else []
@@ -306,17 +319,32 @@ def repair_tools(settings, publish: Callable[[str, dict], None]) -> FunctionTool
                 metadata = json.loads(bases.read_text(encoding="utf-8")) if bases.exists() else {}
                 store = CodeDraftStore(ctx.deps.workspace, session)
                 existing = store.resolve(location, directory=True)
+                text = draft_text(raw)
                 if existing.is_file() and location in metadata:
                     draft = store.get(location)
-                    if metadata[location] != digest(raw) and draft.source.encode("utf-8") != raw:
+                    unchanged = draft.source.replace("\r\n", "\n") == text
+                    lf = draft.source.replace("\r\n", "\n")
+                    # A draft nobody edited simply follows the newer checkout.
+                    pristine = metadata[location] in {
+                        digest(draft.source.encode("utf-8")), digest(lf.encode("utf-8")),
+                        digest(lf.replace("\n", "\r\n").encode("utf-8")),
+                    }
+                    if metadata[location] != digest(raw) and not unchanged and not pristine:
                         raise RepairError("The source was edited after this draft was opened. Preserve and reconcile the draft.")
+                    if (unchanged or pristine) and draft.source != text:
+                        # Drafts opened before LF normalization still carry CRLF line endings.
+                        store.write_bytes(existing, text.encode("utf-8"))
+                        draft = store.get(location)
+                elif existing.is_file() and store.get(location).source.replace("\r\n", "\n") == text:
+                    store.write_bytes(existing, text.encode("utf-8"))
+                    draft = store.get(location)
                 else:
-                    draft = store.seed(location, (raw or b"").decode("utf-8"))
+                    draft = store.seed(location, text)
                 metadata[location] = digest(raw)
                 write_json(bases, metadata)
-        except (RepairError, OSError, ValueError) as error:
+        except (RepairError, OSError, ValueError, UserError) as error:
             raise ModelRetry(str(error)) from error
-        publish_change(ctx, location, content_hash=draft.content_hash, draft_path=location, operation="write")
+        # Opening is not a change: the tool row records it, and no empty diff card is shown.
         return {"draft_path": location, "content_hash": draft.content_hash,
                 "base_exists": raw is not None, "diagnostics": draft.diagnostics}
 
@@ -374,7 +402,7 @@ def repair_tools(settings, publish: Callable[[str, dict], None]) -> FunctionTool
                 if digest(before) != metadata[path]:
                     raise ModelRetry(f"源码已被其他操作修改（{path}），请核对变更后重新准备草稿")
                 source = read_code_draft(ctx.deps, path, file.expected_hash)
-                changes[name] = before, source.encode("utf-8")
+                changes[name] = before, checkout_bytes(before, source)
             return stage(ctx, changes, tests or [], reason)
 
     @tools.tool

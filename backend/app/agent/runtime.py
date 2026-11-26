@@ -16,7 +16,6 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
-from pydantic_ai_harness.compaction import WarnNearLimits
 from pydantic_ai_harness.planning import (
     PlanCompletedEvent,
     PlanCreatedEvent,
@@ -459,7 +458,7 @@ class AgentRuntimeService:
                         description="Read saved plots and apply versioned task-authorized geometry or property edits; preserve conflicting manual drafts"),
                 Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
                         description="Implemented preprocessing, Job inspection and native execution"),
-                SubAgents(agents=[SubAgent(child, timeout_seconds=config.max_runtime_seconds,
+                SubAgents(agents=[SubAgent(child,
                                            max_calls=2, on_failure="独立检查未完成，请查看实际状态")],
                           forward_usage=True, max_depth=2, event_stream_handler=child_events),
             ]
@@ -587,7 +586,6 @@ class AgentRuntimeService:
                     *([Planning(tools=planning_tools)] if planning_tools else []),
                     ToolOutputLimits(store=LocalFileStore(base_dir=root / "tool-output")),
                     ManagedCompaction(config, self.repository, self._persist_history),
-                    WarnNearLimits(max_iterations=config.max_requests, max_total_tokens=config.max_tokens),
                     StepPersistence(store=step_store, run_id=run_id, capture_frontier=True),
                     code_changes,
                     skills,
@@ -724,12 +722,10 @@ class AgentRuntimeService:
                         deferred_tool_results=(
                             DeferredToolResults(approvals=decisions) if decisions is not None else None
                         ),
-                        timeout=config.max_runtime_seconds,
                         model_settings=model_settings,
-                        usage_limits=UsageLimits(
-                            request_limit=config.max_requests, tool_calls_limit=config.max_tool_calls,
-                            total_tokens_limit=config.max_tokens,
-                        ),
+                        # Runs have no request, tool, token or wall-clock budget; the user stops
+                        # them with pause or cancel. Without explicit limits the SDK caps requests at 50.
+                        usage_limits=UsageLimits(request_limit=None),
                     ):
                         if event.__class__.__name__ == "AgentRunResultEvent":
                             result_holder["result"] = event.result
@@ -951,7 +947,7 @@ class AgentRuntimeService:
 
     def continue_run(
         self, run_id: str, request_id: str, prompt: str | None = None, *, new_intent: bool = False,
-        budget: dict | None = None, answer: bool = False,
+        answer: bool = False,
     ) -> dict:
         with self.ws.lock:
             run = self.repository.get_run(run_id)
@@ -964,11 +960,6 @@ class AgentRuntimeService:
                 if not view.configured:
                     raise UserError("尚未配置可用模型", "model_not_configured", 409)
                 model_snapshot = view.config.model_dump(mode="json")
-            if budget:
-                control_payload["budget"] = budget
-                model_snapshot = AgentModelConfig.model_validate(
-                    (model_snapshot or run["model_snapshot"]) | budget,
-                ).model_dump(mode="json")
             control = self.repository.request_control(run_id, request_id, "continue", control_payload)
             if control.get("successor_run_id"):
                 return self.repository.get_run(control["successor_run_id"])
@@ -1119,7 +1110,7 @@ def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
     import httpx
 
     if isinstance(error, UsageLimitExceeded):
-        return "budget_exhausted", "budget_exhausted", "本轮执行预算已用尽，可调整预算后继续"
+        return "budget_exhausted", "budget_exhausted", "本轮执行已停止，可继续运行"
     if isinstance(error, RunTimedOut):
         return "run_timeout", "failed", "Agent 运行已超时"
     if isinstance(error, ModelHTTPError):

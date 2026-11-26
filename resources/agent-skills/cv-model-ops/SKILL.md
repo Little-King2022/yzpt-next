@@ -92,9 +92,10 @@ are not evidence of applicability.
 
 - Check `cv_runtime_status`. If missing, explain the several-GB PyTorch download and call
   `install_cv_runtime`; the user approves it. Never pip-install with native scripts.
-- `submit_cv_training` fine-tunes YOLO26 (`model_size` n/s/m/l/x) from pinned Hugging Face
-  weights. Start small (n or s, 640, moderate epochs) on modest GPUs; raise only with evidence.
-  See [yolo.md](yolo.md) for task-specific guidance.
+- `submit_cv_training` fine-tunes YOLO26 (`model_size` n/s/m/l/x) for detection, instance
+  segmentation and classification, and SegFormer (MiT-B0…B5) for semantic segmentation, from
+  pinned Hugging Face weights. Start small (n or s, moderate epochs) on modest GPUs; raise only
+  with evidence. See [yolo.md](yolo.md) and [segformer.md](segformer.md).
 - Training is a Job: poll `read_cv_job`, read `read_training_metrics` (validation only), end the
   turn with honest progress when it runs long. Wait at most twice for the same non-terminal Job in
   one turn unless it is about to finish. A cancelled or failed run with a checkpoint can be
@@ -104,9 +105,9 @@ are not evidence of applicability.
 
 ## Independent evaluation and registration
 
-- `evaluate_cv_candidate` runs once on the locked test subset: Ultralytics metrics, count
-  MAE/RMSE/bias/R², per-group errors, failure images, ONNX parity and the application's own
-  decoder parity. Never tune hyper-parameters on test results; a new attempt needs a new split
+- `evaluate_cv_candidate` runs once on the locked test subset: Ultralytics metrics with count
+  MAE/RMSE/bias/R² (YOLO) or mIoU/Dice with per-image coverage error (SegFormer), per-group
+  errors, failure images, ONNX parity and the application's own decoder parity. Never tune hyper-parameters on test results; a new attempt needs a new split
   or a clearly reported repeated evaluation count.
 - Report n images and groups, metric definitions and limitations (single site, single season,
   annotation source). Small or single-field tests do not prove cross-site validity.

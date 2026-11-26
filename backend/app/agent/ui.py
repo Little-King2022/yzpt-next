@@ -520,9 +520,7 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.post("/runs/{run_id}:continue", response_model=AgentRunView, status_code=202)
     async def continue_run(run_id: str, body: AgentContinue):
-        return runtime.continue_run(run_id, body.request_id,
-                                    budget=body.budget.model_dump() if body.budget else None,
-                                    answer=body.answer)
+        return runtime.continue_run(run_id, body.request_id, answer=body.answer)
 
     @router.post("/runs/{run_id}:approve", response_model=AgentRunView, status_code=202)
     async def approve(run_id: str, body: AgentApproval):

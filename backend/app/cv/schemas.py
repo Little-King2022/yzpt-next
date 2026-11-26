@@ -73,11 +73,17 @@ class SplitRequest(BaseModel):
 class TrainingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     split_id: str = Field(min_length=1, max_length=128)
-    family: Literal["yolo"] = "yolo"
-    model_size: Literal["n", "s", "m", "l", "x"] = "n"
-    base_repo: str = Field(default="Ultralytics/YOLO26", max_length=200)
+    family: Literal["yolo", "segformer"] | None = Field(
+        default=None,
+        description="yolo for detection, instance segmentation and classification; segformer for "
+                    "semantic segmentation. Default follows the task type.")
+    model_size: Literal["n", "s", "m", "l", "x"] = Field(
+        default="n", description="YOLO26 n–x; for SegFormer n/s/m/l/x select MiT-B0/B1/B2/B3/B5")
+    base_repo: str | None = Field(
+        default=None, max_length=200,
+        description="Hugging Face repository; default Ultralytics/YOLO26 or nvidia/mit-b* by size")
     base_file: str | None = Field(default=None, max_length=200,
-                                  description="Weights file in base_repo; default follows size and task")
+                                  description="Weights file in base_repo; default follows family, size and task")
     base_revision: str | None = Field(default=None, max_length=64)
     epochs: int = Field(default=100, ge=1, le=2000)
     imgsz: int = Field(default=640, ge=64, le=2048)
@@ -95,6 +101,13 @@ ALLOWED_HYPERPARAMETERS = {
     "flipud", "fliplr", "mosaic", "mixup", "copy_paste", "close_mosaic", "dropout", "freeze",
     "rect", "cache", "single_cls", "box", "cls", "dfl",
 }
+# SegFormer recipe: AdamW with warmup and polynomial decay, cross-entropy plus optional Dice loss,
+# flip/rotate/brightness augmentation that suits nadir field imagery.
+SEGFORMER_HYPERPARAMETERS = {
+    "lr0", "lrf", "weight_decay", "warmup_epochs", "dice", "fliplr", "flipud", "rot90", "hsv_v", "amp",
+}
+SEGFORMER_BASES = {"n": "nvidia/mit-b0", "s": "nvidia/mit-b1", "m": "nvidia/mit-b2",
+                   "l": "nvidia/mit-b3", "x": "nvidia/mit-b5"}
 
 
 class ResumeRequest(BaseModel):
@@ -105,8 +118,8 @@ class ResumeRequest(BaseModel):
 class EvaluationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     candidate_id: str = Field(min_length=1, max_length=128)
-    conf: float = Field(default=0.25, gt=0, lt=1)
-    iou: float = Field(default=0.7, gt=0, le=1)
+    conf: float = Field(default=0.25, gt=0, lt=1, description="Detection only")
+    iou: float = Field(default=0.7, gt=0, le=1, description="Detection NMS only")
     device: Literal["auto", "cpu", "cuda:0"] = "auto"
     max_prediction_images: int = Field(default=200, ge=0, le=2000)
 

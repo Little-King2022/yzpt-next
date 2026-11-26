@@ -1,6 +1,6 @@
 # CV 模型工坊
 
-本页描述 CV Model Ops Agent 和「模型工坊」的契约，依据是决策 D-50 与 D-70–D-75。**当前状态：P1 基础与 P2 YOLO 闭环已实现**（见下文“实现状态”）；SAM 3、DINOv3、适用性、标注编辑与漂移监测仍未实现。实施顺序和出口条件见[待办与验收](backlog.md)；没有实现的部分，不能凭本页宣称已有对应能力。
+本页描述 CV Model Ops Agent 和「模型工坊」的契约，依据是决策 D-50 与 D-70–D-75。**当前状态：P1 基础、P2 YOLO 闭环与 SegFormer 语义分割闭环已实现**（见下文“实现状态”）；SAM 3、DINOv3、适用性、标注编辑与漂移监测仍未实现。实施顺序和出口条件见[待办与验收](backlog.md)；没有实现的部分，不能凭本页宣称已有对应能力。
 
 模型工坊要解决的问题：模型库里没有合适的视觉模型时，由 Agent 把已有表型数据或外部数据集放到基础视觉模型上训练，得到一个可复用、可追溯、可监测的模型。
 
@@ -26,6 +26,7 @@
 |---|---|---|---|
 | YOLO（Ultralytics YOLO26，兼容 YOLO11） | 检测、实例分割、分类、OBB、姿态的生产模型 | 全量微调；大图按 GSD 重叠切片 | 导出 ONNX，接入现有 onnxruntime 推理；需要同时支持 YOLO26 end-to-end 输出和 YOLO11 输出 |
 | SAM 3 | 文本／示例提示预标注、框转掩膜、零样本基线、蒸馏教师 | 首期不微调 | 只在 cv-train 运行时中使用 |
+| SegFormer（MiT-B0–B5，D-77） | 语义分割（逐像素类别，如穗、叶、病斑覆盖） | 全量微调：AdamW、warmup＋多项式衰减、交叉熵＋Dice，完整检查点可续训 | 导出返回输入尺寸 logits 的 ONNX，主程序用同一解码规则推理 |
 | DINOv3（web 与 sat 两种预训练权重） | 分类头、线性分割头、kNN；采样、域距离和漂移所用的嵌入 | 冻结骨干，按快照缓存特征，只训练头 | 骨干和头一起导出 ONNX，在主程序推理 |
 
 SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获得访问授权。第二期再做 SAM 3 LoRA／官方微调、时序跟踪和 DINOv3 骨干微调。
@@ -40,7 +41,7 @@ SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获
 
 ## 数据与快照
 
-- **来源与预览**：目标范围包括 YOLO、COCO、VOC、LabelMe、CVAT／Label Studio 导出、图像文件夹、HF Datasets，以及从项目派生的 `plot_crop`、正射切片、已保存小区和检测结果。当前 P1／P2 已实现 YOLO、COCO、成对 `images/masks` 和类别目录导入；二值掩膜可原生转为检测框、实例多边形或语义覆盖区域，不需要外部转换脚本。导入后从冻结 blob 和标注修订生成分页样本预览：检测绘制框，实例／语义分割绘制半透明多边形，分类显示类别。项目派生与 HF Datasets 直接导入仍按待办推进。从项目派生时只读打开项目库。
+- **来源与预览**：目标范围包括 YOLO、COCO、VOC、LabelMe、CVAT／Label Studio 导出、图像文件夹、HF Datasets，以及从项目派生的 `plot_crop`、正射切片、已保存小区和检测结果。当前 P1／P2 已实现 YOLO、COCO、成对 `images/masks` 和类别目录导入；二值掩膜可原生转为检测框、实例多边形或语义覆盖区域，不需要外部转换脚本；语义分割任务另外冻结逐像素类别标签图（PNG，0 为背景），训练与评估使用原始像素，孔洞和细节不因多边形化丢失。COCO 多边形与早期快照按多边形栅格化。导入后从冻结 blob 和标注修订生成分页样本预览：检测绘制框，实例／语义分割绘制半透明多边形，分类显示类别。项目派生与 HF Datasets 直接导入仍按待办推进。从项目派生时只读打开项目库。
 - **授权、预检与门禁**：用户可在 CV Agent 输入中直接粘贴现存绝对目录，或用“添加数据目录”选择文件夹；两者只授予该目录的 `source-read`，不授予通用修改权限。新路径导入前先做只读预检，返回真实格式、图像／标签配对、原始划分、建议分组及跨集合泄漏。目录链接、内部链接和越界标注路径均拒绝。Agent 不通过多次试导入猜格式；检测／分割数据若没有有效标注，导入失败，快照也拒绝冻结。
 - **冻结**：导入时图像按内容寻址**复制**到工坊的 `blobs/sha256/`（不用硬链接，避免源文件原地修改改变已冻结内容），并记录来源路径与哈希；快照再绑定一个标注修订并计算清单哈希。训练导出目录对 blob 使用只读硬链接。源数据之后再变化，不影响已经冻结的快照（D-38）。
 - **内部格式**：类 COCO manifest。每张图记录 sha256、宽高和分组键（来源、田块、航次、物理小区、日期、生育期、GSD）；标注类型包括 bbox、polygon、RLE、point 和 class。训练时导出为 YOLO、COCO 或图像文件夹格式。
@@ -50,7 +51,7 @@ SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获
 ## 训练运行时
 
 - **安装**：cv-train 是独立运行时，依赖由 `resources/runtimes/cv-train` 中的 uv 锁定，按需安装到 `%LOCALAPPDATA%/YZPT/runtime/cv-train`。主环境只新增 `huggingface_hub`，不变更 GDAL、ONNX Runtime 或 CUDA。
-- **执行**：Job kind 为 `cv`，涉及 torch 的操作由它以普通子进程运行 cv-train 解释器（`-I`，`PYTHONUTF8=1`），因此可以使用 DataLoader 多进程。进程树、环境变量白名单和取消文件都复用原生 executor 的机制。runner 在 stdout 输出 JSONL 消息（progress／metric／checkpoint／result／error），指标写入 `metrics.jsonl`。
+- **执行**：Job kind 为 `cv`，涉及 torch 的操作由它以普通子进程运行 cv-train 解释器（`-I -X utf8`：隔离模式会忽略 `PYTHONUTF8`，所以 UTF-8 由命令行指定），因此可以使用 DataLoader 多进程。进程树、环境变量白名单和取消文件都复用原生 executor 的机制。runner 在 stdout 输出 ASCII 转义的 JSONL 消息（progress／metric／checkpoint／result／error），中文路径不受控制台代码页影响，指标写入 `metrics.jsonl`。
 - **凭据**：HF Token 按 D-51 存放，只在下载服务中注入，不进入脚本环境、上下文或工作区。端点可以配置为镜像。
 
 ## 模型库
@@ -73,6 +74,7 @@ SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获
 | CV Agent 配置、就绪度／阻塞项推导、主动续推、子 Agent 只读工具、主 Agent 试用／移交 | 已实现 | `capabilities/cv_model_ops.py`、`cv/views.py`、`agent/runtime.py`、`resources/agent-skills/cv-model-ops/` |
 | cv-train 运行时安装、`cv` Job、runner JSONL 协议、取消 | 已实现 | `cv/runtime.py`、`cv/runner.py`、`cv/jobs.py`、`resources/runtimes/cv-train/` |
 | YOLO／COCO／成对掩膜／类别目录预检与导入、空标注门禁、快照、分组划分、YOLO 导出 | 已实现 | `cv/dataset.py`、`cv/service.py` |
+| SegFormer 语义分割训练、续训、独立评估（mIoU、前景 IoU／Dice、覆盖度误差、分组与失败样例）、ONNX 与应用解码逐像素对拍、注册 | 已实现 | `cv/runner.py`、`cv/jobs.py`、`cv/dataset.py`、`legacy_models/inference.py` |
 | HF 模型／数据集检索、模型卡、固定 revision 下载、令牌与端点设置 | 已实现 | `cv/hub.py`、`modelops/dialogs/HubSettingsDialog.vue` |
 | YOLO26 训练、续训、独立评估、ONNX 与应用解码对拍、注册、默认模型切换与历史 | 已实现 | `cv/jobs.py`、`model_library.py`、`legacy_models/inference.py` |
 | Agentic 模型工坊任务总览、HF 检索／候选、数据／训练／评估／模型信息、CV Agent 对话栏、Classic 文档与 OpenUI 任务／候选卡片 | 已实现 | `apps/desktop/src/modelops/` |

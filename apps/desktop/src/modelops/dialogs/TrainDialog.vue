@@ -33,7 +33,14 @@ const splitOptions = computed(() =>
     }
   }),
 )
-const sizes = (['n', 's', 'm', 'l', 'x'] as const).map((value) => ({ value, label: `YOLO26${value}` }))
+const semantic = computed(() => store.detail?.task.task_type === 'semantic_segmentation')
+const segformerBases = { n: 'B0', s: 'B1', m: 'B2', l: 'B3', x: 'B5' } as const
+const sizes = computed(() =>
+  (['n', 's', 'm', 'l', 'x'] as const).map((value) => ({
+    value,
+    label: semantic.value ? `SegFormer-${segformerBases[value]}` : `YOLO26${value}`,
+  })),
+)
 const devices = computed(() => [
   { value: 'auto' as Device, label: mt('deviceAuto') },
   { value: 'cpu' as Device, label: 'CPU' },
@@ -42,7 +49,10 @@ const devices = computed(() => [
     : []),
 ])
 watch(open, (value) => {
-  if (value) split.value = props.splitId || props.splits.at(-1)?.id || ''
+  if (!value) return
+  split.value = props.splitId || props.splits.at(-1)?.id || ''
+  // SegFormer trains well at a smaller batch on 12 GB GPUs.
+  if (semantic.value && batch.value === 16) batch.value = 8
 })
 async function submit() {
   if (!split.value || busy.value) return
@@ -51,8 +61,7 @@ async function submit() {
     const job = await workbench.perform(() =>
       store.train({
         split_id: split.value,
-        family: 'yolo',
-        base_repo: 'Ultralytics/YOLO26',
+        family: semantic.value ? 'segformer' : 'yolo',
         workers: 2,
         model_size: size.value,
         epochs: epochs.value,

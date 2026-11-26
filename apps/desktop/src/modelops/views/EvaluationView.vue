@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import Icon from '../../app/Icon.vue'
 import { useModelops, type CvRecord } from '../../stores/modelops'
 import { formatNumber, mt } from '../zh-CN'
+import { headlineMetric } from '../metrics'
 
 const store = useModelops()
 const detail = computed(() => store.detail)
@@ -22,8 +23,7 @@ const parity = computed(() => values(current.value, 'parity') as Record<string, 
 const candidateName = (record: CvRecord) =>
   detail.value?.candidates.find((item) => item.id === record.data.candidate_id)?.name ?? '—'
 const headline = (record: CvRecord) => {
-  const metrics = values(record, 'metrics')
-  return metrics.map50 ?? metrics.top1
+  return headlineMetric(values(record, 'metrics'))
 }
 const metricRows = computed(() => {
   const metrics = values(current.value, 'metrics')
@@ -34,6 +34,10 @@ const metricRows = computed(() => {
     precision: mt('precision'),
     recall: mt('recall'),
     mask_map50: mt('maskMap50'),
+    miou: mt('miou'),
+    foreground_iou: mt('foregroundIou'),
+    dice: mt('dice'),
+    pixel_accuracy: mt('pixelAccuracy'),
     top1: mt('top1'),
   }
   return Object.keys(labels)
@@ -41,9 +45,17 @@ const metricRows = computed(() => {
     .map((key) => ({ key, label: labels[key], torch: metrics[key], onnx: onnx[key] }))
 })
 const counts = computed(() => values(current.value, 'counts'))
+const coverage = computed(() => values(current.value, 'coverage'))
 const failures = computed(
-  () => (current.value?.data.failures ?? []) as { image_id: string; truth: number; predicted: number }[],
+  () =>
+    (current.value?.data.failures ?? []) as {
+      image_id: string
+      truth: number
+      predicted: number
+      iou?: number
+    }[],
 )
+const failureIou = computed(() => failures.value.some((row) => typeof row.iou === 'number'))
 const perClass = computed(() => Object.entries(values(current.value, 'per_class')))
 </script>
 
@@ -60,7 +72,7 @@ const perClass = computed(() => Object.entries(values(current.value, 'per_class'
             <th>{{ mt('candidate') }}</th>
             <th class="num">{{ mt('testImages') }}</th>
             <th class="num">{{ mt('testGroups') }}</th>
-            <th class="num">mAP50 / Top-1</th>
+            <th class="num">{{ mt('headlineMetric') }}</th>
             <th />
           </tr>
         </thead>
@@ -103,6 +115,12 @@ const perClass = computed(() => Object.entries(values(current.value, 'per_class'
             <div class="metric"><span class="label">{{ mt('countBias') }}</span><strong>{{ formatNumber(counts.bias, 2) }}</strong></div>
             <div class="metric"><span class="label">{{ mt('countR2') }}</span><strong>{{ formatNumber(counts.r2, 3) }}</strong></div>
           </template>
+          <template v-if="coverage.n">
+            <div class="metric"><span class="label">{{ mt('coverageMae') }}</span><strong>{{ formatNumber(coverage.mae, 2) }}</strong><span class="sub">% · n {{ coverage.n }}</span></div>
+            <div class="metric"><span class="label">{{ mt('coverageRmse') }}</span><strong>{{ formatNumber(coverage.rmse, 2) }}</strong><span class="sub">%</span></div>
+            <div class="metric"><span class="label">{{ mt('coverageBias') }}</span><strong>{{ formatNumber(coverage.bias, 2) }}</strong><span class="sub">%</span></div>
+            <div class="metric"><span class="label">{{ mt('coverageR2') }}</span><strong>{{ formatNumber(coverage.r2, 3) }}</strong></div>
+          </template>
         </div>
         <dl class="parity">
           <template v-for="(value, key) in parity" :key="key">
@@ -129,6 +147,7 @@ const perClass = computed(() => Object.entries(values(current.value, 'per_class'
                 <th>{{ mt('images') }}</th>
                 <th class="num">{{ mt('truth') }}</th>
                 <th class="num">{{ mt('predicted') }}</th>
+                <th v-if="failureIou" class="num">{{ mt('iou') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -136,6 +155,7 @@ const perClass = computed(() => Object.entries(values(current.value, 'per_class'
                 <td class="mono">{{ row.image_id }}</td>
                 <td class="num">{{ row.truth }}</td>
                 <td class="num">{{ row.predicted }}</td>
+                <td v-if="failureIou" class="num">{{ formatNumber(row.iou, 3) }}</td>
               </tr>
             </tbody>
           </table>

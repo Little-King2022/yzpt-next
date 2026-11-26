@@ -26861,41 +26861,6 @@
         ],
         "title": "AgentApprovalDecision"
       },
-      "AgentBudget": {
-        "properties": {
-          "max_requests": {
-            "type": "integer",
-            "maximum": 1000.0,
-            "minimum": 1.0,
-            "title": "Max Requests",
-            "default": 128
-          },
-          "max_tool_calls": {
-            "type": "integer",
-            "maximum": 4096.0,
-            "minimum": 1.0,
-            "title": "Max Tool Calls",
-            "default": 512
-          },
-          "max_tokens": {
-            "type": "integer",
-            "maximum": 100000000.0,
-            "minimum": 1000.0,
-            "title": "Max Tokens",
-            "default": 4000000
-          },
-          "max_runtime_seconds": {
-            "type": "number",
-            "maximum": 86400.0,
-            "minimum": 5.0,
-            "title": "Max Runtime Seconds",
-            "default": 1800
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "AgentBudget"
-      },
       "AgentConfigView": {
         "properties": {
           "configured": {
@@ -26947,16 +26912,6 @@
             "type": "boolean",
             "title": "Answer",
             "default": false
-          },
-          "budget": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentBudget"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "additionalProperties": false,
@@ -27170,34 +27125,6 @@
             "title": "Request Timeout",
             "default": 60
           },
-          "max_requests": {
-            "type": "integer",
-            "maximum": 1000.0,
-            "minimum": 1.0,
-            "title": "Max Requests",
-            "default": 128
-          },
-          "max_tool_calls": {
-            "type": "integer",
-            "maximum": 4096.0,
-            "minimum": 1.0,
-            "title": "Max Tool Calls",
-            "default": 512
-          },
-          "max_tokens": {
-            "type": "integer",
-            "maximum": 100000000.0,
-            "minimum": 1000.0,
-            "title": "Max Tokens",
-            "default": 4000000
-          },
-          "max_runtime_seconds": {
-            "type": "number",
-            "maximum": 86400.0,
-            "minimum": 5.0,
-            "title": "Max Runtime Seconds",
-            "default": 1800
-          },
           "context_window": {
             "type": "integer",
             "maximum": 2000000.0,
@@ -27303,34 +27230,6 @@
             "minimum": 1.0,
             "title": "Request Timeout",
             "default": 60
-          },
-          "max_requests": {
-            "type": "integer",
-            "maximum": 1000.0,
-            "minimum": 1.0,
-            "title": "Max Requests",
-            "default": 128
-          },
-          "max_tool_calls": {
-            "type": "integer",
-            "maximum": 4096.0,
-            "minimum": 1.0,
-            "title": "Max Tool Calls",
-            "default": 512
-          },
-          "max_tokens": {
-            "type": "integer",
-            "maximum": 100000000.0,
-            "minimum": 1000.0,
-            "title": "Max Tokens",
-            "default": 4000000
-          },
-          "max_runtime_seconds": {
-            "type": "number",
-            "maximum": 86400.0,
-            "minimum": 5.0,
-            "title": "Max Runtime Seconds",
-            "default": 1800
           },
           "context_window": {
             "type": "integer",
@@ -27511,34 +27410,6 @@
             "minimum": 1.0,
             "title": "Request Timeout",
             "default": 60
-          },
-          "max_requests": {
-            "type": "integer",
-            "maximum": 1000.0,
-            "minimum": 1.0,
-            "title": "Max Requests",
-            "default": 128
-          },
-          "max_tool_calls": {
-            "type": "integer",
-            "maximum": 4096.0,
-            "minimum": 1.0,
-            "title": "Max Tool Calls",
-            "default": 512
-          },
-          "max_tokens": {
-            "type": "integer",
-            "maximum": 100000000.0,
-            "minimum": 1000.0,
-            "title": "Max Tokens",
-            "default": 4000000
-          },
-          "max_runtime_seconds": {
-            "type": "number",
-            "maximum": 86400.0,
-            "minimum": 5.0,
-            "title": "Max Runtime Seconds",
-            "default": 1800
           },
           "context_window": {
             "type": "integer",
@@ -31678,6 +31549,7 @@
             "exclusiveMaximum": 1.0,
             "exclusiveMinimum": 0.0,
             "title": "Conf",
+            "description": "Detection only",
             "default": 0.25
           },
           "iou": {
@@ -31685,6 +31557,7 @@
             "maximum": 1.0,
             "exclusiveMinimum": 0.0,
             "title": "Iou",
+            "description": "Detection NMS only",
             "default": 0.7
           },
           "device": {
@@ -34715,6 +34588,7 @@
                 "type": "string",
                 "enum": [
                   "yolo",
+                  "segformer",
                   "sam3",
                   "dinov3",
                   "resnet",
@@ -39557,10 +39431,20 @@
             "title": "Split Id"
           },
           "family": {
-            "type": "string",
-            "const": "yolo",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "yolo",
+                  "segformer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Family",
-            "default": "yolo"
+            "description": "yolo for detection, instance segmentation and classification; segformer for semantic segmentation. Default follows the task type."
           },
           "model_size": {
             "type": "string",
@@ -39572,13 +39456,21 @@
               "x"
             ],
             "title": "Model Size",
+            "description": "YOLO26 n–x; for SegFormer n/s/m/l/x select MiT-B0/B1/B2/B3/B5",
             "default": "n"
           },
           "base_repo": {
-            "type": "string",
-            "maxLength": 200,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Base Repo",
-            "default": "Ultralytics/YOLO26"
+            "description": "Hugging Face repository; default Ultralytics/YOLO26 or nvidia/mit-b* by size"
           },
           "base_file": {
             "anyOf": [
@@ -39591,7 +39483,7 @@
               }
             ],
             "title": "Base File",
-            "description": "Weights file in base_repo; default follows size and task"
+            "description": "Weights file in base_repo; default follows family, size and task"
           },
           "base_revision": {
             "anyOf": [

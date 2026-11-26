@@ -254,7 +254,8 @@ def run_operation(
     cancel_file.unlink(missing_ok=True)
     environment = runner_environment(cancel_file)
     return supervise(
-        [str(python), "-I", str(RUNNER), operation, str(request_path)], directory,
+        # -I ignores PYTHONUTF8; -X utf8 keeps paths, logs and tracebacks UTF-8 under isolation.
+        [str(python), "-I", "-X", "utf8", str(RUNNER), operation, str(request_path)], directory,
         cancel=cancel, on_message=on_message, environment=environment,
         timeout_seconds=timeout_seconds,
     )

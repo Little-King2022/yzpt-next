@@ -27,7 +27,7 @@ const repairLabels: Record<string, TextKey> = {
 }
 const patch = computed(() => repair.value?.diff || props.change.diff)
 const truncated = computed(() => !repair.value?.diff && props.change.truncated)
-const canExpand = computed(() => !props.change.fileAction || !!(patch.value || truncated.value))
+const canExpand = computed(() => !!(patch.value || truncated.value || props.change.repairId))
 const fileLabel = computed<TextKey | undefined>(() => {
   const { fileAction, fileMode } = props.change
   if (fileAction === 'copy') return 'codeFileCopied'

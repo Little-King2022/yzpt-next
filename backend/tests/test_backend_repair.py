@@ -1,5 +1,6 @@
 """Real staged source edits, idle fences and independent rollback on isolated files."""
 
+import json
 import time
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from repair_supervisor import RepairError, RepairJournal
 PATH = "app/probe.py"
 BASE = b"answer = 1\n"
 PATCH = b"answer = 2\n"
+CRLF_BASE = b"first = 0\r\nanswer = 1\r\n"
+CRLF_PATCH = b"first = 0\r\nanswer = 2\r\n"
 AUTH = {"X-Desktop-Key": "maintenance-key"}
 
 
@@ -32,8 +35,15 @@ def isolated_source(tmp_path, monkeypatch):
     return journal
 
 
-def test_managed_harness_stages_exact_draft_and_sends_durable_diff(isolated_source, tmp_path, capsys):
+@pytest.mark.parametrize(("base", "old", "new", "patch"), [
+    (BASE, "answer = 1", "answer = 2", PATCH),
+    # Drafts are LF even for CRLF checkouts; staging restores the checkout's line endings.
+    (CRLF_BASE, "first = 0\nanswer = 1", "first = 0\nanswer = 2", CRLF_PATCH),
+], ids=["lf", "crlf"])
+def test_managed_harness_stages_exact_draft_and_sends_durable_diff(
+        isolated_source, tmp_path, capsys, base, old, new, patch):
     journal = isolated_source
+    journal.source(PATH).write_bytes(base)
     settings = Settings(tmp_path / "settings")
     app = create_app("auth", "maintenance-key", settings)
     project = str(tmp_path / "中文 项目")
@@ -63,7 +73,7 @@ def test_managed_harness_stages_exact_draft_and_sends_durable_diff(isolated_sour
                 yield tool("load_capability", {"id": "code_workspace"}, "load-code")
             elif calls == 5:
                 yield tool("code_edit_file", {
-                    "path": path, "old_text": "answer = 1", "new_text": "answer = 2",
+                    "path": path, "old_text": old, "new_text": new,
                     "expected_hash": results["open"]["content_hash"],
                 }, "edit")
             elif calls == 6:
@@ -80,10 +90,12 @@ def test_managed_harness_stages_exact_draft_and_sends_durable_diff(isolated_sour
         assert run["status"] == "completed", (calls, run)
         [identifier] = list(journal.ids())
         assert f"YZPT_MAINTENANCE_REQUEST={identifier}" in capsys.readouterr().out
-        assert journal.source(PATH).read_bytes() == BASE
+        assert journal.source(PATH).read_bytes() == base
         events, _ = agui_events(client, run["id"])
         changes = [event["content"] for event in events if event.get("activityType") == "yzpt.code_change"]
-        assert [item["operation"] for item in changes] == ["write", "edit", "edit"]
+        # Opening a source is not a change; only the draft edit and the staged repair show diffs.
+        assert [item["operation"] for item in changes] == ["edit", "edit"]
+        assert all(item["diff"] for item in changes)
         staged = changes[-1]
         assert staged["editable"] is False and staged["repair_state"] == "queued"
         assert f"+++ b/backend/{PATH}\n" in staged["diff"]
@@ -109,8 +121,50 @@ def test_managed_harness_stages_exact_draft_and_sends_durable_diff(isolated_sour
     journal.apply(identifier)
     journal.verify(identifier)
     journal.commit(identifier)
-    assert journal.source(PATH).read_bytes() == PATCH
+    assert journal.source(PATH).read_bytes() == patch
     assert journal.record(identifier)["state"] == "applied"
+
+
+def test_untouched_draft_follows_newer_checkout_on_reopen(isolated_source, tmp_path):
+    import hashlib
+
+    journal = isolated_source
+    journal.source(PATH).write_bytes(CRLF_BASE)
+    newer = b"first = 0\r\nanswer = 1\r\nextra = 3\r\n"
+    app = create_app("auth", "maintenance-key", Settings(tmp_path / "settings"))
+    project = str(tmp_path / "中文 项目")
+    with TestClient(app, headers={"Authorization": "Bearer auth"}) as client:
+        app.state.access.grant(project)
+        assert client.post("/api/v1/workspace/create", json={
+            "path": project, "region_code": "320682", "name": "修订验收项目",
+        }).status_code == 200
+        configure(client)
+        calls = 0
+
+        async def stream(messages, _info):
+            nonlocal calls
+            calls += 1
+            results = {item.tool_call_id: item.content for item in tool_results(messages)}
+            if calls == 1:
+                yield tool("load_capability", {"id": "backend_maintenance"}, "load-repair")
+            elif calls == 2:
+                yield tool("open_backend_source", {"path": f"backend/{PATH}"}, "open")
+            elif calls == 3:
+                # Another change lands in the checkout; the draft was never edited.
+                journal.source(PATH).write_bytes(newer)
+                yield tool("open_backend_source", {"path": f"backend/{PATH}"}, "reopen")
+            else:
+                assert isinstance(results["reopen"], dict), results["reopen"]
+                yield "已重新打开"
+
+        install_model(client, stream)
+        run = wait_run(client, start(client, prompt="重新打开源码")["id"])
+        assert run["status"] == "completed", (calls, run)
+        events, _ = agui_events(client, run["id"])
+        assert not [event for event in events if event.get("activityType") == "yzpt.code_change"]
+        messages = app.state.agent_runtime.repository.load_messages(run["id"])
+        expected = hashlib.sha256(newer.replace(b"\r\n", b"\n")).hexdigest()
+        assert expected in json.dumps(messages, ensure_ascii=False)
 
 
 def test_failing_targeted_tests_restore_original_and_remove_new_file(isolated_source):

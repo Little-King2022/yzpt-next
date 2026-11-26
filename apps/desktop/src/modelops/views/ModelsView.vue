@@ -7,6 +7,7 @@ import { confirmAction } from '../../app/confirm'
 import { useModelops, type CvModel } from '../../stores/modelops'
 import { useWorkbench } from '../../stores/workbench'
 import { formatNumber, mt, mtOr, type ModelopsKey } from '../zh-CN'
+import { headlineMetric } from '../metrics'
 
 const store = useModelops(),
   workbench = useWorkbench()
@@ -34,8 +35,7 @@ const defaultsFor = (model: CvModel) =>
     .filter(([, id]) => id === model.id)
     .map(([slot]) => slotLabel(slot))
 const headline = (model: CvModel) => {
-  const metrics = (model.evaluation?.metrics ?? {}) as Record<string, number>
-  return metrics.map50 ?? metrics.top1
+  return headlineMetric(model.evaluation?.metrics as Record<string, number> | undefined)
 }
 const applicability = (model: CvModel) => Object.values(model.applicability ?? {}).filter((value) =>
   typeof value === 'string' || typeof value === 'number').join(' · ')

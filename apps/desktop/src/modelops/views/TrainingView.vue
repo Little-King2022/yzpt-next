@@ -8,6 +8,7 @@ import MetricChart from '../MetricChart.vue'
 import TrainDialog from '../dialogs/TrainDialog.vue'
 import RegisterDialog from '../dialogs/RegisterDialog.vue'
 import { formatNumber, mt } from '../zh-CN'
+import { headlineTrainingMetric } from '../metrics'
 
 const store = useModelops(),
   workbench = useWorkbench()
@@ -44,8 +45,8 @@ const metricSeries = computed(() => {
   const keys = new Set<string>()
   for (const row of metrics.value) for (const key of Object.keys(row.metrics ?? {})) keys.add(key)
   const priority = (key: string) => {
-    if (/mAP50-95|mAP50\(|accuracy_top1/.test(key)) return 0
-    if (/precision|recall|accuracy/.test(key)) return 1
+    if (/mAP50-95|mAP50\(|accuracy_top1|mIoU|IoU\(/.test(key)) return 0
+    if (/precision|recall|accuracy|dice/.test(key)) return 1
     if (/loss/.test(key)) return 2
     return 3
   }
@@ -60,8 +61,7 @@ const metricSeries = computed(() => {
     }))
     .filter((item) => item.points.length)
 })
-const trainable = computed(() => detail.value?.task.task_type !== 'semantic_segmentation')
-const runtimeReady = computed(() => store.runtime?.state === 'installed' && trainable.value)
+const runtimeReady = computed(() => store.runtime?.state === 'installed')
 const latest = (id: string) => (store.metrics[id] ?? []).at(-1)
 const passed = (candidate: CvRecord) => {
   const evaluation = detail.value?.evaluations.find(
@@ -70,8 +70,7 @@ const passed = (candidate: CvRecord) => {
   return Boolean((evaluation?.data.parity as Record<string, unknown> | undefined)?.passed)
 }
 const valMetric = (candidate: CvRecord) => {
-  const values = (candidate.data.val_metrics ?? {}) as Record<string, number>
-  return values['metrics/mAP50(B)'] ?? values['metrics/mAP50(M)'] ?? values['metrics/accuracy_top1']
+  return headlineTrainingMetric(candidate.data.val_metrics as Record<string, number> | undefined)
 }
 async function evaluate(candidate: CvRecord) {
   const job = await workbench.perform(() => store.evaluate(candidate.id))
@@ -97,7 +96,6 @@ const evaluating = (candidate: CvRecord) =>
       >
         <Icon name="play" :size="14" />{{ mt('startTraining') }}
       </button>
-      <span v-if="!trainable" class="status-tag warning">{{ mt('semanticTrainingWip') }}</span>
     </div>
     <div v-if="!runs.length" class="empty">
       <Icon name="data_usage" :size="26" />
@@ -110,7 +108,7 @@ const evaluating = (candidate: CvRecord) =>
           <th>{{ mt('split') }}</th>
           <th />
           <th class="num">{{ mt('epoch') }}</th>
-          <th class="num">mAP50</th>
+          <th class="num">{{ mt('headlineMetric') }}</th>
           <th />
         </tr>
       </thead>
@@ -132,7 +130,7 @@ const evaluating = (candidate: CvRecord) =>
             {{ latest(run.id)?.epoch ?? '—'
             }}<template v-if="latest(run.id)?.epochs"> / {{ latest(run.id)?.epochs }}</template>
           </td>
-          <td class="num">{{ formatNumber(latest(run.id)?.metrics?.['metrics/mAP50(B)']) }}</td>
+          <td class="num">{{ formatNumber(headlineTrainingMetric(latest(run.id)?.metrics)) }}</td>
           <td class="actions">
             <button
               v-if="run.job_state === 'running' || run.job_state === 'queued'"

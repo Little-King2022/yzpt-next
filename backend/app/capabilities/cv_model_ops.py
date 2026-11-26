@@ -52,8 +52,11 @@ Before importing any new local path, call inspect_cv_dataset_source exactly once
 pair counts, warnings and suggested grouping; never probe a path by launching imports in several formats.
 Data enters as an imported dataset (YOLO, COCO, paired images/masks or class folders) through a durable Job. Choose group_by so
 tiles of one source image, plot or flight share a group; leakage across train/val/test invalidates results.
-Paired binary masks are imported natively as boxes or connected-component polygons; do not generate a
-conversion script or ask the user to run one. An import with zero effective labels is a failure, not a dataset.
+Paired binary masks are imported natively as boxes or connected-component polygons; semantic tasks also
+freeze the exact per-pixel label map. Do not generate a conversion script or ask the user to run one.
+An import with zero effective labels is a failure, not a dataset.
+Training families: YOLO26 for detection, instance segmentation and classification; SegFormer (MiT-B0…B5)
+for semantic segmentation, evaluated by mIoU, foreground IoU/Dice and per-image coverage error.
 Freeze a snapshot, create a grouped split, then train. The test subset is only for evaluate_cv_candidate,
 never for tuning. Without labels never report accuracy. A model is registered only after independent
 evaluation with passed ONNX parity; switching a default model is a separate approved operation.
@@ -102,7 +105,8 @@ def _library(task: str | None = None) -> list[dict]:
             "architecture": item.architecture, "classes": item.classes[:50], "scope": item.scope,
             "available": item.available, "status": item.status, "input_size": item.input_size,
             "applicability": item.applicability, "evaluation": {
-                key: item.evaluation.get(key) for key in ("metrics", "counts", "test_images", "test_groups")
+                key: item.evaluation.get(key)
+                for key in ("metrics", "counts", "coverage", "test_images", "test_groups")
                 if key in item.evaluation},
             "source": item.source[:200],
             "default_for": [slot for slot, model_id in defaults.items() if model_id == item.id],
@@ -370,8 +374,9 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
 
     @tools.tool
     async def submit_cv_training(ctx: RunContext[AgentDependencies], request: TrainingRequest) -> JobView:
-        """Fine-tune a YOLO26 model on a split's train/val subsets as a supervised Job. Base weights
-        come from Hugging Face at a pinned revision. Returns before training starts."""
+        """Fine-tune on a split's train/val subsets as a supervised Job: YOLO26 for detection, instance
+        segmentation and classification, SegFormer (MiT-B0…B5 by model_size) for semantic segmentation.
+        Base weights come from Hugging Face at a pinned revision. Returns before training starts."""
         return await submitted(ctx, lambda key: service.submit_training(
             ctx.deps.workspace, ctx.deps.jobs, request, operation_key=key,
             owner_run_id=ctx.run_id or ctx.deps.run_id))

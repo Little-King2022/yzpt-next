@@ -332,7 +332,8 @@ def inspect_source(root: Path, task_type: TaskType) -> dict:
     }
 
 
-def _mask_objects(mask_path: Path, task_type: str) -> list[dict]:
+def _binary_mask(mask_path: Path) -> np.ndarray:
+    """Foreground of a binary mask as 0/255; Otsu separates anti-aliased or JPEG-like edges."""
     from PIL import Image
 
     try:
@@ -341,8 +342,32 @@ def _mask_objects(mask_path: Path, task_type: str) -> list[dict]:
     except Exception as error:
         raise UserError(f"无法读取掩膜：{mask_path.name}", "cv_invalid_mask") from error
     if not np.any(mask):
-        return []
+        return np.zeros_like(mask)
     _threshold, binary = cv2.threshold(mask, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return binary
+
+
+def store_label_map(workshop: Path, labels: np.ndarray) -> dict:
+    """Freeze a per-pixel class map (0 background, k + 1 for class k) as a lossless PNG blob."""
+    ok, encoded = cv2.imencode(".png", labels.astype(np.uint8))
+    if not ok:
+        raise UserError("无法保存语义标签图", "cv_invalid_mask")
+    data = encoded.tobytes()
+    digest = hashlib.sha256(data).hexdigest()
+    relative = f"blobs/sha256/{digest[:2]}/{digest}.png"
+    target = workshop / relative
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + ".part")
+        temporary.write_bytes(data)
+        temporary.replace(target)
+    return {"blob": relative, "sha256": digest, "encoding": "class_index_png"}
+
+
+def _mask_objects(mask_path: Path, task_type: str, binary: np.ndarray | None = None) -> list[dict]:
+    binary = _binary_mask(mask_path) if binary is None else binary
+    if not np.any(binary):
+        return []
     contours, _hierarchy = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     objects = []
     for contour in contours:
@@ -398,6 +423,8 @@ def import_dataset(
     if task_type == "semantic_segmentation" and data_format not in {"mask_folder", "coco"}:
         raise UserError("语义分割数据请使用图像与掩膜或 COCO 多边形格式", "cv_format_task_mismatch")
     entries: list[tuple[Path, list[dict] | int | None]] = []
+    # Semantic masks keep their exact pixels; polygons only serve previews and counts.
+    label_sources: dict[Path, Path] = {}
     names = list(classes or [])
     copy_start = 0.05
     if data_format == "yolo":
@@ -425,6 +452,8 @@ def import_dataset(
             if cancel is not None and cancel.is_set():
                 raise UserError("已取消", "cancelled")
             entries.append((image, _mask_objects(mask, task_type)))
+            if task_type == "semantic_segmentation":
+                label_sources[image] = mask
             if index % 25 == 0 or index == len(pairs):
                 progress(0.02 + 0.18 * index / len(pairs), f"解析掩膜 {index}/{len(pairs)}")
         copy_start = 0.22
@@ -476,7 +505,13 @@ def import_dataset(
         else:
             objects = [dict(item, id=f"o{number}") for number, item in
                        enumerate(_absolute(annotation or [], width, height), start=1)]
-            items.append({"image_id": image_id, "objects": objects})
+            item = {"image_id": image_id, "objects": objects}
+            if path in label_sources:
+                binary = _binary_mask(label_sources[path])
+                if binary.shape != (height, width):
+                    raise UserError(f"掩膜尺寸与图像不一致：{relative.as_posix()}", "cv_mask_size_mismatch")
+                item["mask"] = store_label_map(workshop, (binary > 0).astype(np.uint8))
+            items.append(item)
         if index % 25 == 0 or index == len(entries):
             progress(copy_start + (0.9 - copy_start) * index / len(entries),
                      f"导入 {index}/{len(entries)}")
@@ -601,6 +636,8 @@ def snapshot_document(dataset_manifest: dict, revision: dict, references: dict) 
             entry["label"] = item["label"]
         else:
             entry["objects"] = [obj for obj in item.get("objects", []) if obj.get("review") != "rejected"]
+            if item.get("mask"):
+                entry["mask"] = item["mask"]
         images.append(entry)
     if not images:
         raise UserError("快照中没有已标注图像", "cv_empty_snapshot")
@@ -761,6 +798,62 @@ def export_yolo(workshop: Path, snapshot: dict, split: dict, target: Path,
     data = target / "data.yaml"
     data.write_text("\n".join(lines) + "\n", "utf-8")
     return data
+
+
+def semantic_label_map(workshop: Path, image: dict) -> np.ndarray:
+    """Per-pixel classes (0 background, k + 1 for class k) of one snapshot image.
+
+    Masks imported from paired label images are exact. Polygon annotations (COCO, or snapshots
+    frozen before label maps existed) are rasterized with their recorded classes.
+    """
+    width, height = image["width"], image["height"]
+    if image.get("mask"):
+        blob = workshop / image["mask"]["blob"]
+        if file_digest(blob) != image["mask"]["sha256"]:
+            raise UserError("语义标签图校验值不匹配", "cv_manifest_hash_mismatch", 409)
+        labels = cv2.imdecode(np.fromfile(blob, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+        if labels is None or labels.shape[:2] != (height, width):
+            raise UserError("语义标签图无法读取或尺寸不一致", "cv_invalid_mask")
+        return labels if labels.ndim == 2 else labels[..., 0]
+    labels = np.zeros((height, width), dtype=np.uint8)
+    for obj in image.get("objects", []):
+        if obj.get("polygon"):
+            points = np.round(np.asarray(obj["polygon"], dtype=np.float64)).astype(np.int32)
+            cv2.fillPoly(labels, [points], int(obj["class_id"]) + 1)
+    return labels
+
+
+def export_semantic(workshop: Path, snapshot: dict, split: dict, target: Path,
+                    subsets: tuple[str, ...]) -> Path:
+    """Write images and class-index PNG label maps; returns the dataset.json the runner reads."""
+    names = snapshot["classes"]
+    if len(names) > 254:
+        raise UserError("语义分割类别过多", "cv_class_mismatch")
+    listing: dict[str, list[dict]] = {subset: [] for subset in subsets}
+    for image in snapshot["images"]:
+        subset = split["assignment"].get(image["id"])
+        if subset not in subsets:
+            continue
+        blob = workshop / image["blob"]
+        picture = target / "images" / subset / f"{image['id']}{blob.suffix}"
+        _link(blob, picture)
+        label = target / "masks" / subset / f"{image['id']}.png"
+        label.parent.mkdir(parents=True, exist_ok=True)
+        if image.get("mask"):
+            semantic_label_map(workshop, image)  # Verifies the frozen blob before linking it.
+            _link(workshop / image["mask"]["blob"], label)
+        else:
+            ok, encoded = cv2.imencode(".png", semantic_label_map(workshop, image))
+            if not ok:
+                raise UserError("无法写入语义标签图", "cv_invalid_mask")
+            label.write_bytes(encoded.tobytes())
+        listing[subset].append({"image_id": image["id"], "image": str(picture), "mask": str(label),
+                                "group": str(image["groups"].get("group"))})
+    document = {"schema": "yzpt.cv.semantic-export/1", "classes": names,
+                "labels": ["background", *names], "subsets": listing}
+    path = target / "dataset.json"
+    path.write_text(json.dumps(document, ensure_ascii=False, indent=2), "utf-8")
+    return path
 
 
 def _class_folder(index: int, names: list[str]) -> str:

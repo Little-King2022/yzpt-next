@@ -55,20 +55,24 @@ def test_script_contract_matches_actual_domain_relationships(client, observation
     assert ws.get('sensor', observation['sensor']['id'])
 
 
-def test_default_budget_can_complete_more_than_twenty_tool_calls(client):
-    configure(client)
+def test_runs_have_no_request_tool_or_token_budget(client):
+    # Retired budget keys in stored profiles are accepted and ignored.
+    configure(client, max_requests=2, max_tool_calls=3, max_tokens=1000)
     calls = 0
     async def stream(_messages, _info):
         nonlocal calls
-        if calls < 24:
+        if calls < 51:
             calls += 1
-            yield tool('read_workspace_context', {}, 'read-' + str(calls))
+            yield tool('get_current_datetime', {}, 'clock-' + str(calls))
         else:
-            yield '预算回归完成'
+            yield '无预算回归完成'
     client.app.state.agent_runtime.model_factory = lambda _: FunctionModel(stream_function=stream)
-    run = wait_run(client, start(client)['id'], timeout=30)
-    assert run['status'] == 'completed' and run['usage']['tool_calls'] == 24
-    assert run['usage']['requests'] == 25
+    run = wait_run(client, start(client)['id'], timeout=180)
+    # Beyond the retired settings and the SDK's implicit 50-request default.
+    assert run['status'] == 'completed' and run['usage']['tool_calls'] == 51
+    assert run['usage']['requests'] == 52
+    snapshot = client.app.state.agent_runtime.repository.get_run(run['id'])['model_snapshot']
+    assert not {'max_requests', 'max_tokens'} & set(snapshot)
 
 
 def test_script_register_restart_reuse_versions_and_tamper(client, observation):

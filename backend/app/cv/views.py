@@ -62,9 +62,10 @@ RUN_KEYS = ("job_id", "job_ids", "split_id", "family", "base_repo", "base_file",
             "candidate_ids", "val_metrics", "completed", "example")
 CANDIDATE_KEYS = ("training_run_id", "split_id", "task_type", "classes", "family", "input_size",
                   "output_format", "val_metrics", "onnx_sha256", "size_bytes", "base", "epochs",
-                  "completed_epoch", "elapsed_seconds", "registered_model_id", "latest_evaluation_id")
+                  "completed_epoch", "elapsed_seconds", "registered_model_id", "latest_evaluation_id",
+                  "labels")
 EVALUATION_KEYS = ("candidate_id", "split_id", "test_images", "test_groups", "metrics", "onnx_metrics",
-                   "counts", "parity", "per_class", "failures", "conf", "iou", "report_rel")
+                   "counts", "coverage", "parity", "per_class", "failures", "conf", "iou", "report_rel")
 RELEASE_KEYS = ("action", "model_id", "candidate_id", "evaluation_id", "slot", "previous", "reason", "at")
 
 
@@ -145,16 +146,11 @@ def task_readiness(detail: TaskDetail) -> CvTaskReadiness:
     elif not detail.splits:
         add("create_split", "training", True, "尚未建立分组训练／验证／测试划分", "datasets")
     elif not detail.training_runs:
-        if detail.task.task_type == "semantic_segmentation":
-            blockers.append("语义分割训练运行时尚未接入")
-            add("semantic_training_unavailable", "training", False,
-                "数据可检查、预览、冻结和划分；训练入口仍在开发", "training")
-        else:
-            ready = runtime_state == "installed"
-            if not ready:
-                blockers.append("训练运行时未就绪")
-                add("install_runtime", "training", True, "PyTorch 与 Ultralytics 运行时未就绪", "training")
-            add("start_training", "training", ready, "已有冻结快照和独立划分", "training")
+        ready = runtime_state == "installed"
+        if not ready:
+            blockers.append("训练运行时未就绪")
+            add("install_runtime", "training", True, "PyTorch 训练运行时未就绪", "training")
+        add("start_training", "training", ready, "已有冻结快照和独立划分", "training")
     else:
         active = next((item for item in detail.training_runs
                        if item.job_state in {"queued", "running"}), None)

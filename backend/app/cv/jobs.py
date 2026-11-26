@@ -81,6 +81,26 @@ def _relay(progress, metrics_path: Path | None = None) -> Callable[[dict], None]
     return relay
 
 
+SEMANTIC_MEAN = [0.485, 0.456, 0.406]
+SEMANTIC_STD = [0.229, 0.224, 0.225]
+
+
+def _segformer_base(params: dict, recipe: dict, run_dir: Path, progress) -> tuple[dict, Path]:
+    """Pinned config and weights from one Hub commit, placed together as a local model folder."""
+    from .hub import download
+
+    progress(0.01, "下载底座权重")
+    config = download(Settings(), recipe["base_repo"], "config.json", recipe.get("base_revision"))
+    weights = download(Settings(), recipe["base_repo"], params["base_file"], config.revision)
+    folder = run_dir / "base"
+    folder.mkdir(parents=True, exist_ok=True)
+    for item in (config, weights):
+        target = folder / item.filename
+        if not target.is_file() or cv_dataset.file_digest(target) != item.sha256:
+            shutil.copyfile(item.path, target)
+    return weights.model_dump() | {"config_sha256": config.sha256}, folder
+
+
 def _train(root: Path, params: dict, progress, cancel) -> dict:
     from ..model_library import describe_onnx, detection_output_format
 
@@ -88,9 +108,35 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
     run_rel = f"runs/{params['training_run_id']}"
     run_dir = root / run_rel
     run_dir.mkdir(parents=True, exist_ok=True)
-    yolo_task = cv_dataset.YOLO_TASK[params["task_type"]]
+    family = recipe.get("family") or "yolo"
+    semantic = family == "segformer"
+    yolo_task = None if semantic else cv_dataset.YOLO_TASK[params["task_type"]]
     base = params.get("base")
-    if params.get("resume"):
+    operation = "segformer_train" if semantic else "yolo_train"
+    if params.get("resume") and semantic:
+        last = run_dir / "train" / "weights" / "last.pt"
+        if not last.is_file():
+            raise UserError("没有可续训的检查点", "cv_checkpoint_missing", 409)
+        request = {"resume": str(last), "device": params["runner_device"], "workers": recipe["workers"]}
+    elif semantic:
+        base, base_dir = _segformer_base(params, recipe, run_dir, progress)
+        snapshot, split = _documents(root, params)
+        progress(0.03, "导出训练数据")
+        data_dir = run_dir / "data"
+        if data_dir.exists():
+            shutil.rmtree(data_dir)
+        data = cv_dataset.export_semantic(root, snapshot, split, data_dir, ("train", "val"))
+        request = {
+            "base_dir": str(base_dir), "data": str(data), "epochs": recipe["epochs"], "imgsz": recipe["imgsz"],
+            "batch": recipe["batch"], "device": params["runner_device"], "seed": recipe["seed"],
+            "workers": recipe["workers"], "patience": recipe["patience"], "project": str(run_dir),
+            "name": "train", "hyperparameters": recipe.get("hyperparameters") or {},
+        }
+        (run_dir / "run.json").write_text(json.dumps({
+            "training_run_id": params["training_run_id"], "base": base, "recipe": recipe,
+            "snapshot_sha256": params["snapshot_sha256"], "split_sha256": params["split_sha256"],
+            "created_at": now()}, ensure_ascii=False, indent=2), "utf-8")
+    elif params.get("resume"):
         last = run_dir / "train" / "weights" / "last.pt"
         if not last.is_file():
             raise UserError("没有可续训的检查点", "cv_checkpoint_missing", 409)
@@ -119,7 +165,7 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
             "snapshot_sha256": params["snapshot_sha256"], "split_sha256": params["split_sha256"],
             "created_at": now()}, ensure_ascii=False, indent=2), "utf-8")
     result = runtime.run_operation(
-        "yolo_train", request, run_dir / "logs" / job_id, cancel=cancel,
+        operation, request, run_dir / "logs" / job_id, cancel=cancel,
         on_message=_relay(progress, run_dir / "metrics.jsonl"),
     )
     if base is None:
@@ -136,12 +182,15 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
 
     with (stage / "model.onnx").open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    output_format = (detection_output_format(description, len(params["classes"]))
-                     if yolo_task == "detect" else None)
+    if semantic:
+        output_format = "semantic_logits"
+    else:
+        output_format = (detection_output_format(description, len(params["classes"]))
+                         if yolo_task == "detect" else None)
     status = runtime.status()
     candidate = {
         "id": candidate_id, "training_run_id": params["training_run_id"], "job_id": job_id,
-        "split_id": params["split_id"], "snapshot_id": params["snapshot_id"], "family": "yolo",
+        "split_id": params["split_id"], "snapshot_id": params["snapshot_id"], "family": family,
         "task_type": params["task_type"], "classes": params["classes"],
         "dir_rel": f"candidates/{candidate_id}", "onnx_rel": f"candidates/{candidate_id}/model.onnx",
         "weights_rel": f"candidates/{candidate_id}/weights.pt", "onnx_sha256": digest,
@@ -151,9 +200,18 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
         "completed_epoch": result.get("completed_epoch"), "elapsed_seconds": result.get("elapsed_seconds"),
         "base": base, "recipe": recipe,
         "runtime": {"lock_sha256": status.installed_lock_sha256, "torch": status.torch,
-                    "ultralytics": status.ultralytics, "python": status.python},
+                    "ultralytics": status.ultralytics, "transformers": status.transformers,
+                    "python": status.python},
         "created_at": now(),
     }
+    if semantic:
+        size = recipe["imgsz"]
+        candidate["labels"] = result.get("labels") or ["background", *params["classes"]]
+        candidate["preprocessing"] = {
+            "type": "resize", "size": size, "interpolation": "bilinear", "rgb_scale": "uint8 / 255",
+            "mean": SEMANTIC_MEAN, "std": SEMANTIC_STD, "output": output_format,
+            "labels": candidate["labels"], "postprocess": "bilinear_logits_to_source_argmax",
+        }
     (stage / "candidate.json").write_text(json.dumps(candidate, ensure_ascii=False, indent=2), "utf-8")
     files = [f"candidates/{candidate_id}/model.onnx"]
     if (run_dir / "train" / "results.csv").is_file():
@@ -221,9 +279,129 @@ def _app_classification(onnx: Path, images: list[dict], labels: dict[str, int], 
     return correct / max(len(images), 1)
 
 
+def _app_semantic_agreement(onnx: Path, images: list[dict], preprocessing: dict, cancel) -> list[float]:
+    """Pixel agreement of the application's ONNX decoder with the runner's PyTorch class maps."""
+    import onnxruntime as ort
+
+    from ..legacy_models.inference import semantic_classes, semantic_tensor
+
+    session = ort.InferenceSession(str(onnx), providers=["CPUExecutionProvider"])
+    name = session.get_inputs()[0].name
+    agreement = []
+    for item in images:
+        if cancel is not None and cancel.is_set():
+            raise UserError("已取消", "cancelled")
+        reference = Path(item["prediction"])
+        if not reference.is_file():
+            continue
+        rgb = cv2_rgb(item["path"])
+        logits = session.run(None, {name: semantic_tensor(rgb, preprocessing)})[0][0]
+        app = semantic_classes(logits, rgb.shape[1], rgb.shape[0])
+        expected = cv2_labels(reference)
+        agreement.append(float((app == expected).mean()))
+    return agreement
+
+
+def cv2_rgb(path: str | Path) -> np.ndarray:
+    import cv2
+
+    image = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise UserError(f"无法读取图像：{Path(path).name}", "cv_invalid_image")
+    return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+
+
+def cv2_labels(path: Path) -> np.ndarray:
+    import cv2
+
+    labels = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+    if labels is None:
+        raise UserError("无法读取预测标签图", "cv_invalid_mask")
+    return labels if labels.ndim == 2 else labels[..., 0]
+
+
+def _coverage_metrics(images: list[dict]) -> dict:
+    """Foreground coverage (percent of pixels) against the truth: the phenotype a mask yields."""
+    truth = {item["image_id"]: 100 * item["truth_coverage"] for item in images}
+    predicted = {item["image_id"]: 100 * item["predicted_coverage"] for item in images}
+    keys = list(truth)
+    if not keys:
+        return {"n": 0}
+    observed = np.asarray([truth[key] for key in keys])
+    estimate = np.asarray([predicted[key] for key in keys])
+    error = estimate - observed
+    variance = float(((observed - observed.mean()) ** 2).sum())
+    return {"n": len(keys), "unit": "%", "mae": float(np.abs(error).mean()),
+            "rmse": float(math.sqrt((error ** 2).mean())), "bias": float(error.mean()),
+            "truth_mean": float(observed.mean()), "predicted_mean": float(estimate.mean()),
+            "r2": float(1 - (error ** 2).sum() / variance) if variance > 0 else None}
+
+
+def _evaluate_semantic(root: Path, params: dict, progress, cancel, snapshot: dict, split: dict) -> dict:
+    candidate = params["candidate"]
+    evaluation_id = params["evaluation_id"]
+    directory = root / "runs" / candidate["training_run_id"] / "evaluations" / evaluation_id
+    if directory.exists():
+        shutil.rmtree(directory)
+    progress(0.02, "导出测试集")
+    data = cv_dataset.export_semantic(root, snapshot, split, directory / "data", ("test",))
+    exported = json.loads(data.read_text("utf-8"))["subsets"]["test"]
+    if not exported:
+        raise UserError("测试集为空", "cv_empty_test")
+    sample = exported[:params["max_prediction_images"]]
+    predictions = directory / "predictions"
+    request = {"weights": str(root / candidate["weights_rel"]), "onnx": str(root / candidate["onnx_rel"]),
+               "data": str(data), "device": params["runner_device"],
+               "sample": [item["image_id"] for item in sample], "predictions_dir": str(predictions)}
+    result = runtime.run_operation("segformer_eval", request, directory / "logs", cancel=cancel,
+                                   on_message=_relay(lambda value, message: progress(0.05 + 0.8 * value, message)))
+    torch_metrics, onnx_metrics = result["torch"], result["onnx"]
+    progress(0.88, "应用推理对拍")
+    agreement = _app_semantic_agreement(
+        root / candidate["onnx_rel"],
+        [{"path": item["image"], "prediction": predictions / f"{item['image_id']}.png"} for item in sample],
+        candidate["preprocessing"], cancel)
+    images = result.get("images", [])
+    onnx_delta = abs((torch_metrics.get("miou") or 0) - (onnx_metrics.get("miou") or 0))
+    runner_agreement = [item["onnx_agreement"] for item in images]
+    parity = {
+        "onnx_miou_delta": onnx_delta,
+        "runner_onnx_pixel_agreement": float(np.mean(runner_agreement)) if runner_agreement else None,
+        "app_images": len(agreement),
+        "app_pixel_agreement": float(np.mean(agreement)) if agreement else None,
+        "app_pixel_agreement_min": float(min(agreement)) if agreement else None,
+    }
+    parity["passed"] = bool(agreement) and onnx_delta <= 0.02 and float(np.mean(agreement)) >= 0.99
+    groups: dict[str, list[dict]] = {}
+    for item in images:
+        groups.setdefault(str(item.get("group")), []).append(item)
+    failures = sorted(images, key=lambda item: item["iou"])[:20]
+    report = {
+        "id": evaluation_id, "candidate_id": candidate["id"], "split_id": params["split_id"],
+        "split_sha256": params["split_sha256"], "test_images": len(exported),
+        "test_groups": split["group_counts"].get("test"), "metrics": torch_metrics,
+        "onnx_metrics": onnx_metrics, "per_class": result.get("per_class", {}),
+        "coverage": _coverage_metrics(images), "parity": parity,
+        "failures": [{"image_id": item["image_id"], "iou": round(item["iou"], 4),
+                      "truth": round(100 * item["truth_coverage"], 2),
+                      "predicted": round(100 * item["predicted_coverage"], 2)}
+                     for item in failures if item["iou"] < 1],
+        "created_at": now(),
+    }
+    if 1 < len(groups) <= 100:
+        report["per_group"] = {key: _coverage_metrics(members) for key, members in groups.items()}
+    report_path = directory / "report.json"
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), "utf-8")
+    progress(0.98, "登记评估")
+    return {"op": "evaluate", "evaluation": report | {"report_rel": report_path.relative_to(root).as_posix()},
+            "files": [report_path.relative_to(root).as_posix()]}
+
+
 def _evaluate(root: Path, params: dict, progress, cancel) -> dict:
     snapshot, split = _documents(root, params)
     candidate = params["candidate"]
+    if candidate.get("family") == "segformer":
+        return _evaluate_semantic(root, params, progress, cancel, snapshot, split)
     evaluation_id = params["evaluation_id"]
     yolo_task = cv_dataset.YOLO_TASK[candidate["task_type"]]
     directory = root / "runs" / candidate["training_run_id"] / "evaluations" / evaluation_id

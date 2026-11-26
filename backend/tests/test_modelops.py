@@ -276,9 +276,42 @@ def test_semantic_mask_dataset_import_and_preview(workshop, tmp_path):
 
     snapshot = workshop.post("/api/v1/cv/snapshots", json={"dataset_id": dataset["id"]}).json()
     split = workshop.post("/api/v1/cv/splits", json={"snapshot_id": snapshot["id"]}).json()
+    # Semantic tasks train SegFormer; YOLO is refused before any runtime work.
+    response = workshop.post("/api/v1/cv/training", json={"split_id": split["id"], "family": "yolo"})
+    assert response.status_code == 400 and response.json()["code"] == "cv_family_task_mismatch"
     response = workshop.post("/api/v1/cv/training", json={"split_id": split["id"]})
     assert response.status_code == 409
-    assert response.json()["code"] == "cv_training_unavailable"
+    assert response.json()["code"] == "cv_runtime_missing"
+
+
+def test_semantic_label_maps_are_exact_and_exported_for_training(workshop, tmp_path):
+    task = create_task(workshop, "semantic_segmentation", ("rice_panicle",))
+    source = mask_dataset(tmp_path / "semantic", groups=3)
+    holed = source / "train" / "masks" / "DJI_20250903104509_0000_000_001.png"
+    mask = np.asarray(Image.open(holed)).copy()
+    mask[28:32, 40:44] = 0  # A hole the outer polygons cannot represent.
+    Image.fromarray(mask).save(holed)
+    dataset = imported(workshop, task, source, data_format="mask_folder")
+    snapshot = workshop.post("/api/v1/cv/snapshots", json={"dataset_id": dataset["id"]}).json()
+    split = workshop.post("/api/v1/cv/splits", json={"snapshot_id": snapshot["id"]}).json()
+    root = workshop.app.state.modelops_workspace.require()
+    frozen = cv_dataset.read_document(root / snapshot["data"]["path_rel"], snapshot["data"]["sha256"])
+    assert all(image["mask"]["encoding"] == "class_index_png" for image in frozen["images"])
+    image = next(item for item in frozen["images"] if item["file"].endswith("_0000_000_001.png"))
+    labels = cv_dataset.semantic_label_map(root, image)
+    assert labels.dtype == np.uint8 and set(np.unique(labels)) == {0, 1}
+    assert np.array_equal(labels, (mask > 0).astype(np.uint8))
+    document = cv_dataset.read_document(root / split["data"]["path_rel"])
+    exported = cv_dataset.export_semantic(root, frozen, document, tmp_path / "导出 数据", ("train", "val", "test"))
+    listing = json.loads(exported.read_text("utf-8"))
+    assert listing["labels"] == ["background", "rice_panicle"]
+    assert sum(len(items) for items in listing["subsets"].values()) == 3
+    entry = next(item for items in listing["subsets"].values() for item in items
+                 if item["image_id"] == image["id"])
+    assert np.array_equal(np.asarray(Image.open(entry["mask"])), labels)
+    # Snapshots without label maps (COCO polygons, earlier imports) rasterize their polygons.
+    polygon_only = image | {"mask": None}
+    assert cv_dataset.semantic_label_map(root, polygon_only)[10, 10] == 1
 
 
 def test_detection_import_rejects_zero_effective_labels(workshop, tmp_path):
@@ -449,6 +482,27 @@ def test_register_requires_evaluation_then_default_switch(workshop, tmp_path):
     assert stages["training"] == "done" and stages["evaluation"] == "done" and stages["registration"] == "done"
     releases = workshop.get(f"/api/v1/cv/tasks/{task['id']}").json()["releases"]
     assert [item["data"]["action"] for item in releases] == ["register", "set_default"]
+
+
+def test_runner_protocol_keeps_non_ascii_paths_under_isolated_mode(tmp_path, capsys):
+    from app.cv import runner, runtime
+
+    path = str(tmp_path / "语义 冒烟" / "best.onnx")
+    runner.emit("result", onnx=path, message="训练 1/2")
+    line = capsys.readouterr().out
+    # The console code page of `python -I` must not matter: protocol lines are pure ASCII.
+    assert line.isascii()
+    assert json.loads(line[len(runner.PREFIX):]) == {"type": "result", "onnx": path, "message": "训练 1/2"}
+    script = tmp_path / "说明.py"
+    script.write_text(
+        "import json, sys\n"
+        "print('@@YZPT ' + json.dumps({'type': 'result', 'encoding': sys.stdout.encoding}), flush=True)\n",
+        "utf-8")
+    cancel_file = tmp_path / "cancel"
+    result = runtime.supervise([sys.executable, "-I", "-X", "utf8", str(script)], tmp_path / "日志",
+                               cancel=None, on_message=lambda _message: None,
+                               environment=runtime.runner_environment(cancel_file))
+    assert result["encoding"].lower().replace("-", "") == "utf8"
 
 
 def test_runner_supervision_relays_and_cancels(tmp_path):

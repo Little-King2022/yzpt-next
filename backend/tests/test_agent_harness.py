@@ -235,36 +235,6 @@ def test_mounted_mcp_has_independent_bearer_authentication(client):
     assert "serverInfo" in response.json()["result"]
 
 
-def test_budget_exhaustion_keeps_job_supervised_and_explicit_cancel_reclaims_it(client):
-    configure(client, model_id="fixture", max_requests=2)
-
-    async def stream(messages, info):
-        if "submit_native_job" not in {item.name for item in info.function_tools}:
-            yield tool("load_capability", {"id": "domain_compute"}, "budget-load")
-        else:
-            yield tool("submit_native_job", {"script": "import time\ntime.sleep(30)",
-                                             "max_runtime_seconds": 60}, "budget-job")
-
-    runtime = client.app.state.agent_runtime
-    runtime.model_factory = lambda _config: FunctionModel(stream_function=stream)
-    run = wait_run(client, start(client)["id"])
-    assert run["status"] == "budget_exhausted", run
-    assert run["usage"]["requests"] == 2
-    assert run["usage"]["tool_calls"] >= 2
-    error_stream = client.get(f"/api/v1/agent/runs/{run['id']}/stream").text
-    assert '"errorText": "本轮执行预算已用尽，可调整预算后继续"' in error_stream
-    assert '"errorText": "模型请求失败，请检查模型配置与连接"' not in error_stream
-    jobs = [job for job in runtime.jobs.list() if job.get("owner_run_id") == run["id"]]
-    assert len(jobs) == 1 and jobs[0]["state"] in {"running", "queued"}
-    assert jobs[0]["execution_policy"]["max_runtime_seconds"] == 60
-    assert runtime.repository.load_messages(run["id"])
-    response = client.post(f"/api/v1/agent/runs/{run['id']}:cancel", json={"request_id": "cancel-budget"})
-    assert response.json()["outcome"] == "applied"
-    from conftest import wait_job
-
-    assert wait_job(client, jobs[0]["id"])["state"] == "cancelled"
-
-
 def test_model_snapshot_and_session_title_survive_configuration_change(client, monkeypatch):
     configure(client)
     runtime = client.app.state.agent_runtime
@@ -346,22 +316,25 @@ def test_shutdown_preserves_pending_explicit_control(client, action, expected):
     assert control["status"] == "acknowledged" and control["outcome"] == "applied"
 
 
-def test_continue_budget_is_persisted_idempotently_without_changing_model(client, monkeypatch):
+def test_legacy_budget_stop_continues_idempotently_without_budget(client, monkeypatch):
+    from app.agent.models import AgentModelConfig
+
     configure(client)
     runtime = client.app.state.agent_runtime
     monkeypatch.setattr(runtime, "_schedule", lambda *_: None)
     run = start(client)
-    runtime.repository.update_run(run["id"], status="budget_exhausted")
-    budget = {"max_requests": 18, "max_tool_calls": 40, "max_tokens": 300000, "max_runtime_seconds": 300}
+    # Runs stopped by the retired budget keep their old snapshot keys.
+    legacy = runtime.repository.get_run(run["id"])["model_snapshot"] | {"max_requests": 128, "max_tokens": 4000000}
+    runtime.repository.update_run(run["id"], status="budget_exhausted", model_snapshot=legacy)
+    assert "max_requests" not in AgentModelConfig.model_validate(legacy).model_dump()
     url = f"/api/v1/agent/runs/{run['id']}:continue"
-    response = client.post(url, json={"request_id": "more-budget", "budget": budget})
+    response = client.post(url, json={"request_id": "continue-legacy"})
     assert response.status_code == 202, response.text
     successor = response.json()
-    assert client.post(url, json={"request_id": "more-budget", "budget": budget}).json()["id"] == successor["id"]
+    assert client.post(url, json={"request_id": "continue-legacy"}).json()["id"] == successor["id"]
     snapshot = runtime.repository.get_run(successor["id"])["model_snapshot"]
-    assert all(snapshot[key] == value for key, value in budget.items())
-    assert snapshot["model_id"] == runtime.repository.get_run(run["id"])["model_snapshot"]["model_id"]
-    assert client.post(url, json={"request_id": "more-budget", "budget": budget | {"max_tokens": 400000}}).status_code == 409
+    assert snapshot["model_id"] == legacy["model_id"]
+    assert client.post(url, json={"request_id": "budgeted", "budget": {"max_requests": 8}}).status_code == 422
 
 
 def test_missing_file_returns_retry_and_model_can_recover(client):

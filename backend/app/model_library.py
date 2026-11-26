@@ -70,7 +70,7 @@ class ModelManifest(BaseModel):
     preprocessing: dict = Field(default_factory=dict)
     provenance: dict = Field(default_factory=dict)
     # Model-workshop fields (D-70–D-75); absent in manifests written before the workshop.
-    family: Literal["yolo", "sam3", "dinov3", "resnet", "legacy"] | None = None
+    family: Literal["yolo", "segformer", "sam3", "dinov3", "resnet", "legacy"] | None = None
     runtime: Literal["onnx", "torch"] = "onnx"
     status: Literal["candidate", "registered", "retired"] = "registered"
     lineage: dict = Field(default_factory=dict)

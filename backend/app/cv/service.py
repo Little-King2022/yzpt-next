@@ -12,6 +12,8 @@ from . import dataset as cv_dataset
 from . import runtime
 from .schemas import (
     ALLOWED_HYPERPARAMETERS,
+    SEGFORMER_BASES,
+    SEGFORMER_HYPERPARAMETERS,
     DatasetImportRequest,
     DatasetInspectRequest,
     DatasetSourceInspection,
@@ -173,12 +175,25 @@ def create_split(ws: Workspace, body: SplitRequest) -> dict:
 
 # Training -----------------------------------------------------------------------------------
 
+def run_label(recipe: dict) -> str:
+    """Short display name of a training recipe, e.g. ``yolo26n`` or ``segformer-mit-b0``."""
+    if recipe.get("family") == "segformer":
+        return f"segformer-{str(recipe.get('base_repo') or '').rsplit('/', 1)[-1]}"
+    return f"{recipe.get('family', 'yolo')}26{recipe.get('model_size', '')}"
+
+
+def _family(task_type: str, requested: str | None) -> str:
+    family = requested or ("segformer" if task_type == "semantic_segmentation" else "yolo")
+    if family == "segformer" and task_type != "semantic_segmentation":
+        raise UserError("SegFormer 只用于语义分割任务", "cv_family_task_mismatch")
+    if family == "yolo" and task_type not in BASE_SUFFIX:
+        raise UserError("语义分割任务请使用 SegFormer 底座", "cv_family_task_mismatch")
+    return family
+
+
 def submit_training(ws: Workspace, jobs, body: TrainingRequest, *, operation_key: str | None = None,
                     owner_run_id: str | None = None) -> dict:
     root(ws)
-    unknown = set(body.hyperparameters) - ALLOWED_HYPERPARAMETERS
-    if unknown:
-        raise UserError(f"不支持的训练参数：{'、'.join(sorted(unknown))}", "cv_invalid_hyperparameter")
     split = ws.get("cv_split", body.split_id)
     snapshot = ws.get("cv_snapshot", split["data"]["snapshot_id"])
     task = active_task(ws, snapshot["parent_id"])
@@ -188,10 +203,19 @@ def submit_training(ws: Workspace, jobs, body: TrainingRequest, *, operation_key
     if split["data"]["counts"].get("val", 0) == 0:
         raise UserError("验证集为空，无法训练", "cv_empty_val")
     task_type = task["data"]["task_type"]
-    if task_type not in BASE_SUFFIX:
-        raise UserError("当前训练运行时尚未接入语义分割训练", "cv_training_unavailable", 409)
+    family = _family(task_type, body.family)
+    allowed = SEGFORMER_HYPERPARAMETERS if family == "segformer" else ALLOWED_HYPERPARAMETERS
+    unknown = set(body.hyperparameters) - allowed
+    if unknown:
+        raise UserError(f"不支持的训练参数：{'、'.join(sorted(unknown))}", "cv_invalid_hyperparameter")
     slot_device, runner_device = _devices(body.device)
-    base_file = body.base_file or f"yolo26{body.model_size}{BASE_SUFFIX[task_type]}.pt"
+    if family == "segformer":
+        base_repo = body.base_repo or SEGFORMER_BASES[body.model_size]
+        base_file = body.base_file or "pytorch_model.bin"
+    else:
+        base_repo = body.base_repo or "Ultralytics/YOLO26"
+        base_file = body.base_file or f"yolo26{body.model_size}{BASE_SUFFIX[task_type]}.pt"
+    recipe = body.model_dump() | {"family": family, "base_repo": base_repo}
     training_run_id = uid()
     params = {
         "op": "train", "task_id": task["id"], "task_type": task_type,
@@ -199,7 +223,7 @@ def submit_training(ws: Workspace, jobs, body: TrainingRequest, *, operation_key
         "split_rel": split["data"]["path_rel"], "split_sha256": split["data"]["sha256"],
         "snapshot_id": snapshot["id"], "snapshot_rel": snapshot["data"]["path_rel"],
         "snapshot_sha256": snapshot["data"]["sha256"], "training_run_id": training_run_id,
-        "base_file": base_file, "recipe": body.model_dump(), "device": slot_device,
+        "base_file": base_file, "recipe": recipe, "device": slot_device,
         "runner_device": runner_device,
     }
     with ws.lock:
@@ -210,10 +234,10 @@ def submit_training(ws: Workspace, jobs, body: TrainingRequest, *, operation_key
         if existing is None:
             run_id = job["params"]["training_run_id"]
             ws.add("cv_training_run", {
-                "name": f"{body.family}26{body.model_size} {body.epochs}e", "job_id": job["id"],
+                "name": f"{run_label(recipe)} {body.epochs}e", "job_id": job["id"],
                 "job_ids": [job["id"]], "split_id": split["id"], "snapshot_id": snapshot["id"],
-                "family": body.family, "base_repo": body.base_repo, "base_file": base_file,
-                "recipe": body.model_dump(), "run_rel": f"runs/{run_id}", "created_at": now()},
+                "family": family, "base_repo": base_repo, "base_file": base_file,
+                "recipe": recipe, "run_rel": f"runs/{run_id}", "created_at": now()},
                 task["id"], run_id)
     return job
 
@@ -278,8 +302,8 @@ def _slug(task: dict, candidate: dict, requested: str | None) -> str:
         return requested
     ascii_name = re.sub(r"[^a-z0-9]+", "-", task["name"].lower()).strip("-")
     kind = {"object_detection": "detect", "instance_segmentation": "seg",
-            "image_classification": "cls"}[candidate["data"]["task_type"]]
-    return f"{ascii_name or 'workshop'}-yolo-{kind}"[:54]
+            "image_classification": "cls", "semantic_segmentation": "semseg"}[candidate["data"]["task_type"]]
+    return f"{ascii_name or 'workshop'}-{candidate['data'].get('family', 'yolo')}-{kind}"[:54]
 
 
 def register_candidate(ws: Workspace, body: RegisterRequest):
@@ -301,34 +325,42 @@ def register_candidate(ws: Workspace, body: RegisterRequest):
         raise UserError("ONNX 推理对拍未通过，不能注册", "cv_parity_failed", 409)
     split = ws.get("cv_split", data["split_id"])
     snapshot = ws.get("cv_snapshot", data["snapshot_id"])
-    yolo_task = cv_dataset.YOLO_TASK[data["task_type"]]
     size = data["input_size"][0]
-    if yolo_task == "classify":
-        preprocessing = {"type": "resize_shorter_center_crop", "size": size, "mean": [0, 0, 0],
-                         "std": [1, 1, 1], "rgb_scale": "uint8 / 255", "output": "probabilities"}
+    recipe = data.get("recipe", {})
+    family = data.get("family", "yolo")
+    if family == "segformer":
+        preprocessing = dict(data["preprocessing"])
+        architecture = f"segformer-{data['base']['repo_id'].rsplit('/', 1)[-1]}"
+        provenance = {"exporter": "torch.onnx", "runtime": data.get("runtime", {}), "opset": 17}
     else:
-        preprocessing = {"type": "letterbox", "size": size, "rgb_scale": "uint8 / 255", "padding": 114,
-                         "output": data.get("output_format") or "xywh_class_scores"}
+        yolo_task = cv_dataset.YOLO_TASK[data["task_type"]]
+        if yolo_task == "classify":
+            preprocessing = {"type": "resize_shorter_center_crop", "size": size, "mean": [0, 0, 0],
+                             "std": [1, 1, 1], "rgb_scale": "uint8 / 255", "output": "probabilities"}
+        else:
+            preprocessing = {"type": "letterbox", "size": size, "rgb_scale": "uint8 / 255", "padding": 114,
+                             "output": data.get("output_format") or "xywh_class_scores"}
+        architecture = f"ultralytics-yolo26{recipe.get('model_size', '')}-{yolo_task}"
+        provenance = {"exporter": "ultralytics", "runtime": data.get("runtime", {}), "opset": 17}
     applicability = (body.applicability.model_dump(mode="json", exclude_none=True) if body.applicability
                      else {key: value for key, value in task["data"].get("applicability", {}).items() if value})
     identifier = model_library.next_version_id(_slug(task, candidate, body.slug))
-    recipe = data.get("recipe", {})
     manifest = model_library.ModelManifest(
         id=identifier, name=body.name, version=identifier.rsplit("-v", 1)[-1], task=data["task_type"],
-        architecture=f"ultralytics-yolo26{recipe.get('model_size', '')}-{yolo_task}",
+        architecture=architecture,
         file="model.onnx", sha256=data["onnx_sha256"], size_bytes=data["size_bytes"],
         source=f"模型工坊训练：{task['name']}；底座 {data['base']['repo_id']}/{data['base']['filename']}"
                f"@{data['base']['revision'][:12]}",
         input_size=data["input_size"], classes=data["classes"], confidence=body.confidence, iou=body.iou,
-        preprocessing=preprocessing,
-        provenance={"exporter": "ultralytics", "runtime": data.get("runtime", {}), "opset": 17},
-        family="yolo", runtime="onnx", status="registered",
+        preprocessing=preprocessing, provenance=provenance,
+        family=family, runtime="onnx", status="registered",
         lineage={"task_id": task["id"], "task_name": task["name"], "candidate_id": candidate["id"],
                  "training_run_id": data["training_run_id"], "snapshot_id": snapshot["id"],
                  "snapshot_sha256": snapshot["data"]["sha256"], "split_id": split["id"],
                  "split_sha256": split["data"]["sha256"], "base": data["base"], "recipe": recipe},
         evaluation={"evaluation_id": evaluation["id"], "metrics": evaluation["data"].get("metrics", {}),
-                    "counts": evaluation["data"].get("counts"), "parity": parity,
+                    "counts": evaluation["data"].get("counts"),
+                    "coverage": evaluation["data"].get("coverage"), "parity": parity,
                     "test_images": evaluation["data"].get("test_images"),
                     "test_groups": evaluation["data"].get("test_groups")},
         applicability=applicability,
@@ -395,8 +427,7 @@ def publish_cv(ws: Workspace, session, job_id: str, job: dict, payload: dict) ->
             "current_revision": 1, "revisions": [annotation | {"job_id": job_id, "created_at": now()}]})
     elif operation == "train":
         candidate = payload["candidate"]
-        _add(session, "cv_candidate", candidate["id"], params["task_id"],
-             f"{params['recipe']['family']}26{params['recipe']['model_size']}", candidate)
+        _add(session, "cv_candidate", candidate["id"], params["task_id"], run_label(params["recipe"]), candidate)
         run = session.get(Entity, params["training_run_id"])
         if run is not None:
             run.data = run.data | {"candidate_ids": [*run.data.get("candidate_ids", []), candidate["id"]],

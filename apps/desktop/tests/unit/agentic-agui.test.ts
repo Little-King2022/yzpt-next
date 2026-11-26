@@ -63,6 +63,29 @@ describe('AG-UI client', () => {
     expect(toolIcon('code_delete_file')).toBe('delete')
   })
 
+  it('does not show an opened application source as an empty code change', () => {
+    const transcript = emptyTranscript('run')
+    applyEvent(transcript, {
+      type: 'ACTIVITY_SNAPSHOT',
+      activityType: 'yzpt.code_change',
+      messageId: 'opened-source',
+      content: {
+        path: 'backend/app/cv/service.py', draft_path: 'backend/app/cv/service.py', diff: '',
+        truncated: false, operation: 'write', content_hash: 'e1', diagnostics: [],
+      },
+    })
+    applyEvent(transcript, {
+      type: 'ACTIVITY_SNAPSHOT',
+      activityType: 'yzpt.code_change',
+      messageId: 'edited-source',
+      content: {
+        path: 'backend/app/cv/service.py', diff: '@@ -1 +1 @@\n-a\n+b\n', truncated: false,
+        operation: 'edit', content_hash: 'e2', diagnostics: [],
+      },
+    })
+    expect(transcript.blocks.map((block) => block.id)).toEqual(['edited-source'])
+  })
+
   it('replays archive diffs without treating backend paths as session drafts', () => {
     const transcript = emptyTranscript('run')
     const snapshot = {

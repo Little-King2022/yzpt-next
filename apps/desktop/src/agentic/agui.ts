@@ -197,6 +197,9 @@ export function applyEvent(t: Transcript, event: Raw): void {
       } else if (event.activityType === 'yzpt.code_change') {
         if (typeof content.path !== 'string' || typeof content.diff !== 'string') break
         const { file_action: fileAction, mode: fileMode } = content
+        // Older runs announced every opened application source; opening is not a change.
+        if (!content.diff && content.truncated !== true && !content.repair_id && !fileAction && content.draft_path)
+          break
         const change: CodeChangeContent = {
           path: content.path, diff: content.diff, truncated: content.truncated === true,
           contentHash: str(content.content_hash),
