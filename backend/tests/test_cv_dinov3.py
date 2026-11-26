@@ -12,7 +12,7 @@ from onnx import TensorProto, helper
 from PIL import Image
 
 from app.core import Settings
-from app.cv import dataset, embeddings, hub, service
+from app.cv import applicability, dataset, embeddings, hub, service
 from app.cv.applicability import (
     ApplicabilityRequest,
     Distance,
@@ -174,9 +174,132 @@ def test_domain_reference_threshold_detects_shift():
     too_small = domain_distance(reference[:4], reference[32:])
     assert near.shifted is False
     assert far.shifted and far.mmd2 > far.mmd2_p95
-    assert far.centroid_cosine > near.centroid_cosine
+    assert far.centroid_cosine_distance > near.centroid_cosine_distance
+    assert domain_distance(reference, reference).centroid_cosine_distance == pytest.approx(0)
+    assert domain_distance(reference, -reference).centroid_cosine_distance == pytest.approx(2)
     assert near == domain_distance(reference, reference[32:])
     assert too_small.shifted is None and too_small.mmd2 is None
+
+
+def test_historical_cosine_field_is_reported_as_distance():
+    data = Distance.model_validate({"reference_images": 22, "probe_images": 32, "centroid_cosine": 0.103})
+    assert data.centroid_cosine_distance == 0.103
+    assert "centroid_cosine" not in data.model_dump()
+    assert data.model_dump()["centroid_cosine_distance"] == 0.103
+
+
+@pytest.fixture
+def dataset_probe(tmp_path, monkeypatch):
+    pool = [{"id": f"tile-{index}", "sha256": f"{index:064x}", "blob": f"tile-{index}.png"}
+            for index in range(162)]
+    locked = pool[-2:]
+    ordered = applicability.sample_images(pool[:-2], None)
+    scores = {}
+
+    def ref(name, document):
+        relative = f"{name}.json"
+        return {"id": name, "rel": relative, "sha256": dataset.write_document(tmp_path / relative, document)}
+
+    source = {"type": "dataset", **ref("dataset", {"images": pool, "task_type": "image_classification"}),
+              "revision": ref("revision", {"classes": ["穗"], "items": [
+                  {"image_id": image["id"], "label": 0} for image in pool
+              ]})}
+    lock = {"snapshot": ref("locked-snapshot", {"images": locked}),
+            "split": ref("locked-split", {"assignment": {image["id"]: "test" for image in locked}})}
+    base = {"repo_id": embeddings.DEFAULT_REPO, "filename": "model.safetensors", "revision": "a" * 40,
+            "sha256": "a" * 64, "size_bytes": 1, "source": "modelscope", "config_sha256": "b" * 64,
+            "processor_sha256": "c" * 64, "features": 2,
+            "preprocessing": {"type": "dinov3_square", "size": 64, "interpolation": "bilinear",
+                              "mean": [0, 0, 0], "std": [1, 1, 1], "rgb_scale": "uint8 / 255", "version": 1}}
+    monkeypatch.setattr(applicability, "resolve_base", lambda *_args, **_kwargs: (base, tmp_path))
+    monkeypatch.setattr(applicability, "embed_items", lambda _root, images, *_, **__: (
+        base, {image["id"]: [1.0, 0.0] for image in images}, {},
+    ))
+    monkeypatch.setattr(applicability, "cls_matrix", np.asarray)
+    monkeypatch.setattr(applicability, "_examples", lambda *_: ([], {}))
+
+    def score(_root, model, images, *_args):
+        scores[model["id"]] = {image["id"] for image in images}
+        return {"metrics": {"top1": 0.9}, "classes_present": ["穗"]}
+
+    monkeypatch.setattr(applicability, "_score_model", score)
+
+    def run(independent_by_model, limit=128, *, labels=True):
+        models = []
+        for name, independent in independent_by_model.items():
+            fitted = [image for image in ordered if image["id"] not in independent]
+            path = tmp_path / f"{name}.onnx"
+            path.touch()
+            models.append({"id": name, "name": name, "source": "library", "task": "image_classification",
+                           "path": str(path), "reference": {
+                               "snapshot": ref(f"{name}-snapshot", {"images": fitted + locked}),
+                               "split": ref(f"{name}-split", {"assignment": {
+                                   **{image["id"]: "val" if index % 2 else "train"
+                                      for index, image in enumerate(fitted)},
+                                   **{image["id"]: "test" for image in locked},
+                               }}),
+                           }})
+        payload = applicability.run_check(tmp_path, {
+            "_job_id": "probe", "request": {"task_id": "task", "dataset_id": "dataset", "max_images": limit},
+            "source": source if labels else source | {"revision": ref("unlabelled", {"classes": [], "items": []})},
+            "models": models, "locked_splits": [lock], "task_type": "image_classification",
+            "classes": ["穗"], "runner_device": "cpu", "omitted_library_models": 0,
+        }, lambda *_: None, None)
+        return payload["applicability"]
+
+    return ordered, scores, run
+
+
+@pytest.mark.parametrize("available", [20, 26])
+def test_dataset_samples_independent_images_before_the_128_image_cap(dataset_probe, available):
+    ordered, scores, run = dataset_probe
+    independent = {image["id"] for image in ordered[:19] + ordered[128:128 + available - 19]}
+    assert sum(image["id"] in independent for image in ordered[:128]) == 19
+    report = run({"library": independent})
+    evidence = report["models"][0]
+    assert report["locked_images_excluded"] == 2
+    assert report["independent_images_available"] == evidence["independent_images_available"] == available
+    assert evidence["scored_images"] == evidence["distance"]["probe_images"] == available
+    assert evidence["distance_overlap_images"] == 0
+    assert scores["library"] == independent
+    assert report["verdict"] == "use_directly"
+
+
+@pytest.mark.parametrize("available", [0, 2, 19])
+def test_dataset_keeps_insufficient_independence_and_distance_fallback_out_of_scoring(dataset_probe, available):
+    ordered, scores, run = dataset_probe
+    independent = {image["id"] for image in ordered[:available]}
+    report = run({"library": independent})
+    evidence = report["models"][0]
+    assert report["independent_images_available"] == evidence["independent_images_available"] == available
+    assert evidence["scored_images"] == available
+    assert evidence["distance_overlap_images"] == max(0, 4 - available)
+    assert evidence["distance"]["probe_images"] == max(4, available)
+    assert scores.get("library", set()) == independent
+    assert (report["verdict"], report["reason"]) == ("needs_annotation", "insufficient_independent_labels")
+
+
+def test_dataset_prefers_common_images_and_fills_each_models_independent_budget(dataset_probe):
+    ordered, scores, run = dataset_probe
+    common = {image["id"] for image in ordered[-5:]}
+    first = common | {image["id"] for image in ordered[:30]}
+    second = common | {image["id"] for image in ordered[30:60]}
+    report = run({"first": first, "second": second}, limit=20)
+    assert report["independent_images_available"] == 5
+    for model, eligible in [("first", first), ("second", second)]:
+        assert common <= scores[model] <= eligible
+        assert len(scores[model]) == 20
+    assert report["image_count"] == 35
+    assert [item["independent_images_available"] for item in report["models"]] == [35, 35]
+
+
+def test_unlabelled_dataset_reports_independence_and_distance_without_scores(dataset_probe):
+    ordered, scores, run = dataset_probe
+    report = run({"library": {image["id"] for image in ordered[:25]}}, labels=False)
+    evidence = report["models"][0]
+    assert evidence["independent_images_available"] == 25 and evidence["distance"]["probe_images"] == 25
+    assert not scores and "metrics" not in evidence and report["labelled_images"] == 0
+    assert report["verdict"] == "needs_annotation"
 
 
 @pytest.mark.parametrize(

@@ -4620,6 +4620,11 @@ export interface components {
             image_count: number;
             /** Labelled Images */
             labelled_images: number;
+            /**
+             * Independent Images Available
+             * @description Unique dataset images independent of all compared models with verified lineage.
+             */
+            independent_images_available?: number | null;
             /** Models */
             models: components["schemas"]["ModelEvidence"][];
             /**
@@ -4650,6 +4655,7 @@ export interface components {
             backbone?: components["schemas"]["FeatureSpec"];
             /**
              * Max Images
+             * @description Image limit per model for dataset probes.
              * @default 128
              */
             max_images: number;
@@ -5642,8 +5648,11 @@ export interface components {
             reference_images: number;
             /** Probe Images */
             probe_images: number;
-            /** Centroid Cosine */
-            centroid_cosine?: number | null;
+            /**
+             * Centroid Cosine Distance
+             * @description One minus cosine similarity between the two embedding centroids.
+             */
+            centroid_cosine_distance?: number | null;
             /** Mmd2 */
             mmd2?: number | null;
             /** Mmd2 P95 */
@@ -7066,6 +7075,17 @@ export interface components {
              * @default 0
              */
             overlap_images: number;
+            /**
+             * Independent Images Available
+             * @description Unique dataset images outside locked tests and this model's training/validation.
+             */
+            independent_images_available?: number | null;
+            /**
+             * Distance Overlap Images
+             * @description Overlapping images used only for domain distance.
+             * @default 0
+             */
+            distance_overlap_images: number;
             /**
              * Scored Images
              * @default 0

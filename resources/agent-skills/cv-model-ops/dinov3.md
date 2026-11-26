@@ -19,13 +19,16 @@
 - `check_cv_applicability` compares compatible library models and task candidates. Supply exactly
   one `dataset_id`, `snapshot_id` or granted `directory`. For directory labels specify their
   `directory_format` explicitly. To compare selected library models pass `library_model_ids`.
-  Use a new probe set and keep its label coverage and sampling unit in view. The Job excludes
-  locked test images and identical training images by SHA-256.
-- `read_cv_applicability` returns the verdict, example IDs, centroid cosine distance, MMD² and
+  The Job excludes locked test images by SHA-256. Dataset probes prioritize shared independent
+  images, then fill each model's budget from images outside its training and validation splits.
+  Overlapping fallback images contribute only to domain distance.
+- `read_cv_applicability` returns the verdict, example IDs, `centroid_cosine_distance` (1 minus
+  cosine similarity), MMD² and
   its within-training reference P95, plus real model metrics on labelled probes. No labels means
   distribution evidence and examples only. Missing lineage, unavailable artifacts, class mismatch
   and discovery-only Hub records are evidence gaps. Never infer accuracy or suitability from
   embedding similarity alone.
-- Use the result with the task's metric, target score and minimum independent label count. For
-  near-threshold results report the sample size, per-model score and whether the shift estimate
-  was available. A small probe does not establish cross-season or cross-site performance.
+- Use the task metric, target score and minimum independent label count. Report each model's
+  `scored_images` and `independent_images_available`, where available, with its score. Low
+  independent label counts require more annotation. A small probe does not establish cross-season
+  or cross-site performance.
