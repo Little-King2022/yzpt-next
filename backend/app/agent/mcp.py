@@ -20,6 +20,20 @@ from ..analysis.schemas import AnalysisRequest, AnalysisView, ReportRequest
 from ..capabilities.compute import agent_job_view
 from ..capabilities.context import ObservationRef, WorkspaceContext
 from ..core import Access, UserError
+from ..cv.annotation_schemas import (
+    AnnotationCheckRequest,
+    AnnotationDiff,
+    AnnotationHistory,
+    AnnotationQueue,
+    AnnotationSampleList,
+    AnnotationSpec,
+    AnnotationSpecView,
+    SamplingRequest,
+)
+from ..cv.applicability import ApplicabilityRequest
+from ..cv.embeddings import FeatureRequest
+from ..cv.preview import MAX_OVERVIEW_SAMPLES, DatasetOverview, dataset_overview
+from ..cv.tasks import CvTaskCreate, CvTaskView
 from ..db import Workspace
 from ..jobs import Jobs
 from ..legacy_models.schemas import LegacyAlgorithmView, LegacyModelRequest
@@ -527,7 +541,7 @@ def create_mcp_server(
     @server.tool()
     @_expected_errors
     def read_legacy_model_algorithms(binding: MCPWorkspaceBinding) -> list[LegacyAlgorithmView]:
-        """Read task-matched migrated model availability and actual categorical/detection output semantics."""
+        """Read project model algorithms, availability, defaults and output kinds, including semantic coverage."""
         from ..services.legacy_models import catalog
 
         with workspace.lock:
@@ -540,7 +554,11 @@ def create_mcp_server(
         request: LegacyModelRequest, binding: MCPWorkspaceBinding, operation_key: str,
         observation_revision: str, dataset_revision: str, plot_revision: int,
     ) -> JobView:
-        """Run a migrated trained model through the shared version-bound service and persistent Job."""
+        """Run project model inference through the shared revision-bound Job service.
+
+        semantic_coverage uses a registered semantic model or an approved default, with optional
+        whole_raster and class_raster output.
+        """
         from ..services.legacy_models import submit
 
         with workspace.lock:
@@ -620,5 +638,278 @@ def create_mcp_server(
                         model[field] = model[field][:20]
                 result["model"] = model
             return result
+
+    @server.tool()
+    @_expected_errors
+    def list_cv_models(task: str | None = None) -> list[dict]:
+        """List bundled and user CV models with task, classes, evaluation summary and defaults."""
+        from ..capabilities.cv_model_ops import _library
+
+        return _library(task)
+
+    @server.tool()
+    @_expected_errors
+    def list_modelling_tasks(include_archived: bool = False) -> list[dict]:
+        """List model-workshop modelling tasks (global, independent of the open project)."""
+        from ..cv.registry import workshop
+        from ..cv.tasks import list_tasks
+
+        ws, _jobs = workshop()
+        return [item.model_dump(exclude={"conversation_ids"}) for item in list_tasks(ws, include_archived)]
+
+    @server.tool()
+    @_expected_errors
+    def read_modelling_task(task_id: str) -> dict:
+        """Read one modelling task with datasets, splits, training runs, candidates and evaluations."""
+        from ..cv.registry import workshop
+        from ..cv.views import task_detail
+
+        ws, _jobs = workshop()
+        return task_detail(ws, task_id).model_dump()
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_dataset_overview(
+        dataset_id: str, limit: int = Field(default=MAX_OVERVIEW_SAMPLES, ge=1, le=MAX_OVERVIEW_SAMPLES),
+    ) -> DatasetOverview:
+        """Inspect bounded sample metadata across a workshop dataset's source splits and groups."""
+        from ..cv.registry import workshop
+
+        ws, _jobs = workshop()
+        return dataset_overview(ws, dataset_id, limit)
+
+    @server.tool()
+    @_expected_errors
+    def cv_runtime_status() -> dict:
+        """Report the separately installed cv-train runtime (torch, CUDA, devices)."""
+        from ..cv.runtime import status
+
+        return status().model_dump()
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_annotation_spec(task_id: str) -> AnnotationSpecView | None:
+        """Read the model workshop task's annotation requirements."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.read_spec(workshop()[0], task_id)
+
+    @server.tool()
+    @_expected_errors
+    def save_cv_annotation_spec(task_id: str, request: AnnotationSpec) -> AnnotationSpecView:
+        """Save the task's classes, geometry, counts, tile size and GSD."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.put_spec(workshop()[0], task_id, request)
+
+    @server.tool()
+    @_expected_errors
+    def sample_cv_annotation_images(dataset_id: str, request: SamplingRequest) -> AnnotationSampleList:
+        """Sample frozen images across dataset groups."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.sample(workshop()[0], dataset_id, request)
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_annotation_history(dataset_id: str) -> AnnotationHistory:
+        """Read immutable annotation revision lineage."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.history(workshop()[0], dataset_id)
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_annotation_diff(dataset_id: str, revision: int, offset: int = 0, limit: int = 25) -> AnnotationDiff:
+        """Read revision totals and a bounded page of changed objects compared with the parent."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.diff(workshop()[0], dataset_id, revision, max(0, offset), max(0, min(limit, 100)))
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_annotation_queue(dataset_id: str, revision: int | None = None,
+                                 offset: int = 0, limit: int = 50) -> AnnotationQueue:
+        """Read a bounded page of flagged items from a revision."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.queue(workshop()[0], dataset_id, revision, max(0, offset), max(1, min(limit, 100)))
+
+    @server.tool()
+    @_expected_errors
+    def run_cv_annotation_checks(dataset_id: str, request: AnnotationCheckRequest, operation_key: str) -> JobView:
+        """Queue annotation geometry and candidate disagreement checks."""
+        from ..cv import annotation_jobs
+        from ..cv.registry import workshop
+
+        ws, model_jobs = workshop()
+        return agent_job_view(annotation_jobs.submit_checks(
+            ws, model_jobs, dataset_id, request, operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def accept_cv_annotation_revision(dataset_id: str, revision: int) -> AnnotationHistory:
+        """Select an already-reviewed dataset revision for snapshotting."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.accept_revision(workshop()[0], dataset_id, revision)
+
+    @server.tool()
+    @_expected_errors
+    def check_sam3_access() -> dict[str, str]:
+        """Check the gated SAM 3 weight access. Download and GPU use require in-app approval."""
+        from ..cv import annotation_jobs
+        from ..cv.registry import settings
+
+        annotation_jobs.sam_access(settings())
+        return {"state": "authorized"}
+
+    @server.tool()
+    @_expected_errors
+    def create_modelling_task(request: CvTaskCreate) -> CvTaskView:
+        """Create a global model-workshop task from an explicit target, classes and applicability."""
+        from ..cv.registry import workshop
+        from ..cv.tasks import create_task
+
+        ws, _jobs = workshop()
+        return create_task(ws, request)
+
+    @server.tool()
+    @_expected_errors
+    def list_cv_project_source(path: str) -> dict:
+        """Inspect observations, RGB rasters and label sources in a granted project directory."""
+        from ..cv.project_source import catalog
+
+        access.selected_source(path)
+        return catalog(Path(path)).model_dump()
+
+    @server.tool()
+    @_expected_errors
+    def inspect_cv_dataset_source(request: dict) -> dict:
+        """Inspect a granted local dataset, a project selection or a Hugging Face dataset revision."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import DatasetInspectRequest
+
+        body = DatasetInspectRequest.model_validate(request)
+        if body.path:
+            access.selected_source(body.path)
+        ws, _jobs = workshop()
+        return service.inspect_source(ws, body).model_dump()
+
+    @server.tool()
+    @_expected_errors
+    def import_cv_dataset(request: dict, operation_key: str) -> JobView:
+        """Import a preflighted local, project or Hugging Face dataset in a global workshop Job."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import DatasetImportRequest
+
+        body = DatasetImportRequest.model_validate(request)
+        if body.path:
+            access.selected_source(body.path)
+        ws, model_jobs = workshop()
+        return agent_job_view(service.submit_import(
+            ws, model_jobs, body, operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def create_cv_snapshot(request: dict) -> dict:
+        """Freeze one imported dataset and annotation revision as an immutable snapshot."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import SnapshotRequest
+
+        ws, _jobs = workshop()
+        return service.create_snapshot(ws, SnapshotRequest.model_validate(request))
+
+    @server.tool()
+    @_expected_errors
+    def create_cv_split(request: dict) -> dict:
+        """Create a leakage-safe grouped train, validation and locked-test split."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import SplitRequest
+
+        ws, _jobs = workshop()
+        return service.create_split(ws, SplitRequest.model_validate(request))
+
+    @server.tool()
+    @_expected_errors
+    def submit_cv_training(request: dict, operation_key: str) -> JobView:
+        """Submit YOLO26, SegFormer or frozen DINOv3 head training in the cv-train runtime."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import TrainingRequest
+
+        ws, model_jobs = workshop()
+        return agent_job_view(service.submit_training(
+            ws, model_jobs, TrainingRequest.model_validate(request),
+            operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def extract_cv_features(request: FeatureRequest, operation_key: str) -> JobView:
+        """Cache DINOv3 features for train/val. May download gated Hub weights."""
+        from ..cv.embeddings import submit_features
+        from ..cv.registry import workshop
+
+        ws, model_jobs = workshop()
+        return agent_job_view(submit_features(ws, model_jobs, request,
+                                             operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def check_cv_applicability(request: ApplicabilityRequest, operation_key: str) -> JobView:
+        """Compare local artifacts on a labelled dataset/snapshot or a granted unlabelled directory."""
+        from ..cv.applicability import submit_check
+        from ..cv.registry import workshop
+
+        if request.directory:
+            access.selected_source(request.directory)
+        ws, model_jobs = workshop()
+        return agent_job_view(submit_check(ws, model_jobs, request, operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_applicability(check_id: str) -> dict:
+        """Read one finished applicability verdict and its evidence."""
+        from ..cv.applicability import ApplicabilityReport
+        from ..cv.registry import workshop
+
+        ws, _jobs = workshop()
+        data = ws.get("cv_applicability", check_id)["data"]
+        return ApplicabilityReport.model_validate(data).model_dump(exclude_none=True)
+
+    @server.tool()
+    @_expected_errors
+    def submit_cv_evaluation(request: dict, operation_key: str) -> JobView:
+        """Evaluate a candidate on its locked test set and run ONNX application parity."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import EvaluationRequest
+
+        ws, model_jobs = workshop()
+        return agent_job_view(service.submit_evaluation(
+            ws, model_jobs, EvaluationRequest.model_validate(request),
+            operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def register_cv_model(request: dict) -> dict:
+        """Register an independently evaluated, parity-passed candidate without changing defaults."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import RegisterRequest
+
+        ws, _jobs = workshop()
+        return service.register_candidate(ws, RegisterRequest.model_validate(request)).model_dump()
 
     return server

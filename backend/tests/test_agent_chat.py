@@ -104,9 +104,11 @@ def test_continue_after_stopping_partial_answer(client):
     install_model(client, script)
     response = client.post(RUNS, json={"request_id": "partial", "prompt": "给出田间记录方案"})
     run = response.json()["id"]
+    live = client.app.state.agent_runtime.live_model_frames
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        if sent_partial.is_set() and "已输出的段落" in client.get(f"{RUNS}/{run}/events").text:
+        # Tentative text is visible on the live AG-UI view, not in the durable /events history.
+        if sent_partial.is_set() and "已输出的段落" in str(live.events(run)):
             break
         time.sleep(0.025)
     else:

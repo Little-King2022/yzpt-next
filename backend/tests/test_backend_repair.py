@@ -1,5 +1,7 @@
 """Real staged source edits, idle fences and independent rollback on isolated files."""
 
+import json
+import time
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,8 @@ from repair_supervisor import RepairError, RepairJournal
 PATH = "app/probe.py"
 BASE = b"answer = 1\n"
 PATCH = b"answer = 2\n"
+CRLF_BASE = b"first = 0\r\nanswer = 1\r\n"
+CRLF_PATCH = b"first = 0\r\nanswer = 2\r\n"
 AUTH = {"X-Desktop-Key": "maintenance-key"}
 
 
@@ -31,8 +35,15 @@ def isolated_source(tmp_path, monkeypatch):
     return journal
 
 
-def test_managed_harness_stages_exact_draft_and_sends_durable_diff(isolated_source, tmp_path, capsys):
+@pytest.mark.parametrize(("base", "old", "new", "patch"), [
+    (BASE, "answer = 1", "answer = 2", PATCH),
+    # Drafts are LF even for CRLF checkouts; staging restores the checkout's line endings.
+    (CRLF_BASE, "first = 0\nanswer = 1", "first = 0\nanswer = 2", CRLF_PATCH),
+], ids=["lf", "crlf"])
+def test_managed_harness_stages_exact_draft_and_sends_durable_diff(
+        isolated_source, tmp_path, capsys, base, old, new, patch):
     journal = isolated_source
+    journal.source(PATH).write_bytes(base)
     settings = Settings(tmp_path / "settings")
     app = create_app("auth", "maintenance-key", settings)
     project = str(tmp_path / "中文 项目")
@@ -62,7 +73,7 @@ def test_managed_harness_stages_exact_draft_and_sends_durable_diff(isolated_sour
                 yield tool("load_capability", {"id": "code_workspace"}, "load-code")
             elif calls == 5:
                 yield tool("code_edit_file", {
-                    "path": path, "old_text": "answer = 1", "new_text": "answer = 2",
+                    "path": path, "old_text": old, "new_text": new,
                     "expected_hash": results["open"]["content_hash"],
                 }, "edit")
             elif calls == 6:
@@ -79,10 +90,12 @@ def test_managed_harness_stages_exact_draft_and_sends_durable_diff(isolated_sour
         assert run["status"] == "completed", (calls, run)
         [identifier] = list(journal.ids())
         assert f"YZPT_MAINTENANCE_REQUEST={identifier}" in capsys.readouterr().out
-        assert journal.source(PATH).read_bytes() == BASE
+        assert journal.source(PATH).read_bytes() == base
         events, _ = agui_events(client, run["id"])
         changes = [event["content"] for event in events if event.get("activityType") == "yzpt.code_change"]
-        assert [item["operation"] for item in changes] == ["write", "edit", "edit"]
+        # Opening a source is not a change; only the draft edit and the staged repair show diffs.
+        assert [item["operation"] for item in changes] == ["edit", "edit"]
+        assert all(item["diff"] for item in changes)
         staged = changes[-1]
         assert staged["editable"] is False and staged["repair_state"] == "queued"
         assert f"+++ b/backend/{PATH}\n" in staged["diff"]
@@ -108,8 +121,50 @@ def test_managed_harness_stages_exact_draft_and_sends_durable_diff(isolated_sour
     journal.apply(identifier)
     journal.verify(identifier)
     journal.commit(identifier)
-    assert journal.source(PATH).read_bytes() == PATCH
+    assert journal.source(PATH).read_bytes() == patch
     assert journal.record(identifier)["state"] == "applied"
+
+
+def test_untouched_draft_follows_newer_checkout_on_reopen(isolated_source, tmp_path):
+    import hashlib
+
+    journal = isolated_source
+    journal.source(PATH).write_bytes(CRLF_BASE)
+    newer = b"first = 0\r\nanswer = 1\r\nextra = 3\r\n"
+    app = create_app("auth", "maintenance-key", Settings(tmp_path / "settings"))
+    project = str(tmp_path / "中文 项目")
+    with TestClient(app, headers={"Authorization": "Bearer auth"}) as client:
+        app.state.access.grant(project)
+        assert client.post("/api/v1/workspace/create", json={
+            "path": project, "region_code": "320682", "name": "修订验收项目",
+        }).status_code == 200
+        configure(client)
+        calls = 0
+
+        async def stream(messages, _info):
+            nonlocal calls
+            calls += 1
+            results = {item.tool_call_id: item.content for item in tool_results(messages)}
+            if calls == 1:
+                yield tool("load_capability", {"id": "backend_maintenance"}, "load-repair")
+            elif calls == 2:
+                yield tool("open_backend_source", {"path": f"backend/{PATH}"}, "open")
+            elif calls == 3:
+                # Another change lands in the checkout; the draft was never edited.
+                journal.source(PATH).write_bytes(newer)
+                yield tool("open_backend_source", {"path": f"backend/{PATH}"}, "reopen")
+            else:
+                assert isinstance(results["reopen"], dict), results["reopen"]
+                yield "已重新打开"
+
+        install_model(client, stream)
+        run = wait_run(client, start(client, prompt="重新打开源码")["id"])
+        assert run["status"] == "completed", (calls, run)
+        events, _ = agui_events(client, run["id"])
+        assert not [event for event in events if event.get("activityType") == "yzpt.code_change"]
+        messages = app.state.agent_runtime.repository.load_messages(run["id"])
+        expected = hashlib.sha256(newer.replace(b"\r\n", b"\n")).hexdigest()
+        assert expected in json.dumps(messages, ensure_ascii=False)
 
 
 def test_failing_targeted_tests_restore_original_and_remove_new_file(isolated_source):
@@ -154,6 +209,71 @@ def test_recovery_is_hash_guarded_and_preserves_unrelated_edits(isolated_source)
             journal.source(target)
 
 
+def test_desktop_source_is_hash_guarded_and_typechecked_without_build(isolated_source, monkeypatch):
+    journal = isolated_source
+    source = journal.root / "apps/desktop/src/views/Probe.vue"
+    source.parent.mkdir(parents=True)
+    before = b"<template><div /></template>\n"
+    after = b"<template><main /></template>\n"
+    source.write_bytes(before)
+    identifier = uid()
+    journal.stage(identifier, {}, {"apps/desktop/src/views/Probe.vue": (before, after)}, [])
+    journal.apply(identifier)
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        return type("Result", (), {"returncode": 0, "stdout": ""})()
+
+    monkeypatch.setattr("repair_supervisor.subprocess.run", run)
+    journal.verify(identifier)
+    journal.commit(identifier)
+    assert source.read_bytes() == after
+    assert calls[0][0][-3:] == ["--filter", "@yzpt/desktop", "typecheck"]
+    assert "build" not in calls[0][0]
+    with pytest.raises(RepairError):
+        journal.source("apps/desktop/package.json")
+    with pytest.raises(RepairError):
+        journal.source("apps/desktop/electron/main/backend.ts")
+
+
+def test_managed_source_discovery_lists_finds_and_searches_without_checkout_guessing(isolated_source):
+    journal = isolated_source
+    dataset = journal.backend / "app/cv/dataset.py"
+    dataset.parent.mkdir(parents=True)
+    dataset.write_text("def inspect_source():\n    return 'paired masks'\n", encoding="utf-8")
+    view = journal.root / "apps/desktop/src/modelops/DatasetPanel.vue"
+    view.parent.mkdir(parents=True)
+    view.write_text("<template><div>数据集</div></template>\n", encoding="utf-8")
+    skill = journal.root / "resources/agent-skills/cv-model-ops/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("Use inspect_source before import.\n", encoding="utf-8")
+    launcher = journal.root / "apps/desktop/electron/main/backend.ts"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("const supervisor = true\n", encoding="utf-8")
+
+    paths = backend_repair.managed_source_paths(journal)
+    assert "backend/app/cv/dataset.py" in paths
+    assert "apps/desktop/src/modelops/DatasetPanel.vue" in paths
+    assert "resources/agent-skills/cv-model-ops/SKILL.md" in paths
+    assert "apps/desktop/electron/main/backend.ts" not in paths
+
+    listing = backend_repair.list_managed_sources(journal, "backend/app")
+    assert {item["path"] for item in listing["entries"]} >= {"backend/app/cv", "backend/app/probe.py"}
+    assert backend_repair.find_managed_sources(journal, "**/dataset.py") == [
+        "backend/app/cv/dataset.py",
+    ]
+    hits = backend_repair.search_managed_sources(
+        journal, "inspect_source", ["backend/app", "resources/agent-skills"],
+    )
+    assert [(item["path"], item["line"]) for item in hits] == [
+        ("backend/app/cv/dataset.py", 1),
+        ("resources/agent-skills/cv-model-ops/SKILL.md", 1),
+    ]
+    with pytest.raises(ValueError):
+        backend_repair.search_managed_sources(journal, "secret", [".git"])
+
+
 def test_release_candidate_keeps_original_route_contract(isolated_source, tmp_path, monkeypatch):
     journal = isolated_source
     identifier = uid()
@@ -169,3 +289,53 @@ def test_release_candidate_keeps_original_route_contract(isolated_source, tmp_pa
             "path": str(project), "region_code": "320682", "name": "测试",
         }).status_code == 200
         assert journal.source(PATH).read_bytes() == BASE
+
+
+def test_applied_modelops_repair_automatically_continues_origin_run(isolated_source, tmp_path):
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    journal = isolated_source
+    app = create_app("auth", "maintenance-key", Settings(tmp_path / "settings"))
+    scoped = {"X-Agent-Scope": "modelops"}
+    with TestClient(app, headers={"Authorization": "Bearer auth"}) as client:
+        configure(client)
+        runtime = app.state.modelops_runtime
+
+        async def stream(_messages, _info):
+            yield "已保留原任务"
+
+        runtime.model_factory = lambda _config: FunctionModel(
+            function=lambda *_: ModelResponse(parts=[TextPart("已保留原任务")]),
+            stream_function=stream,
+        )
+        response = client.post("/api/v1/agent/runs", headers=scoped, json={
+            "request_id": "repair-origin", "prompt": "导入数据并处理能力缺口",
+        })
+        assert response.status_code == 202, response.text
+        origin_id = response.json()["id"]
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            origin = client.get(f"/api/v1/agent/runs/{origin_id}", headers=scoped).json()
+            if origin["status"] not in {"queued", "running"}:
+                break
+            time.sleep(0.05)
+        assert origin["status"] == "completed", origin
+        identifier = uid()
+        journal.stage(identifier, {
+            "workspace_path": str(app.state.modelops_workspace.require()),
+            "conversation_id": origin["conversation_id"], "run_id": origin_id,
+            "reason": "补足通用导入能力", "rollback_of": None,
+        }, {PATH: (BASE, PATCH)}, [])
+        journal.apply(identifier)
+        journal.verify(identifier)
+        journal.commit(identifier)
+        resumed = client.post(
+            f"/internal/backend-maintenance/{identifier}/resume", headers=AUTH,
+        )
+        assert resumed.status_code == 200, resumed.text
+        successor = client.get(
+            f"/api/v1/agent/runs/{resumed.json()['run_id']}", headers=scoped,
+        ).json()
+        assert successor["conversation_id"] == origin["conversation_id"]
+        assert successor["id"] != origin_id

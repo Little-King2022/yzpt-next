@@ -104,6 +104,14 @@ export const useAgentic = defineStore('agentic-workspace', () => {
   function openEntity(type: string, id: string, workspaceId?: string) {
     const workbench = useWorkbench()
     if (type === 'artifact' || type === 'attachment') return openPreview({ kind: type, id })
+    if (type === 'cv_task') return void workbench.perform(async () => {
+      const { useModelops } = await import('../stores/modelops')
+      const store = useModelops()
+      store.selectedTaskId = id
+      if (useWorkbenchMode().mode === 'agentic') useWorkbenchMode().modelopsOpen = true
+      else workbench.openDocument('modelops')
+      if (store.loaded) await store.select(id)
+    })
     if (type === 'project') return void workbench.perform(async () => {
       if (workbench.workspace.project?.id === id) return showDocument('overview')
       // Older cards use an explicitly registered folder path.

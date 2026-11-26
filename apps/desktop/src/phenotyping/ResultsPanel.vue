@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { api, unwrap } from '../api/client'
 import { t } from '../app/i18n'
+import { openEntityPage } from '../app/classicNavigation'
 import Icon from '../app/Icon.vue'
 import YSelect from '../ui/YSelect.vue'
 import { useWorkbench } from '../stores/workbench'
@@ -24,6 +25,10 @@ const query = ref(''),
   page = ref(0)
 const pageSize = 75
 const jobRows = ref<Measurement[]>([])
+const classLayerId = computed(() => {
+  const job = workbench.jobs.find((item) => item.id === view.evidence?.jobId)
+  return job?.params.algorithm === 'semantic_coverage' ? job.result?.dataset_id : undefined
+})
 const rows = computed(() => view.evidence
   ? (view.evidence.jobId ? jobRows.value : view.evidence.rows)
   : props.heightOnly ? data.measurements.filter(row => row.trait === 'plant_height') : data.measurements)
@@ -58,7 +63,8 @@ const visible = computed(() =>
   filtered.value.slice(page.value * pageSize, (page.value + 1) * pageSize),
 )
 const plotCount = computed(
-  () => new Set(filtered.value.map((row) => `${row.observation_id}:${row.plot_id}`)).size,
+  () => new Set(filtered.value.filter((row) => row.sampling_scope !== 'raster')
+    .map((row) => `${row.observation_id}:${row.plot_id}`)).size,
 )
 const flagged = computed(() => filtered.value.filter((row) => row.qc.length).length)
 function groundLabel(row: Measurement) {
@@ -116,6 +122,9 @@ async function locate(row: Measurement) {
 function showMap() {
   if (useWorkbenchMode().mode === 'agentic') useAgentic().showDocument('map')
   else workbench.openDocument('map')
+}
+async function openClassRaster() {
+  if (classLayerId.value) await openEntityPage('dataset', classLayerId.value, showMap)
 }
 async function thematicMap() {
   const observationId = observation.value
@@ -210,6 +219,9 @@ async function reveal(file: string) {
       <span v-if="view.evidence.sourceUnavailable" class="ph-quality warning">{{ pt('sourceUnavailable') }}</span>
       <button v-for="file in view.evidence.files" :key="file" class="button small"
         @click="workbench.perform(() => reveal(file))">{{ file.split('/').at(-1) }}</button>
+      <button v-if="classLayerId" class="button small" @click="workbench.perform(openClassRaster)">
+        <Icon name="map" :size="14" />{{ pt('classRaster') }}
+      </button>
       <button class="button small ph-spacer" @click="view.evidence = null">{{ t('close') }}</button>
     </div>
     <FrozenBoundary v-if="view.evidence?.plotSnapshot" :snapshot="view.evidence.plotSnapshot" />
@@ -264,7 +276,7 @@ async function reveal(file: string) {
         />
         <button
           class="button"
-          :disabled="!!view.evidence || !trait || !observation"
+          :disabled="!!view.evidence || !trait || !observation || !filtered.some(row => row.sampling_scope !== 'raster')"
           @click="workbench.perform(thematicMap)"
         >
           <Icon name="map" :size="14" />{{ pt('openMap') }}
@@ -296,7 +308,7 @@ async function reveal(file: string) {
                   <button
                     class="ph-plot-link mono"
                     :aria-label="`${pt('locate')} ${row.plot_code}`"
-                    :disabled="!!view.evidence || row.qc.includes('stale_geometry') || row.qc.includes('source_deleted')"
+                    :disabled="!!view.evidence || row.sampling_scope === 'raster' || row.qc.includes('stale_geometry') || row.qc.includes('source_deleted')"
                     @click="workbench.perform(() => locate(row))"
                   >
                     {{ row.plot_code }}</button
@@ -340,6 +352,11 @@ async function reveal(file: string) {
                     <small>{{ pt('revision') }} · {{ row.plot_revision }}</small
                     ><small>{{ pt('algorithmVersion') }} · {{ row.algorithm_version }}</small
                     ><small class="mono">SHA-256 · {{ row.input_sha256 }}</small>
+                    <template v-if="row.trait.startsWith('semantic_') && row.model">
+                      <small>{{ pt('rgb') }} · {{ row.dataset_id }}</small>
+                      <small>{{ pt('modelVersion') }} · {{ row.model.id }} · v{{ row.model.version }}</small>
+                      <small class="mono">{{ pt('onnxSha256') }} · {{ row.model.sha256 }}</small>
+                    </template>
                     <small v-if="row.method_signature" class="mono">{{ pt('methodSignature') }} · {{ row.method_signature.slice(0, 12) }}</small>
                     <small
                       v-for="probability in row.class_probabilities"

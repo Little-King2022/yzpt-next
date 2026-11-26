@@ -3,7 +3,15 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from ..schemas import JobView
 from .artifacts import ArtifactView
@@ -14,21 +22,27 @@ ProviderProtocol = Literal["openai", "openai-compatible", "google-vertex"]
 ProfileId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
 ModelId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 MAX_MODEL_PROFILES = 50
+# Runs used to stop at request, tool, token and time budgets. Stored settings and run snapshots may
+# still carry these keys; they are accepted and ignored.
+RETIRED_BUDGET_KEYS = frozenset({"max_requests", "max_tool_calls", "max_tokens", "max_runtime_seconds"})
 
 
 class AgentModelOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_timeout: float = Field(default=60, ge=1, le=300)
-    max_requests: int = Field(default=128, ge=1, le=1000)
-    max_tool_calls: int = Field(default=512, ge=1, le=4096)
-    max_tokens: int = Field(default=4000000, ge=1000, le=100000000)
-    max_runtime_seconds: float = Field(default=1800, ge=5, le=86400)
     context_window: int = Field(default=256000, ge=8192, le=2000000)
     compaction_threshold: float = Field(default=0.7, ge=0.2, le=0.85)
     supports_vision: bool = False
     reasoning_effort: Literal["default", "off", "low", "medium", "high"] = "default"
     reasoning_effort_supported: bool = False
     show_reasoning: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_retired_budget(cls, value: Any) -> Any:
+        if isinstance(value, dict) and RETIRED_BUDGET_KEYS & value.keys():
+            return {key: item for key, item in value.items() if key not in RETIRED_BUDGET_KEYS}
+        return value
 
 
 def model_base_url(value: str | None) -> str | None:
@@ -134,6 +148,7 @@ class AgentRunCreate(BaseModel):
     web_mode: WebMode = "off"
     replaces_run_id: str | None = Field(default=None, max_length=100)
     model_selection: AgentModelSelection | None = None
+    task_id: str | None = Field(default=None, max_length=128)
 
 
 class AgentControl(BaseModel):
@@ -146,17 +161,8 @@ class AgentInput(AgentControl):
     new_intent: bool = False
 
 
-class AgentBudget(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    max_requests: int = Field(default=128, ge=1, le=1000)
-    max_tool_calls: int = Field(default=512, ge=1, le=4096)
-    max_tokens: int = Field(default=4000000, ge=1000, le=100000000)
-    max_runtime_seconds: float = Field(default=1800, ge=5, le=86400)
-
-
 class AgentContinue(AgentControl):
     answer: bool = False
-    budget: AgentBudget | None = None
 
 
 class AgentApprovalDecision(BaseModel):
@@ -198,6 +204,11 @@ class AgentSessionUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
 
 
+class WatchedJob(BaseModel):
+    id: str
+    title: str
+
+
 class AgentRunView(BaseModel):
     id: str
     conversation_id: str
@@ -234,6 +245,7 @@ class AgentRunView(BaseModel):
     model_selection: AgentModelSelection | None = None
     ui_surfaces: dict[str, Any] = Field(default_factory=dict)
     pending_approvals: list[AgentPendingApproval] = Field(default_factory=list)
+    watched_jobs: list[WatchedJob] = Field(default_factory=list)
 
 
 class AgentEventView(BaseModel):

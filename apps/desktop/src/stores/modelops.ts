@@ -1,0 +1,434 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import type { components } from '../api/schema'
+import { api, eventStream, unwrap } from '../api/client'
+
+export type CvTask = components['schemas']['CvTaskView']
+export type CvTaskDetail = components['schemas']['TaskDetail']
+export type CvRuntime = components['schemas']['CvRuntimeStatus']
+export type CvModel = components['schemas']['ModelAddin']
+export type CvRecord = components['schemas']['RecordSummary']
+export type CvTrainingRun = components['schemas']['TrainingRunSummary']
+export type CvJob = components['schemas']['JobView']
+export type CvHubSettings = components['schemas']['HubSettings']
+export type TrainingMetric = components['schemas']['TrainingMetric']
+export type WorkshopView =
+  | 'discovery' | 'applicability' | 'datasets' | 'features' | 'annotations' | 'training' | 'evaluation' | 'models'
+export type CvExample = components['schemas']['ExampleView']
+export type HubModel = components['schemas']['HubModelSummary']
+export type HubDataset = components['schemas']['HubDatasetSummary']
+export type CandidateReference = components['schemas']['CandidateReference']
+
+/** Model workshop data shared by the Agentic page and the Classic document (D-70). */
+export const useModelops = defineStore('modelops', () => {
+  const tasks = ref<CvTask[]>([])
+  const selectedTaskId = ref('')
+  const detail = ref<CvTaskDetail | null>(null)
+  const runtime = ref<CvRuntime | null>(null)
+  const models = ref<CvModel[]>([])
+  const defaults = ref<components['schemas']['ModelDefaults']>({ defaults: {}, history: [] })
+  const hub = ref<CvHubSettings | null>(null)
+  const jobs = ref<CvJob[]>([])
+  const metrics = ref<Record<string, TrainingMetric[]>>({})
+  const datasetSamples = ref<Record<string, components['schemas']['DatasetSamplePage']>>({})
+  const examples = ref<CvExample[]>([])
+  const view = ref<WorkshopView>('discovery')
+  const loaded = ref(false)
+  let controller: AbortController | undefined
+  let detailTimer: ReturnType<typeof setTimeout> | undefined
+  let modelRefresh = 0
+
+  const selectedTask = computed(() => tasks.value.find((task) => task.id === selectedTaskId.value))
+  const activeJobs = computed(() =>
+    jobs.value.filter((job) => ['queued', 'running'].includes(job.state)),
+  )
+  const jobFor = (id: string | null | undefined) => jobs.value.find((job) => job.id === id)
+
+  async function refreshTasks() {
+    tasks.value = unwrap(await api().GET('/api/v1/cv/tasks'))
+    if (selectedTaskId.value && !tasks.value.some((task) => task.id === selectedTaskId.value))
+      selectedTaskId.value = ''
+    if (!selectedTaskId.value && tasks.value[0]) selectedTaskId.value = tasks.value[0].id
+  }
+  async function refreshDetail() {
+    const id = selectedTaskId.value
+    if (!id) {
+      detail.value = null
+      return
+    }
+    const value = unwrap(
+      await api().GET('/api/v1/cv/tasks/{task_id}', { params: { path: { task_id: id } } }),
+    )
+    if (id === selectedTaskId.value) detail.value = value
+    const index = tasks.value.findIndex((task) => task.id === id)
+    if (index >= 0) tasks.value[index] = value.task
+  }
+  async function refreshRuntime() {
+    runtime.value = unwrap(await api().GET('/api/v1/cv/runtime'))
+  }
+  async function refreshModels() {
+    const refresh = ++modelRefresh
+    const [library, chosen] = await Promise.all([
+      api().GET('/api/v1/cv/models'),
+      api().GET('/api/v1/cv/models/defaults'),
+    ])
+    const nextModels = unwrap(library)
+    const nextDefaults = unwrap(chosen)
+    if (refresh !== modelRefresh) return
+    models.value = nextModels
+    defaults.value = nextDefaults
+  }
+  async function refreshJobs() {
+    jobs.value = unwrap(await api().GET('/api/v1/cv/jobs'))
+  }
+  /** Reconcile all task-derived views after Agent tools or Jobs mutate workshop records. */
+  async function refreshState() {
+    await refreshTasks()
+    await Promise.all([refreshDetail(), refreshJobs(), refreshModels()])
+  }
+  async function refreshExamples() {
+    examples.value = unwrap(await api().GET('/api/v1/cv/examples'))
+  }
+  async function installExample(id: string) {
+    const job = unwrap(
+      await api().POST('/api/v1/cv/examples/{example_id}:install', {
+        params: { path: { example_id: id } },
+      }),
+    )
+    jobs.value.unshift(job)
+    await refreshExamples()
+    return job
+  }
+  async function deleteTask(id: string) {
+    unwrap(await api().DELETE('/api/v1/cv/tasks/{task_id}', { params: { path: { task_id: id } } }))
+    tasks.value = tasks.value.filter((task) => task.id !== id)
+    if (selectedTaskId.value === id) {
+      selectedTaskId.value = tasks.value[0]?.id ?? ''
+      detail.value = null
+      await refreshDetail()
+    }
+    await refreshExamples()
+  }
+  async function deleteDataset(id: string) {
+    unwrap(
+      await api().DELETE('/api/v1/cv/datasets/{dataset_id}', {
+        params: { path: { dataset_id: id } },
+      }),
+    )
+    await refreshDetail()
+  }
+  async function refreshHub() {
+    hub.value = unwrap(await api().GET('/api/v1/cv/hub/settings'))
+  }
+  async function searchHubModels(query: string) {
+    return unwrap(
+      await api().GET('/api/v1/cv/hub/models', {
+        params: {
+          query: { query: query || null, task: selectedTask.value?.task_type ?? null, limit: 20 },
+        },
+      }),
+    )
+  }
+  async function searchHubDatasets(query: string) {
+    return unwrap(
+      await api().GET('/api/v1/cv/hub/datasets', {
+        params: {
+          query: { query: query || null, task: selectedTask.value?.task_type ?? null, limit: 20 },
+        },
+      }),
+    )
+  }
+  async function updateReferences(references: components['schemas']['CandidateReference'][]) {
+    if (!selectedTaskId.value) return
+    await patchTask(selectedTaskId.value, { references })
+    await refreshDetail()
+  }
+  async function load() {
+    await Promise.all([
+      refreshTasks(),
+      refreshRuntime(),
+      refreshModels(),
+      refreshJobs(),
+      refreshHub(),
+    ])
+    await Promise.all([refreshDetail(), refreshExamples()])
+    loaded.value = true
+  }
+  function scheduleDetail() {
+    clearTimeout(detailTimer)
+    detailTimer = setTimeout(() => {
+      void refreshState().catch(() => undefined)
+    }, 300)
+  }
+  function listen() {
+    if (controller) return
+    controller = new AbortController()
+    void eventStream(
+      (event) => {
+        if (event.event === 'domain.changed') {
+          const record = event.data as { kind?: string; id?: string } | null
+          // An active training Job already streams progress and metrics. Refresh its records
+          // on Job creation and completion, including when individual epochs are far apart.
+          if (record?.kind === 'cv_training_run' && record.id &&
+              activeJobs.value.some((job) => job.params?.training_run_id === record.id))
+            return
+          scheduleDetail()
+          return
+        }
+        if (!event.event.startsWith('job.') && event.event !== 'artifact.created') return
+        const job = event.data as CvJob
+        if (event.event.startsWith('job.') && job?.id) {
+          const index = jobs.value.findIndex((item) => item.id === job.id)
+          if (index >= 0) jobs.value[index] = job
+          else jobs.value.unshift(job)
+          const params = (job.params ?? {}) as Record<string, unknown>
+          if (
+            params.op === 'train' &&
+            event.event === 'job.updated' &&
+            typeof params.training_run_id === 'string'
+          )
+            void loadMetrics(params.training_run_id).catch(() => undefined)
+          if (params.op === 'runtime_install' && event.event === 'job.finished')
+            void refreshRuntime().catch(() => undefined)
+        }
+        if (event.event === 'job.finished' || event.event === 'job.created') scheduleDetail()
+        const finishedParams = (job?.params ?? {}) as Record<string, unknown>
+        if (event.event === 'job.finished' && finishedParams.op === 'install_example')
+          void Promise.all([refreshTasks(), refreshExamples()])
+            .then(() => (!selectedTaskId.value ? undefined : refreshDetail()))
+            .catch(() => undefined)
+      },
+      controller.signal,
+      '0',
+      '/api/v1/cv/events',
+    )
+  }
+  function stop() {
+    controller?.abort()
+    controller = undefined
+    clearTimeout(detailTimer)
+  }
+  /** The Agentic page and the Classic document can both be mounted; events stop with the last. */
+  let users = 0
+  async function attach() {
+    users++
+    await load()
+    if (users) listen()
+  }
+  function detach() {
+    users = Math.max(0, users - 1)
+    if (!users) stop()
+  }
+  async function select(taskId: string) {
+    selectedTaskId.value = taskId
+    detail.value = null
+    await refreshDetail()
+  }
+  async function createTask(body: components['schemas']['CvTaskCreate']) {
+    const task = unwrap(await api().POST('/api/v1/cv/tasks', { body }))
+    tasks.value = [task, ...tasks.value]
+    await select(task.id)
+    return task
+  }
+  async function patchTask(id: string, body: components['schemas']['CvTaskUpdate']) {
+    const task = unwrap(
+      await api().PATCH('/api/v1/cv/tasks/{task_id}', {
+        params: { path: { task_id: id } },
+        body,
+      }),
+    )
+    tasks.value = tasks.value
+      .map((item) => (item.id === id ? task : item))
+      .filter((item) => item.status !== 'archived')
+    if (task.status === 'archived' && selectedTaskId.value === id) {
+      selectedTaskId.value = tasks.value[0]?.id ?? ''
+      await refreshDetail()
+    }
+  }
+  const idempotency = () => ({ 'Idempotency-Key': crypto.randomUUID() })
+  async function importDataset(body: components['schemas']['DatasetImportRequest']) {
+    const job = unwrap(
+      await api().POST('/api/v1/cv/datasets:import', { body, headers: idempotency() }),
+    )
+    jobs.value.unshift(job)
+    return job
+  }
+  async function inspectDatasetSource(body: components['schemas']['DatasetInspectRequest']) {
+    return unwrap(await api().POST('/api/v1/cv/datasets:inspect', { body }))
+  }
+
+  async function projectDatasetSource(path: string) {
+    return unwrap(
+      await api().GET('/api/v1/cv/datasets/project-source', { params: { query: { path } } }),
+    )
+  }
+  async function loadDatasetSamples(
+    datasetId: string,
+    offset = 0,
+    limit = 8,
+    signal?: AbortSignal,
+  ) {
+    const page = unwrap(
+      await api().GET('/api/v1/cv/datasets/{dataset_id}/samples', {
+        params: { path: { dataset_id: datasetId }, query: { offset, limit } },
+        signal,
+      }),
+    )
+    if (!signal?.aborted) datasetSamples.value = { ...datasetSamples.value, [datasetId]: page }
+    return page
+  }
+  async function createSnapshot(datasetId: string, annotationRevision?: number) {
+    const record = unwrap(
+      await api().POST('/api/v1/cv/snapshots', {
+        body: { dataset_id: datasetId, annotation_revision: annotationRevision },
+      }),
+    )
+    await refreshDetail()
+    return record
+  }
+  async function createSplit(body: components['schemas']['SplitRequest']) {
+    const record = unwrap(await api().POST('/api/v1/cv/splits', { body }))
+    await refreshDetail()
+    return record
+  }
+  async function train(body: components['schemas']['TrainingRequest']) {
+    const job = unwrap(await api().POST('/api/v1/cv/training', { body, headers: idempotency() }))
+    jobs.value.unshift(job)
+    await refreshDetail()
+    return job
+  }
+  async function extractFeatures(body: components['schemas']['FeatureRequest']) {
+    const job = unwrap(await api().POST('/api/v1/cv/features', { body, headers: idempotency() }))
+    jobs.value.unshift(job)
+    return job
+  }
+  async function checkApplicability(body: components['schemas']['ApplicabilityRequest']) {
+    const job = unwrap(await api().POST('/api/v1/cv/applicability', { body, headers: idempotency() }))
+    jobs.value.unshift(job)
+    return job
+  }
+  async function resume(trainingRunId: string) {
+    const job = unwrap(
+      await api().POST('/api/v1/cv/training/{training_run_id}:resume', {
+        params: { path: { training_run_id: trainingRunId } },
+        headers: idempotency(),
+      }),
+    )
+    jobs.value.unshift(job)
+    await refreshDetail()
+    return job
+  }
+  async function loadMetrics(trainingRunId: string) {
+    metrics.value = {
+      ...metrics.value,
+      [trainingRunId]: unwrap(
+        await api().GET('/api/v1/cv/training/{training_run_id}/metrics', {
+          params: { path: { training_run_id: trainingRunId } },
+        }),
+      ),
+    }
+  }
+  async function evaluate(candidateId: string) {
+    const job = unwrap(
+      await api().POST('/api/v1/cv/evaluations', {
+        body: {
+          candidate_id: candidateId,
+          conf: 0.25,
+          iou: 0.7,
+          device: 'auto',
+          max_prediction_images: 200,
+        },
+        headers: idempotency(),
+      }),
+    )
+    jobs.value.unshift(job)
+    return job
+  }
+  async function register(body: components['schemas']['RegisterRequest']) {
+    const model = unwrap(
+      await api().POST('/api/v1/cv/candidates/{candidate_id}:register', {
+        params: { path: { candidate_id: body.candidate_id } },
+        body,
+      }),
+    )
+    await Promise.all([refreshDetail(), refreshModels()])
+    return model
+  }
+  async function setDefault(body: components['schemas']['DefaultModelRequest']) {
+    const entry = unwrap(await api().POST('/api/v1/cv/models/defaults', { body }))
+    await Promise.all([refreshModels(), refreshDetail()])
+    return entry
+  }
+  async function cancelJob(id: string) {
+    const job = unwrap(
+      await api().POST('/api/v1/cv/jobs/{identifier}:cancel', {
+        params: { path: { identifier: id } },
+      }),
+    )
+    const index = jobs.value.findIndex((item) => item.id === id)
+    if (index >= 0) jobs.value[index] = job
+  }
+  async function installRuntime() {
+    const job = unwrap(await api().POST('/api/v1/cv/runtime:install', { headers: idempotency() }))
+    jobs.value.unshift(job)
+    return job
+  }
+  async function saveHub(body: components['schemas']['HubSettingsUpdate']) {
+    hub.value = unwrap(await api().PUT('/api/v1/cv/hub/settings', { body }))
+  }
+  return {
+    tasks,
+    selectedTaskId,
+    selectedTask,
+    detail,
+    runtime,
+    models,
+    defaults,
+    hub,
+    jobs,
+    activeJobs,
+    metrics,
+    datasetSamples,
+    examples,
+    view,
+    loaded,
+    jobFor,
+    load,
+    stop,
+    attach,
+    detach,
+    select,
+    refreshTasks,
+    refreshDetail,
+    refreshRuntime,
+    refreshModels,
+    refreshJobs,
+    refreshState,
+    createTask,
+    patchTask,
+    importDataset,
+    inspectDatasetSource,
+    projectDatasetSource,
+    loadDatasetSamples,
+    createSnapshot,
+    createSplit,
+    train,
+    extractFeatures,
+    checkApplicability,
+    resume,
+    loadMetrics,
+    evaluate,
+    register,
+    setDefault,
+    cancelJob,
+    installRuntime,
+    saveHub,
+    searchHubModels,
+    searchHubDatasets,
+    updateReferences,
+    refreshExamples,
+    installExample,
+    deleteTask,
+    deleteDataset,
+  }
+})

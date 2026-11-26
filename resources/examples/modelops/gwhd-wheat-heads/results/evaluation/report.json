@@ -1,0 +1,688 @@
+{
+  "test_images": 60,
+  "test_groups": 60,
+  "metrics": {
+    "precision": 0.8807446240616738,
+    "recall": 0.7246661003204762,
+    "map50": 0.8330464613605385,
+    "map50_95": 0.4400725948399519
+  },
+  "onnx_metrics": {
+    "precision": 0.8549183379193221,
+    "recall": 0.7328478344193178,
+    "map50": 0.8268444657823408,
+    "map50_95": 0.4377498761476322
+  },
+  "per_class": {
+    "wheat_head": 0.4400725948399519
+  },
+  "speed": {
+    "preprocess": 3.864756661156813,
+    "inference": 8.635711654399833,
+    "loss": 0.0016266712918877602,
+    "postprocess": 3.00047166335086
+  },
+  "conf": 0.25,
+  "iou": 0.7,
+  "created_at": "2026-11-25T14:03:24.138317+00:00",
+  "counts": {
+    "n": 60,
+    "mae": 7.266666666666667,
+    "rmse": 11.708970919769166,
+    "bias": -2.7,
+    "truth_total": 2610,
+    "predicted_total": 2448,
+    "r2": 0.7859763236633277
+  },
+  "failures": [
+    {
+      "image_id": "images/gwhd_00305.jpg",
+      "truth": 134,
+      "predicted": 78
+    },
+    {
+      "image_id": "images/gwhd_00138.jpg",
+      "truth": 82,
+      "predicted": 53
+    },
+    {
+      "image_id": "images/gwhd_00020.jpg",
+      "truth": 85,
+      "predicted": 59
+    },
+    {
+      "image_id": "images/gwhd_00378.jpg",
+      "truth": 53,
+      "predicted": 28
+    },
+    {
+      "image_id": "images/gwhd_00285.jpg",
+      "truth": 82,
+      "predicted": 65
+    },
+    {
+      "image_id": "images/gwhd_00227.jpg",
+      "truth": 26,
+      "predicted": 10
+    },
+    {
+      "image_id": "images/gwhd_00150.jpg",
+      "truth": 79,
+      "predicted": 63
+    },
+    {
+      "image_id": "images/gwhd_00080.jpg",
+      "truth": 67,
+      "predicted": 83
+    },
+    {
+      "image_id": "images/gwhd_00188.jpg",
+      "truth": 78,
+      "predicted": 63
+    },
+    {
+      "image_id": "images/gwhd_00394.jpg",
+      "truth": 47,
+      "predicted": 34
+    },
+    {
+      "image_id": "images/gwhd_00307.jpg",
+      "truth": 33,
+      "predicted": 20
+    },
+    {
+      "image_id": "images/gwhd_00039.jpg",
+      "truth": 50,
+      "predicted": 63
+    },
+    {
+      "image_id": "images/gwhd_00308.jpg",
+      "truth": 20,
+      "predicted": 8
+    },
+    {
+      "image_id": "images/gwhd_00289.jpg",
+      "truth": 63,
+      "predicted": 51
+    },
+    {
+      "image_id": "images/gwhd_00340.jpg",
+      "truth": 72,
+      "predicted": 83
+    },
+    {
+      "image_id": "images/gwhd_00093.jpg",
+      "truth": 75,
+      "predicted": 64
+    },
+    {
+      "image_id": "images/gwhd_00319.jpg",
+      "truth": 19,
+      "predicted": 27
+    },
+    {
+      "image_id": "images/gwhd_00202.jpg",
+      "truth": 34,
+      "predicted": 42
+    },
+    {
+      "image_id": "images/gwhd_00103.jpg",
+      "truth": 40,
+      "predicted": 48
+    },
+    {
+      "image_id": "images/gwhd_00251.jpg",
+      "truth": 21,
+      "predicted": 28
+    }
+  ],
+  "parity": {
+    "onnx_map50_delta": 0.006201995578197672,
+    "app_images": 60,
+    "app_count_mae": 0.05,
+    "app_count_max": 1,
+    "passed": true
+  },
+  "per_group": {
+    "images/gwhd_00003.jpg": {
+      "n": 1,
+      "mae": 5.0,
+      "rmse": 5.0,
+      "bias": 5.0,
+      "truth_total": 25,
+      "predicted_total": 30,
+      "r2": null
+    },
+    "images/gwhd_00020.jpg": {
+      "n": 1,
+      "mae": 26.0,
+      "rmse": 26.0,
+      "bias": -26.0,
+      "truth_total": 85,
+      "predicted_total": 59,
+      "r2": null
+    },
+    "images/gwhd_00023.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": -1.0,
+      "truth_total": 65,
+      "predicted_total": 64,
+      "r2": null
+    },
+    "images/gwhd_00031.jpg": {
+      "n": 1,
+      "mae": 6.0,
+      "rmse": 6.0,
+      "bias": 6.0,
+      "truth_total": 52,
+      "predicted_total": 58,
+      "r2": null
+    },
+    "images/gwhd_00038.jpg": {
+      "n": 1,
+      "mae": 3.0,
+      "rmse": 3.0,
+      "bias": 3.0,
+      "truth_total": 24,
+      "predicted_total": 27,
+      "r2": null
+    },
+    "images/gwhd_00039.jpg": {
+      "n": 1,
+      "mae": 13.0,
+      "rmse": 13.0,
+      "bias": 13.0,
+      "truth_total": 50,
+      "predicted_total": 63,
+      "r2": null
+    },
+    "images/gwhd_00045.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": -1.0,
+      "truth_total": 16,
+      "predicted_total": 15,
+      "r2": null
+    },
+    "images/gwhd_00050.jpg": {
+      "n": 1,
+      "mae": 4.0,
+      "rmse": 4.0,
+      "bias": -4.0,
+      "truth_total": 38,
+      "predicted_total": 34,
+      "r2": null
+    },
+    "images/gwhd_00059.jpg": {
+      "n": 1,
+      "mae": 5.0,
+      "rmse": 5.0,
+      "bias": 5.0,
+      "truth_total": 56,
+      "predicted_total": 61,
+      "r2": null
+    },
+    "images/gwhd_00067.jpg": {
+      "n": 1,
+      "mae": 2.0,
+      "rmse": 2.0,
+      "bias": -2.0,
+      "truth_total": 4,
+      "predicted_total": 2,
+      "r2": null
+    },
+    "images/gwhd_00080.jpg": {
+      "n": 1,
+      "mae": 16.0,
+      "rmse": 16.0,
+      "bias": 16.0,
+      "truth_total": 67,
+      "predicted_total": 83,
+      "r2": null
+    },
+    "images/gwhd_00089.jpg": {
+      "n": 1,
+      "mae": 3.0,
+      "rmse": 3.0,
+      "bias": 3.0,
+      "truth_total": 21,
+      "predicted_total": 24,
+      "r2": null
+    },
+    "images/gwhd_00093.jpg": {
+      "n": 1,
+      "mae": 11.0,
+      "rmse": 11.0,
+      "bias": -11.0,
+      "truth_total": 75,
+      "predicted_total": 64,
+      "r2": null
+    },
+    "images/gwhd_00094.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": 1.0,
+      "truth_total": 0,
+      "predicted_total": 1,
+      "r2": null
+    },
+    "images/gwhd_00100.jpg": {
+      "n": 1,
+      "mae": 5.0,
+      "rmse": 5.0,
+      "bias": 5.0,
+      "truth_total": 80,
+      "predicted_total": 85,
+      "r2": null
+    },
+    "images/gwhd_00103.jpg": {
+      "n": 1,
+      "mae": 8.0,
+      "rmse": 8.0,
+      "bias": 8.0,
+      "truth_total": 40,
+      "predicted_total": 48,
+      "r2": null
+    },
+    "images/gwhd_00108.jpg": {
+      "n": 1,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "bias": 0.0,
+      "truth_total": 55,
+      "predicted_total": 55,
+      "r2": null
+    },
+    "images/gwhd_00128.jpg": {
+      "n": 1,
+      "mae": 4.0,
+      "rmse": 4.0,
+      "bias": 4.0,
+      "truth_total": 55,
+      "predicted_total": 59,
+      "r2": null
+    },
+    "images/gwhd_00138.jpg": {
+      "n": 1,
+      "mae": 29.0,
+      "rmse": 29.0,
+      "bias": -29.0,
+      "truth_total": 82,
+      "predicted_total": 53,
+      "r2": null
+    },
+    "images/gwhd_00150.jpg": {
+      "n": 1,
+      "mae": 16.0,
+      "rmse": 16.0,
+      "bias": -16.0,
+      "truth_total": 79,
+      "predicted_total": 63,
+      "r2": null
+    },
+    "images/gwhd_00152.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": -1.0,
+      "truth_total": 5,
+      "predicted_total": 4,
+      "r2": null
+    },
+    "images/gwhd_00160.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": -1.0,
+      "truth_total": 20,
+      "predicted_total": 19,
+      "r2": null
+    },
+    "images/gwhd_00188.jpg": {
+      "n": 1,
+      "mae": 15.0,
+      "rmse": 15.0,
+      "bias": -15.0,
+      "truth_total": 78,
+      "predicted_total": 63,
+      "r2": null
+    },
+    "images/gwhd_00197.jpg": {
+      "n": 1,
+      "mae": 2.0,
+      "rmse": 2.0,
+      "bias": 2.0,
+      "truth_total": 21,
+      "predicted_total": 23,
+      "r2": null
+    },
+    "images/gwhd_00202.jpg": {
+      "n": 1,
+      "mae": 8.0,
+      "rmse": 8.0,
+      "bias": 8.0,
+      "truth_total": 34,
+      "predicted_total": 42,
+      "r2": null
+    },
+    "images/gwhd_00214.jpg": {
+      "n": 1,
+      "mae": 2.0,
+      "rmse": 2.0,
+      "bias": -2.0,
+      "truth_total": 24,
+      "predicted_total": 22,
+      "r2": null
+    },
+    "images/gwhd_00219.jpg": {
+      "n": 1,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "bias": 0.0,
+      "truth_total": 25,
+      "predicted_total": 25,
+      "r2": null
+    },
+    "images/gwhd_00226.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": 1.0,
+      "truth_total": 31,
+      "predicted_total": 32,
+      "r2": null
+    },
+    "images/gwhd_00227.jpg": {
+      "n": 1,
+      "mae": 16.0,
+      "rmse": 16.0,
+      "bias": -16.0,
+      "truth_total": 26,
+      "predicted_total": 10,
+      "r2": null
+    },
+    "images/gwhd_00236.jpg": {
+      "n": 1,
+      "mae": 5.0,
+      "rmse": 5.0,
+      "bias": 5.0,
+      "truth_total": 38,
+      "predicted_total": 43,
+      "r2": null
+    },
+    "images/gwhd_00239.jpg": {
+      "n": 1,
+      "mae": 6.0,
+      "rmse": 6.0,
+      "bias": -6.0,
+      "truth_total": 19,
+      "predicted_total": 13,
+      "r2": null
+    },
+    "images/gwhd_00251.jpg": {
+      "n": 1,
+      "mae": 7.0,
+      "rmse": 7.0,
+      "bias": 7.0,
+      "truth_total": 21,
+      "predicted_total": 28,
+      "r2": null
+    },
+    "images/gwhd_00252.jpg": {
+      "n": 1,
+      "mae": 2.0,
+      "rmse": 2.0,
+      "bias": 2.0,
+      "truth_total": 21,
+      "predicted_total": 23,
+      "r2": null
+    },
+    "images/gwhd_00264.jpg": {
+      "n": 1,
+      "mae": 2.0,
+      "rmse": 2.0,
+      "bias": -2.0,
+      "truth_total": 46,
+      "predicted_total": 44,
+      "r2": null
+    },
+    "images/gwhd_00267.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": -1.0,
+      "truth_total": 43,
+      "predicted_total": 42,
+      "r2": null
+    },
+    "images/gwhd_00268.jpg": {
+      "n": 1,
+      "mae": 4.0,
+      "rmse": 4.0,
+      "bias": -4.0,
+      "truth_total": 60,
+      "predicted_total": 56,
+      "r2": null
+    },
+    "images/gwhd_00285.jpg": {
+      "n": 1,
+      "mae": 17.0,
+      "rmse": 17.0,
+      "bias": -17.0,
+      "truth_total": 82,
+      "predicted_total": 65,
+      "r2": null
+    },
+    "images/gwhd_00288.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": -1.0,
+      "truth_total": 83,
+      "predicted_total": 82,
+      "r2": null
+    },
+    "images/gwhd_00289.jpg": {
+      "n": 1,
+      "mae": 12.0,
+      "rmse": 12.0,
+      "bias": -12.0,
+      "truth_total": 63,
+      "predicted_total": 51,
+      "r2": null
+    },
+    "images/gwhd_00305.jpg": {
+      "n": 1,
+      "mae": 56.0,
+      "rmse": 56.0,
+      "bias": -56.0,
+      "truth_total": 134,
+      "predicted_total": 78,
+      "r2": null
+    },
+    "images/gwhd_00306.jpg": {
+      "n": 1,
+      "mae": 2.0,
+      "rmse": 2.0,
+      "bias": -2.0,
+      "truth_total": 57,
+      "predicted_total": 55,
+      "r2": null
+    },
+    "images/gwhd_00307.jpg": {
+      "n": 1,
+      "mae": 13.0,
+      "rmse": 13.0,
+      "bias": -13.0,
+      "truth_total": 33,
+      "predicted_total": 20,
+      "r2": null
+    },
+    "images/gwhd_00308.jpg": {
+      "n": 1,
+      "mae": 12.0,
+      "rmse": 12.0,
+      "bias": -12.0,
+      "truth_total": 20,
+      "predicted_total": 8,
+      "r2": null
+    },
+    "images/gwhd_00319.jpg": {
+      "n": 1,
+      "mae": 8.0,
+      "rmse": 8.0,
+      "bias": 8.0,
+      "truth_total": 19,
+      "predicted_total": 27,
+      "r2": null
+    },
+    "images/gwhd_00321.jpg": {
+      "n": 1,
+      "mae": 4.0,
+      "rmse": 4.0,
+      "bias": -4.0,
+      "truth_total": 21,
+      "predicted_total": 17,
+      "r2": null
+    },
+    "images/gwhd_00325.jpg": {
+      "n": 1,
+      "mae": 3.0,
+      "rmse": 3.0,
+      "bias": 3.0,
+      "truth_total": 61,
+      "predicted_total": 64,
+      "r2": null
+    },
+    "images/gwhd_00336.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": 1.0,
+      "truth_total": 39,
+      "predicted_total": 40,
+      "r2": null
+    },
+    "images/gwhd_00337.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": 1.0,
+      "truth_total": 41,
+      "predicted_total": 42,
+      "r2": null
+    },
+    "images/gwhd_00340.jpg": {
+      "n": 1,
+      "mae": 11.0,
+      "rmse": 11.0,
+      "bias": 11.0,
+      "truth_total": 72,
+      "predicted_total": 83,
+      "r2": null
+    },
+    "images/gwhd_00348.jpg": {
+      "n": 1,
+      "mae": 5.0,
+      "rmse": 5.0,
+      "bias": 5.0,
+      "truth_total": 58,
+      "predicted_total": 63,
+      "r2": null
+    },
+    "images/gwhd_00349.jpg": {
+      "n": 1,
+      "mae": 3.0,
+      "rmse": 3.0,
+      "bias": 3.0,
+      "truth_total": 37,
+      "predicted_total": 40,
+      "r2": null
+    },
+    "images/gwhd_00357.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": 1.0,
+      "truth_total": 23,
+      "predicted_total": 24,
+      "r2": null
+    },
+    "images/gwhd_00359.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": -1.0,
+      "truth_total": 29,
+      "predicted_total": 28,
+      "r2": null
+    },
+    "images/gwhd_00377.jpg": {
+      "n": 1,
+      "mae": 3.0,
+      "rmse": 3.0,
+      "bias": 3.0,
+      "truth_total": 19,
+      "predicted_total": 22,
+      "r2": null
+    },
+    "images/gwhd_00378.jpg": {
+      "n": 1,
+      "mae": 25.0,
+      "rmse": 25.0,
+      "bias": -25.0,
+      "truth_total": 53,
+      "predicted_total": 28,
+      "r2": null
+    },
+    "images/gwhd_00380.jpg": {
+      "n": 1,
+      "mae": 1.0,
+      "rmse": 1.0,
+      "bias": -1.0,
+      "truth_total": 56,
+      "predicted_total": 55,
+      "r2": null
+    },
+    "images/gwhd_00381.jpg": {
+      "n": 1,
+      "mae": 4.0,
+      "rmse": 4.0,
+      "bias": -4.0,
+      "truth_total": 10,
+      "predicted_total": 6,
+      "r2": null
+    },
+    "images/gwhd_00383.jpg": {
+      "n": 1,
+      "mae": 2.0,
+      "rmse": 2.0,
+      "bias": 2.0,
+      "truth_total": 37,
+      "predicted_total": 39,
+      "r2": null
+    },
+    "images/gwhd_00394.jpg": {
+      "n": 1,
+      "mae": 13.0,
+      "rmse": 13.0,
+      "bias": -13.0,
+      "truth_total": 47,
+      "predicted_total": 34,
+      "r2": null
+    },
+    "images/gwhd_00398.jpg": {
+      "n": 1,
+      "mae": 5.0,
+      "rmse": 5.0,
+      "bias": 5.0,
+      "truth_total": 35,
+      "predicted_total": 40,
+      "r2": null
+    }
+  }
+}

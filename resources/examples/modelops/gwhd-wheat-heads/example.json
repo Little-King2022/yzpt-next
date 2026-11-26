@@ -1,0 +1,31 @@
+{
+  "schema": "yzpt.cv.example/1",
+  "id": "gwhd-wheat-heads",
+  "version": "1",
+  "task": {
+    "name": "示例：麦穗检测",
+    "task_type": "object_detection",
+    "classes": ["wheat_head"],
+    "description": "公开 GWHD 麦穗数据前 400 张，YOLO26n 640 训练 12 轮，含独立测试评估。",
+    "applicability": {"crop": "小麦", "view": "近地俯视"}
+  },
+  "dataset": {
+    "name": "GWHD 麦穗 400 张",
+    "path": "dataset",
+    "format": "yolo",
+    "group_by": "image"
+  },
+  "split": "split.json",
+  "results": {
+    "candidate": "results/candidate",
+    "training": "results/training",
+    "evaluation": "results/evaluation/report.json"
+  },
+  "source": {
+    "dataset": "Project-AgML/wheat_head_counting",
+    "url": "https://huggingface.co/datasets/Project-AgML/wheat_head_counting",
+    "license": "cc-by-sa-4.0",
+    "citation": "David et al., Global Wheat Head Detection (GWHD) dataset, Plant Phenomics, 2020",
+    "subset": "train-00000-of-00008.parquet，前 400 行"
+  }
+}

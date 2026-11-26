@@ -9,7 +9,7 @@ Load `science_extensions` and read `read_legacy_model_algorithms`. Select an act
 model for its declared task, saved RGB dataset and saved plots. Never swap the plot boundary
 segmenter, spike detector, tiller detector or stage classifier. Known RGB roles cannot be NIR.
 
-Submit `submit_legacy_model_analysis` as a persistent Job; poll authoritative state and inspect
+Submit `submit_legacy_model_analysis` as a persistent Job. Call `await_jobs` to end the turn and inspect
 measurements, class probabilities, detection files, input/model SHA, preprocessing and QC.
 Detection values are counts of the model's targets. They are not disease/insect severity grades,
 incidence rates or yield estimates. A valid zero detection is not proof of biological absence.

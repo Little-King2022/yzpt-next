@@ -157,6 +157,12 @@ export const ribbon: Tab[] = [
         [L('phenotype.selection'), L('phenotype.analysis'), L('phenotype.rasterRegression')],
         2,
       ),
+      group(
+        'modelops',
+        'modelopsGroup',
+        [L('modelops.datasets'), L('modelops.training'), M('modelops.evaluation'), M('modelops.models')],
+        2,
+      ),
     ],
   },
   {

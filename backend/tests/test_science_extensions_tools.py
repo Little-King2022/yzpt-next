@@ -34,8 +34,11 @@ def test_mcp_new_scientific_contracts_are_typed_and_have_no_discovery_side_effec
     metadata = client.get("/api/v1/phenotyping/legacy-models").json()
     assert {row["id"] for row in metadata} == {
         "tiller_count", "disease_detection", "insect_detection", "phenology_stage", "growth_stage", "lodging",
+        "semantic_coverage",
     }
-    assert {row["output_kind"] for row in metadata} == {"detection", "classification", "heuristic_mask"}
+    assert {row["output_kind"] for row in metadata} == {
+        "detection", "classification", "heuristic_mask", "semantic_coverage",
+    }
     result = client.post("/api/v1/mcp/", headers=headers, json={
         "jsonrpc": "2.0", "id": 2, "method": "tools/call",
         "params": {"name": "discover_capabilities", "arguments": {}},

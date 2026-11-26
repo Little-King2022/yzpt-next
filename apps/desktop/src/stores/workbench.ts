@@ -15,7 +15,7 @@ export type Collection = components['schemas']['PlotCollection']
 export type Job = components['schemas']['JobView']
 export type ObservationStats = components['schemas']['ObservationStats']
 export type DocumentType =
-  'overview' | 'map' | 'attributes' | 'tasks' | 'catalog' | 'table' | 'phenotyping'
+  'overview' | 'map' | 'attributes' | 'tasks' | 'catalog' | 'table' | 'phenotyping' | 'modelops'
 export type InspectorView =
   | 'project'
   | 'experiment'
@@ -111,10 +111,14 @@ export const useWorkbench = defineStore('workbench', () => {
   const openDocument = shallowRef<(type: DocumentType) => void>(() => {})
   const tableDocument = shallowRef<{ id: string; name: string; workspace: string } | null>(null)
   const focusedJobId = ref('')
-  watch(workspace, () => {
-    tableDocument.value = null
-    focusedJobId.value = ''
-  }, { flush: 'sync' })
+  watch(
+    workspace,
+    () => {
+      tableDocument.value = null
+      focusedJobId.value = ''
+    },
+    { flush: 'sync' },
+  )
   const resetLayout = shallowRef<() => void>(() => {})
   const coordinate = ref(''),
     scale = ref(''),
@@ -500,8 +504,9 @@ export const useWorkbench = defineStore('workbench', () => {
     if (!current()) return false
     const saved = collectionOnly(unwrap(plotResult))
     const nextFields = unwrap(fieldResult)
-    const nextDatasets = unwrap(datasetResult)
-      .sort((a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0))
+    const nextDatasets = unwrap(datasetResult).sort(
+      (a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0),
+    )
     const draft = unwrap(draftResult)
     let restore = false
     if (draft && JSON.stringify(draft.features) !== JSON.stringify(saved.features)) {
@@ -571,7 +576,9 @@ export const useWorkbench = defineStore('workbench', () => {
     rememberRecent(body.path)
   }
   async function openWorkspacePath(path: string) {
-    const result = unwrap(await api().POST('/api/v1/workspace/open', { body: { path } }))
+    const result = unwrap(
+      await api().POST('/api/v1/workspace/open', { body: { path, mode: 'selected' } }),
+    )
     resetProject()
     workspace.value = result
     rememberRecent(path)

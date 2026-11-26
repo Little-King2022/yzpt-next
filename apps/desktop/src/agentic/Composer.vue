@@ -12,6 +12,7 @@ import { submitsPrompt } from '../workbench/mode'
 import { useAgentic } from './workspace'
 import AttachmentChip from './AttachmentChip.vue'
 import VoiceScope from './VoiceScope.vue'
+import { mt } from '../modelops/zh-CN'
 
 const agent = useAgent(),
   workbench = useWorkbench(),
@@ -36,7 +37,8 @@ const modelOptions = computed(() => agent.modelChoices.map((item) => ({
   label: item.model_id,
   group: { key: item.profile_id, label: item.profile_name },
 })))
-const selection = computed(() => workbench.activeObservation)
+const workshop = computed(() => agent.conversationScope === 'modelops')
+const selection = computed(() => workshop.value ? undefined : workbench.activeObservation)
 const editingRecommendation = ref(false)
 const recommendationReady = computed(() => configured.value && !agent.submitting && !agent.savingModel &&
   uploading.value === 0 && !dictation.value && !finishing.value && !composing.value)
@@ -119,6 +121,7 @@ function detectMention() {
   const element = input.value
   if (!element) return
   if (!element.value.trim()) editingRecommendation.value = false
+  if (workshop.value) return
   const before = prompt.value.slice(0, element.selectionStart)
   const match = /(^|\s)@([^\s@]{0,40})$/.exec(before)
   mention.value = match ? { start: before.length - match[2].length - 1, query: match[2] } : null
@@ -174,6 +177,14 @@ async function pickFiles() {
   const focus = agent.composerFocus
   const paths = await window.yzpt.dialogs.open('attachment', true)
   if (focus === agent.composerFocus && paths?.length) await track(paths.map(basename), () => agent.attachPaths(paths))
+}
+async function pickDataFolder() {
+  const focus = agent.composerFocus
+  const paths = await window.yzpt.dialogs.open('source-directory')
+  if (focus !== agent.composerFocus || !paths[0]) return
+  const separator = prompt.value && !prompt.value.endsWith('\n') ? '\n' : ''
+  prompt.value += separator + paths[0]
+  focusInput()
 }
 async function drop(event: DragEvent) {
   dragDepth.value = 0
@@ -358,7 +369,7 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
       v-model="prompt"
       rows="2"
       :aria-label="t('agentPrompt')"
-      :placeholder="t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
+      :placeholder="workshop ? mt('cvPromptExample') : t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
       :disabled="!configured"
       :readonly="!!dictation || finishing"
       @keydown="keydown"
@@ -370,7 +381,8 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
     />
     <div class="composer-bar">
       <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured" @click="pickFiles"><Icon name="attach" :size="17" /></button>
-      <button type="button" class="agent-icon-button at" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured || agent.globalConversation" @click="openMention">@</button>
+      <button v-if="agent.workshopTaskId" type="button" class="agent-icon-button" :aria-label="t('addDataFolder')" :title="t('addDataFolder')" @click="pickDataFolder"><Icon name="folder_open" :size="17" /></button>
+      <button v-if="!workshop" type="button" class="agent-icon-button at" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured || agent.globalConversation" @click="openMention">@</button>
       <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="speech?.available === false ? speech.reason || t('voiceInput') : t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="!configured || speech?.available === false || finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else :name="dictation ? 'stop' : 'mic'" :size="16" /></button>
       <Transition name="voice-scope"><VoiceScope v-if="dictation" :analyser="dictation.analyser" /></Transition>
       <button v-if="configured && agent.webSearchEnabled" type="button" class="agent-icon-button deep-search"

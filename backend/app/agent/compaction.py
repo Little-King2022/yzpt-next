@@ -26,6 +26,7 @@ from pydantic_ai_harness.compaction import (
 )
 
 from ..capabilities.context import AgentDependencies
+from .language import SUMMARY_LANGUAGE
 from .models import AgentModelConfig
 from .repository import AgentRepository
 
@@ -46,18 +47,19 @@ class ManagedCompaction(AbstractCapability[AgentDependencies]):
                  persist: Callable[[str, list[ModelMessage]], None]) -> None:
         self.id = "managed_context"
         self.config, self.repository, self.persist = config, repository, persist
-        self.near_budget_compacted = False
         self.overflow_retried = False
         self.retry_messages: list[ModelMessage] | None = None
         self.compactions = 0
         self.fallback = SlidingWindowCompaction(max_messages=1, keep_messages=8, receipts=True)
+        summarizer = SummarizingCompaction(
+            max_messages=1, keep_messages=8, keep_user_messages=True,
+            keep_user_messages_max_chars=8000, receipts=True,
+            model_settings={"max_tokens": 4096, "timeout": min(config.request_timeout, 45)},
+            retries=0,
+        )
+        summarizer.instructions += "\n\n" + SUMMARY_LANGUAGE
         self.strategy = FallbackCompaction(
-            fallback_chain=[SummarizingCompaction(
-                max_messages=1, keep_messages=8, keep_user_messages=True,
-                keep_user_messages_max_chars=8000, receipts=True,
-                model_settings={"max_tokens": 4096, "timeout": min(config.request_timeout, 45)},
-                retries=0,
-            ), self.fallback],
+            fallback_chain=[summarizer, self.fallback],
             fallback_on=(ModelAPIError, UsageLimitExceeded, UnexpectedModelBehavior, TimeoutError, TimeoutException),
         )
 
@@ -96,19 +98,10 @@ class ManagedCompaction(AbstractCapability[AgentDependencies]):
                                    request_context: ModelRequestContext) -> ModelRequestContext:
         messages = request_context.messages
         tokens = estimate_context_tokens(messages, model_request_parameters=request_context.model_request_parameters)
-        usage = ctx.usage
-        near_budget = max(usage.requests / self.config.max_requests,
-                          usage.tool_calls / self.config.max_tool_calls,
-                          usage.total_tokens / self.config.max_tokens) >= 0.75
         threshold = self.config.context_window * self.config.compaction_threshold
-        if tokens >= threshold or (near_budget and not self.near_budget_compacted):
-            if near_budget:
-                self.near_budget_compacted = True
-                ctx.enqueue(f"Run budget nearing its limit: {usage.requests}/{self.config.max_requests} requests, "
-                            f"{usage.tool_calls}/{self.config.max_tool_calls} tools. Finish with evidence or a handoff; "
-                            "context compaction does not reset these counters.")
+        if tokens >= threshold:
             before = estimate_token_count(messages)
-            messages = await self.compact(ctx, messages, reason="context_window" if tokens >= threshold else "run_budget")
+            messages = await self.compact(ctx, messages, reason="context_window")
             # Provider anchor predates compaction; subtract only known reclaimed text.
             tokens = max(estimate_token_count(messages), tokens - max(0, before - estimate_token_count(messages)))
         self._report(ctx, {

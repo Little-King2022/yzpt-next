@@ -441,6 +441,14 @@
   letter-spacing: -0.025em;
   margin: 4px 0 0;
 }
+.cv-starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 420px;
+  margin-top: 4px;
+}
 .turn {
   display: flex;
   flex-direction: column;
@@ -865,7 +873,24 @@
 .tool-activity.failed .step-name {
   color: var(--yz-danger);
 }
+.tool-step {
+  position: relative;
+}
+.tool-step.has-inspector summary {
+  padding-right: 27px;
+}
+.tool-chevron {
+  flex: none;
+  color: var(--yz-faint);
+  rotate: -90deg;
+}
+.tool-activity[open] .tool-chevron {
+  rotate: 0deg;
+}
 .step-open {
+  position: absolute;
+  top: 3px;
+  right: 3px;
   border: 0;
   background: transparent;
   color: var(--yz-faint);
@@ -883,7 +908,7 @@
   background: var(--yz-hover);
   color: var(--yz-text);
 }
-.step summary:hover .step-open,
+.tool-step:hover .step-open,
 .step-open:focus-visible {
   opacity: 1;
 }
@@ -917,16 +942,15 @@
   padding: 2px 0 8px;
 }
 .thinking-pulse {
-  position: relative;
-  padding-left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--yz-muted);
   font-size: 12.5px;
   animation: agent-enter 200ms var(--yz-ease-spring);
 }
-.thinking-pulse .spine-node {
-  top: 6px;
-  background: var(--ag-live);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-live) 22%, transparent);
+.thinking-pulse .thinking-orbit {
+  color: var(--ag-live);
 }
 .thinking-label {
   background: linear-gradient(

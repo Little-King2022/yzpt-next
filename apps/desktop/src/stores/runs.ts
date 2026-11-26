@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { components } from '../api/schema'
-import { api, eventStream, homeScope, SCOPE_HEADER, unwrap } from '../api/client'
+import { api, eventStream, homeScope, modelopsScope, SCOPE_HEADER, unwrap, type AgentScope } from '../api/client'
 import { useWorkbench } from './workbench'
 
 export const useRuns = defineStore('agent-runs', () => {
@@ -23,19 +23,31 @@ export const useRuns = defineStore('agent-runs', () => {
     recommendationRevision = ref(0)
   /** Ids of global conversations merged into `runs` / `sessionRecords` while a project is open. */
   const homeSessionIds = ref<string[]>([])
+  const homeJobs = ref<components['schemas']['JobView'][]>([])
+  /** Ids of model-workshop conversations (CV Model Ops Agent), merged the same way. */
+  const modelopsSessionIds = ref<string[]>([])
   let controller: AbortController | undefined
+  let homeEvents: AbortController | undefined
+  let modelopsEvents: AbortController | undefined
   let lifecycle = 0
   let homeTimer: ReturnType<typeof setTimeout> | undefined
+  let modelopsTimer: ReturnType<typeof setTimeout> | undefined
   let homeRevision = 0
-  const ACTIVE = ['queued', 'running', 'waiting_job']
+  let modelopsRevision = 0
   const versions = new Map<string, number>()
-  function upsert(run: components['schemas']['AgentRunView'], home = false) {
-    if (home) {
+  function upsert(run: components['schemas']['AgentRunView'], scope: boolean | AgentScope | null = false) {
+    if (scope === true || scope === 'home') {
       homeRevision++
       homeScope.runs.add(run.id)
       homeScope.sessions.add(run.conversation_id)
       homeSessionIds.value = [...homeScope.sessions]
       scheduleHomeSync(lifecycle)
+    } else if (scope === 'modelops' || modelopsScope.sessions.has(run.conversation_id)) {
+      modelopsRevision++
+      modelopsScope.runs.add(run.id)
+      modelopsScope.sessions.add(run.conversation_id)
+      modelopsSessionIds.value = [...modelopsScope.sessions]
+      scheduleModelopsSync(lifecycle)
     }
     const index = runs.value.findIndex((item) => item.id === run.id)
     if (index < 0) runs.value.push(run)
@@ -63,11 +75,50 @@ export const useRuns = defineStore('agent-runs', () => {
     homeScope.sessions.clear()
     homeSessionIds.value = []
   }
+  function dropModelops() {
+    artifacts.value = artifacts.value.filter((item) => !modelopsScope.runs.has(String(item.run_id)))
+    controls.value = controls.value.filter((item) => !modelopsScope.runs.has(item.run_id))
+    runs.value = runs.value.filter((item) => !modelopsScope.runs.has(item.id))
+    sessionRecords.value = sessionRecords.value.filter((item) => !modelopsScope.sessions.has(item.id))
+    modelopsScope.runs.clear()
+    modelopsScope.sessions.clear()
+    modelopsSessionIds.value = []
+  }
+  function scheduleModelopsSync(generation: number) {
+    clearTimeout(modelopsTimer)
+    modelopsTimer = setTimeout(() => void syncModelops(generation).catch(() => undefined), 150)
+  }
+  /** Model-workshop conversations, independent of the open project. */
+  async function syncModelops(generation = lifecycle) {
+    clearTimeout(modelopsTimer)
+    const revision = modelopsRevision
+    const snapshot = unwrap(
+      await api().GET('/api/v1/agent/snapshot', { headers: { [SCOPE_HEADER]: 'modelops' } }),
+    )
+    if (generation !== lifecycle || revision !== modelopsRevision) return
+    const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
+    dropModelops()
+    const incoming = snapshot.runs.filter((item) => !runs.value.some((run) => run.id === item.id))
+    runs.value = [...runs.value, ...incoming]
+    sessionRecords.value = [...sessionRecords.value, ...incomingSessions]
+    for (const item of incoming) modelopsScope.runs.add(item.id)
+    for (const item of snapshot.sessions || []) modelopsScope.sessions.add(item.id)
+    modelopsSessionIds.value = [...modelopsScope.sessions]
+    artifacts.value = [...artifacts.value, ...(snapshot.artifacts || [])]
+    controls.value = [...controls.value, ...(snapshot.controls || [])]
+    if (!modelopsEvents) {
+      modelopsEvents = new AbortController()
+      void eventStream((event) => {
+        if (generation === lifecycle && /^(agent\.|session\.|subrun\.|control\.)/.test(event.event))
+          scheduleModelopsSync(generation)
+      }, modelopsEvents.signal, String(snapshot.cursor), undefined, 'modelops')
+    }
+  }
   function scheduleHomeSync(generation: number) {
     clearTimeout(homeTimer)
-    homeTimer = setTimeout(() => void syncHome(generation).catch(() => undefined), 1500)
+    homeTimer = setTimeout(() => void syncHome(generation).catch(() => undefined), 150)
   }
-  /** Global conversations of the home workspace, kept fresh by polling while one of them runs. */
+  /** The home workspace keeps its own event cursor while a project is open. */
   async function syncHome(generation: number) {
     clearTimeout(homeTimer)
     if (!useWorkbench().workspace.path) return
@@ -87,13 +138,32 @@ export const useRuns = defineStore('agent-runs', () => {
     homeSessionIds.value = [...homeScope.sessions]
     artifacts.value = [...artifacts.value, ...(snapshot.artifacts || [])]
     controls.value = [...controls.value, ...(snapshot.controls || [])]
-    if (incoming.some((item) => ACTIVE.includes(item.status))) scheduleHomeSync(generation)
+    homeJobs.value = snapshot.jobs
+    if (!homeEvents) {
+      homeEvents = new AbortController()
+      void eventStream((event) => {
+        if (generation !== lifecycle) return
+        if (event.event.startsWith('job.')) {
+          const job = event.data as components['schemas']['JobView']
+          const index = homeJobs.value.findIndex((item) => item.id === job.id)
+          if (index < 0) homeJobs.value.push(job)
+          else homeJobs.value[index] = job
+        } else if (/^(agent\.|session\.|subrun\.|control\.)/.test(event.event)) {
+          scheduleHomeSync(generation)
+        }
+      }, homeEvents.signal, String(snapshot.cursor), undefined, 'home')
+    }
   }
   function stop() {
     lifecycle++
     clearTimeout(homeTimer)
+    clearTimeout(modelopsTimer)
     controller?.abort()
     controller = undefined
+    homeEvents?.abort()
+    homeEvents = undefined
+    modelopsEvents?.abort()
+    modelopsEvents = undefined
   }
   async function start() {
     stop()
@@ -102,6 +172,7 @@ export const useRuns = defineStore('agent-runs', () => {
     if (generation !== lifecycle) return
     const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
     dropHome()
+    dropModelops()
     runs.value = snapshot.runs
     controls.value = snapshot.controls || []
     artifacts.value = snapshot.artifacts || []
@@ -126,6 +197,8 @@ export const useRuns = defineStore('agent-runs', () => {
     events.value = []
     versions.clear()
     await syncHome(generation).catch(() => undefined)
+    if (generation !== lifecycle) return
+    await syncModelops(generation).catch(() => undefined)
     if (generation !== lifecycle) return
     controller = new AbortController()
     void eventStream(
@@ -211,6 +284,7 @@ export const useRuns = defineStore('agent-runs', () => {
           const targets = [
             runId,
             ...(typeof payload.child_run_id === 'string' ? [payload.child_run_id] : []),
+            ...(typeof payload.successor_run_id === 'string' ? [payload.successor_run_id] : []),
           ]
           for (const target of targets) {
             versions.set(target, id)
@@ -235,7 +309,9 @@ export const useRuns = defineStore('agent-runs', () => {
     if (generation !== lifecycle) return
     sessionRecords.value = [
       ...reconcileSessions(own),
-      ...sessionRecords.value.filter((item) => homeScope.sessions.has(item.id)),
+      ...sessionRecords.value.filter(
+        (item) => homeScope.sessions.has(item.id) || modelopsScope.sessions.has(item.id),
+      ),
     ]
   }
   function reset() {
@@ -243,6 +319,10 @@ export const useRuns = defineStore('agent-runs', () => {
     homeScope.runs.clear()
     homeScope.sessions.clear()
     homeSessionIds.value = []
+    homeJobs.value = []
+    modelopsScope.runs.clear()
+    modelopsScope.sessions.clear()
+    modelopsSessionIds.value = []
     runs.value = []
     controls.value = []
     events.value = []
@@ -265,6 +345,9 @@ export const useRuns = defineStore('agent-runs', () => {
     folders,
     reloadSessions,
     homeSessionIds,
+    homeJobs,
+    modelopsSessionIds,
+    syncModelops,
     events,
     cursor,
     workspaceId,

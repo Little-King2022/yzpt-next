@@ -8,6 +8,7 @@ import shutil
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -91,6 +92,10 @@ def worker(kind: str, root: str, params: dict, messages, native_cancel=None) -> 
 
             execute = run_analysis if kind == "analysis" else run_report
             result = execute(Path(root), params, progress)
+        elif kind == "cv":
+            from .cv.jobs import run as run_cv
+
+            result = run_cv(Path(root), params, progress, native_cancel)
         elif kind == "native_exec":
             from .agent.native import NativeExecutionRequest, NativeExecutor
 
@@ -177,16 +182,18 @@ class Events:
 
 
 class Jobs:
-    def __init__(self, workspace: Workspace, events: Events):
+    def __init__(self, workspace: Workspace, events: Events, *, share: "Jobs | None" = None):
         self.ws, self.events = workspace, events
         self.events.attach(workspace)
         self.active: dict[str, dict] = {}
         self.lock = threading.RLock()
         self.context = mp.get_context("spawn")
-        self.cpu_slots = 2
-        self.slots = threading.Semaphore(self.cpu_slots)
-        self.gpu_slot = threading.Semaphore(1)
+        # One process shares its CPU and GPU slots between workspaces (project and model workshop).
+        self.cpu_slots = share.cpu_slots if share else 2
+        self.slots = share.slots if share else threading.Semaphore(self.cpu_slots)
+        self.gpu_slot = share.gpu_slot if share else threading.Semaphore(1)
         self.accepting = True
+        self.on_terminal: Callable[[dict], None] | None = None
 
     def list(self) -> list[dict]:
         return [item["data"] for item in self.ws.list("job")]
@@ -314,6 +321,8 @@ class Jobs:
                             "result": data.get("result"),
                         }
             self.events.emit(event_type, data, persist=False)
+        if terminal and self.on_terminal:
+            self.on_terminal(data)
         return data
 
     @staticmethod
@@ -379,7 +388,9 @@ class Jobs:
                 change.update(runtime=runtime, params=data["params"])
                 logger.info("Job {} runtime {}", identifier, runtime)
             self.update(identifier, change)
-            native_cancel = self.context.Event() if data["type"] == "native_exec" else None
+            native_cancel = (
+                self.context.Event() if data["type"] in {"native_exec", "cv"} else None
+            )
             control["native_cancel"] = native_cancel
             process = self.context.Process(
                 target=worker,
@@ -440,7 +451,12 @@ class Jobs:
                     terminal = True
                     break
                 elif kind == "error":
-                    pending_terminal = payload | {"state": "failed", "finished_at": now()}
+                    state = (
+                        "cancelled"
+                        if control["cancel"].is_set() or payload.get("error_code") == "cancelled"
+                        else "failed"
+                    )
+                    pending_terminal = payload | {"state": state, "finished_at": now()}
                     terminal = True
                     break
             if not terminal:
@@ -479,9 +495,14 @@ class Jobs:
                         and control.get("pending_terminal")
                         and process.is_alive()
                     ):
-                        # Let the native executor reap its independent process group or Job Object.
+                        # Let the worker reap its owned subprocesses before terminating the worker.
                         native_cancel.set()
-                        process.join(timeout=2)
+                        if data["type"] == "cv":
+                            from .cv.runtime import CV_WORKER_CANCEL_GRACE
+
+                            process.join(timeout=CV_WORKER_CANCEL_GRACE)
+                        else:
+                            process.join(timeout=2)
                     else:
                         process.join(timeout=0.3)
                     if process.is_alive():
@@ -496,6 +517,7 @@ class Jobs:
                     self._reconcile_native(identifier, data, control["root"])
                 if process is not None:
                     process.close()
+                    control.pop("process", None)
                 control["cleanup_confirmed"] = True
             except Exception:
                 logger.exception("Job {} process cleanup remains pending", identifier)
@@ -799,6 +821,10 @@ class Jobs:
                         from .services.raster_regression import publish_regression
 
                         publish_regression(self.ws, session, identifier, data, payload)
+                    elif data["type"] == "cv":
+                        from .cv.service import publish_cv
+
+                        publish_cv(self.ws, session, identifier, data, payload)
                     elif data["type"] in {"analysis", "report"}:
                         from .services.analysis import publish_analysis, publish_report
 
@@ -819,7 +845,8 @@ class Jobs:
                         "finished_at": now(),
                         "progress": 1,
                     }
-                    self._persistent_event(session, "job.finished", job_row.data)
+                    published_job = job_row.data
+                    self._persistent_event(session, "job.finished", published_job)
                     effect = (
                         session.get(ToolEffect, job_row.data.get("operation_key"))
                         if job_row.data.get("operation_key")
@@ -831,6 +858,8 @@ class Jobs:
                             "result": payload,
                         }
                 control["published"] = True
+                if self.on_terminal:
+                    self.on_terminal(published_job)
                 journal["phase"] = "published"
                 write_journal(journal_path, journal)
             except Exception:
@@ -855,6 +884,8 @@ class Jobs:
         control = self.active.get(identifier)
         if control is not None and not control.get("published"):
             control["cancel"].set()
+            if (native_cancel := control.get("native_cancel")) is not None:
+                native_cancel.set()
         with self.ws.lock:
             data = self.ws.get("job", identifier)["data"]
             if (

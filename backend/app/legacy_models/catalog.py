@@ -13,7 +13,11 @@ ALGORITHMS = {
         "model_id": "growth-resnet50-cls-v1", "output_kind": "classification", "unit": "类别"},
     "lodging": {"name": "倒伏灰度阈值法", "task": "lodging_heuristic",
         "model_id": None, "output_kind": "heuristic_mask", "unit": "%"},
+    "semantic_coverage": {"name": "语义覆盖度", "task": "semantic_segmentation",
+        "model_id": None, "output_kind": "semantic_coverage", "unit": "%"},
 }
+
+SEMANTIC_SLOT = "task:semantic_segmentation"
 
 MEASUREMENT_LABELS = {
     "tiller_count": "茎蘖模型目标总数",
@@ -23,11 +27,21 @@ MEASUREMENT_LABELS = {
 
 
 def catalog() -> list[dict]:
-    from ..model_library import scan
+    from ..model_library import default_model, scan
 
     models = {item.id: item for item in scan(task=None)}
-    return [dict(id=key, **item,
-                 available=item["model_id"] is None or bool(
-                     item["model_id"] in models and models[item["model_id"]].available),
-                 classes=models[item["model_id"]].classes if item["model_id"] in models else [])
-            for key, item in ALGORITHMS.items()]
+    result = []
+    for key, item in ALGORITHMS.items():
+        model_id = item["model_id"]
+        model = models.get(model_id)
+        if key == "semantic_coverage":
+            from .semantic import supports_model
+
+            model_id = default_model(SEMANTIC_SLOT)
+            model = models.get(model_id)
+            available = any(supports_model(candidate) for candidate in models.values())
+        else:
+            available = model_id is None or bool(model and model.available)
+        result.append({"id": key, **item, "model_id": model_id, "available": available,
+                       "classes": model.classes if model else []})
+    return result

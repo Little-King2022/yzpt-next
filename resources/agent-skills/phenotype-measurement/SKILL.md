@@ -24,13 +24,15 @@ Preflight then submit a phenotype batch with algorithms=["plant_height"]. Prefer
 and dtm_dataset_id for a suitable bare-ground DTM in the same trial with a confirmed matching
 vertical datum. Without one, use ground_method="fit" for each flight independently. The fit uses
 all saved plot boundaries to exclude canopies, even when outputting just one selected plot.
-Poll the batch and report blocked or failed dates. Read published measurements, link the measurement
+Call `await_jobs` with the accepted batch Job IDs to end the turn, then report blocked or failed dates
+on automatic continuation. Read published measurements, link the measurement
 batch or source Jobs and summarize by observation date, recorded growth stage and ground method.
 The value is the plot P95 of signed pixel heights in metres. Preserve missing and flagged values,
 and report fit RMSE or DTM provenance. Use confirmed trial-plot identities for longitudinal comparisons.
 
-Submit known raster work as persistent `submit_phenotype_measurement` Jobs. Poll with `read_job`
-or `wait_for_job`; inspect published measurements, mask datasets, JSON/CSV and artifact IDs.
+Submit known raster work as persistent `submit_phenotype_measurement` Jobs. Call `await_jobs` to end
+the turn and continue automatically. Use `read_job` only for a single status check. Inspect published
+measurements, mask datasets, JSON/CSV and artifact IDs.
 Report the selected observation, saved plot count, denominator, algorithm version, input signature
 and QC. Computational success does not establish agricultural accuracy without labeled truth.
 Missing required bands is a valid constraint: explain it and select a supported method.

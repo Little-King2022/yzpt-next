@@ -12,6 +12,7 @@ from test_phenotyping import measurement_source as measurement_source
 
 from app.capabilities.phenotyping import analysis_tools, phenotyping_tools
 from app.phenotyping.schemas import MeasurementRequest
+from app.schemas import JobView
 
 
 def test_wrong_analysis_record_type_does_not_abort_parallel_tool_calls(client, observation):
@@ -88,19 +89,19 @@ def test_harness_progressive_skills_measurement_analysis_report_jobs(
                 if isinstance(part, ToolReturnPart):
                     results[part.tool_call_id] = part
         if "measurement" in results:
-            known["measurement"] = results["measurement"].content.id
+            known["measurement"] = JobView.model_validate(results["measurement"].content).id
         if "analysis" in results:
-            known["analysis"] = results["analysis"].content.id
+            known["analysis"] = JobView.model_validate(results["analysis"].content).id
         if "analysis-wait" in results:
-            known["analysis_id"] = results["analysis-wait"].content.result.analysis_id
+            known["analysis_id"] = results["analysis-wait"].content["jobs"][0]["references"]["analysis_id"]
         if "report" in results:
-            known["report"] = results["report"].content.id
+            known["report"] = JobView.model_validate(results["report"].content).id
         calls = [
             ("load_capability", {"id": "phenotype-measurement"}, "measurement-skill"),
             ("load_capability", {"id": "phenotyping"}, "measurement-tools"),
             ("submit_phenotype_measurement", {"request": request}, "measurement"),
             ("load_capability", {"id": "domain_compute"}, "job-tools"),
-            ("wait_for_job", {"job_id": known.get("measurement", ""), "seconds": 30}, "measurement-wait"),
+            ("await_jobs", {"job_ids": [known.get("measurement", "")]}, "measurement-wait"),
             ("read_measurements", {"observation_id": oid}, "measurements"),
             ("save_phenotype_recipe", {"job_id": known.get("measurement", ""), "name": "RGB覆盖度方法"}, "recipe"),
             ("load_capability", {"id": "phenotype-analysis"}, "analysis-skill"),
@@ -109,12 +110,12 @@ def test_harness_progressive_skills_measurement_analysis_report_jobs(
                 "kind": "screen", "observation_ids": [oid],
                 "filters": [{"trait": "coverage", "minimum": 90}],
             }}, "analysis"),
-            ("wait_for_job", {"job_id": known.get("analysis", ""), "seconds": 30}, "analysis-wait"),
+            ("await_jobs", {"job_ids": [known.get("analysis", "")]}, "analysis-wait"),
             ("read_job", {"job_id": known.get("analysis", "")}, "analysis-read"),
             ("submit_phenotype_report", {"request": {
                 "analysis_ids": [known.get("analysis_id", "")], "title": "Agent真实表型报告",
             }}, "report"),
-            ("wait_for_job", {"job_id": known.get("report", ""), "seconds": 30}, "report-wait"),
+            ("await_jobs", {"job_ids": [known.get("report", "")]}, "report-wait"),
         ]
         if stage < len(calls):
             name, args, identifier = calls[stage]
@@ -125,23 +126,22 @@ def test_harness_progressive_skills_measurement_analysis_report_jobs(
 
     runtime = client.app.state.agent_runtime
     runtime.model_factory = lambda _config: FunctionModel(stream_function=stream)
-    run = wait_run(client, start(client, observation_id=oid)["id"], timeout=60)
+    original_id = start(client, observation_id=oid)["id"]
+    run = wait_run(client, original_id, timeout=60, follow_jobs=True)
     assert run["status"] == "completed", run
     assert "submit_phenotype_measurement" not in available[0]
     assert any("submit_phenotype_measurement" in names for names in available[2:])
     assert all(part.outcome == "success" for part in results.values()), results
-    for identifier in ("measurement", "measurement-wait", "analysis", "analysis-wait",
-                       "analysis-read", "report", "report-wait"):
-        returned = results[identifier].content
+    for identifier in ("measurement", "analysis", "analysis-read", "report"):
+        returned = JobView.model_validate(results[identifier].content)
         assert not any(key.startswith("_") for key in returned.params)
-    for identifier in ("analysis-wait", "analysis-read"):
-        returned = results[identifier].content
-        assert returned.params["request"]["kind"] == "screen"
-        assert returned.params["snapshot_sha256"]
-        assert returned.result.analysis_id == known["analysis_id"]
-        assert returned.result.artifact_ids
-    assert results["measurement-wait"].content.result.measurement_ids
-    assert results["report-wait"].content.result.report_id
+    returned = JobView.model_validate(results["analysis-read"].content)
+    assert returned.params["request"]["kind"] == "screen"
+    assert returned.params["snapshot_sha256"]
+    assert returned.result.analysis_id == known["analysis_id"]
+    assert returned.result.artifact_ids
+    assert results["measurement-wait"].content["jobs"][0]["references"]["measurement_ids"]
+    assert results["report-wait"].content["jobs"][0]["references"]["report_id"]
     rows = client.get("/api/v1/phenotyping/measurements", params={"observation_id": oid}).json()
     assert next(row for row in rows if row["trait"] == "coverage")["value"] == 100
     assert next(row for row in rows if row["trait"] == "exg")["value"] == pytest.approx(0.8)
@@ -152,7 +152,8 @@ def test_harness_progressive_skills_measurement_analysis_report_jobs(
     report_job = workspace.get("job", known["report"])["data"]
     assert report_job["state"] == "succeeded", report_job
     assert any((workspace.require() / name).is_file() for name in report_job["result"]["files"] if name.endswith(".docx"))
-    assert all(job["owner_run_id"] == run["id"] for job in runtime.jobs.list())
+    owners = {record["id"] for record in runtime.repository.list_runs() if record["root_run_id"] == original_id}
+    assert {job["owner_run_id"] for job in runtime.jobs.list()} <= owners
     assert all(job["result"]["artifact_ids"] for job in runtime.jobs.list())
 
 

@@ -15,6 +15,7 @@ import TaskCenter from '../documents/TaskCenter.vue'
 import MapView from '../map/MapView.vue'
 import DataGrid from '../documents/DataGrid.vue'
 import PhenotypeDocument from '../phenotyping/PhenotypeDocument.vue'
+import ModelOpsDocument from '../modelops/ModelOpsDocument.vue'
 import { useWorkbench, type DocumentType } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
 import { api, unwrap } from '../api/client'
@@ -42,6 +43,7 @@ const titles: Record<DocumentType, TextKey> = {
   catalog: 'catalog',
   table: 'table',
   phenotyping: 'phenotyping',
+  modelops: 'modelWorkshop',
 }
 const components: Record<DocumentType, string> = {
   overview: 'overview',
@@ -51,6 +53,7 @@ const components: Record<DocumentType, string> = {
   catalog: 'grid',
   table: 'grid',
   phenotyping: 'phenotyping',
+  modelops: 'modelops',
 }
 function addDocument(type: DocumentType) {
   if (type === 'table') {
@@ -179,6 +182,7 @@ onUnmounted(() => {
         ><template #panel-map><MapView /></template><template #panel-tasks><TaskCenter /></template
         ><template #panel-grid="{ params }"><DataGrid :type="params.type" /></template
         ><template #panel-phenotyping><PhenotypeDocument /></template
+        ><template #panel-modelops><ModelOpsDocument /></template
       ></DockviewVue>
     </section>
     <Splitter v-show="!compact && store.panels.inspector" side="right" />

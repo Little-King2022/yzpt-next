@@ -16,7 +16,6 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
-from pydantic_ai_harness.compaction import WarnNearLimits
 from pydantic_ai_harness.planning import (
     PlanCompletedEvent,
     PlanCreatedEvent,
@@ -31,13 +30,14 @@ from pydantic_ai_harness.tool_output_limits import LocalFileStore, ToolOutputLim
 
 from ..capabilities.compute import compute_tools
 from ..capabilities.context import AgentDependencies, context_tools
+from ..capabilities.cv_model_ops import CV_OPS_INSTRUCTIONS, cv_bridge_tools, cv_model_ops_tools
 from ..capabilities.files import file_tools
 from ..capabilities.importing import import_tools
 from ..capabilities.office import office_tools
 from ..capabilities.phenotyping import analysis_tools, phenotyping_tools
 from ..capabilities.proposals import proposal_tools
 from ..capabilities.science_extensions import science_extension_tools
-from ..core import Settings, UserError, now
+from ..core import Settings, UserError, explicit_source_directories, now
 from ..db import Workspace
 from ..services.observations import observation_summary
 from .backend_repair import REPAIR_GUIDE, REPAIR_UNAVAILABLE_GUIDE, repair_enabled, repair_tools
@@ -47,6 +47,10 @@ from .clock import clock_instruction, clock_tools
 from .code_workspace import NativeCodeWorkspace, code_change_hooks, code_toolset
 from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
+from .job_watches import JOB_WAIT_GUIDE, JobWatches
+from .language import LANGUAGE_FIRST, VISIBLE_LANGUAGE
+from .live_model import LiveModelAttempt, LiveModelFrames, is_live_part
+from .model_retries import ModelRequestRetries, retry_reason
 from .models import AgentConfigView, AgentModelConfig, AgentModelSelection, AgentRunCreate
 from .persistence import ApplicationStepStore, portable_history, public_history, reconcile_history
 from .projects import project_tools
@@ -64,7 +68,7 @@ TERMINAL = {
     "waiting_approval",
 }
 
-INSTRUCTIONS = """You are the breeding phenotype workbench agent. Answer in Chinese.
+INSTRUCTIONS = """You are the breeding phenotype workbench agent.
 Choose tools and revise your own plan from actual observations. Use fenced mermaid code for diagrams
 when it makes a workflow or relationship clearer. In Mermaid flowcharts put each edge on its own line
 and quote labels containing Chinese or punctuation, e.g. A["输入"] -->|"符合"| B["计算"].
@@ -116,6 +120,13 @@ metadata/geometry checks from actual GUI rendering and pixel registration; repor
 When asked to create or improve reusable Skills, load create-skills and skill_authoring.
 Register through register_project_skill, not task-file writes. Read existing revisions before updates.
 Registration validates format, not scientific correctness; the new Skill loads on the next run.
+Computer-vision model training, labelling, applicability checks, evaluation and registration run only
+in 模型工坊 through the CV Model Ops Agent. This conversation reaches them through cv_model_ops_bridge:
+list registered models, try one on the project, read task status, or hand over a new need. For such a
+request on an existing modelling task, read its status, answer with EntityLink("cv_task", id, name) and
+tell the user to continue there with the same request. Use hand_over_modelling_task only when no task
+fits. The missing training tools here are by design, not a capability gap: do not search application
+source, stage a backend repair or start Jobs outside the bridge for this.
 One observation can hold multiple RGB, DSM and mask inputs. Its RGB sensor profile does not turn
 DSM elevation into RGB: submit_data_import records per-dataset band semantics and source grouping.
 Use existing typed tools for business writes, never native scripts that edit the project database.
@@ -167,20 +178,27 @@ class ActiveRun:
 
 class AgentRuntimeService:
     def __init__(self, workspace: Workspace, settings: Settings, jobs=None, access=None, plots=None,
-                 *, home: bool = False, project_workspace: Workspace | None = None):
+                 *, home: bool = False, project_workspace: Workspace | None = None,
+                 profile: str = "project"):
         from .recommendations import RecommendationService
         from .repository import AgentRepository
 
         self.recommendations = RecommendationService(self)
         self.home = home
+        # "modelops" is the CV Model Ops Agent in the global model workshop (D-70).
+        self.profile = "home" if home else profile
         self.ws = workspace
         self.project_workspace = project_workspace
         self.settings, self.jobs, self.access, self.plots = settings, jobs, access, plots
         self.config = ModelConfiguration(settings)
         self.repository = AgentRepository(workspace)
+        self.live_model_frames = LiveModelFrames(self.repository)
         self.active: dict[str, ActiveRun] = {}
         self.library_busy = False
         self.model_factory: Callable[[AgentModelConfig], Model] = self.config.model
+        self.job_watches = JobWatches(self)
+        if self.jobs:
+            self.jobs.on_terminal = self.job_watches.notify
 
     def require_idle(self) -> None:
         if self.active or self.library_busy:
@@ -234,10 +252,22 @@ class AgentRuntimeService:
                 (item["id"] for item in references if item["type"] == "experiment"), None)
             if experiment_id:
                 self.ws.get("experiment", experiment_id)
+            if body.task_id:
+                if self.profile != "modelops":
+                    raise UserError("建模任务只在模型工坊中可用", "task_scope_mismatch", 409)
+                self.ws.get("cv_task", body.task_id)
+            prompt_sources: list[str] = []
+            if self.profile == "modelops" and self.access is not None:
+                for source in explicit_source_directories(body.prompt):
+                    # This grant comes only from the user's original message. Tool arguments cannot
+                    # extend it, and source grants never authorize generic filesystem mutations.
+                    self.access.grant_source(str(source))
+                    prompt_sources.append(str(source))
             payload = body.model_dump() | {
                 "workspace_id": binding[1], "workspace_epoch": binding[2], "context": context,
                 "experiment_id": experiment_id, "observation_id": observation_id,
                 "resolved_references": references, "attachments": attached,
+                "prompt_source_paths": prompt_sources,
             }
             run = self.repository.create_run(
                 body.request_id, payload, view.config.model_dump(mode="json")
@@ -249,6 +279,10 @@ class AgentRuntimeService:
                 run = self.repository.update_run(
                     run["id"], tool_policy="read_only" if read_only else "standard",
                 )
+            if body.task_id and run["status"] == "queued":
+                from ..cv.tasks import link_conversation
+
+                link_conversation(self.ws, body.task_id, run["conversation_id"])
             if attached and run["status"] == "queued":
                 attachments.link_run([item["id"] for item in attached], run["id"], run["conversation_id"])
             if run["status"] == "queued" and run["id"] not in self.active:
@@ -259,6 +293,14 @@ class AgentRuntimeService:
         from .agui import EVENT_TYPE
 
         self._emit(run_id, EVENT_TYPE, payload)
+
+    def _model_retry(self, run_id: str, payload: dict) -> None:
+        event = self._emit(run_id, "model.retrying", payload)
+        self._agui(run_id, {
+            "type": "ACTIVITY_SNAPSHOT", "activityType": "yzpt.model_retry",
+            "messageId": f"model-retry-{event['event_id']}", "content": payload,
+        })
+        self._ui(run_id, {"type": "data-model-retrying", "data": payload, "transient": True})
 
     @property
     def memory(self):
@@ -285,6 +327,13 @@ class AgentRuntimeService:
             self._execute(run, binding, cancellation), name="agent-" + run["id"]
         )
         self.active[run["id"]] = ActiveRun(task, cancellation)
+
+    def _conversation_task(self, conversation_id: str) -> str | None:
+        if self.profile != "modelops":
+            return None
+        from ..cv.tasks import task_for_conversation
+
+        return task_for_conversation(self.ws, conversation_id)
 
     def _emit(self, run_id: str, kind: str, payload: dict) -> dict:
         return self.repository.append_event(run_id, kind, payload)
@@ -337,6 +386,7 @@ class AgentRuntimeService:
                 experiment_id=run.get("experiment_id") or run.get("context", {}).get("experiment_id"),
                 conversation_id=run["conversation_id"],
                 memory_settings=self.settings.read().get("agent_memory") or {},
+                task_id=run.get("task_id") or self._conversation_task(run["conversation_id"]),
             )
             from ..capabilities.observation_rasters import observation_raster_tools
             from .attachments import attachment_tools
@@ -370,6 +420,13 @@ class AgentRuntimeService:
             connections = [] if deps.read_only else [MCPConnection.model_validate(item) for item in
                            self.settings.read().get("agent_mcp_connections", [])]
             hooks = Hooks()
+            child_retries = ModelRequestRetries(self._model_retry, config.request_timeout)
+
+            def preview_attempt() -> LiveModelAttempt:
+                return LiveModelAttempt(self.live_model_frames, run,
+                                        show_reasoning=config.show_reasoning, hide_identifiers=hide_identifiers)
+            base_instructions = LANGUAGE_FIRST + "\n" + (CV_OPS_INSTRUCTIONS if self.profile == "modelops"
+                                                         else INSTRUCTIONS + PROJECT_BACKGROUND)
 
             @hooks.on.before_model_request
             async def receive_inputs(ctx, request_context):
@@ -386,12 +443,16 @@ class AgentRuntimeService:
             child = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
                 name="independent_task", description="Perform a self-contained check or analysis when useful",
-                instructions=INSTRUCTIONS + PROJECT_BACKGROUND,
-                toolsets=[enabled_tools(context_tools()), enabled_tools(clock_tools())], capabilities=[
+                instructions=base_instructions + "\nReturn accepted Job references so the parent can wait for them.\n"
+                + VISIBLE_LANGUAGE,
+                toolsets=[enabled_tools(cv_model_ops_tools(self.settings, read_only=True))
+                          if self.profile == "modelops" else enabled_tools(context_tools()),
+                          enabled_tools(clock_tools())], capabilities=[
+                    child_retries,
                     tool_error_hooks(),
                     SubrunLifecycle(self.repository, run, lambda: self._check(binding)),
                     StepPersistence(store=step_store, capture_frontier=True),
-                    Toolset(toolset=enabled_tools(proposal_tools(read_only=True)), id="plot_proposals", defer_loading=True,
+                    *([] if self.profile == "modelops" else [Toolset(toolset=enabled_tools(proposal_tools(read_only=True)), id="plot_proposals", defer_loading=True,
                             description="Read-only saved plot metadata and draft versions for independent checks; edits belong to the parent Agent"),
                     Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
                             description="Preprocessing Jobs and native code with real evidence"),
@@ -405,7 +466,7 @@ class AgentRuntimeService:
                             id="science_extensions", defer_loading=True,
                             description="Migrated trained models, point-cloud traits and grouped-validation raster regression"),
                     Toolset(toolset=available_file_tools(), id="native_files", defer_loading=True,
-                            description="Bounded native file listing, text reading and versioned task writing"),
+                            description="Bounded native file listing, text reading and versioned task writing")]),
                 ],
             )
 
@@ -428,18 +489,23 @@ class AgentRuntimeService:
                         description="Read saved plots and apply versioned task-authorized geometry or property edits; preserve conflicting manual drafts"),
                 Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
                         description="Implemented preprocessing, Job inspection and native execution"),
-                SubAgents(agents=[SubAgent(child, timeout_seconds=config.max_runtime_seconds,
+                SubAgents(agents=[SubAgent(child,
                                            max_calls=2, on_failure="独立检查未完成，请查看实际状态")],
                           forward_usage=True, max_depth=2, event_stream_handler=child_events),
             ]
             if self.home:
                 # No project: no domain data, Jobs, Proposals or sub-agents that depend on them.
                 optional_capabilities = []
-            optional_capabilities.append(Toolset(
-                toolset=available_file_tools(), id="native_files", defer_loading=True,
-                description="List, find, inspect or search files in this workspace. Includes ordinary "
-                            "file operations and delete_files, which uses the system trash by default.",
-            ))
+            elif self.profile == "modelops":
+                # The workshop has no plots or observations; the CV toolset is always loaded.
+                optional_capabilities = [item for item in optional_capabilities
+                                         if isinstance(item, SubAgents)]
+            if self.profile != "modelops":
+                optional_capabilities.append(Toolset(
+                    toolset=available_file_tools(), id="native_files", defer_loading=True,
+                    description="List, find, inspect or search files in this workspace. Includes ordinary "
+                                "file operations and delete_files, which uses the system trash by default.",
+                ))
             code_workspace = NativeCodeWorkspace(deps)
             code_changes, listen_for_code_changes = code_change_hooks(lambda data: self._agui(run_id, data))
             optional_capabilities.append(Toolset(
@@ -450,7 +516,7 @@ class AgentRuntimeService:
                             "Pass a Python draft path to register_script_tool for native validation.",
             ))
             backend_maintenance = (
-                not self.home and not deps.read_only and repair_enabled()
+                self.profile in {"project", "modelops"} and not deps.read_only and repair_enabled()
                 and not {"open_backend_source", "stage_backend_repair"}.intersection(disabled_tools)
             )
             repair_instruction = REPAIR_UNAVAILABLE_GUIDE
@@ -459,11 +525,18 @@ class AgentRuntimeService:
                 optional_capabilities.append(Toolset(
                     toolset=enabled_tools(repair_tools(self.settings, self._agui)), id="backend_maintenance",
                     defer_loading=True,
-                    description="Stage user-authorized backend Python source changes from conversation drafts. "
-                                "Show diffs, run targeted tests and restart under independent rollback supervision.",
+                    description="Repair reproducible application capability gaps from versioned conversation "
+                                "drafts. Supports backend, desktop and Agent Skill source; show diffs, run "
+                                "targeted checks and apply under independent rollback supervision.",
                 ))
-            if not self.home:
+            if self.profile == "project":
                 optional_capabilities.extend([
+                    Toolset(toolset=enabled_tools(cv_bridge_tools(self.settings, read_only=deps.read_only)),
+                            id="cv_model_ops_bridge", defer_loading=True,
+                            description="Model workshop bridge: list registered CV models, try a compatible model "
+                                        "on the current project without changing defaults, read task status, or hand "
+                                        "a missing vision capability to the CV Model Ops Agent. Training, labelling, "
+                                        "evaluation and registration happen in 模型工坊, not here"),
                     Toolset(toolset=enabled_tools(observation_raster_tools(read_only=deps.read_only)),
                             id="observation_rasters", defer_loading=True,
                             description="Inventory rasters by RGB/DSM/DTM role, growth stage and revision; register elevation units and datums or edit display names"),
@@ -511,15 +584,29 @@ class AgentRuntimeService:
                         " Research the question with distinct queries and read the most relevant primary pages. "
                         "Cross-check important claims and state unresolved discrepancies."
                     )
+            if self.profile == "modelops":
+                profile_tools = [enabled_tools(cv_model_ops_tools(self.settings, read_only=deps.read_only))]
+            elif self.home:
+                profile_tools = [enabled_tools(home_tools(self.settings))]
+            else:
+                profile_tools = []
             agent = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
-                instructions=INSTRUCTIONS + PROJECT_BACKGROUND + repair_instruction + web_instruction,
-                toolsets=[*([enabled_tools(home_tools(self.settings))] if self.home else [
-                              enabled_tools(context_tools(code_workspace=True, backend_maintenance=backend_maintenance,
-                                                          native_files=True)),
-                              *([] if deps.read_only else [enabled_tools(script_tools())])]),
-                          enabled_tools(project_tools(self.settings, home=self.home, read_only=deps.read_only,
-                                         publish=self._agui, project_workspace=self.project_workspace)),
+                instructions=(base_instructions + repair_instruction + web_instruction + "\n\n"
+                              + JOB_WAIT_GUIDE + "\n\n" + VISIBLE_LANGUAGE),
+                toolsets=[*profile_tools,
+                          *([enabled_tools(self.job_watches.tools(run["prompt"], run.get("references") or []))]
+                            if self.jobs else []),
+                          *([enabled_tools(context_tools(
+                              code_workspace=True, backend_maintenance=backend_maintenance,
+                              native_files=self.profile == "project",
+                              project_context=self.profile == "project",
+                          ))] if self.profile in {"project", "modelops"} else []),
+                          *([enabled_tools(script_tools())]
+                            if self.profile == "project" and not deps.read_only else []),
+                          *([] if self.profile == "modelops" else [enabled_tools(project_tools(
+                              self.settings, home=self.home, read_only=deps.read_only,
+                              publish=self._agui, project_workspace=self.project_workspace))]),
                           enabled_tools(clock_tools()),
                           *([web_tools(web_enabled_now, self.config.deepseek_key, run["prompt"])] if web_enabled else []),
                           enabled_tools(attachment_tools(vision=config.supports_vision)),
@@ -528,11 +615,11 @@ class AgentRuntimeService:
                             if memory_settings.enabled else []),
                           *mcp_client_toolsets(connections)], capabilities=[
                     hooks,
+                    ModelRequestRetries(self._model_retry, config.request_timeout, preview_attempt),
                     tool_error_hooks(),
                     *([Planning(tools=planning_tools)] if planning_tools else []),
                     ToolOutputLimits(store=LocalFileStore(base_dir=root / "tool-output")),
                     ManagedCompaction(config, self.repository, self._persist_history),
-                    WarnNearLimits(max_iterations=config.max_requests, max_total_tokens=config.max_tokens),
                     StepPersistence(store=step_store, run_id=run_id, capture_frontier=True),
                     code_changes,
                     skills,
@@ -543,6 +630,10 @@ class AgentRuntimeService:
 
             @agent.instructions
             def current_bindings(ctx):
+                if self.profile == "modelops":
+                    from ..cv.tasks import task_instructions
+
+                    return task_instructions(ctx.deps.workspace, ctx.deps.task_id)
                 return HOME_INSTRUCTIONS if self.home else live_bindings(ctx.deps)
 
             recalled_text = ""
@@ -567,11 +658,17 @@ class AgentRuntimeService:
 
             @agent.instructions
             def interface_context(ctx):
+                system_continuation = (
+                    "\nThis turn was triggered by the application. Use the underlying user's language."
+                    if run.get("system_continuation") or run.get("job_completion")
+                    or run.get("approval_decisions") is not None else ""
+                )
                 return ("You operate the application on the user's behalf in an Agentic workspace. "
                         "Explicit <references> carry stable entity IDs; prefer them over names and "
                         "ask when a request is ambiguous instead of guessing an entity. Attachments "
                         "are references only; inspect them with attachment tools when needed. "
-                        "Keep detailed logs out of the answer.\n" + RESULT_UI_GUIDE + "\n" + NAVIGATION_GUIDE)
+                        "Keep detailed logs out of the answer.\n" + RESULT_UI_GUIDE + "\n" + NAVIGATION_GUIDE
+                        + system_continuation)
             plan_items = {}
             plan_version = 0
 
@@ -592,10 +689,14 @@ class AgentRuntimeService:
                 agent.on_event(event_type)(plan_changed)
             # An approval decision resumes the predecessor's pending tool calls without a new prompt.
             decisions: dict[str, bool] | None = run.get("approval_decisions")
+            job_completion = run.get("job_completion")
+            deferred_results = (DeferredToolResults(approvals=decisions) if decisions is not None else
+                                DeferredToolResults(calls={job_completion["call_id"]: job_completion})
+                                if job_completion else None)
             adapter = VercelAIAdapter(
                 agent=agent, sdk_version=7, server_message_id="assistant-" + run_id,
                 run_input=SubmitMessage(
-                    id=run["conversation_id"], messages=[] if decisions is not None else [UIMessage(
+                    id=run["conversation_id"], messages=[] if deferred_results is not None else [UIMessage(
                         id="user-" + run_id, role="user", parts=[TextUIPart(
                         text=run["prompt"] + reference_block(run.get("references") or [],
                                                              run.get("attachments") or []),
@@ -624,10 +725,12 @@ class AgentRuntimeService:
                         history = portable_history(ModelMessagesTypeAdapter.validate_python(saved))
                     jobs = getattr(self, "jobs", None)
                     pending = {item["tool_call_id"] for item in prior.get("pending_approvals") or []}
+                    job_calls = {prior["job_watch_call_id"]} if prior.get("job_watch_call_id") else set()
                     history = reconcile_history(
                         history, jobs.list() if jobs else [], set(predecessors) | {predecessor},
-                        awaiting=pending if decisions is not None else set(),
+                        awaiting=(pending if decisions is not None else set()) | (job_calls if job_completion else set()),
                         declined=pending if decisions is None else set(),
+                        superseded=job_calls if not job_completion else set(),
                     )
                     if decisions is None and prior["status"] == "waiting_approval":
                         self.repository.update_run(predecessor, status="completed")
@@ -639,7 +742,7 @@ class AgentRuntimeService:
                     while parent:
                         history_ids.add(parent)
                         parent = self.repository.get_run(parent).get("predecessor_run_id")
-                    for input_run, item in ([] if decisions is not None else self._input_records(history_ids)):
+                    for input_run, item in ([] if deferred_results is not None else self._input_records(history_ids)):
                         marker = f"[input:{item['request_id']}]"
                         if marker not in transcript:
                             history.append(ModelRequest(parts=[UserPromptPart(
@@ -649,7 +752,7 @@ class AgentRuntimeService:
                             self.repository.acknowledge_control(input_run, item["request_id"], "applied")
 
 
-            model_settings: dict[str, Any] = {"timeout": config.request_timeout}
+            model_settings: dict[str, Any] = {}
             effort = run.get("reasoning_effort") or config.reasoning_effort
             if web_enabled and web_mode == "deep_search" and effort in (None, "default", "off"):
                 effort = "high"
@@ -662,15 +765,11 @@ class AgentRuntimeService:
                         deps=deps, run_id=run_id, conversation_id=run["conversation_id"],
                         workspace=code_workspace, output_type=[str, DeferredToolRequests],
                         message_history=history, cancellation_token=cancellation,
-                        deferred_tool_results=(
-                            DeferredToolResults(approvals=decisions) if decisions is not None else None
-                        ),
-                        timeout=config.max_runtime_seconds,
+                        deferred_tool_results=deferred_results,
                         model_settings=model_settings,
-                        usage_limits=UsageLimits(
-                            request_limit=config.max_requests, tool_calls_limit=config.max_tool_calls,
-                            total_tokens_limit=config.max_tokens,
-                        ),
+                        # Runs have no request, tool, token or wall-clock budget; the user stops
+                        # them with pause or cancel. Without explicit limits the SDK caps requests at 50.
+                        usage_limits=UsageLimits(request_limit=None),
                     ):
                         if event.__class__.__name__ == "AgentRunResultEvent":
                             result_holder["result"] = event.result
@@ -688,6 +787,9 @@ class AgentRuntimeService:
             # One native stream, two encodings: AG-UI (primary, drives the run) and the legacy
             # AI SDK UI stream kept for existing clients and replay of older runs.
             primary, secondary = tee(native_events())
+            # Live text already reached AG-UI. The compatibility stream sees only the graph's
+            # settled response and can use the standard AI SDK adapter for replay.
+            settled_agui_events = (event async for event in primary if not is_live_part(event))
             recorder = AguiRecorder(
                 run["conversation_id"], run_id, lambda data: self._agui(run_id, data),
                 show_reasoning=config.show_reasoning,
@@ -715,7 +817,7 @@ class AgentRuntimeService:
             legacy = asyncio.create_task(legacy_stream())
             agui_state["recorder"] = recorder
             try:
-                async for event in recorder.stream.transform_stream(primary):
+                async for event in recorder.stream.transform_stream(settled_agui_events):
                     self._check(binding)
                     recorder.record(event)
             except BaseException:
@@ -767,6 +869,9 @@ class AgentRuntimeService:
             current = self.repository.get_run(run_id)
             self._emit(run_id, "agent.finished", {"status": current["status"]})
             self.active.pop(run_id, None)
+            if current["status"] == "waiting_job":
+                # The Job may already have finished before the checkpoint committed.
+                self.job_watches.reconcile(run_id=run_id)
             if current["status"] == "completed" and not current.get("parent_run_id"):
                 result = result_holder.get("result")
                 answer = result.output if result is not None and isinstance(result.output, str) else None
@@ -775,10 +880,21 @@ class AgentRuntimeService:
                 self.titles.schedule(current, answer)
 
     def _save_result(self, run_id: str, result: Any) -> None:
-        self._persist_history(run_id, result.all_messages())
         usage = asdict(result.usage)
         # Decimal costs are optional; only persist JSON-safe usage figures.
         usage = json.loads(json.dumps(usage, default=str))
+        if isinstance(result.output, DeferredToolRequests) and result.output.calls:
+            call = result.output.calls[0]
+            watch = result.output.metadata.get(call.tool_call_id) or {}
+            if call.tool_name == "await_jobs" and watch.get("jobs"):
+                self._persist_history(run_id, result.all_messages(), run_fields={
+                    "status": "waiting_job", "watched_jobs": watch["jobs"], "job_watch_mode": watch["mode"],
+                    "job_watch_job_ids": [job["id"] for job in watch["jobs"]],
+                    "job_watch_call_id": call.tool_call_id, "usage": usage, "finished_at": now(),
+                })
+                self._emit(run_id, "budget.updated", usage)
+                return
+        self._persist_history(run_id, result.all_messages())
         if isinstance(result.output, DeferredToolRequests) and result.output.approvals:
             approvals = [{
                 "tool_call_id": call.tool_call_id, "tool_name": call.tool_name,
@@ -796,18 +912,18 @@ class AgentRuntimeService:
         )
         self._emit(run_id, "budget.updated", usage)
 
-    def _persist_history(self, run_id: str, messages) -> None:
+    def _persist_history(self, run_id: str, messages, *, run_fields: dict | None = None) -> None:
         public = public_history(messages)
         protected = save_protocol_context(
             self.ws.require(), run_id, messages, public,
             self.repository.get_run(run_id)["model_snapshot"], settings=self.settings,
         )
         if protected:
-            self.repository.update_run(run_id, provider_context_required=True)
+            run_fields = (run_fields or {}) | {"provider_context_required": True}
         self.repository.save_messages(
             run_id, "pydantic-ai/2.68.0", json.loads(ModelMessagesTypeAdapter.dump_json(
                 public,
-            )),
+            )), run_fields=run_fields,
         )
 
     def _activity(self, run_id: str, chunk: dict) -> None:
@@ -841,6 +957,13 @@ class AgentRuntimeService:
             return record
         run = self.repository.get_run(run_id)
         active = self.active.get(run_id)
+        if run["status"] == "waiting_job":
+            result = self.repository.acknowledge_control(run_id, request_id, "applied", state_changes={
+                "status": "paused" if action == "pause" else "cancelled", "watched_jobs": [], "finished_at": now(),
+            })
+            if action == "cancel":
+                self._cancel_owned_jobs(run_id)
+            return result
         if run["status"] in TERMINAL:
             if action == "cancel":
                 count = self._cancel_owned_jobs(run_id)
@@ -892,7 +1015,7 @@ class AgentRuntimeService:
 
     def continue_run(
         self, run_id: str, request_id: str, prompt: str | None = None, *, new_intent: bool = False,
-        budget: dict | None = None, answer: bool = False,
+        answer: bool = False,
     ) -> dict:
         with self.ws.lock:
             run = self.repository.get_run(run_id)
@@ -905,11 +1028,6 @@ class AgentRuntimeService:
                 if not view.configured:
                     raise UserError("尚未配置可用模型", "model_not_configured", 409)
                 model_snapshot = view.config.model_dump(mode="json")
-            if budget:
-                control_payload["budget"] = budget
-                model_snapshot = AgentModelConfig.model_validate(
-                    (model_snapshot or run["model_snapshot"]) | budget,
-                ).model_dump(mode="json")
             control = self.repository.request_control(run_id, request_id, "continue", control_payload)
             if control.get("successor_run_id"):
                 return self.repository.get_run(control["successor_run_id"])
@@ -935,7 +1053,8 @@ class AgentRuntimeService:
                             "仅续写回答，先核对已有作业，不要重复已受理操作。"
                             if answer else "继续原任务。先核对已有作业，不要重复已受理操作。")
             successor = self.repository.create_successor(
-                run_id, request_id, {"prompt": prompt or continuation, "answer_continuation": answer},
+                run_id, request_id, {"prompt": prompt or continuation, "answer_continuation": answer,
+                                     "system_continuation": not prompt},
                 model_snapshot=model_snapshot,
             )
             if new_intent and successor["status"] == "queued":
@@ -959,7 +1078,18 @@ class AgentRuntimeService:
 
     def add_input(self, run_id: str, request_id: str, prompt: str, new_intent: bool = False) -> dict:
         run = self.repository.get_run(run_id)
-        if run["status"] in {"queued", "running", "waiting_job"}:
+        if run.get("job_watch_call_id") and run.get("continuation_run_id"):
+            return self.add_input(run["continuation_run_id"], request_id, prompt, new_intent)
+        if run["status"] == "waiting_job" or (run["status"] == "completed" and (
+            run.get("job_watch_call_id") or run.get("job_completion")
+        )):
+            return self.create(AgentRunCreate(
+                request_id=request_id, prompt=prompt, conversation_id=run["conversation_id"],
+                observation_id=run.get("observation_id"), experiment_id=run.get("experiment_id"),
+                task_id=run.get("task_id"), web_mode=run.get("web_mode", "off"),
+                reasoning_effort=run.get("reasoning_effort"),
+            ))
+        if run["status"] in {"queued", "running"}:
             control = self.repository.queue_input(run_id, request_id, prompt)
             active = self.active.get(run_id)
             if active and active.context and control["status"] == "pending":
@@ -1032,21 +1162,24 @@ class AgentRuntimeService:
             not run.get("public_identifiers_filtered") and not identifiers_requested(run["prompt"])
         ))
         while True:
-            events = self.repository.list_events(run_id, after=cursor)
+            events = self.live_model_frames.events(run_id, after=cursor)
             for event in events:
                 cursor = max(cursor, event["event_id"])
                 if event["type"] == "ui.chunk":
+                    if event["payload"].get("type") == "data-model-attempt-retracted":
+                        continue  # Discard compatibility markers stored by earlier backends.
                     for public_event in text_filter.process(event["payload"]):
                         if event["event_id"] > after:
                             yield "data: " + json.dumps(public_event, ensure_ascii=False) + "\n\n"
-            if self.repository.get_run(run_id)["status"] in TERMINAL:
-                if self.repository.list_events(run_id, after=cursor, limit=1):
+            if self.repository.get_run(run_id)["status"] in TERMINAL | {"waiting_job"}:
+                if self.live_model_frames.events(run_id, after=cursor, limit=1):
                     continue
                 yield "data: [DONE]\n\n"
                 return
             await asyncio.sleep(0.05)
 
     async def shutdown(self) -> None:
+        self.job_watches.stop()
         active = list(self.active.values())
         for run in active:
             if run.action is None:
@@ -1057,10 +1190,8 @@ class AgentRuntimeService:
 
 
 def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
-    import httpx
-
     if isinstance(error, UsageLimitExceeded):
-        return "budget_exhausted", "budget_exhausted", "本轮执行预算已用尽，可调整预算后继续"
+        return "budget_exhausted", "budget_exhausted", "本轮执行已停止，可继续运行"
     if isinstance(error, RunTimedOut):
         return "run_timeout", "failed", "Agent 运行已超时"
     if isinstance(error, ModelHTTPError):
@@ -1070,11 +1201,14 @@ def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
             return "model_credential_rejected", "failed", "模型凭据或访问权限无效"
         if error.status_code == 429:
             return "model_rate_limited", "failed", "模型服务限流，请稍后继续"
-        return "model_service_error", "failed", "模型服务请求失败"
-    if isinstance(error, (httpx.TimeoutException, TimeoutError)):
-        return "model_timeout", "failed", "模型请求已超时"
-    if isinstance(error, (httpx.ConnectError, ConnectionError)):
-        return "model_connection_failed", "failed", "无法连接模型服务"
+        return "model_service_error", "failed", "模型服务请求失败，可稍后继续运行"
+    reason = retry_reason(error) if error is not None else None
+    if reason == "timeout":
+        return "model_timeout", "failed", "模型请求已超时，可稍后继续运行"
+    if reason == "connection":
+        return "model_connection_failed", "failed", "模型服务连接失败，可稍后继续运行"
+    if reason == "incomplete_stream":
+        return "model_service_error", "failed", "模型响应中断，可稍后继续运行"
     if isinstance(error, UserError):
         return error.code, "failed", error.title
     from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior

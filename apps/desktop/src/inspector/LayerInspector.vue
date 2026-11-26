@@ -12,6 +12,14 @@ const raster = computed(() => record.value?.data.kind === 'raster')
 const style = computed(() => record.value?.data.style)
 const bands = computed(() => bandList(record.value))
 const presets = computed(() => bandPresets(record.value))
+const semanticClasses = computed(() => {
+  const meta = record.value?.data.meta
+  if (meta?.data_role !== 'semantic_class_mask') return []
+  const labels = Array.isArray(meta.classes) ? meta.classes as string[] : []
+  const colors = meta.class_colors as string[]
+  return labels.map((label, index) => ({ label, color: colors?.[index] }))
+})
+const categorical = computed(() => semanticClasses.value.length > 0)
 const mode = computed(() => ((style.value?.bands?.length || 1) === 1 ? 'single' : 'rgb'))
 const opacity = ref(1)
 let opacityTimer: ReturnType<typeof setTimeout>
@@ -78,7 +86,7 @@ const number = (value: number | undefined) =>
     <template v-if="raster && style">
       <section class="inspector-section">
         <h3>{{ t('display') }}</h3>
-        <div class="preset-row">
+        <div v-if="!categorical" class="preset-row">
           <button
             class="preset"
             :class="{ active: mode === 'rgb' && sameBands(style.bands, presets.trueColor) }"
@@ -99,7 +107,21 @@ const number = (value: number | undefined) =>
           </button>
         </div>
         <div class="form-stack">
-          <template v-if="mode === 'rgb'">
+          <template v-if="categorical">
+            <div v-for="(item, index) in semanticClasses" :key="index" class="form-row">
+              <label v-if="index === 0">
+                <input
+                  type="checkbox"
+                  :checked="style.semantic_background_visible"
+                  :aria-label="t('semanticBackgroundVisible')"
+                  @change="apply({ semantic_background_visible: ($event.target as HTMLInputElement).checked })"
+                />
+                <i class="channel-dot" :style="{ backgroundColor: item.color }" />{{ index }} · {{ item.label }}
+              </label>
+              <span v-else><i class="channel-dot" :style="{ backgroundColor: item.color }" />{{ index }} · {{ item.label }}</span>
+            </div>
+          </template>
+          <template v-else-if="mode === 'rgb'">
             <label
               v-for="(channel, position) in ['red', 'green', 'blue'] as const"
               :key="channel"
@@ -137,7 +159,7 @@ const number = (value: number | undefined) =>
               />
             </label>
           </template>
-          <div class="form-row">
+          <div v-if="!categorical" class="form-row">
             <span>{{ t('stretch') }}</span>
             <div class="segmented compact">
               <button

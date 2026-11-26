@@ -26,10 +26,6 @@ const numbers = [
     precision: 2,
   },
   { key: 'request_timeout', label: 'modelRequestTimeout', min: 1, max: 300, unit: 's' },
-  { key: 'max_requests', label: 'agentRequestBudget', min: 1, max: 1000 },
-  { key: 'max_tool_calls', label: 'agentToolBudget', min: 1, max: 4096 },
-  { key: 'max_tokens', label: 'agentTokenBudget', min: 1000, max: 100000000, step: 100000 },
-  { key: 'max_runtime_seconds', label: 'agentTimeBudget', min: 5, max: 86400, step: 60, unit: 's' },
 ] as const satisfies readonly {
   key: keyof typeof model.value
   label: TextKey
@@ -73,7 +69,7 @@ const advanced = numbers.map((field) => ({
       <YSwitch v-model="model.show_reasoning" :aria-label="t('showReasoning')" />
     </div>
     <details class="model-advanced">
-      <summary>{{ t('agentContextAndBudget') }}</summary>
+      <summary>{{ t('agentContextOptions') }}</summary>
       <div v-for="field in advanced" :key="field.key" class="settings-row">
         <span>{{ t(field.label) }}</span>
         <YNumber

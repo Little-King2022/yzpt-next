@@ -7,11 +7,19 @@ import json
 import re
 from importlib.metadata import version
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core import UserError, now, uid
-from app.db import AgentCheckpoint, AgentRun, ControlRequest, Entity, RunEvent, Workspace
+from app.db import (
+    MODEL_FRAME_PENDING,
+    AgentCheckpoint,
+    AgentRun,
+    ControlRequest,
+    Entity,
+    RunEvent,
+    Workspace,
+)
 
 
 def payload_hash(payload: dict) -> str:
@@ -140,6 +148,11 @@ class AgentRepository:
                 if target:
                     branch = branch[:next(i for i, item in enumerate(branch) if item["id"] == target)]
                 history_run_id = branch[-1]["id"] if branch else None
+                if history_run_id and branch[-1]["status"] == "waiting_job":
+                    waiting = self._run(session, history_run_id)
+                    fields = {"status": "completed", "watched_jobs": [], "finished_at": now()}
+                    waiting.data = waiting.data | fields
+                    self._event(session, waiting, "agent.state_changed", fields)
             else:
                 history_run_id = None
             identifier = payload.get("id") or uid()
@@ -176,6 +189,7 @@ class AgentRepository:
                 "web_mode": payload.get("web_mode", "off"),
                 "history_run_id": history_run_id,
                 "replaces_run_id": payload.get("replaces_run_id"),
+                "task_id": payload.get("task_id"),
             }
             session.add(
                 AgentRun(
@@ -209,6 +223,12 @@ class AgentRepository:
     def list_runs(self) -> list[dict]:
         with self.ws.session() as session:
             return [row.data for row in session.scalars(select(AgentRun))]
+
+    def job_watch_runs(self) -> list[dict]:
+        with self.ws.session() as session:
+            return [row.data for row in session.scalars(select(AgentRun).where(
+                AgentRun.data["status"].as_string().in_(("waiting_job", "queued")),
+            ))]
 
     def list_sessions(self) -> list[dict]:
         return [row["data"] for row in self.ws.list("agent_session")]
@@ -265,19 +285,38 @@ class AgentRepository:
             )
             return [row.data | {"event_id": row.event_id} for row in rows]
 
-    def save_messages(self, run_id: str, sdk_version: str, messages_json: str | list) -> None:
+    def settle_model_frames(self, run_id: str, frames: list[dict]) -> None:
+        with self.ws.session() as session:
+            self._mutable(self._run(session, run_id))
+            if frames:
+                session.execute(update(RunEvent), [{
+                    "event_id": frame["event_id"],
+                    "data": {key: value for key, value in frame.items() if key != "event_id"},
+                } for frame in frames])
+            else:
+                session.execute(delete(RunEvent).where(
+                    RunEvent.run_id == run_id, RunEvent.data["type"].as_string() == MODEL_FRAME_PENDING,
+                ))
+
+    def save_messages(self, run_id: str, sdk_version: str, messages_json: str | list,
+                      *, run_fields: dict | None = None) -> None:
         messages = (
             json.loads(messages_json) if isinstance(messages_json, (str, bytes)) else messages_json
         )
         if not isinstance(messages, list):
             raise UserError("会话快照格式无效", "invalid_checkpoint")
         with self.ws.session() as session:
-            self._mutable(self._run(session, run_id))
+            run = self._run(session, run_id)
+            self._mutable(run)
             row = session.get(AgentCheckpoint, run_id)
             if row:
                 row.sdk_version, row.data = sdk_version, messages
             else:
                 session.add(AgentCheckpoint(run_id=run_id, sdk_version=sdk_version, data=messages))
+            if run_fields:
+                run.data = run.data | run_fields
+                if "status" in run_fields:
+                    self._event(session, run, "agent.state_changed", run_fields)
 
     def load_messages(self, run_id: str) -> list:
         with self.ws.session() as session:
@@ -465,6 +504,8 @@ class AgentRepository:
                             or not branch or branch[-1]["id"] != run_id):
                         raise UserError("确认请求已失效", "approval_not_pending", 409)
                     allowed = {"waiting_approval"}
+                if updates.get("job_completion") is not None:
+                    allowed = {"waiting_job"}
                 if predecessor.data["status"] not in allowed:
                     raise UserError("运行当前无法继续", "run_not_resumable", 409)
                 identifier = uid()
@@ -490,6 +531,7 @@ class AgentRepository:
                     "ui_surfaces": {},
                     "replaces_run_id": None,
                     "answer_continuation": bool(updates.get("answer_continuation")),
+                    "system_continuation": bool(updates.get("system_continuation")),
                     "imported": False,
                     "archived_at": None,
                     "archived_answer": "",
@@ -498,6 +540,11 @@ class AgentRepository:
                     "provider_context_required": False,
                     "pending_approvals": [],
                     "approval_decisions": updates.get("approval_decisions"),
+                    "job_completion": updates.get("job_completion"),
+                    "watched_jobs": [],
+                    "job_watch_call_id": None,
+                    "job_watch_job_ids": [],
+                    "job_watch_mode": None,
                 }
                 successor = AgentRun(
                     id=identifier,
@@ -521,6 +568,8 @@ class AgentRepository:
                     "continuation_run_id": identifier,
                     "continued_at": now(),
                 } | ({"status": "completed"} if updates.get("approval_decisions") is not None else {})
+                if updates.get("job_completion") is not None:
+                    predecessor.data = predecessor.data | {"status": "completed", "watched_jobs": []}
                 self._event(
                     session,
                     predecessor,

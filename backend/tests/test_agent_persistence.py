@@ -13,9 +13,10 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import select
 
+from app.agent.live_model import LiveModelAttempt, LiveModelFrames
 from app.agent.repository import AgentRepository
 from app.core import Settings, UserError
-from app.db import RunEvent, Workspace
+from app.db import MODEL_FRAME_PENDING, RunEvent, Workspace
 from app.jobs import Events, Jobs
 
 
@@ -23,6 +24,53 @@ def workspace_at(path):
     workspace = Workspace(Settings(path.parent / "settings"))
     workspace.create(path, {"name": "真实持久记录测试", "region_code": "320682"})
     return workspace
+
+
+def test_live_frame_is_resolvable_during_commit_and_after_eviction(tmp_path, monkeypatch):
+    ws = workspace_at(tmp_path / "live")
+    repository = AgentRepository(ws)
+    run = repository.create_run("live", {"prompt": "回放"}, {})
+    run_id = run["id"]
+    live = LiveModelFrames(repository)
+    attempt = LiveModelAttempt(live, run, show_reasoning=False, hide_identifiers=False)
+    draft = {"type": "TEXT_MESSAGE_CONTENT", "messageId": "live-message", "delta": "实时回复"}
+    attempt._send(draft)
+    identifier = attempt.frame_ids[0]
+    expected = [live.pending[identifier]]
+    settle = repository.settle_model_frames
+
+    def settle_with_reader(run_id, frames):
+        assert repository.list_events(run_id, after=identifier - 1)[0]["type"] == MODEL_FRAME_PENDING
+        assert live.events(run_id, after=identifier - 1) == expected
+        settle(run_id, frames)
+        assert live.events(run_id, after=identifier - 1) == expected
+
+    monkeypatch.setattr(repository, "settle_model_frames", settle_with_reader)
+    attempt.settle(accepted=True)
+    assert identifier not in live.pending
+    assert live.events(run_id, after=identifier - 1) == expected
+    assert live.events(run_id, after=identifier) == []
+    ws.close()
+
+
+def test_live_reader_stops_before_unresolved_cursor_and_recovers_on_reread(tmp_path):
+    ws = workspace_at(tmp_path / "reserved")
+    repository = AgentRepository(ws)
+    run = repository.create_run("reserved", {"prompt": "回放"}, {})
+    run_id = run["id"]
+    live = LiveModelFrames(repository)
+    first = repository.append_event(run_id, "agui", {"type": "TEXT_MESSAGE_START", "messageId": "live-message"})
+    reserved = repository.append_event(run_id, MODEL_FRAME_PENDING, {})
+    last = repository.append_event(run_id, "agui", {"type": "TEXT_MESSAGE_END", "messageId": "live-message"})
+
+    assert live.events(run_id, after=first["event_id"] - 1) == [first]
+    assert live.events(run_id, after=first["event_id"]) == []
+    frame = reserved | {"type": "agui", "payload": {
+        "type": "TEXT_MESSAGE_CONTENT", "messageId": "live-message", "delta": "已补齐",
+    }}
+    repository.settle_model_frames(run_id, [frame])
+    assert live.events(run_id, after=first["event_id"]) == [frame, last]
+    ws.close()
 
 
 def test_run_replay_after_reopen_and_epoch_guard(tmp_path):

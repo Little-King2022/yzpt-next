@@ -26,8 +26,38 @@ def nms(candidates: list[dict], confidence: float, iou: float) -> list[dict]:
     return selected
 
 
+END_TO_END = "end2end_xyxy_score_class"
+
+
+def decode_end2end(output: np.ndarray, classes: list[str], ratio: float, dx: int, dy: int,
+                   width: int, height: int, confidence: float) -> list[dict]:
+    """NMS-free exports (YOLO26): [1, max_det, 6] rows of x1, y1, x2, y2, score, class."""
+    if output.ndim != 3 or output.shape[0] != 1 or output.shape[2] != 6:
+        raise UserError("检测模型输出形状无效", "unsupported_detection_model")
+    result = []
+    for x1, y1, x2, y2, score, class_value in output[0]:
+        if not np.isfinite([x1, y1, x2, y2, score, class_value]).all():
+            continue
+        class_id = int(round(float(class_value)))
+        if score < confidence or score > 1 or not 0 <= class_id < len(classes):
+            continue
+        left, top = (float(x1) - dx) / ratio, (float(y1) - dy) / ratio
+        right, bottom = (float(x2) - dx) / ratio, (float(y2) - dy) / ratio
+        center_x, center_y = (left + right) / 2, (top + bottom) / 2
+        if not (0 <= center_x < width and 0 <= center_y < height):
+            continue
+        left, top = max(0.0, left), max(0.0, top)
+        right, bottom = min(float(width), right), min(float(height), bottom)
+        if right > left and bottom > top:
+            result.append({"box": [left, top, right - left, bottom - top], "class_id": class_id,
+                           "class_name": classes[class_id], "confidence": float(score)})
+    return result
+
+
 def decode(output: np.ndarray, classes: list[str], ratio: float, dx: int, dy: int,
-           width: int, height: int, confidence: float) -> list[dict]:
+           width: int, height: int, confidence: float, layout: str | None = None) -> list[dict]:
+    if layout == END_TO_END:
+        return decode_end2end(output, classes, ratio, dx, dy, width, height, confidence)
     if output.ndim != 3 or output.shape[0] != 1:
         raise UserError("检测模型输出形状无效", "unsupported_detection_model")
     count = len(classes)
@@ -73,6 +103,10 @@ def to_rgb(raw: np.ndarray, valid: np.ndarray) -> tuple[np.ndarray, dict]:
 
 
 def classification_tensor(image: np.ndarray, preprocessing: dict) -> np.ndarray:
+    if preprocessing.get("type") == "dinov3_square":
+        from ..cv.dinov3_io import pixel_tensor
+
+        return pixel_tensor(image, preprocessing)[None]
     size = int(preprocessing.get("size", 224))
     picture = Image.fromarray(image, "RGB")
     if preprocessing.get("type") == "resize_shorter_center_crop":
@@ -88,6 +122,28 @@ def classification_tensor(image: np.ndarray, preprocessing: dict) -> np.ndarray:
     mean = np.asarray(preprocessing.get("mean", [0, 0, 0]), dtype="float32")
     std = np.asarray(preprocessing.get("std", [1, 1, 1]), dtype="float32")
     return np.ascontiguousarray(((values - mean) / std).transpose(2, 0, 1)[None])
+
+
+def semantic_tensor(image: np.ndarray, preprocessing: dict) -> np.ndarray:
+    """RGB uint8 -> (1, 3, S, S); identical to the cv-train runner's canonical semantic input."""
+    if preprocessing.get("type") == "dinov3_square":
+        from ..cv.dinov3_io import pixel_tensor
+
+        return pixel_tensor(image, preprocessing)[None]
+    size = int(preprocessing["size"])
+    resized = cv2.resize(image, (size, size), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+    mean = np.asarray(preprocessing.get("mean", [0, 0, 0]), dtype=np.float32)
+    std = np.asarray(preprocessing.get("std", [1, 1, 1]), dtype=np.float32)
+    return np.ascontiguousarray(((resized - mean) / std).transpose(2, 0, 1)[None])
+
+
+def semantic_classes(logits: np.ndarray, width: int, height: int) -> np.ndarray:
+    """(C, S, S) logits -> (H, W) uint8 classes; 0 is background and k + 1 the k-th model class."""
+    if logits.shape[1:] == (height, width):
+        return np.argmax(np.asarray(logits, dtype=np.float32), axis=0).astype(np.uint8)
+    planes = [cv2.resize(np.asarray(plane, dtype=np.float32), (width, height), interpolation=cv2.INTER_LINEAR)
+              for plane in logits]
+    return np.argmax(np.stack(planes), axis=0).astype(np.uint8)
 
 
 class RuntimeModel:
@@ -134,9 +190,11 @@ class RuntimeModel:
         self.model_path = model.path
         self.profile_prefix = options.profile_file_prefix if wants_cuda else ""
         self.input = self.session.get_inputs()[0].name
-        self.params, self.classes = params, model.classes
-        self.preprocessing = model.preprocessing
-        self.model = model.model_dump(exclude={"path", "scope", "available"}) | {
+        manifest = (params["_model"] if params.get("algorithm") == "semantic_coverage"
+                    else model.model_dump(exclude={"path", "scope", "available"}))
+        self.params, self.classes = params, manifest["classes"]
+        self.preprocessing = manifest["preprocessing"]
+        self.model = manifest | {
             "provider": "CUDAExecutionProvider" if use_cuda else "CPUExecutionProvider",
             "device": "cuda:0" if use_cuda else "cpu", "requested_device": params.get("_requested_device", params.get("device", "cpu")),
             "providers": self.session.get_providers(), "fallback_reason": self.fallback_reason,
@@ -190,7 +248,8 @@ class RuntimeModel:
 
     def detect(self, source, extent, polygon, feature, indexes: list[int], progress) -> tuple[list[dict], list[dict]]:
         candidates, scales = [], []
-        blocks = tiled_windows(extent)
+        size = int(self.preprocessing.get("size") or self.params["_model"]["input_size"][0])
+        blocks = tiled_windows(extent, size, int(size * 0.8))
         for step, window in enumerate(blocks):
             raw = source.read(indexes, window=window, masked=True)
             valid = ~np.ma.getmaskarray(raw).any(axis=0) & np.isfinite(raw.data).all(axis=0)
@@ -199,10 +258,11 @@ class RuntimeModel:
             image, scaling = to_rgb(raw.filled(0), valid)
             scales.append(scaling | {"window": [int(window.col_off), int(window.row_off),
                                                 int(window.width), int(window.height)]})
-            blob, ratio, dx, dy = letterbox(image)
+            blob, ratio, dx, dy = letterbox(image, size)
             output = self.execute(blob)
             for row in decode(output, self.classes, ratio, dx, dy, int(window.width),
-                              int(window.height), self.params["confidence"]):
+                              int(window.height), self.params["confidence"],
+                              self.preprocessing.get("output")):
                 x, y, width, height = row["box"]
                 cx, cy = x + width / 2, y + height / 2
                 if not valid[min(int(cy), int(window.height) - 1), min(int(cx), int(window.width) - 1)]:

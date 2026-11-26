@@ -1,0 +1,65 @@
+{
+  "family": "yolo",
+  "task_type": "object_detection",
+  "classes": [
+    "wheat_head"
+  ],
+  "onnx_sha256": "0c6cbbdc3d699c2776dac05bffc1afc224eaef5f7377e9f390419556081dce59",
+  "size_bytes": 9852410,
+  "input_size": [
+    640,
+    640
+  ],
+  "onnx_outputs": [
+    {
+      "name": "output0",
+      "shape": [
+        1,
+        5,
+        8400
+      ]
+    }
+  ],
+  "output_format": "xywh_class_scores",
+  "val_metrics": {
+    "metrics/precision(B)": 0.8492815787938811,
+    "metrics/recall(B)": 0.7585427853284996,
+    "metrics/mAP50(B)": 0.8459446319233589,
+    "metrics/mAP50-95(B)": 0.44229617799322724,
+    "train/box_loss": 1.71825,
+    "train/cls_loss": 1.26907,
+    "train/l1_loss": 0.007
+  },
+  "epochs": 12,
+  "completed_epoch": 12,
+  "elapsed_seconds": 159.6,
+  "base": {
+    "repo_id": "Ultralytics/YOLO26",
+    "filename": "yolo26n.pt",
+    "revision": "070ac3c51435984d992ba92eb3f234daf4e4500d",
+    "sha256": "9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef",
+    "size_bytes": 5544453
+  },
+  "recipe": {
+    "family": "yolo",
+    "model_size": "n",
+    "base_repo": "Ultralytics/YOLO26",
+    "base_file": null,
+    "base_revision": null,
+    "epochs": 12,
+    "imgsz": 640,
+    "batch": 8,
+    "patience": 50,
+    "seed": 0,
+    "workers": 2,
+    "device": "auto",
+    "hyperparameters": {}
+  },
+  "runtime": {
+    "lock_sha256": "f26f0228b67a906b73df92801b9f5262ccbd598e1e4d0398849feddb907327d4",
+    "torch": "2.11.0+cu128",
+    "ultralytics": "8.4.218",
+    "python": "3.11.15"
+  },
+  "created_at": "2026-11-25T14:02:26.026523+00:00"
+}

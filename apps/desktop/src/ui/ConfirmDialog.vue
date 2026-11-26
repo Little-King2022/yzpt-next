@@ -10,6 +10,12 @@ import {
 import { confirmState, settleConfirm } from '../app/confirm'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
+import { computed } from 'vue'
+
+const description = computed(() => {
+  const current = confirmState.current
+  return current?.title && current.message !== current.title ? current.message : ''
+})
 
 function openChange(open: boolean) {
   if (!open && confirmState.current) settleConfirm(false)
@@ -23,7 +29,10 @@ function openChange(open: boolean) {
         v-if="confirmState.current"
         class="y-dialog confirm-dialog"
         :class="{ danger: confirmState.current.danger }"
-        @open-auto-focus.prevent="($event.target as HTMLElement)?.querySelector<HTMLElement>('.confirm-primary')?.focus()"
+        v-bind="description ? {} : { 'aria-describedby': undefined }"
+        @open-auto-focus.prevent="
+          ($event.target as HTMLElement)?.querySelector<HTMLElement>('.confirm-primary')?.focus()
+        "
       >
         <div class="confirm-body">
           <span
@@ -36,11 +45,9 @@ function openChange(open: boolean) {
             <AlertDialogTitle class="y-dialog-title">{{
               confirmState.current.title || confirmState.current.message
             }}</AlertDialogTitle>
-            <AlertDialogDescription
-              v-if="confirmState.current.title && confirmState.current.message !== confirmState.current.title"
-              class="confirm-message"
-              >{{ confirmState.current.message }}</AlertDialogDescription
-            >
+            <AlertDialogDescription v-if="description" class="confirm-message">
+              {{ description }}
+            </AlertDialogDescription>
           </div>
         </div>
         <footer class="y-dialog-foot">

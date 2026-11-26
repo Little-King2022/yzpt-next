@@ -32,6 +32,44 @@ function stream(text: string, chunk = 97) {
 }
 
 describe('AG-UI client', () => {
+  it('retracts only the failed model attempt before showing its replacement', () => {
+    const transcript = emptyTranscript('run')
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'previous', delta: '已保存' })
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'draft', delta: '临时答复' })
+    applyEvent(transcript, { type: 'REASONING_MESSAGE_START', messageId: 'thought' })
+    applyEvent(transcript, { type: 'REASONING_MESSAGE_CONTENT', messageId: 'thought', delta: '临时思考' })
+    const retraction = {
+      type: 'CUSTOM', name: 'yzpt.model_attempt_retracted', value: { messageIds: ['draft', 'thought'] },
+    }
+    expect(parseEvent(JSON.stringify(retraction))).toMatchObject(retraction)
+    applyEvent(transcript, retraction)
+    applyEvent(transcript, retraction)
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'retry', delta: '恢复成功' })
+    expect(transcript.blocks.map((block) => block.id)).toEqual(['previous', 'retry'])
+  })
+
+  it('keeps a model retry as a replayable status in a successful run', () => {
+    const transcript = emptyTranscript('run')
+    applyEvent(transcript, { type: 'RUN_STARTED', threadId: 't', runId: 'run' })
+    const snapshot = {
+      type: 'ACTIVITY_SNAPSHOT', activityType: 'yzpt.model_retry', messageId: 'retry-1',
+      content: { reason: 'timeout', retry: 1, max_retries: 3, delay_seconds: 0.5 },
+    }
+    const parsed = parseEvent(JSON.stringify(snapshot))
+    expect(parsed).toMatchObject(snapshot)
+    applyEvent(transcript, snapshot)
+    applyEvent(transcript, snapshot)
+    expect(transcript.status).toBe('running')
+    applyEvent(transcript, { type: 'RUN_FINISHED', threadId: 't', runId: 'run' })
+    expect(transcript.status).toBe('finished')
+    expect(transcript.error).toBeUndefined()
+    expect(transcript.blocks).toEqual([{
+      kind: 'activity', id: 'retry-1', activityType: snapshot.activityType, content: snapshot.content,
+    }])
+    expect(toolLabel('read_cv_dataset_overview')).toBe('查看数据集样本概览')
+    expect(toolLabel('await_jobs')).toBe('等待作业')
+  })
+
   it('marks tool calls of an interrupt outcome as awaiting the user', () => {
     const transcript = emptyTranscript('run')
     for (const [id, name] of [['remove', 'delete_files'], ['list', 'list_files']]) {
@@ -61,6 +99,29 @@ describe('AG-UI client', () => {
     expect(toolLabel('delete_files', '{"paths":["review.py"]}')).toBe('移至回收站')
     expect(toolLabel('code_delete_file', { path: 'review.py', mode: 'permanent' })).toBe('永久删除文件')
     expect(toolIcon('code_delete_file')).toBe('delete')
+  })
+
+  it('does not show an opened application source as an empty code change', () => {
+    const transcript = emptyTranscript('run')
+    applyEvent(transcript, {
+      type: 'ACTIVITY_SNAPSHOT',
+      activityType: 'yzpt.code_change',
+      messageId: 'opened-source',
+      content: {
+        path: 'backend/app/cv/service.py', draft_path: 'backend/app/cv/service.py', diff: '',
+        truncated: false, operation: 'write', content_hash: 'e1', diagnostics: [],
+      },
+    })
+    applyEvent(transcript, {
+      type: 'ACTIVITY_SNAPSHOT',
+      activityType: 'yzpt.code_change',
+      messageId: 'edited-source',
+      content: {
+        path: 'backend/app/cv/service.py', diff: '@@ -1 +1 @@\n-a\n+b\n', truncated: false,
+        operation: 'edit', content_hash: 'e2', diagnostics: [],
+      },
+    })
+    expect(transcript.blocks.map((block) => block.id)).toEqual(['edited-source'])
   })
 
   it('replays archive diffs without treating backend paths as session drafts', () => {

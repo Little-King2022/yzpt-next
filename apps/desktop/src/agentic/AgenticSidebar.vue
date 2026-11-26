@@ -16,6 +16,8 @@ import { useAgentic } from './workspace'
 import { useCommands } from '../app/commands'
 import { showContextMenu, type MenuEntry } from '../app/contextMenu'
 import { useDeveloper } from '../stores/developer'
+import WorkshopSidebar from '../modelops/WorkshopSidebar.vue'
+import { mt } from '../modelops/zh-CN'
 
 const developer = useDeveloper()
 const agent = useAgent(),
@@ -112,13 +114,17 @@ function toggleFolder(id: string) {
     // Expansion state is a viewer preference only.
   }
 }
-function newConversation() {
-  void agent.newTask()
+async function newConversation() {
+  mode.modelopsOpen = false
   if (mode.libraryOpen) mode.libraryOpen = false
+  await agent.leaveWorkshop()
+  await agent.newTask()
 }
-function open(id: string) {
+async function open(id: string) {
   mode.libraryOpen = false
-  void workbench.perform(() => agent.openConversation(id))
+  mode.modelopsOpen = false
+  await agent.leaveWorkshop()
+  await workbench.perform(() => agent.openConversation(id))
 }
 async function beginRename(id: string, current: string) {
   renaming.value = id
@@ -299,7 +305,7 @@ const sorts: { value: SortMode; label: TextKey }[] = [
         <button class="agent-icon-button" :aria-label="t('collapseSidebar')" :title="t('collapseSidebar')" @click="panel.sidebarCollapsed = true"><Icon name="panel_left_contract" :size="16" /></button>
       </div>
       <nav class="primary-nav">
-        <button class="nav-item new" :class="{ active: !agent.conversationId && !mode.libraryOpen }" @click="newConversation"><Icon name="chat_add" :size="17" />{{ t('newConversation') }}</button>
+        <button class="nav-item new" :class="{ active: !agent.conversationId && !mode.libraryOpen && !mode.modelopsOpen }" @click="newConversation"><Icon name="chat_add" :size="17" />{{ t('newConversation') }}</button>
         <template v-if="workbench.workspace.path">
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'map' }" @click="panel.showDocument('map')"><Icon name="map" :size="17" />{{ t('map') }}</button>
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'overview' }" @click="panel.showDocument('overview')"><Icon name="beaker" :size="17" />{{ t('overview') }}</button>
@@ -311,9 +317,12 @@ const sorts: { value: SortMode; label: TextKey }[] = [
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'projects' }" @click="panel.show('projects')"><Icon name="folder_open" :size="17" />{{ t('panelProjects') }}</button>
           <button class="nav-item" @click="commands.execute('project.new')"><Icon name="folder_add" :size="17" />{{ t('newProject') }}</button>
         </template>
+        <button class="nav-item" :class="{ active: mode.modelopsOpen }" data-nav="modelops" @click="mode.modelopsOpen = !mode.modelopsOpen"><Icon name="brain_circuit" :size="17" />{{ mt('title') }}</button>
       </nav>
     </div>
     <input ref="historyInput" hidden type="file" accept=".json,application/json" @change="uploadHistory" />
+    <WorkshopSidebar v-if="mode.modelopsOpen" />
+    <template v-else>
     <div class="history-head">
       <Icon :name="workbench.workspace.path ? 'folder_open' : 'globe'" :size="13" />
       <span>{{ t(workbench.workspace.path ? 'projectConversations' : 'globalConversations') }}</span>
@@ -409,5 +418,6 @@ const sorts: { value: SortMode; label: TextKey }[] = [
         </div>
       </template>
     </div>
+    </template>
   </aside>
 </template>

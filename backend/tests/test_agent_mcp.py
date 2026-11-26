@@ -67,7 +67,26 @@ def test_real_mcp_sdk_discovers_reads_and_submits_job(client, observation, mcp_h
                 "submit_preprocessing",
                 "submit_native_job",
                 "read_job",
+                "list_cv_models",
+                "list_modelling_tasks",
+                "cv_runtime_status",
+                "create_modelling_task",
+                "inspect_cv_dataset_source",
+                "read_cv_dataset_overview",
+                "create_cv_snapshot",
+                "create_cv_split",
+                "submit_cv_training",
+                "submit_cv_evaluation",
+                "register_cv_model",
             } <= names
+            models = (await remote.call_tool("list_cv_models")).structured_content
+            assert any(item["id"] == "panicle-yolo-detect-v1" for item in models["result"])
+            created_result = await remote.call_tool("create_modelling_task", {"request": {
+                "name": "MCP 建模任务", "task_type": "object_detection", "classes": ["麦穗"],
+            }})
+            assert not created_result.is_error, created_result.content
+            created = created_result.structured_content
+            assert created["name"] == "MCP 建模任务"
             assert remote.session.protocol_version
             binding = (await remote.call_tool("read_workspace_binding")).structured_content
             record = await remote.call_tool(

@@ -1,7 +1,7 @@
 import { defineStore, storeToRefs } from 'pinia'
 import { computed, reactive, ref, watch } from 'vue'
 import type { components } from '../api/schema'
-import { api, SCOPE_HEADER, unwrap } from '../api/client'
+import { api, scopeHeader, unwrap, type AgentScope } from '../api/client'
 import { t } from '../app/i18n'
 import { useWorkbench } from './workbench'
 import { useRuns } from './runs'
@@ -141,7 +141,7 @@ export const useAgent = defineStore('agent', () => {
   const conversations = computed(() => {
     const newest = new Map(sessions.value.map((run) => [run.conversation_id, run]))
     const list = runState.sessionRecords
-      .filter((session) => newest.has(session.id))
+      .filter((session) => newest.has(session.id) && !runState.modelopsSessionIds.includes(session.id))
       .map((session) => ({ session, run: newest.get(session.id)! }))
     const key = sort.value
     return list.sort(
@@ -156,6 +156,20 @@ export const useAgent = defineStore('agent', () => {
   })
   /** The open conversation belongs to the home workspace, not to the open project. */
   const globalConversation = computed(() => runState.homeSessionIds.includes(conversationId.value))
+  /** Model workshop: the task whose CV Agent conversation the dock shows, if the workshop is open. */
+  const workshopTaskId = ref('')
+  let mainConversationId = ''
+  const workshopConversation = computed(() =>
+    runState.modelopsSessionIds.includes(conversationId.value),
+  )
+  /** Backend runtime of the open (or about-to-start) conversation; null is the project/home default. */
+  const conversationScope = computed<AgentScope | null>(() =>
+    globalConversation.value
+      ? 'home'
+      : workshopConversation.value || (!conversationId.value && workshopTaskId.value)
+        ? 'modelops'
+        : null,
+  )
   const selected = computed(() => runs.value.find((run) => run.id === selectedId.value))
   const turns = computed(() => {
     const branch: AgentRun[] = []
@@ -252,7 +266,7 @@ export const useAgent = defineStore('agent', () => {
     () => {
       for (const run of turns.value) {
         const value = transcripts.get(run.id)
-        if (!value || (ACTIVE.includes(run.status) && !following.has(run.id))) follow(run.id)
+        if (!value || (['queued', 'running'].includes(run.status) && !following.has(run.id))) follow(run.id)
         else if (value.status === 'running' && !following.has(run.id)) follow(run.id)
       }
       const newest = turns.value.at(-1)
@@ -307,7 +321,9 @@ export const useAgent = defineStore('agent', () => {
     if (!prompt.trim() || submitting.value || savingModel.value) return
     const epoch = generation
     const origin = conversationId.value
-    const global = globalConversation.value
+    const scope = conversationScope.value
+    const global = scope !== null
+    const taskId = scope === 'modelops' ? workshopTaskId.value : ''
     const focus = composerFocus.value
     const inOrigin = () =>
       epoch === generation && origin === conversationId.value && focus === composerFocus.value
@@ -365,6 +381,7 @@ export const useAgent = defineStore('agent', () => {
           model_selection: composerModel.value
             ? { profile_id: composerModel.value.profile_id, model_id: composerModel.value.model_id }
             : null,
+          ...(taskId ? { task_id: taskId } : {}),
         }
       await workbench.flushDraft()
       if (!inOrigin()) return
@@ -377,7 +394,7 @@ export const useAgent = defineStore('agent', () => {
             }),
           )
           if (epoch !== generation) return
-          runState.upsert(latest, global)
+          runState.upsert(latest, scope)
           if (
             canAddInput &&
             (ACTIVE.includes(latest.status) ||
@@ -406,10 +423,10 @@ export const useAgent = defineStore('agent', () => {
             }),
           )
         : unwrap(await api().POST('/api/v1/agent/runs', {
-            body: submission, headers: global ? { [SCOPE_HEADER]: 'home' } : {},
+            body: submission, headers: scopeHeader(scope),
           }))
       if (epoch !== generation) return
-      runState.upsert(run, global)
+      runState.upsert(run, scope)
       if (!runState.sessionRecords.some((item) => item.id === run.conversation_id))
         void runState.reloadSessions()
       if (!inOrigin()) return true
@@ -460,27 +477,27 @@ export const useAgent = defineStore('agent', () => {
   async function pause() {
     if (selected.value && !pausing.value && !cancelling.value) await control('pause')
   }
-  async function continueRun(budget?: components['schemas']['AgentBudget'], answer = false) {
+  async function continueRun(answer = false) {
     if (!selected.value || submitting.value || savingModel.value ||
         !(answer ? canContinueAnswer(selected.value) : canContinue.value)) return
     const epoch = generation
     const focus = composerFocus.value
-    const global = globalConversation.value
+    const scope = conversationScope.value
     submitting.value = true
     try {
       const predecessor = selectedId.value
-      const intent = JSON.stringify([predecessor, answer, budget])
+      const intent = JSON.stringify([predecessor, answer])
       const requestId = pendingContinues.get(intent) || crypto.randomUUID()
       pendingContinues.set(intent, requestId)
       const run = unwrap(
         await api().POST('/api/v1/agent/runs/{run_id}:continue', {
           params: { path: { run_id: predecessor } },
-          body: { request_id: requestId, budget, answer },
+          body: { request_id: requestId, answer },
         }),
       )
       pendingContinues.delete(intent)
       if (epoch !== generation) return
-      runState.upsert(run, global)
+      runState.upsert(run, scope)
       if (focus === composerFocus.value) {
         selectedId.value = run.id
         follow(run.id)
@@ -493,7 +510,7 @@ export const useAgent = defineStore('agent', () => {
   async function resolveApproval(run: AgentRun, approved: boolean) {
     if (submitting.value || run.status !== 'waiting_approval' || !run.pending_approvals?.length) return
     const epoch = generation
-    const global = globalConversation.value
+    const scope = conversationScope.value
     submitting.value = true
     try {
       const intent = JSON.stringify([run.id, 'approve', approved])
@@ -510,7 +527,7 @@ export const useAgent = defineStore('agent', () => {
       )
       pendingContinues.delete(intent)
       if (epoch !== generation) return
-      runState.upsert(next, global)
+      runState.upsert(next, scope)
       selectedId.value = next.id
       follow(next.id)
     } finally {
@@ -537,6 +554,27 @@ export const useAgent = defineStore('agent', () => {
     references.value = []
     attachments.value = []
     composerFocus.value++
+  }
+  /** The newest CV conversation of a task, if any. */
+  function taskConversation(conversationIds: string[]) {
+    return sessions.value.find((run) => conversationIds.includes(run.conversation_id))?.conversation_id
+  }
+  /** Enter the model workshop: remember the main conversation and show the task's CV conversation. */
+  async function enterWorkshop(taskId: string, conversationIds: string[] = []) {
+    if (!workshopTaskId.value && !workshopConversation.value) mainConversationId = conversationId.value
+    workshopTaskId.value = taskId
+    const target = taskConversation(conversationIds)
+    if (target) await openConversation(target)
+    else await newTask()
+  }
+  /** Leave the workshop and restore the conversation that was open before. */
+  async function leaveWorkshop() {
+    if (!workshopTaskId.value) return
+    workshopTaskId.value = ''
+    const target = mainConversationId
+    mainConversationId = ''
+    if (target && runs.value.some((run) => run.conversation_id === target)) await openConversation(target)
+    else await newTask()
   }
   async function reset() {
     generation++
@@ -628,7 +666,7 @@ export const useAgent = defineStore('agent', () => {
     const focus = composerFocus.value
     const added = unwrap(
       await api().POST('/api/v1/agent/attachments', {
-        headers: globalConversation.value ? { [SCOPE_HEADER]: 'home' } : {},
+        headers: scopeHeader(conversationScope.value),
         body: { paths, conversation_id: conversationId.value || null },
       }),
     )
@@ -637,14 +675,14 @@ export const useAgent = defineStore('agent', () => {
   async function attachBlob(name: string, blob: Blob) {
     const focus = composerFocus.value
     const id = conversationId.value
-    const global = globalConversation.value
+    const scope = conversationScope.value
     const buffer = new Uint8Array(await blob.arrayBuffer())
     let binary = ''
     for (let i = 0; i < buffer.length; i += 0x8000)
       binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000))
     const added = unwrap(
       await api().POST('/api/v1/agent/attachments:upload', {
-        headers: global ? { [SCOPE_HEADER]: 'home' } : {},
+        headers: scopeHeader(scope),
         body: {
           name,
           media_type: blob.type || 'application/octet-stream',
@@ -708,6 +746,11 @@ export const useAgent = defineStore('agent', () => {
     canContinueAnswer,
     active,
     globalConversation,
+    workshopConversation,
+    workshopTaskId,
+    conversationScope,
+    enterWorkshop,
+    leaveWorkshop,
     streaming,
     streamError,
     references,

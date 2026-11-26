@@ -9,6 +9,7 @@ import AgenticSidebar from './AgenticSidebar.vue'
 import ConversationPane from './ConversationPane.vue'
 import ContextPanel from './ContextPanel.vue'
 import ToolLibrary from '../agent/components/ToolLibrary.vue'
+import ModelOpsPage from '../modelops/ModelOpsPage.vue'
 import { useAgentic } from './workspace'
 import '../agent/agent.css'
 import './agentic.css'
@@ -72,8 +73,8 @@ function nudge(side: 'sidebar' | 'panel', event: KeyboardEvent) {
     class="agentic-workspace agent-workbench"
     :class="{
       home: !workbench.workspace.path,
-      'panel-closed': !panel.panelOpen,
-      'panel-max': panel.panelOpen && panel.panelMaximized,
+      'panel-closed': !panel.panelOpen || mode.modelopsOpen,
+      'panel-max': panel.panelOpen && panel.panelMaximized && !mode.modelopsOpen,
       'sidebar-closed': panel.sidebarCollapsed,
     }"
     :style="{
@@ -95,10 +96,11 @@ function nudge(side: 'sidebar' | 'panel', event: KeyboardEvent) {
     />
     <main class="agentic-center">
       <ToolLibrary v-if="mode.libraryOpen" />
-      <ConversationPane v-show="!mode.libraryOpen" />
+      <ModelOpsPage v-else-if="mode.modelopsOpen" />
+      <ConversationPane v-if="!mode.modelopsOpen" v-show="!mode.libraryOpen" />
     </main>
     <div
-      v-show="panel.panelOpen && !panel.panelMaximized && !mode.libraryOpen"
+      v-show="panel.panelOpen && !panel.panelMaximized && !mode.libraryOpen && !mode.modelopsOpen"
       class="column-handle"
       role="separator"
       aria-orientation="vertical"
@@ -108,6 +110,6 @@ function nudge(side: 'sidebar' | 'panel', event: KeyboardEvent) {
       @pointerdown="resize('panel', $event)"
       @keydown="nudge('panel', $event)"
     />
-    <ContextPanel v-show="panel.panelOpen && !mode.libraryOpen" />
+    <ContextPanel v-show="panel.panelOpen && !mode.libraryOpen && !mode.modelopsOpen" />
   </section>
 </template>

@@ -8,12 +8,30 @@ import pytest
 
 from app.agent.home import recent_projects
 from app.agent.projects import project_tools, read_project
-from app.core import UserError, inside, merge_params, sqlite_readonly_uri, uid
+from app.core import (
+    Access,
+    UserError,
+    explicit_source_directories,
+    inside,
+    merge_params,
+    sqlite_readonly_uri,
+    uid,
+)
 
 
 def test_security(client, tmp_path):
     assert client.get("/health", headers={"Authorization": "Bearer wrong"}).status_code == 401
     assert client.post("/api/v1/grants", json={"path": str(tmp_path)}).status_code == 403
+    source = tmp_path / "只读数据源"
+    source.mkdir()
+    granted = client.post(
+        "/api/v1/grants", headers={"X-Desktop-Key": "desktop-test"},
+        json={"path": str(source), "mode": "source"},
+    )
+    assert granted.json() == {"granted": True, "mode": "source"}
+    assert client.app.state.access.selected_source(str(source)) == source.resolve()
+    with pytest.raises(UserError):
+        client.app.state.access.selected(str(source))
     assert client.post("/api/v1/workspace/open", json={"path": str(tmp_path)}).status_code == 403
     with pytest.raises(Exception, match="文件路径超出工作区"):
         inside(tmp_path, "../outside")
@@ -23,6 +41,43 @@ def test_security(client, tmp_path):
         )
         is None
     )
+
+
+def test_prompt_source_grant_is_directory_only_and_never_generic(tmp_path):
+    source = tmp_path / "用户 数据"
+    source.mkdir()
+    access = Access()
+    detected = explicit_source_directories(f"请导入 {source}")
+    assert detected == [source.resolve()]
+    access.grant_source(str(detected[0]))
+    assert access.selected_source(str(source)) == source.resolve()
+    with pytest.raises(UserError, match="文件对话框"):
+        access.selected(str(source))
+    ordinary = source / "file.txt"
+    ordinary.write_text("x", encoding="utf-8")
+    with pytest.raises(UserError, match="数据源路径必须是文件夹"):
+        access.grant_source(str(ordinary))
+
+
+def test_prompt_source_grant_stops_at_chinese_sentence_punctuation(tmp_path):
+    source = tmp_path / "用户 数据集"
+    source.mkdir()
+    prompt = f"导入 {source}，先检查并导入，暂不训练。"
+
+    assert explicit_source_directories(prompt) == [source.resolve()]
+
+
+def test_prompt_source_does_not_follow_directory_link(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        pytest.skip("当前系统不允许创建目录链接")
+    assert explicit_source_directories(f'导入 "{link}"') == []
+    with pytest.raises(UserError, match="不能是链接"):
+        Access().grant_source(str(link))
 
 
 def test_workspace_relocation(client, tmp_path):

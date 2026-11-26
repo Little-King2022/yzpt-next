@@ -8,5 +8,5 @@ if __name__ == "__main__":
     target = Path(__file__).parents[2] / "resources/openapi.json"
     api = create_app(settings=Settings(Path(__file__).parents[2] / "resources/cache/schema"))
     target.write_text(
-        json.dumps(api.openapi(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(api.openapi(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )

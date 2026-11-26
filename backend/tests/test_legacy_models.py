@@ -96,7 +96,7 @@ def test_lodging_publish_and_revision_guard(source):
     assert error.value.code == "revision_conflict"
 
 
-@pytest.mark.parametrize("algorithm", [key for key in ALGORITHMS if key != "lodging"])
+@pytest.mark.parametrize("algorithm", [key for key, item in ALGORITHMS.items() if item["model_id"]])
 def test_bundled_model_ort_smoke_and_manifest(algorithm):
     entry = ALGORITHMS[algorithm]
     model = resolve(entry["model_id"])
@@ -117,8 +117,8 @@ def test_bundled_model_ort_smoke_and_manifest(algorithm):
 
 def test_catalog_and_model_task_guard(source):
     workspace, plots, dataset, observation, _ = source
-    assert len(catalog()) == 6
-    assert all(item["available"] for item in catalog())
+    assert len(catalog()) == 7
+    assert all(item["available"] for item in catalog() if item["id"] != "semantic_coverage")
     body = LegacyModelRequest(observation_id=observation["observation"]["id"], dataset_id=dataset["id"],
                               algorithm="tiller_count", model_id="phenology-yolo-cls-v1")
     with pytest.raises(UserError) as error:

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from ..core import UserError
 from ..db import Workspace
-from ..legacy_models.catalog import ALGORITHMS, catalog
+from ..legacy_models.catalog import ALGORITHMS, SEMANTIC_SLOT, catalog
 from ..legacy_models.schemas import LegacyModelRequest
-from ..model_library import resolve
+from ..model_library import default_model, resolve, task_compatible
 from ..phenotyping.schemas import MeasurementRequest
 from ..plots import Plots
 from .phenotyping import prepare_measurement, publish_measurements
@@ -16,14 +16,28 @@ def prepare(workspace: Workspace, plots: Plots, body: LegacyModelRequest) -> dic
     """Reuse RGB semantics, saved geometry and input version guards from the common service."""
     shared = prepare_measurement(workspace, plots, MeasurementRequest(
         observation_id=body.observation_id, dataset_id=body.dataset_id, algorithms=["coverage"],
-        plot_ids=body.plot_ids, band_map=body.band_map, min_valid_pixels=body.min_valid_pixels))
-    params = body.model_dump() | {key: value for key, value in shared.items() if key.startswith("_")}
+        plot_ids=body.plot_ids, band_map=body.band_map, min_valid_pixels=body.min_valid_pixels),
+        whole_raster=body.whole_raster)
+    semantic = body.algorithm == "semantic_coverage"
+    excluded = {"confidence", "iou"} if semantic else {"whole_raster", "class_raster", "tile_overlap"}
+    params = body.model_dump(exclude=excluded) | {
+        key: value for key, value in shared.items() if key.startswith("_")}
     params["band_map"] = shared["band_map"]
     algorithm = ALGORITHMS[body.algorithm]
-    if algorithm["model_id"]:
-        model = resolve(body.model_id or algorithm["model_id"])
-        if model.task != algorithm["task"]:
+    if semantic or algorithm["model_id"]:
+        # Explicit trial model, else the tracked user default (D-50), else the bundled model.
+        slot = SEMANTIC_SLOT if semantic else f"legacy:{body.algorithm}"
+        model_id = body.model_id or default_model(slot) or algorithm["model_id"]
+        if model_id is None:
+            raise UserError("请选择已注册的语义分割模型，或在模型工坊设置默认模型", "model_required")
+        model = resolve(model_id)
+        if not task_compatible(model.task, algorithm["task"]):
             raise UserError("模型任务与算法不一致", "model_task_mismatch")
+        if semantic:
+            from ..legacy_models.semantic import supports_model
+
+            if not supports_model(model):
+                raise UserError("该模型未注册或不符合语义分割 ONNX 输入输出约定", "invalid_semantic_model")
         params["_model"] = model.model_dump(exclude={"path", "scope", "available"})
         params["model_id"] = model.id
         params["_requested_device"] = body.device

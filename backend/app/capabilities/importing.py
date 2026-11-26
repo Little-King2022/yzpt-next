@@ -119,7 +119,7 @@ def import_tools() -> FunctionToolset[AgentDependencies]:
         """Import an authorized local raster through the shared durable import Job.
 
         Use an absolute path in the source folder supplied by the user. Original files stay read-only.
-        Preserve data_role and pair related images with source_group. Poll read_job/wait_for_job.
+        Preserve data_role and pair related images with source_group. Call await_jobs for the result.
         For a vector plot mask use submit_plot_mask_import, not this raster tool.
         """
         ctx.deps.check_binding()

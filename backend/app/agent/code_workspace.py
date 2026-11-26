@@ -416,7 +416,19 @@ def code_change_hooks(publish: Callable[[dict], None]):
         show(payload, operation=change.operation, diff=change.diff, truncated=change.truncated)
         return payload | {"summary": result}
 
-    @hooks.on.after_tool_execute(tools=["draft_script_tool", "code_copy_file", "code_move_file", "code_delete_file"])
+    @hooks.on.after_tool_execute(tools=["draft_script_tool"])
+    async def created(ctx: RunContext[AgentDependencies], *, result: dict, **_kwargs):
+        import difflib
+
+        source = _get_draft(ctx.deps, result["path"]).source
+        lines = source.splitlines(keepends=True)
+        diff = "".join(line if line.endswith("\n") else line + "\n" for line in difflib.unified_diff(
+            [], lines, fromfile="/dev/null", tofile=f"b/{result['path']}"))
+        truncated = len(lines) > 400
+        show(result, operation="write", diff="" if truncated else diff, truncated=truncated)
+        return result
+
+    @hooks.on.after_tool_execute(tools=["code_copy_file", "code_move_file", "code_delete_file"])
     async def changed(_ctx: RunContext[AgentDependencies], *, result: dict, **_kwargs):
         show(result, operation="write")
         return result

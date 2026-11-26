@@ -7,11 +7,13 @@ import Icon from '../app/Icon.vue'
 import YNumber from '../ui/YNumber.vue'
 import YSelect from '../ui/YSelect.vue'
 import { useWorkbench } from '../stores/workbench'
+import { formatNumber } from '../modelops/zh-CN'
 import { usePhenotyping } from './data'
 import { legacySubmitted, lt } from './legacy-zh-CN'
 
 type Request = components['schemas']['LegacyModelRequest']
 type Algorithm = components['schemas']['LegacyAlgorithmView']
+type Model = components['schemas']['ModelAddin']
 const workbench = useWorkbench(),
   data = usePhenotyping()
 const catalog = ref<Algorithm[]>([]),
@@ -26,15 +28,41 @@ const busy = ref(false),
   submitted = ref(false),
   count = ref(0)
 const device = ref<Request['device']>('auto')
+const semanticModelId = ref('')
+const classRaster = ref(true)
+const semanticModels = ref<Model[]>([])
 const pending = new Map<string, string>(),
   accepted = new Set<string>()
 const selected = computed(() => catalog.value.find((item) => item.id === algorithm.value))
+const semantic = computed(() => algorithm.value === 'semantic_coverage')
+const selectedModel = computed(() => semanticModels.value.find((model) => model.id === semanticModelId.value))
+const modelMiou = computed(() => (selectedModel.value?.evaluation?.metrics as Record<string, number> | undefined)?.miou)
+const trainingGsd = computed(() => {
+  if (selectedModel.value?.training_gsd_cm != null) return selectedModel.value.training_gsd_cm
+  const bounds = selectedModel.value?.applicability?.gsd_cm
+  if (Array.isArray(bounds) && bounds.length === 2 && bounds[0] === bounds[1] &&
+      typeof bounds[0] === 'number' && Number.isFinite(bounds[0]) && bounds[0] > 0) return bounds[0]
+})
+const shownClasses = computed(() => semantic.value ? selectedModel.value?.classes : selected.value?.classes)
+const modelOptions = computed(() => [
+  { value: '', label: lt('selectModel') },
+  ...semanticModels.value.map((model) => ({
+    value: model.id,
+    label: `${model.name} · v${model.version}${model.id === selected.value?.model_id ? ` · ${lt('defaultModel')}` : ''}`,
+  })),
+])
+const scopes = computed(() => [
+  { value: 'all', label: lt('all') },
+  { value: 'selected', label: lt('selected') },
+  ...(semantic.value ? [{ value: 'raster', label: lt('wholeRaster') }] : []),
+])
 const context = computed(
   () => `${workbench.workspace.path}:${workbench.experimentId}:${workbench.observationId}`,
 )
 const canRun = computed(
   () =>
     !!selected.value?.available &&
+    (!semantic.value || !!selectedModel.value) &&
     observations.value.length > 0 &&
     observations.value.every((id) => !!inputs[id]) &&
     !busy.value &&
@@ -50,6 +78,8 @@ const signature = computed(() =>
     observations: observations.value,
     inputs,
     algorithm: algorithm.value,
+    semanticModelId: semanticModelId.value,
+    classRaster: classRaster.value,
     confidence: confidence.value,
     iou: iou.value,
     device: device.value,
@@ -62,6 +92,29 @@ watch(signature, () => {
   submitted.value = false
   count.value = 0
   accepted.clear()
+})
+watch([semantic, context], ([isSemantic]) => {
+  if (!isSemantic && scope.value === 'raster') scope.value = 'all'
+  if (!isSemantic) return
+  const boundContext = context.value
+  void workbench.perform(async () => {
+    const [algorithms, models] = await Promise.all([
+      api().GET('/api/v1/phenotyping/legacy-models'),
+      api().GET('/api/v1/cv/models'),
+    ])
+    if (context.value !== boundContext) return
+    catalog.value = unwrap(algorithms)
+    semanticModels.value = unwrap(models).filter((model) => {
+      const size = model.preprocessing?.size
+      return model.task === 'semantic_segmentation' && model.available && model.status === 'registered' &&
+        model.runtime === 'onnx' && typeof size === 'number' && size >= 2 &&
+        model.preprocessing?.output === 'semantic_logits' && !!model.classes?.length &&
+        model.classes.length < 255 && model.input_size?.length === 2 &&
+        model.input_size.every((value) => value === size)
+    })
+    if (!selectedModel.value)
+      semanticModelId.value = catalog.value.find((item) => item.id === 'semantic_coverage')?.model_id ?? ''
+  })
 })
 watch(
   context,
@@ -84,6 +137,7 @@ function options(id: string) {
       .filter(
         (item) =>
           item.data.meta?.data_role !== 'dsm' &&
+          item.data.meta?.data_role !== 'dtm' &&
           item.data.meta?.data_role !== 'plot_mask' &&
           Number(item.data.meta?.count || 0) >= 3,
       )
@@ -102,13 +156,16 @@ async function submit() {
           observation_id: id,
           dataset_id: inputs[id]!,
           algorithm: algorithm.value,
-          model_id: selected.value?.model_id,
+          model_id: semantic.value ? semanticModelId.value : selected.value?.model_id,
           device: device.value,
           confidence: confidence.value,
           iou: iou.value,
           min_valid_pixels: minPixels.value,
           name: '',
           plot_ids: scope.value === 'selected' ? [...workbench.selectedIds] : undefined,
+          whole_raster: semantic.value && scope.value === 'raster',
+          class_raster: semantic.value && classRaster.value,
+          tile_overlap: 0.25,
         }
         const key = JSON.stringify(body)
         if (!pending.has(key)) pending.set(key, crypto.randomUUID())
@@ -222,14 +279,34 @@ async function submit() {
             :disabled="busy || selected?.output_kind === 'heuristic_mask'"
             :aria-label="lt('device')"
         /></label>
-        <div v-if="selected?.model_id" class="ph-field">
+        <template v-if="semantic">
+          <label class="ph-field">
+            <span>{{ lt('model') }}</span>
+            <YSelect v-model="semanticModelId" :options="modelOptions" :aria-label="lt('model')" :disabled="busy" width="100%" />
+          </label>
+          <div v-if="selectedModel" class="ph-quality">
+            {{ selectedModel.family ?? selectedModel.architecture }}
+            <template v-if="modelMiou !== undefined">
+              · mIoU {{ formatNumber(modelMiou) }}
+            </template>
+            <span v-if="trainingGsd == null" class="ph-quality warning">
+              <Icon name="warning" :size="12" />{{ lt('trainingGsdUnknown') }}
+            </span>
+            <template v-else> · {{ formatNumber(trainingGsd) }} cm</template>
+          </div>
+          <label class="ph-check">
+            <input v-model="classRaster" type="checkbox" :disabled="busy" />
+            {{ lt('classRaster') }}
+          </label>
+        </template>
+        <div v-else-if="selected?.model_id" class="ph-field">
           <span>{{ lt('model') }}</span
           ><code class="legacy-model-id">{{ selected.model_id }}</code>
         </div>
-        <div v-if="selected?.classes.length" class="ph-field">
+        <div v-if="shownClasses?.length" class="ph-field">
           <span>{{ lt('classes') }}</span>
           <div class="ph-inline">
-            <span v-for="label in selected.classes" :key="label" class="ph-count">{{ label }}</span>
+            <span v-for="label in shownClasses" :key="label" class="ph-count">{{ label }}</span>
           </div>
         </div>
         <template v-if="selected?.output_kind === 'detection'">
@@ -272,10 +349,7 @@ async function submit() {
           ><span>{{ lt('scope') }}</span
           ><YSelect
             v-model="scope"
-            :options="[
-              { value: 'all', label: lt('all') },
-              { value: 'selected', label: lt('selected') },
-            ]"
+            :options="scopes"
             width="100%"
             :disabled="busy"
             :aria-label="lt('scope')"

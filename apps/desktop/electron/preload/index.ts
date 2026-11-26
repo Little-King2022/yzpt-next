@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('yzpt', {
       return ipcRenderer.invoke('dialog:dropped', path)
     },
     open: (kind: string, multiple = false) => ipcRenderer.invoke('dialog:open', kind, multiple),
+    authorizeDirectory: (path: string) => ipcRenderer.invoke('dialog:authorizeDirectory', path),
     save: (format: string) => ipcRenderer.invoke('dialog:save', format),
     recent: (path: string) => ipcRenderer.invoke('dialog:recent', path),
   },

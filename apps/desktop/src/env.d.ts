@@ -23,6 +23,7 @@ declare global {
       dialogs: {
         dropped(file: File): Promise<string>
         open(kind: string, multiple?: boolean): Promise<string[]>
+        authorizeDirectory(path: string): Promise<string>
         save(format: string): Promise<string | null>
         recent(path: string): Promise<string>
       }

@@ -1,4 +1,9 @@
-"""Standalone development backend repair journal, independent of the replaceable app package."""
+"""Standalone application repair journal, independent of the replaceable app package.
+
+The supervisor is deliberately a small control plane outside the source paths an
+Agent may change.  Product code can evolve; the component that verifies hashes,
+applies files atomically and rolls failed candidates back cannot rewrite itself.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +17,18 @@ import tempfile
 from pathlib import Path
 
 REPAIR_ID = re.compile(r"[0-7][0-9A-HJKMNP-TV-Z]{25}\Z")
-SOURCE_PATH = re.compile(r"(?:app/(?:\w+/)*\w+|tests/(?:test_\w+|conftest))\.py\Z", re.ASCII)
+BACKEND_SOURCE_PATH = re.compile(
+    r"(?:app/(?:[\w.-]+/)*[\w.-]+|tests/(?:[\w.-]+/)*(?:test_[\w.-]+|conftest))\.py\Z",
+    re.ASCII,
+)
+DESKTOP_SOURCE_PATH = re.compile(
+    r"apps/desktop/(?:src|electron)/(?:[\w.-]+/)*[\w.-]+\.(?:ts|vue|css|json)\Z",
+    re.ASCII,
+)
+SKILL_SOURCE_PATH = re.compile(
+    r"resources/agent-skills/(?:[\w.-]+/)+[\w.-]+\.(?:md|py|json)\Z",
+    re.ASCII,
+)
 TEST_PATH = re.compile(r"tests/test_\w+\.py(?:::\w+)?\Z", re.ASCII)
 HASH = re.compile(r"[a-f0-9]{64}\Z")
 RECOVERY_STATES = {"applying", "rollback_failed"}
@@ -59,15 +75,32 @@ def confined(root: Path, relative: str) -> Path:
 class RepairJournal:
     def __init__(self, backend: Path, config: Path):
         self.backend = backend.resolve()
+        self.root = self.backend.parent
         self.directory = confined(config.resolve(), "backend-repairs")
 
     def source(self, path: str) -> Path:
-        if not SOURCE_PATH.fullmatch(path):
-            raise RepairError("Only Python application modules and backend tests can be repaired.")
-        target = confined(self.backend, path)
+        path = path.replace("\\", "/")
+        if path.startswith("backend/"):
+            path = path.removeprefix("backend/")
+        if path == "apps/desktop/electron/main/backend.ts":
+            raise RepairError("The independent Electron repair launcher cannot modify itself.")
+        if BACKEND_SOURCE_PATH.fullmatch(path):
+            target = confined(self.backend, path)
+        elif DESKTOP_SOURCE_PATH.fullmatch(path) or SKILL_SOURCE_PATH.fullmatch(path):
+            target = confined(self.root, path)
+        else:
+            raise RepairError(
+                "Only backend application/tests, desktop src/electron, and Agent Skill source files "
+                "can be repaired; the repair supervisor and repository control files are immutable."
+            )
         if not target.parent.is_dir() or (target.exists() and (not target.is_file() or target.stat().st_nlink != 1)):
             raise RepairError(f"Invalid source path: {path}")
         return target
+
+    @staticmethod
+    def display_path(path: str) -> str:
+        path = path.replace("\\", "/")
+        return path if path.startswith(("apps/", "resources/")) else f"backend/{path.removeprefix('backend/')}"
 
     def tests(self, tests: list[str], staged: set[str] | None = None) -> list[str]:
         selectors = list(dict.fromkeys(tests))
@@ -77,6 +110,14 @@ class RepairJournal:
             if not TEST_PATH.fullmatch(item) or (not self.source(path).is_file() and path not in staged):
                 raise RepairError("Select existing or staged backend pytest files or named tests.")
         return selectors
+
+    def validate_source(self, path: str, value: bytes) -> None:
+        target = self.source(path)
+        text = value.decode("utf-8-sig")
+        if target.suffix == ".py":
+            compile(text, self.display_path(path), "exec", dont_inherit=True)
+        elif target.suffix == ".json":
+            json.loads(text)
 
     def entry(self, identifier: str) -> Path:
         if not REPAIR_ID.fullmatch(identifier):
@@ -111,7 +152,7 @@ class RepairJournal:
             if self.read(self.source(path)) != before:
                 raise RepairError(f"Source changed since the draft was opened: {path}")
             if after is not None:
-                compile(after, f"backend/{path}", "exec", dont_inherit=True)
+                self.validate_source(path, after)
         folder = self.entry(identifier)
         folder.mkdir(parents=True, exist_ok=False)
         files = []
@@ -122,7 +163,13 @@ class RepairJournal:
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     write_bytes(destination, value)
             files.append({"path": path, "before": digest(before), "after": digest(after)})
-        manifest = metadata | {"schema": 1, "id": identifier, "files": files, "tests": tests}
+        restart_scope = "application" if any(
+            path.startswith("apps/desktop/electron/") for path in changes
+        ) else "backend"
+        manifest = metadata | {
+            "schema": 1, "id": identifier, "files": files, "tests": tests,
+            "restart_scope": restart_scope,
+        }
         write_json(folder / "manifest.json", manifest)
         self.status(identifier, "queued")
         return manifest | {"state": "queued"}
@@ -165,12 +212,13 @@ class RepairJournal:
             target.unlink(missing_ok=True)
         else:
             write_bytes(target, value)
-        # The active interpreter can otherwise accept stale same-size, same-second bytecode.
-        from importlib.util import cache_from_source
+        if target.suffix == ".py":
+            # The active interpreter can otherwise accept stale same-size, same-second bytecode.
+            from importlib.util import cache_from_source
 
-        cache = Path(cache_from_source(str(target)))
-        if cache.parent.resolve() == cache.parent and not cache.is_symlink():
-            cache.unlink(missing_ok=True)
+            cache = Path(cache_from_source(str(target)))
+            if cache.parent.resolve() == cache.parent and not cache.is_symlink():
+                cache.unlink(missing_ok=True)
 
     def apply(self, identifier: str) -> None:
         record = self.record(identifier)
@@ -181,7 +229,7 @@ class RepairJournal:
             if self.read(self.source(path)) != before:
                 raise RepairError(f"Source changed after staging: {path}")
             if after is not None:
-                compile(after, f"backend/{path}", "exec", dont_inherit=True)
+                self.validate_source(path, after)
         self.status(identifier, "applying")
         for path, (_, after) in versions.items():
             self._replace(path, after)
@@ -191,20 +239,42 @@ class RepairJournal:
         if record["state"] != "applying":
             raise RepairError("The repair is not ready for verification.")
         tests = self.tests(record["tests"])
-        if not tests:
-            return
-        with tempfile.TemporaryDirectory(prefix="yzpt-repair-check-") as config:
-            environment = {name: value for name, value in os.environ.items()
-                           if not name.startswith(("YZPT_", "PYTEST_"))}
+        changed = {item["path"] for item in record["files"]}
+        checks: list[tuple[str, list[str], Path, dict[str, str]]] = []
+        if tests:
+            with tempfile.TemporaryDirectory(prefix="yzpt-repair-check-") as config:
+                environment = {name: value for name, value in os.environ.items()
+                               if not name.startswith(("YZPT_", "PYTEST_"))}
+                checks.append((
+                    "Targeted tests",
+                    [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests],
+                    self.backend,
+                    environment | {"YZPT_CONFIG": config, "PYTHONUTF8": "1"},
+                ))
+                self._run_checks(identifier, checks)
+                checks.clear()
+        if any(path.startswith("apps/desktop/") for path in changed):
+            checks.append((
+                "Desktop typecheck",
+                ["pnpm.cmd" if os.name == "nt" else "pnpm", "--filter", "@yzpt/desktop", "typecheck"],
+                self.root,
+                dict(os.environ),
+            ))
+        self._run_checks(identifier, checks)
+
+    def _run_checks(
+        self, identifier: str, checks: list[tuple[str, list[str], Path, dict[str, str]]],
+    ) -> None:
+        for label, command, cwd, environment in checks:
             result = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests],
-                cwd=self.backend, env=environment | {"YZPT_CONFIG": config, "PYTHONUTF8": "1"},
-                timeout=120, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                command, cwd=cwd, env=environment, timeout=120,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 encoding="utf-8", errors="replace", check=False,
             )
-        if result.returncode:
-            self.status(identifier, "applying", "Targeted tests failed.\n" + result.stdout[-4000:])
-            raise RepairError("Targeted tests failed.\n" + result.stdout[-4000:])
+            if result.returncode:
+                message = f"{label} failed.\n" + result.stdout[-4000:]
+                self.status(identifier, "applying", message)
+                raise RepairError(message)
 
     def commit(self, identifier: str) -> None:
         record = self.record(identifier)

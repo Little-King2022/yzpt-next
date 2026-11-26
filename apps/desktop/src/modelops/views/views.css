@@ -1,0 +1,109 @@
+.cv-view {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px 16px 24px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+h3 {
+  margin: 6px 0 0;
+  font-size: var(--yz-fs-sm);
+  font-weight: 600;
+  color: var(--yz-muted);
+}
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 36px 0;
+  color: var(--yz-muted);
+}
+.cv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--yz-fs-sm);
+}
+.cv-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--yz-border);
+  color: var(--yz-muted);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.cv-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--yz-border);
+  vertical-align: middle;
+}
+.cv-table tr.selected td {
+  background: var(--yz-selected);
+}
+.cv-table tr.clickable {
+  cursor: pointer;
+}
+.cv-table tr.clickable:hover td {
+  background: var(--yz-hover);
+}
+.cv-table.inner {
+  margin-left: 22px;
+  width: calc(100% - 22px);
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.actions .button + .button {
+  margin-left: 6px;
+}
+.cv-table .status-tag {
+  margin: 1px 4px 1px 0;
+}
+.job-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--yz-fs-sm);
+}
+.job-line .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-line progress {
+  width: 140px;
+}
+.mono {
+  font-family: var(--yz-mono);
+  font-size: var(--yz-fs-xs);
+}
+.status-tag.passed {
+  background: var(--yz-accent-soft);
+  color: var(--yz-accent);
+}
+.status-tag.warning {
+  background: var(--yz-warning-soft);
+  color: var(--yz-warning);
+}
+.p4-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: 0 12px;
+}
+.p4-fields .el-input-number {
+  width: 100%;
+}
+.scroll-table {
+  overflow-x: auto;
+}

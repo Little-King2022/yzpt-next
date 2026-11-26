@@ -6,7 +6,13 @@ import { renderDiagram } from '../mermaid'
 import { format, t } from '../../app/i18n'
 import { webUrl, type WebSource } from '../../agentic/webSources'
 const props = withDefaults(
-  defineProps<{ text: string; copyable?: boolean; streaming?: boolean; sources?: WebSource[] }>(),
+  defineProps<{
+    text: string
+    copyable?: boolean
+    streaming?: boolean
+    revealOnMount?: boolean
+    sources?: WebSource[]
+  }>(),
   { copyable: true, streaming: false },
 )
 const emit = defineEmits<{ citation: [number] }>()
@@ -193,7 +199,7 @@ function reveal() {
   frame = requestAnimationFrame(tick)
 }
 
-onMounted(() => (props.streaming ? reveal() : showAll()))
+onMounted(() => (props.streaming || props.revealOnMount ? reveal() : showAll()))
 watch(
   () => [props.text, props.streaming, sourceNumbers.value] as const,
   () => (props.streaming || revealing.value ? reveal() : showAll()),

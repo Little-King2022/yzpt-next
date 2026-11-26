@@ -100,7 +100,7 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
         # endpoint (and its worker thread) sees it.
         from .home import REQUEST_SCOPE
 
-        REQUEST_SCOPE.set("home" if x_agent_scope == "home" else None)
+        REQUEST_SCOPE.set(x_agent_scope if x_agent_scope in ("home", "modelops") else None)
 
     router = APIRouter(prefix="/api/v1/agent", tags=["agent"], dependencies=[Depends(request_scope)])
     def proposals():
@@ -336,7 +336,8 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
         runtime.repository.get_run(run_id)
         cursor = int(last_event_id) if last_event_id.isdigit() else max(after, 0)
-        return StreamingResponse(sse(runtime.repository, run_id, cursor), media_type="text/event-stream",
+        return StreamingResponse(sse(runtime.repository, run_id, cursor, live_events=runtime.live_model_frames.events),
+                                 media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @router.get("/runs/{run_id}/surfaces")
@@ -520,9 +521,7 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.post("/runs/{run_id}:continue", response_model=AgentRunView, status_code=202)
     async def continue_run(run_id: str, body: AgentContinue):
-        return runtime.continue_run(run_id, body.request_id,
-                                    budget=body.budget.model_dump() if body.budget else None,
-                                    answer=body.answer)
+        return runtime.continue_run(run_id, body.request_id, answer=body.answer)
 
     @router.post("/runs/{run_id}:approve", response_model=AgentRunView, status_code=202)
     async def approve(run_id: str, body: AgentApproval):

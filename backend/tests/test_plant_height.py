@@ -203,6 +203,8 @@ def test_agent_two_stages_publish_to_classic_measurements(client, observation):
     from test_agent_harness import start, tool
     from test_agent_runtime import configure, wait_run
 
+    from app.workflow_models import ReadinessItem
+
     ws = client.app.state.workspace
     first = observation["observation"]["id"]
     trial = observation["experiment"]["id"]
@@ -266,17 +268,16 @@ def test_agent_two_stages_publish_to_classic_measurements(client, observation):
                 if isinstance(part, ToolReturnPart):
                     receipts[part.tool_call_id] = part.content
         if "preview" in receipts:
-            request["tokens"] = {row.observation_id: row.token for row in receipts["preview"]}
+            request["tokens"] = {
+                row.observation_id: row.token for row in map(ReadinessItem.model_validate, receipts["preview"])
+            }
         jobs = receipts["batch"]["data"]["items"] if "batch" in receipts else []
         calls = [
             ("load_capability", {"id": "phenotyping"}, "load"),
             ("preflight_phenotype_batch", {"request": request}, "preview"),
             ("submit_phenotype_batch", {"request": request}, "batch"),
             ("load_capability", {"id": "domain_compute"}, "load-jobs"),
-            *(
-                ("wait_for_job", {"job_id": row["job_id"], "seconds": 30}, "wait-" + str(i))
-                for i, row in enumerate(jobs)
-            ),
+            ("await_jobs", {"job_ids": [row["job_id"] for row in jobs]}, "wait"),
             ("read_measurements", {"observation_id": second, "trait": "plant_height"}, "height"),
         ]
         if step < len(calls):
@@ -288,7 +289,7 @@ def test_agent_two_stages_publish_to_classic_measurements(client, observation):
 
     configure(client)
     client.app.state.agent_runtime.model_factory = lambda _: FunctionModel(stream_function=stream)
-    result = wait_run(client, start(client, observation_id=first)["id"], timeout=90)
+    result = wait_run(client, start(client, observation_id=first)["id"], timeout=90, follow_jobs=True)
     assert result["status"] == "completed", result
     assert receipts["height"].items[0].value == pytest.approx(1.2, abs=1e-5)
     rows = client.get("/api/v1/phenotyping/measurements", params={"experiment_id": trial}).json()

@@ -15,6 +15,7 @@ import { argumentHint, formatJson, toolIcon, toolLabel } from './toolNames'
 import { formatDuration, parseTime, useNow } from './time'
 import { useAgent } from '../stores/agent'
 import { useWorkbench } from '../stores/workbench'
+import { useModelops } from '../stores/modelops'
 import { useAgentic } from './workspace'
 import DevTurnMeta from './DevTurnMeta.vue'
 import { useDeveloper } from '../stores/developer'
@@ -32,6 +33,16 @@ const panel = useAgentic(),
   workbench = useWorkbench()
 const clock = useNow()
 const runs = useRuns()
+const modelops = useModelops()
+const watchedJobs = computed(() => {
+  const jobs = runs.modelopsSessionIds.includes(props.run.conversation_id)
+    ? modelops.jobs
+    : runs.homeSessionIds.includes(props.run.conversation_id) && workbench.workspace.path
+      ? runs.homeJobs : workbench.jobs
+  return (props.run.watched_jobs ?? []).map((item) => ({
+    ...item, job: jobs.find((job) => job.id === item.id),
+  }))
+})
 const officeArtifacts = computed(() => runs.artifacts.filter((item) =>
   item.run_id === props.run.id && /\.(docx|xlsx|pdf)$/i.test(String(item.path_rel || item.name || '')),
 ))
@@ -41,9 +52,10 @@ type Segment = { kind: 'steps'; id: string; blocks: Block[] } | { kind: 'block';
 const segments = computed<Segment[]>(() => {
   const result: Segment[] = []
   for (const block of props.transcript.blocks) {
-    if (block.kind === 'text' && !block.text && !block.streaming) continue
+    if (block.kind === 'text' && !block.text) continue
     if (block.kind === 'surface-draft' && !['queued', 'running', 'waiting_job'].includes(props.run.status)) continue
-    const step = block.kind === 'tool' || block.kind === 'reasoning' || block.kind === 'subagent' || block.kind === 'activity'
+    const step = block.kind === 'tool' || block.kind === 'reasoning' || block.kind === 'subagent' ||
+      (block.kind === 'activity' && block.activityType !== 'yzpt.model_retry')
     const last = result.at(-1)
     if (step && last?.kind === 'steps') last.blocks.push(block)
     else if (step) result.push({ kind: 'steps', id: block.id, blocks: [block] })
@@ -58,7 +70,22 @@ function segmentKey(segment: Segment) {
   if (block.kind === 'surface-draft') return block.id
   return block.kind + ':' + block.id
 }
-const live = computed(() => props.transcript.status === 'running')
+const runActive = computed(() => ['queued', 'running', 'waiting_job'].includes(props.run.status))
+// AG-UI can replay a finished run through RUN_STARTED and RUN_FINISHED in separate reads.
+// Keep the live presentation for runs observed in progress, even when a reply ends in one read.
+const observedLive = ref(runActive.value)
+watch(runActive, (active) => {
+  if (active) observedLive.value = true
+})
+const live = computed(
+  () => observedLive.value &&
+    (props.transcript.status === 'running' || (runActive.value && props.transcript.status === 'idle')),
+)
+const waitingForOutput = computed(
+  () => live.value && !props.transcript.blocks.some(
+    (block) => isActive(block) || (block.kind === 'text' && block.streaming && !!block.text),
+  ),
+)
 const answer = computed(() =>
   props.transcript.blocks
     .filter((block): block is Extract<Block, { kind: 'text' }> => block.kind === 'text')
@@ -89,9 +116,10 @@ const expanded = (id: string, blocks: Block[]) =>
   open.value[id] ?? (live.value && blocks.some((block) => isActive(block)))
 function isActive(block: Block) {
   return (
-    (block.kind === 'tool' && (block.status === 'running' || block.status === 'streaming')) ||
-    (block.kind === 'reasoning' && block.streaming) ||
-    (block.kind === 'subagent' && block.status === 'running')
+    live.value &&
+    ((block.kind === 'tool' && (block.status === 'running' || block.status === 'streaming')) ||
+      (block.kind === 'reasoning' && block.streaming) ||
+      (block.kind === 'subagent' && block.status === 'running'))
   )
 }
 function summary(blocks: Block[]) {
@@ -118,7 +146,7 @@ function activityLabel(type: string) {
 const activeBlock = (blocks: Block[]) => [...blocks].reverse().find(isActive)
 function stepIcon(block: Block) {
   if (block.kind === 'tool') return toolIcon(block.name)
-  if (block.kind === 'reasoning') return block.streaming ? 'thinking_orbit' : 'thinking_orbit_done'
+  if (block.kind === 'reasoning') return isActive(block) ? 'thinking_orbit' : 'thinking_orbit_done'
   if (block.kind === 'subagent') return 'branch_fork'
   return 'sparkle'
 }
@@ -128,6 +156,8 @@ function headIcon(blocks: Block[]) {
   const awaiting = blocks.find((block) => block.kind === 'tool' && block.status === 'approval')
   if (awaiting) return stepIcon(awaiting)
   if (failedSteps(blocks)) return 'error_circle'
+  const last = [...blocks].reverse().find((block) => block.kind !== 'activity')
+  if (last?.kind === 'reasoning') return stepIcon(last)
   return blocks.length === 1 ? stepIcon(blocks[0]) : 'checkmark_circle'
 }
 /** The group title follows the step in progress; finished groups fall back to the summary. */
@@ -172,7 +202,7 @@ const statusTerminal = computed(() =>
 const userText = computed(() => props.run.prompt)
 const awaitingApproval = computed(() => props.run.status === 'waiting_approval' &&
   !!props.run.pending_approvals?.length && agent.turns.at(-1)?.id === props.run.id)
-const working = computed(() => live.value || ['queued', 'running', 'waiting_job'].includes(props.run.status))
+const working = computed(() => live.value || runActive.value)
 /** Wall-clock time of this task: ticking while it runs, fixed once it has finished. */
 const duration = computed(() => {
   const start = parseTime(props.run.created_at)
@@ -271,19 +301,22 @@ const action = computed(() => {
               <ol class="spine-steps">
                 <li v-for="block in segment.blocks" :key="block.kind + block.id" :class="['step', block.kind, 'status' in block ? block.status : '', { active: isActive(block) }]">
                   <span class="step-icon"><Icon :name="stepIcon(block)" :size="13" /></span>
-                  <details v-if="block.kind === 'tool'" class="tool-activity" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
-                    <summary>
-                      <span class="step-name">{{ toolLabel(block.name, block.args) }}</span>
-                      <span class="step-hint">{{ argumentHint(block.args) }}</span>
-                      <Icon v-if="block.status === 'error'" name="error_circle" :size="14" />
-                      <button type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click.prevent="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
-                    </summary>
-                    <div class="step-io">
-                      <span>{{ t('taskInput') }}</span><pre>{{ formatJson(block.args) }}</pre>
-                      <template v-if="block.result"><span>{{ t('taskOutput') }}</span><pre>{{ formatJson(block.result).slice(0, 4000) }}</pre></template>
-                    </div>
-                  </details>
-                  <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="block.streaming">
+                  <div v-if="block.kind === 'tool'" class="tool-step" :class="{ 'has-inspector': !agent.workshopTaskId }">
+                    <details class="tool-activity" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
+                      <summary>
+                        <span class="step-name">{{ toolLabel(block.name, block.args) }}</span>
+                        <span class="step-hint">{{ argumentHint(block.args) }}</span>
+                        <Icon v-if="block.status === 'error'" name="error_circle" :size="14" />
+                        <Icon name="chevron_down" :size="13" class="tool-chevron" />
+                      </summary>
+                      <div class="step-io">
+                        <span>{{ t('taskInput') }}</span><pre>{{ formatJson(block.args) }}</pre>
+                        <template v-if="block.result"><span>{{ t('taskOutput') }}</span><pre>{{ formatJson(block.result).slice(0, 4000) }}</pre></template>
+                      </div>
+                    </details>
+                    <button v-if="!agent.workshopTaskId" type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
+                  </div>
+                  <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="isActive(block)">
                     <summary><span class="step-name">{{ t('thinking') }}</span></summary>
                     <p>{{ block.text }}</p>
                   </details>
@@ -297,12 +330,31 @@ const action = computed(() => {
           </div>
         </section>
         <CodeChange v-else-if="segment.block.kind === 'code-change'" :change="segment.block.content" :conversation-id="run.conversation_id" />
-        <AgentMarkdown v-else-if="segment.block.kind === 'text'" :text="segment.block.text" :copyable="false" :streaming="segment.block.streaming" :sources="sources" @citation="openSources" :class="{ streaming: segment.block.streaming }" />
+        <AgentMarkdown v-else-if="segment.block.kind === 'text'"
+          :text="segment.block.text" :copyable="false"
+          :streaming="live && segment.block.streaming" :reveal-on-mount="observedLive"
+          :sources="sources" @citation="openSources" :class="{ streaming: live && segment.block.streaming }" />
+        <div v-else-if="segment.block.kind === 'activity' && segment.block.activityType === 'yzpt.model_retry'"
+          class="thinking-pulse" role="status">
+          <Icon name="arrow_clockwise" :size="15" />
+          <span class="thinking-label">{{ format('activityModelRetry', `${segment.block.content.retry}/${segment.block.content.max_retries}`) }}</span>
+        </div>
         <OpenUiSurface v-else-if="segment.block.kind === 'surface' || segment.block.kind === 'surface-draft'"
           :surface="segment.block.content" :draft="segment.block.kind === 'surface-draft'" />
       </template>
       <ApprovalCard v-if="awaitingApproval" :run="run" />
-      <div v-if="live && !transcript.blocks.length" class="thinking-pulse" role="status"><span class="spine-node" /><span class="thinking-label">{{ t('agentWorking') }}</span></div>
+      <div v-if="run.status === 'waiting_job'" class="watched-jobs" role="status">
+        <span>{{ t('waiting_job') }}</span>
+        <div v-for="item in watchedJobs" :key="item.id" class="watched-job">
+          <span>{{ item.title }}</span>
+          <progress v-if="item.job" :value="item.job.progress" max="1" :aria-label="item.title" />
+          <span v-if="item.job" class="thinking-label">{{ item.job.message }}</span>
+        </div>
+      </div>
+      <div v-else-if="waitingForOutput" class="thinking-pulse" role="status">
+        <Icon name="thinking_orbit" :size="15" />
+        <span class="thinking-label">{{ t('agentWorking') }}</span>
+      </div>
       <p v-if="transcript.error || (statusTerminal && run.message)" class="turn-error" role="alert">
         <Icon name="error_circle" :size="14" />{{ transcript.error || run.message }}
       </p>
@@ -329,7 +381,7 @@ const action = computed(() => {
         </button>
         <button v-if="!working && answer && agent.canContinueAnswer(run)" type="button" class="agent-icon-button"
           :disabled="agent.submitting" :aria-label="t('continueAnswer')" :title="t('continueAnswer')"
-          @click="workbench.perform(() => agent.continueRun(undefined, true))">
+          @click="workbench.perform(() => agent.continueRun(true))">
           <Icon name="play" :size="15" />
         </button>
         <span v-if="statusTerminal && !live" class="status-tag" :class="run.status">{{ t(run.status as TextKey) }}</span>
@@ -339,3 +391,21 @@ const action = computed(() => {
     </div>
   </article>
 </template>
+
+<style scoped>
+.watched-jobs {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.watched-job {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.watched-job progress {
+  width: 96px;
+  height: 8px;
+}
+</style>

@@ -45,6 +45,7 @@ Agentic 可承担同一目标，也可与 Classic 交替操作。材料身份、
 | 双模式、导航、草稿和生成式界面 | [界面与交互](docs/interface.md) |
 | 地图、预处理与算法口径 | [GIS 与算法](docs/gis-and-algorithms.md) |
 | 多期测量、质量、实测和鉴选 | [表型工作流](docs/phenotyping.md) |
+| 视觉模型检索、标注、训练与监测 | [CV 模型工坊](docs/cv-model-ops.md) |
 | Windows 安装包与发布条件 | [打包与发布](docs/release.md) |
 | 下一步与尚未完成的验证 | [待办与验收](docs/backlog.md) |
 

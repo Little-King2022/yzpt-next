@@ -2,3 +2,8 @@ resources/models/**/*.onnx filter=lfs diff=lfs merge=lfs -text
 
 # SSE fixtures are split on blank lines; keep LF on Windows runners
 *.sse text eol=lf
+
+# Bundled model-workshop examples: images and weights are binary payloads
+resources/examples/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+resources/examples/**/*.onnx filter=lfs diff=lfs merge=lfs -text
+resources/examples/**/*.pt filter=lfs diff=lfs merge=lfs -text

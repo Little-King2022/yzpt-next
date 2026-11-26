@@ -44,7 +44,8 @@ onBeforeUnmount(() => {
 })
 const request = computed(() => {
   const model = agent.composerModel
-  if (!workbench.connected || !model || mode.mode !== 'agentic' || mode.libraryOpen) return
+  if (!workbench.connected || !model || mode.mode !== 'agentic' || mode.libraryOpen ||
+    mode.modelopsOpen || agent.conversationScope === 'modelops') return
   const run = agent.turns.at(-1)
   if (agent.conversationId && (!run || !['completed', 'failed'].includes(run.status))) return
   const global = agent.globalConversation

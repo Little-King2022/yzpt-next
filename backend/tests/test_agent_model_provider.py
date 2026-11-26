@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -16,6 +17,62 @@ from app.agent import config as agent_config
 from app.agent.persistence import public_history
 from app.agent.protocol_context import context_path, load_protocol_context
 from app.core import UserError
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_openai_stream_terminal_marker_distinguishes_transport_retry_from_tool_feedback(client, finished):
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            title = any("Name this conversation" in str(item.get("content")) for item in body["messages"])
+            if not title:
+                requests.append(body["messages"])
+            bad = not title and len(requests) == 1
+            if bad:
+                chunks = [({"tool_calls": [{"index": 0, "id": "wire-invalid", "type": "function", "function": {
+                    "name": "read_workspace_context", "arguments": '{"broken":',
+                }}]}, None)]
+                if finished:
+                    chunks.append(({}, "tool_calls"))
+            else:
+                chunks = [({"content": "核对"}, None), ({"content": "完成"}, None), ({}, "stop")]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for index, (delta, reason) in enumerate(chunks):
+                if not bad and not title and index:
+                    time.sleep(0.57)
+                data = {"id": "provider-test", "object": "chat.completion.chunk", "created": 1,
+                        "model": body["model"], "choices": [{"index": 0, "delta": delta, "finish_reason": reason}]}
+                self.wfile.write(("data: " + json.dumps(data) + "\n\n").encode())
+                self.wfile.flush()
+            if not bad or finished:
+                self.wfile.write(b"data: [DONE]\n\n")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        configure(client, base_url=f"http://127.0.0.1:{server.server_port}/v1", request_timeout=1)
+        run_id = start(client)["id"]
+        run = wait_run(client, run_id, timeout=15)
+        assert run["status"] == "completed", run
+        assert len(requests) == 2
+        assert any(item["role"] == "tool" for item in requests[1]) == finished
+        recorded = client.get(f"/api/v1/agent/runs/{run_id}/events").json()
+        assert sum(event["type"] == "model.retrying" for event in recorded) == (0 if finished else 1)
+        agui, _ = agui_events(client, run_id)
+        assert any(event.get("toolCallId") == "wire-invalid" for event in agui) == finished
+        assert agui[-1]["type"] == "RUN_FINISHED"
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
 
 
 def test_google_thought_signatures_are_kept_only_in_private_history():

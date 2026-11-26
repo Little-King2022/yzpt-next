@@ -49,9 +49,6 @@ try:
         raise ValueError("credential reference required")
     if config.model_id != "MiniMax-M3.1-Flash" or config.base_url != "https://api.minimax.cn/v1":
         raise ValueError("unexpected live provider")
-    config.max_requests = min(config.max_requests, 8)
-    config.max_tool_calls = min(config.max_tool_calls, 16)
-    config.max_runtime_seconds = min(config.max_runtime_seconds, 180)
     config.request_timeout = min(config.request_timeout, 60)
     target.mkdir(parents=True, exist_ok=False)
     for name in ("rasters", "vectors", "plots", "pointclouds", "tables", "results", "reports", "thumbnails", "cache"):
@@ -73,7 +70,6 @@ try:
     if fingerprint(target) != before:
         raise ValueError("business metadata snapshot mismatch")
     print(json.dumps({"business_sha256": before, "model_id": config.model_id,
-                      "max_requests": config.max_requests, "max_runtime_seconds": config.max_runtime_seconds,
                       "metadata_only": True}))
 except SystemExit:
     raise
@@ -176,8 +172,6 @@ test('live MiniMax → saved observation metadata → Vue increments and read-on
     expect(configured.configured).toBe(true)
     expect(configured.credential_available).toBe(true)
     expect(configured.config.model_id).toBe('MiniMax-M3.1-Flash')
-    expect(configured.config.max_requests).toBeLessThanOrEqual(8)
-    expect(configured.config.max_runtime_seconds).toBeLessThanOrEqual(180)
     const observations = await get<components['schemas']['Record'][]>('/api/v1/observations')
     const statistics = await get<components['schemas']['ObservationStats'][]>(
       '/api/v1/observation-stats',
