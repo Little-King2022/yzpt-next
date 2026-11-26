@@ -12,7 +12,8 @@ export type CvTrainingRun = components['schemas']['TrainingRunSummary']
 export type CvJob = components['schemas']['JobView']
 export type CvHubSettings = components['schemas']['HubSettings']
 export type TrainingMetric = components['schemas']['TrainingMetric']
-export type WorkshopView = 'discovery' | 'datasets' | 'training' | 'evaluation' | 'models'
+export type WorkshopView =
+  | 'discovery' | 'applicability' | 'datasets' | 'features' | 'training' | 'evaluation' | 'models'
 export type CvExample = components['schemas']['ExampleView']
 export type HubModel = components['schemas']['HubModelSummary']
 export type HubDataset = components['schemas']['HubDatasetSummary']
@@ -279,6 +280,16 @@ export const useModelops = defineStore('modelops', () => {
     await refreshDetail()
     return job
   }
+  async function extractFeatures(body: components['schemas']['FeatureRequest']) {
+    const job = unwrap(await api().POST('/api/v1/cv/features', { body, headers: idempotency() }))
+    jobs.value.unshift(job)
+    return job
+  }
+  async function checkApplicability(body: components['schemas']['ApplicabilityRequest']) {
+    const job = unwrap(await api().POST('/api/v1/cv/applicability', { body, headers: idempotency() }))
+    jobs.value.unshift(job)
+    return job
+  }
   async function resume(trainingRunId: string) {
     const job = unwrap(
       await api().POST('/api/v1/cv/training/{training_run_id}:resume', {
@@ -385,6 +396,8 @@ export const useModelops = defineStore('modelops', () => {
     createSnapshot,
     createSplit,
     train,
+    extractFeatures,
+    checkApplicability,
     resume,
     loadMetrics,
     evaluate,

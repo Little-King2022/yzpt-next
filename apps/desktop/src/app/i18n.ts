@@ -361,6 +361,8 @@ export const zh = {
   keepFiles: '保留',
   cvRuntimeInstallApproval: '安装训练运行时',
   approveInstall: '安装',
+  cvDinov3DownloadApproval: '获取 DINOv3 底座',
+  approveDownload: '确认获取',
   cvSetDefaultApproval: '切换默认模型',
   approveSwitch: '切换',
   declineAction: '不执行',

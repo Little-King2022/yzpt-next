@@ -20,6 +20,8 @@ from ..analysis.schemas import AnalysisRequest, AnalysisView, ReportRequest
 from ..capabilities.compute import agent_job_view
 from ..capabilities.context import ObservationRef, WorkspaceContext
 from ..core import Access, UserError
+from ..cv.applicability import ApplicabilityRequest
+from ..cv.embeddings import FeatureRequest
 from ..cv.tasks import CvTaskCreate, CvTaskView
 from ..db import Workspace
 from ..jobs import Jobs
@@ -735,7 +737,7 @@ def create_mcp_server(
     @server.tool()
     @_expected_errors
     def submit_cv_training(request: dict, operation_key: str) -> JobView:
-        """Submit YOLO26 or SegFormer (semantic segmentation) training in the cv-train runtime."""
+        """Submit YOLO26, SegFormer or frozen DINOv3 head training in the cv-train runtime."""
         from ..cv import service
         from ..cv.registry import workshop
         from ..cv.schemas import TrainingRequest
@@ -744,6 +746,38 @@ def create_mcp_server(
         return agent_job_view(service.submit_training(
             ws, model_jobs, TrainingRequest.model_validate(request),
             operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def extract_cv_features(request: FeatureRequest, operation_key: str) -> JobView:
+        """Cache DINOv3 features for train/val. May download gated Hub weights."""
+        from ..cv.embeddings import submit_features
+        from ..cv.registry import workshop
+
+        ws, model_jobs = workshop()
+        return agent_job_view(submit_features(ws, model_jobs, request,
+                                             operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def check_cv_applicability(request: ApplicabilityRequest, operation_key: str) -> JobView:
+        """Compare local artifacts on a labelled dataset/snapshot or a granted unlabelled directory."""
+        from ..cv.applicability import submit_check
+        from ..cv.registry import workshop
+
+        if request.directory:
+            access.selected_source(request.directory)
+        ws, model_jobs = workshop()
+        return agent_job_view(submit_check(ws, model_jobs, request, operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_applicability(check_id: str) -> dict:
+        """Read one finished applicability verdict and its evidence."""
+        from ..cv.registry import workshop
+
+        ws, _jobs = workshop()
+        return ws.get("cv_applicability", check_id)["data"]
 
     @server.tool()
     @_expected_errors

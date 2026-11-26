@@ -223,6 +223,17 @@ def yolo_eval(request: dict) -> None:
          speed=numbers(getattr(torch_result, "speed", None)))
 
 
+def yolo_probe_eval(request: dict) -> None:
+    from ultralytics import YOLO
+
+    task = request["task"]
+    result = YOLO(request["onnx"], task=task).val(
+        data=request["data"], split="val", imgsz=request["imgsz"], device="cpu", batch=1,
+        conf=0.001, plots=False, verbose=False, project=request["project"], exist_ok=True,
+    )
+    emit("result", metrics=_val_metrics(result, task))
+
+
 # Semantic segmentation (SegFormer, transformers) ---------------------------------------------
 #
 # Canonical inference, shared with the application's ONNX decoder: RGB uint8 -> cv2 bilinear
@@ -594,7 +605,7 @@ def export_segformer(weights: Path, target: Path) -> None:
     temporary.unlink(missing_ok=True)
 
 
-def segformer_eval(request: dict) -> None:
+def segformer_eval(request: dict, *, prepared: tuple | None = None) -> None:
     """Score the locked test subset with PyTorch and ONNX Runtime through the canonical decoder."""
     import cv2
     import numpy as np
@@ -604,10 +615,16 @@ def segformer_eval(request: dict) -> None:
     dataset = json.loads(Path(request["data"]).read_text("utf-8"))
     items = dataset["subsets"]["test"]
     labels = dataset["labels"]
-    checkpoint = torch.load(request["weights"], map_location="cpu", weights_only=False)
-    size = int(checkpoint["imgsz"])
     device = _torch_device(request.get("device", "cpu"))
-    model = SegformerLogits.wrap(_segformer_from_checkpoint(checkpoint).eval(), size).to(device).eval()
+    if prepared is None:
+        checkpoint = torch.load(request["weights"], map_location="cpu", weights_only=False)
+        size = int(checkpoint["imgsz"])
+        model = SegformerLogits.wrap(_segformer_from_checkpoint(checkpoint).eval(), size).to(device).eval()
+
+        def preprocess(image):
+            return semantic_tensor(image, size)
+    else:
+        model, preprocess = prepared
     session = ort.InferenceSession(request["onnx"], providers=["CPUExecutionProvider"])
     name = session.get_inputs()[0].name
     sample = set(request.get("sample", []))
@@ -623,7 +640,7 @@ def segformer_eval(request: dict) -> None:
         rgb = _read_rgb(item["image"])
         height, width = rgb.shape[:2]
         truth = _read_labels(item["mask"], (height, width))
-        tensor = semantic_tensor(rgb, size)
+        tensor = preprocess(rgb)
         with torch.no_grad():
             logits = model(torch.from_numpy(tensor)[None].to(device))[0].float().cpu().numpy()
         predicted = semantic_classes(logits, width, height)
@@ -690,14 +707,22 @@ def hf_parquet(request: dict) -> None:
 
 OPERATIONS = {"probe": probe, "yolo_train": yolo_train, "yolo_eval": yolo_eval,
               "segformer_train": segformer_train, "segformer_eval": segformer_eval,
-              "hf_parquet": hf_parquet}
+              "hf_parquet": hf_parquet, "yolo_probe_eval": yolo_probe_eval}
 
 
 def main() -> int:
     operation, path = sys.argv[1], Path(sys.argv[2])
     request = json.loads(path.read_text(encoding="utf-8"))
     try:
-        OPERATIONS[operation](request)
+        if operation.startswith("dinov3_"):
+            # Isolated mode removes the script directory from sys.path.
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            sys.modules["runner"] = sys.modules[__name__]
+            from dinov3_runner import run as run_dinov3
+
+            run_dinov3(operation, request)
+        else:
+            OPERATIONS[operation](request)
     except KeyboardInterrupt:
         emit("cancelled")
         return 130

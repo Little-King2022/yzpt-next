@@ -10,6 +10,7 @@ from ..core import UserError, now, uid
 from ..db import Entity, Workspace
 from . import dataset as cv_dataset
 from . import runtime
+from .embeddings import DEFAULT_REPO, DINOV3_HYPERPARAMETERS
 from .schemas import (
     ALLOWED_HYPERPARAMETERS,
     SEGFORMER_BASES,
@@ -196,6 +197,8 @@ def run_label(recipe: dict) -> str:
     """Short display name of a training recipe, e.g. ``yolo26n`` or ``segformer-mit-b0``."""
     if recipe.get("family") == "segformer":
         return f"segformer-{str(recipe.get('base_repo') or '').rsplit('/', 1)[-1]}"
+    if recipe.get("family") == "dinov3":
+        return str(recipe["base_repo"]).rsplit("/", 1)[-1]
     return f"{recipe.get('family', 'yolo')}26{recipe.get('model_size', '')}"
 
 
@@ -203,6 +206,8 @@ def _family(task_type: str, requested: str | None) -> str:
     family = requested or ("segformer" if task_type == "semantic_segmentation" else "yolo")
     if family == "segformer" and task_type != "semantic_segmentation":
         raise UserError("SegFormer 只用于语义分割任务", "cv_family_task_mismatch")
+    if family == "dinov3" and task_type not in {"semantic_segmentation", "image_classification"}:
+        raise UserError("DINOv3 头只用于图像分类和语义分割", "cv_family_task_mismatch")
     if family == "yolo" and task_type not in BASE_SUFFIX:
         raise UserError("语义分割任务请使用 SegFormer 底座", "cv_family_task_mismatch")
     return family
@@ -221,12 +226,19 @@ def submit_training(ws: Workspace, jobs, body: TrainingRequest, *, operation_key
         raise UserError("验证集为空，无法训练", "cv_empty_val")
     task_type = task["data"]["task_type"]
     family = _family(task_type, body.family)
-    allowed = SEGFORMER_HYPERPARAMETERS if family == "segformer" else ALLOWED_HYPERPARAMETERS
+    allowed = {"segformer": SEGFORMER_HYPERPARAMETERS, "dinov3": DINOV3_HYPERPARAMETERS}.get(
+        family, ALLOWED_HYPERPARAMETERS)
     unknown = set(body.hyperparameters) - allowed
     if unknown:
         raise UserError(f"不支持的训练参数：{'、'.join(sorted(unknown))}", "cv_invalid_hyperparameter")
     slot_device, runner_device = _devices(body.device)
-    if family == "segformer":
+    if family == "dinov3":
+        from .dinov3_heads import validate_recipe
+
+        validate_recipe(body.model_dump())
+        base_repo = body.base_repo or DEFAULT_REPO
+        base_file = "model.safetensors"
+    elif family == "segformer":
         base_repo = body.base_repo or SEGFORMER_BASES[body.model_size]
         base_file = body.base_file or "pytorch_model.bin"
     else:
@@ -345,9 +357,10 @@ def register_candidate(ws: Workspace, body: RegisterRequest):
     size = data["input_size"][0]
     recipe = data.get("recipe", {})
     family = data.get("family", "yolo")
-    if family == "segformer":
+    if family in {"segformer", "dinov3"}:
         preprocessing = dict(data["preprocessing"])
-        architecture = f"segformer-{data['base']['repo_id'].rsplit('/', 1)[-1]}"
+        repo_name = data["base"]["repo_id"].rsplit("/", 1)[-1]
+        architecture = (f"{repo_name}-linear-head" if family == "dinov3" else f"segformer-{repo_name}")
         provenance = {"exporter": "torch.onnx", "runtime": data.get("runtime", {}), "opset": 17}
     else:
         yolo_task = cv_dataset.YOLO_TASK[data["task_type"]]
@@ -457,6 +470,12 @@ def publish_cv(ws: Workspace, session, job_id: str, job: dict, payload: dict) ->
             run.updated_at = now()
     elif operation == "install_example":
         _publish_example(session, job_id, params, payload)
+    elif operation == "dinov3_features":
+        report = payload["feature_set"]
+        _add(session, "cv_feature_set", report["id"], params["task_id"], report["base"]["repo_id"], report)
+    elif operation == "applicability":
+        report = payload["applicability"]
+        _add(session, "cv_applicability", report["id"], params["task_id"], report["verdict"], report)
     elif operation == "evaluate":
         evaluation = payload["evaluation"]
         candidate = params["candidate"]

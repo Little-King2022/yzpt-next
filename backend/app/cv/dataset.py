@@ -892,7 +892,7 @@ def export_semantic(workshop: Path, snapshot: dict, split: dict, target: Path,
                 raise UserError("无法写入语义标签图", "cv_invalid_mask")
             label.write_bytes(encoded.tobytes())
         listing[subset].append({"image_id": image["id"], "image": str(picture), "mask": str(label),
-                                "group": str(image["groups"].get("group"))})
+                                "group": str(image["groups"].get(split.get("group_key", "group")))})
     document = {"schema": "yzpt.cv.semantic-export/1", "classes": names,
                 "labels": ["background", *names], "subsets": listing}
     path = target / "dataset.json"

@@ -14453,6 +14453,490 @@
         }
       }
     },
+    "/api/v1/cv/features": {
+      "post": {
+        "tags": [
+          "model-workshop"
+        ],
+        "summary": "Features",
+        "operationId": "features_api_v1_cv_features_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeatureRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/cv/applicability": {
+      "post": {
+        "tags": [
+          "model-workshop"
+        ],
+        "summary": "Applicability",
+        "operationId": "applicability_api_v1_cv_applicability_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicabilityRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/cv/applicability/{check_id}": {
+      "get": {
+        "tags": [
+          "model-workshop"
+        ],
+        "summary": "Applicability Report",
+        "operationId": "applicability_report_api_v1_cv_applicability__check_id__get",
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Check Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicabilityReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/cv/applicability/{check_id}/examples/{image_id}.jpg": {
+      "get": {
+        "tags": [
+          "model-workshop"
+        ],
+        "summary": "Applicability Example",
+        "operationId": "applicability_example_api_v1_cv_applicability__check_id__examples__image_id__jpg_get",
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Check Id"
+            }
+          },
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Image Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/cv/training/{training_run_id}:resume": {
       "post": {
         "tags": [
@@ -28883,6 +29367,264 @@
         "type": "object",
         "title": "Applicability"
       },
+      "ApplicabilityReport": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "use_directly",
+              "fine_tune",
+              "train_new",
+              "needs_annotation"
+            ],
+            "title": "Verdict"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "recommended_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Id"
+          },
+          "primary_metric": {
+            "type": "string",
+            "enum": [
+              "top1",
+              "miou",
+              "map50",
+              "mask_map50"
+            ],
+            "title": "Primary Metric"
+          },
+          "target_score": {
+            "type": "number",
+            "title": "Target Score"
+          },
+          "minimum_labelled": {
+            "type": "integer",
+            "title": "Minimum Labelled"
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "snapshot",
+              "dataset",
+              "directory"
+            ],
+            "title": "Source Type"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_sha256": {
+            "type": "string",
+            "title": "Source Sha256"
+          },
+          "locked_images_excluded": {
+            "type": "integer",
+            "title": "Locked Images Excluded"
+          },
+          "image_count": {
+            "type": "integer",
+            "title": "Image Count"
+          },
+          "labelled_images": {
+            "type": "integer",
+            "title": "Labelled Images"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEvidence"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "omitted_library_models": {
+            "type": "integer",
+            "title": "Omitted Library Models",
+            "default": 0
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/ProbeExample"
+            },
+            "type": "array",
+            "title": "Examples"
+          },
+          "base": {
+            "$ref": "#/components/schemas/DinoBase"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "verdict",
+          "reason",
+          "primary_metric",
+          "target_score",
+          "minimum_labelled",
+          "source_type",
+          "source_sha256",
+          "locked_images_excluded",
+          "image_count",
+          "labelled_images",
+          "models",
+          "examples",
+          "base",
+          "created_at"
+        ],
+        "title": "ApplicabilityReport"
+      },
+      "ApplicabilityRequest": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Task Id"
+          },
+          "dataset_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          },
+          "directory": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directory"
+          },
+          "directory_format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "yolo",
+                  "coco",
+                  "mask_folder",
+                  "image_folder"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directory Format"
+          },
+          "library_model_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Model Ids"
+          },
+          "backbone": {
+            "$ref": "#/components/schemas/FeatureSpec"
+          },
+          "max_images": {
+            "type": "integer",
+            "maximum": 256.0,
+            "minimum": 1.0,
+            "title": "Max Images",
+            "default": 128
+          },
+          "minimum_labelled": {
+            "type": "integer",
+            "maximum": 256.0,
+            "minimum": 8.0,
+            "title": "Minimum Labelled",
+            "default": 20
+          },
+          "target_score": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Target Score",
+            "default": 0.8
+          },
+          "device": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "cpu",
+              "cuda:0"
+            ],
+            "title": "Device",
+            "default": "auto"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "task_id"
+        ],
+        "title": "ApplicabilityRequest"
+      },
       "ApplyPlots": {
         "properties": {
           "source_observation_id": {
@@ -31367,6 +32109,199 @@
         ],
         "title": "DemoState"
       },
+      "DinoBase": {
+        "properties": {
+          "repo_id": {
+            "type": "string",
+            "title": "Repo Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "huggingface",
+              "modelscope"
+            ],
+            "title": "Source"
+          },
+          "config_sha256": {
+            "type": "string",
+            "title": "Config Sha256"
+          },
+          "processor_sha256": {
+            "type": "string",
+            "title": "Processor Sha256"
+          },
+          "features": {
+            "type": "integer",
+            "title": "Features"
+          },
+          "preprocessing": {
+            "$ref": "#/components/schemas/DinoPreprocessing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "repo_id",
+          "filename",
+          "revision",
+          "sha256",
+          "size_bytes",
+          "source",
+          "config_sha256",
+          "processor_sha256",
+          "features",
+          "preprocessing"
+        ],
+        "title": "DinoBase"
+      },
+      "DinoPreprocessing": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "dinov3_square",
+            "title": "Type"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "interpolation": {
+            "type": "string",
+            "enum": [
+              "bilinear",
+              "bicubic"
+            ],
+            "title": "Interpolation"
+          },
+          "mean": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Mean"
+          },
+          "std": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Std"
+          },
+          "rgb_scale": {
+            "type": "string",
+            "title": "Rgb Scale"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "size",
+          "interpolation",
+          "mean",
+          "std",
+          "rgb_scale",
+          "version"
+        ],
+        "title": "DinoPreprocessing"
+      },
+      "Distance": {
+        "properties": {
+          "reference_images": {
+            "type": "integer",
+            "title": "Reference Images"
+          },
+          "probe_images": {
+            "type": "integer",
+            "title": "Probe Images"
+          },
+          "centroid_cosine": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Centroid Cosine"
+          },
+          "mmd2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mmd2"
+          },
+          "mmd2_p95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mmd2 P95"
+          },
+          "kernel_sigma2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kernel Sigma2"
+          },
+          "comparison_images": {
+            "type": "integer",
+            "title": "Comparison Images",
+            "default": 0
+          },
+          "shifted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shifted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference_images",
+          "probe_images"
+        ],
+        "title": "Distance"
+      },
       "DistributionGroup": {
         "properties": {
           "label": {
@@ -31991,6 +32926,167 @@
           "boundaries"
         ],
         "title": "FactorResult"
+      },
+      "FeatureRequest": {
+        "properties": {
+          "split_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Split Id"
+          },
+          "backbone": {
+            "$ref": "#/components/schemas/FeatureSpec"
+          },
+          "patches": {
+            "type": "boolean",
+            "title": "Patches",
+            "default": true
+          },
+          "device": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "cpu",
+              "cuda:0"
+            ],
+            "title": "Device",
+            "default": "auto"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "split_id"
+        ],
+        "title": "FeatureRequest"
+      },
+      "FeatureSpec": {
+        "properties": {
+          "repo_id": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Repo Id",
+            "default": "facebook/dinov3-vits16-pretrain-lvd1689m"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "huggingface",
+                  "modelscope"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "imgsz": {
+            "type": "integer",
+            "multipleOf": 16.0,
+            "maximum": 2048.0,
+            "minimum": 64.0,
+            "title": "Imgsz",
+            "default": 224
+          },
+          "batch": {
+            "type": "integer",
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Batch",
+            "default": 4
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FeatureSpec"
+      },
+      "FeatureSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "split_id": {
+            "type": "string",
+            "title": "Split Id"
+          },
+          "snapshot_sha256": {
+            "type": "string",
+            "title": "Snapshot Sha256"
+          },
+          "split_sha256": {
+            "type": "string",
+            "title": "Split Sha256"
+          },
+          "base": {
+            "$ref": "#/components/schemas/DinoBase"
+          },
+          "patches": {
+            "type": "boolean",
+            "title": "Patches"
+          },
+          "image_count": {
+            "type": "integer",
+            "title": "Image Count"
+          },
+          "unique_images": {
+            "type": "integer",
+            "title": "Unique Images"
+          },
+          "extracted": {
+            "type": "integer",
+            "title": "Extracted"
+          },
+          "cache_hits": {
+            "type": "integer",
+            "title": "Cache Hits"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "snapshot_id",
+          "split_id",
+          "snapshot_sha256",
+          "split_sha256",
+          "base",
+          "patches",
+          "image_count",
+          "unique_images",
+          "extracted",
+          "cache_hits",
+          "created_at"
+        ],
+        "title": "FeatureSummary"
       },
       "FieldInput": {
         "properties": {
@@ -35040,6 +36136,124 @@
         ],
         "title": "ModelDefaults"
       },
+      "ModelEvidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "library",
+              "candidate",
+              "huggingface"
+            ],
+            "title": "Source"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Distance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference_split_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Split Id"
+          },
+          "reference_snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Snapshot Id"
+          },
+          "reference_snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Snapshot Sha256"
+          },
+          "overlap_images": {
+            "type": "integer",
+            "title": "Overlap Images",
+            "default": 0
+          },
+          "scored_images": {
+            "type": "integer",
+            "title": "Scored Images",
+            "default": 0
+          },
+          "classes_present": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes Present"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metrics"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "source"
+        ],
+        "title": "ModelEvidence"
+      },
       "Mosaic": {
         "properties": {
           "observation_id": {
@@ -36221,6 +37435,29 @@
           "files"
         ],
         "title": "PointCloudResult"
+      },
+      "ProbeExample": {
+        "properties": {
+          "image_id": {
+            "type": "string",
+            "title": "Image Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image_id",
+          "name",
+          "sha256"
+        ],
+        "title": "ProbeExample"
       },
       "Problem": {
         "properties": {
@@ -39597,6 +40834,22 @@
             "type": "array",
             "title": "Releases"
           },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureSummary"
+            },
+            "type": "array",
+            "title": "Features",
+            "default": []
+          },
+          "applicability_checks": {
+            "items": {
+              "$ref": "#/components/schemas/ApplicabilityReport"
+            },
+            "type": "array",
+            "title": "Applicability Checks",
+            "default": []
+          },
           "readiness": {
             "$ref": "#/components/schemas/CvTaskReadiness"
           }
@@ -40016,7 +41269,8 @@
                 "type": "string",
                 "enum": [
                   "yolo",
-                  "segformer"
+                  "segformer",
+                  "dinov3"
                 ]
               },
               {
@@ -40024,7 +41278,7 @@
               }
             ],
             "title": "Family",
-            "description": "yolo for detection, instance segmentation and classification; segformer for semantic segmentation. Default follows the task type."
+            "description": "yolo for detection, instance segmentation and classification; segformer for semantic segmentation; dinov3 for frozen classification and semantic heads. Default follows the task type."
           },
           "model_size": {
             "type": "string",
@@ -40076,6 +41330,21 @@
               }
             ],
             "title": "Base Revision"
+          },
+          "base_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "huggingface",
+                  "modelscope"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Source"
           },
           "epochs": {
             "type": "integer",

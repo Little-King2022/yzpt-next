@@ -1,6 +1,6 @@
 # CV 模型工坊
 
-本页描述 CV Model Ops Agent 和「模型工坊」的契约，依据是决策 D-50 与 D-70–D-77。**当前状态：P1 基础、P2 YOLO 闭环、SegFormer 语义分割闭环及项目内语义覆盖度已实现**（见下文“实现状态”）；SAM 3、DINOv3、适用性、标注编辑与漂移监测仍未实现。实施顺序和出口条件见[待办与验收](backlog.md)。
+本页描述 CV Model Ops Agent 和「模型工坊」的契约，依据是决策 D-50 与 D-70–D-77。**当前状态：P1 基础、P2 YOLO 闭环、SegFormer 语义分割与项目内语义覆盖度、P4 DINOv3 线性头及适用性检查已实现**（见下文“实现状态”）。SAM 3、标注编辑与漂移监测见[待办与验收](backlog.md)。
 
 模型工坊要解决的问题：模型库里没有合适的视觉模型时，由 Agent 把已有表型数据或外部数据集放到基础视觉模型上训练，得到一个可复用、可追溯、可监测的模型。
 
@@ -9,7 +9,7 @@
 | 环节 | 产出（工坊实体） | 要点 |
 |---|---|---|
 | HF 检索 | 候选清单 | 先查本地模型库，再查 Hugging Face 模型和数据集；只返回有界摘要：任务、库、license 字段、是否 gated、参数量、base_model |
-| 适用性检查 | `cv_applicability` | 在探针集上比较库内模型、HF 候选和 SAM 3 零样本，并计算 DINOv3 域距离。结论四选一：直接用／微调／新训／需要标注。没有标签时只给分布统计和样例，不报精度 |
+| 适用性检查 | `cv_applicability` | 在探针集上比较库内模型与任务候选，计算 DINOv3 域距离。结论为直接使用、微调、新训练或需要标注。无标签时提供分布统计与样例 |
 | 标注需求 | `annotation_spec` | 写明类别定义、几何类型、各类数量、切片 GSD；用 DINOv3 聚类做多样性采样，得到待标清单 |
 | 模型适配 | 训练配方 | 类别映射、输入尺寸与切片方式、多光谱转 3 通道的策略；根据显存选择家族和规模 |
 | 标注检查与微调 | `annotation_set` 新修订 | 检查格式、越界、重复、极小框、类别不一致，用交叉验证找分歧；SAM 3 预标注和掩膜精修；人工在编辑器中审核修正 |
@@ -27,9 +27,9 @@
 | YOLO（Ultralytics YOLO26，兼容 YOLO11） | 检测、实例分割、分类、OBB、姿态的生产模型 | 全量微调；大图按 GSD 重叠切片 | 导出 ONNX，接入现有 onnxruntime 推理；需要同时支持 YOLO26 end-to-end 输出和 YOLO11 输出 |
 | SAM 3 | 文本／示例提示预标注、框转掩膜、零样本基线、蒸馏教师 | 首期不微调 | 只在 cv-train 运行时中使用 |
 | SegFormer（MiT-B0–B5，D-77） | 语义分割（逐像素类别，如穗、叶、病斑覆盖） | 全量微调：AdamW、warmup＋多项式衰减、交叉熵＋Dice，完整检查点可续训 | 导出返回输入尺寸 logits 的 ONNX，主程序用同一解码规则推理 |
-| DINOv3（web 与 sat 两种预训练权重） | 分类头、线性分割头、kNN；采样、域距离和漂移所用的嵌入 | 冻结骨干，按快照缓存特征，只训练头 | 骨干和头一起导出 ONNX，在主程序推理 |
+| DINOv3（web 与 sat 两种预训练权重） | 线性分类头、线性语义分割头；采样、域距离和漂移所用的嵌入 | 冻结骨干，按快照及划分索引复用 CLS 与图块特征 | 骨干和头导出到同一 ONNX，在主程序解码 |
 
-SAM 3 和 DINOv3 在 Hugging Face 上需要访问授权，模型文件可选用公开的 ModelScope 镜像。第二期再做 SAM 3 LoRA／官方微调、时序跟踪和 DINOv3 骨干微调。
+Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可使用公开的 ModelScope 镜像。DINOv3 经工坊下载服务取得文件，服务返回 `hub_gated` 时，作业显示未授权。第二期处理 SAM 3 微调、时序跟踪和 DINOv3 骨干微调。
 
 ## 工作区与 Agent
 
@@ -69,6 +69,16 @@ SAM 3 和 DINOv3 在 Hugging Face 上需要访问授权，模型文件可选用�
 - Job 以窗口读取 RGB，按固定训练 GSD 双线性重采样，使用模型输入尺寸切片并在重叠区线性加权融合 logits。地理坐标系以影像中心估计 GSD。分类使用同一语义解码规则，返回源像元格网时采用最近邻。覆盖度以小区内有效已分类像元为分母，背景也有覆盖度。米制投影下，各前景类别另登记一个 m² 面积表型，面积按源仿射行列式和分类像元数计算。
 - 类别 GeoTIFF 保留源影像的 CRS、仿射和尺寸，像元值为 0 背景、1 起按模型类别顺序编号、255 为 NoData。小区范围以保存的多边形为准。作业成果包含测量记录、JSON 和 CSV，记录模型编号、版本、ONNX SHA-256、影像记录与哈希、小区修订和实际采样参数。Classic 地图按 GeoTIFF 色表显示类别。
 
+## DINOv3 特征、训练与适用性
+
+- **底座**：`facebook/dinov3-{vits16,vitb16,vitl16}-pretrain-lvd1689m` 和 `facebook/dinov3-vitl16-pretrain-sat493m`。权重的实际下载来源与固定 revision 一并用于模型配置和预处理配置，记录三个文件的摘要。预处理记录方形输入尺寸（默认 224，须为 16 的倍数）、插值、RGB 缩放和底座的均值／标准差。
+- **特征**：`POST /api/v1/cv/features` 与 `extract_cv_features` 按选定划分处理 train／val。Job 将快照／划分哈希与图像 ID → 缓存键映射写入 `features/snapshots/<snapshot_id>/<job_id>.json`。缓存键包含底座仓库、固定 revision、权重 SHA-256、图像 SHA-256 和版本化预处理（含尺寸）。相同输入跨快照复用。分类和探针读取 CLS。语义头读取剔除 CLS 与 register tokens 后的 16×16 像素图块嵌入。
+- **嵌入接口（P3／P5）**：在持有 cv Job 槽的后端 worker 调用 `cv.embeddings.embed_items(root, images, spec, directory, device=..., patches=False, progress=..., cancel=...)`。图像记录含 `id`、`sha256`、`blob`，其中 blob 是工坊内不可变相对路径。返回已固定的底座信息、按图像 ID 索引的条目和命中计数。`cls_matrix([entries[id] for id in ids])` 以指定顺序返回 L2 归一化数组，调用方负责冻结来源、评估隔离和保留相同的 `FeatureSpec`。向 renderer 和 Agent 传递摘要、预览与引用。
+- **头训练**：`TrainingRequest.family=dinov3`。分类头在 CLS 上做线性分类。语义头逐图块做线性分类并双线性上采样 logits，训练使用冻结的像素标签。语义交叉熵按训练集像素频数的倒数平方根加权，权重比上限为 8。AdamW 和余弦衰减在缓存上运行，验证选取 Top-1 或 mIoU 最佳轮次。续训使用原快照和划分，保存当前／最佳头、优化器、调度器、轮次、种子和 RNG 状态，AMP 固定关闭。独立评估沿用锁定测试集与注册门禁。分类对拍报告 Top-1、Top-5、逐图类别一致率和最大 logit 差。语义报告 mIoU、前景指标、覆盖度误差和应用像素一致率。注册 manifest 记录 `family: dinov3` 与解码契约。
+- **探针来源**：`POST /api/v1/cv/applicability` 与 `check_cv_applicability` 接受数据集、快照或获授权的目录。目录默认只取图像，也可指定现有导入器支持的标注格式。按内容哈希去重并排除已锁定测试图像；每个模型再排除与其训练集相同的图像。报告保留输入摘要、最多六张缩略样例、真实评分样本数、参考来源和缺失证据。模型库与任务中的候选 ONNX 共用比较入口。只有 Hub 记录、没有可执行本地产物的候选显示其证据缺口。缺少可追溯训练快照时，仍可对有标签的探针报告真实指标，无法计算该模型的域距离。
+- **域距离**：以同一底座的归一化 CLS 向量比较探针与模型训练子集，最多各抽取 256 张。报告质心余弦距离及基于 RBF 核的有偏 MMD²。带宽方差取训练参考两两平方距离的中位数。等量抽样每侧上限 64 张，以 128 次训练参考内部的互斥分组为参照，MMD² 超过参照 95 分位时标记偏移。至少需要 8 张训练参考和 4 张探针才计算偏移。参照分位用于筛查域变化，适用性结论同时要求独立标签证据。
+- **适用性结论**：图像分类取 Top-1，语义分割取 mIoU，检测取 mAP50，实例分割取掩膜 mAP50。默认目标分数 0.8、最少独立标注 20 张，均可调整。覆盖任务类别且达到目标、未检测到偏移的模型可建议直接使用。达到半数目标的比较模型可作为微调候选；低分或缺少可比较模型时建议新训练。标注数量或类别证据不足时提示需要标注。SAM 3 后续可作为独立的探针评分实现。
+
 ## 界面
 
 - **Agentic**：左侧栏的「模型工坊」入口切换中间区视图，与工具库互斥。进入后显示建模任务及对应 CV 会话。页面中间由 CV Agent 对话主导，阶段看板和当前阶段的结构化工作区（数据集、标注审核编辑器、训练指标、评估、模型库、监测）位于可收起的右侧栏；训练指标以多图网格同时展示，不要求逐项切换。主对话里用 OpenUI 卡片 `ModelOpsTask`、`ModelCandidate`、`DriftSummary` 等展示进度，并可跳转到工坊。
@@ -89,11 +99,12 @@ SAM 3 和 DINOv3 在 Hugging Face 上需要访问授权，模型文件可选用�
 | HF 模型／数据集检索、模型卡、HF／ModelScope 固定版本模型下载、来源与凭据设置 | 已实现 | `cv/hub.py`、`cv/modelscope.py`、`modelops/dialogs/HubSettingsDialog.vue` |
 | YOLO26 训练、续训、独立评估、ONNX 与应用解码对拍、注册、默认模型切换与历史 | 已实现 | `cv/jobs.py`、`model_library.py`、`legacy_models/inference.py` |
 | Agentic 模型工坊任务总览、HF 检索／候选、数据／训练／评估／模型信息、CV Agent 对话栏、Classic 文档与 OpenUI 任务／候选卡片 | 已实现 | `apps/desktop/src/modelops/` |
-| MCP 读写工具（任务、导入、快照、划分、训练、评估、注册） | 已实现 | `agent/mcp.py` |
+| MCP 读写工具（任务、导入、快照、划分、特征、适用性、训练、评估、注册） | 已实现 | `agent/mcp.py` |
 | 注册模型在项目内试用、穗数检测、自动标注和语义覆盖度的模型选择／默认模型接入 | 已实现 | `capabilities/cv_model_ops.py`、`services/phenotyping.py`、`legacy_models/semantic.py`、`api.py` |
 | 项目小区裁剪／正射切片、固定 revision 的 HF Parquet 导入 | 已实现 | `cv/project_source.py`、`cv/hub_dataset.py`、`cv/hub.py` |
 | 标注需求、SAM 3 预标注、标注检查、审核修正编辑器（P3） | 未实现 | — |
-| DINOv3 头与适用性检查（P4）、漂移监测（P5） | 未实现 | — |
+| DINOv3 特征缓存、线性头、独立评估、ONNX 注册与适用性检查（P4） | 已实现 | `cv/embeddings.py`、`cv/dinov3_heads.py`、`cv/dinov3_runner.py`、`cv/applicability.py`、`modelops/views/` |
+| 漂移监测（P5） | 未实现 | — |
 
 ## 内置示例
 

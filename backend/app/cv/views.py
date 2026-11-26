@@ -6,6 +6,8 @@ from pydantic import BaseModel
 
 from ..core import UserError
 from ..db import Workspace
+from .applicability import ApplicabilityReport
+from .embeddings import FeatureSummary
 from .tasks import CvTaskView, task_view
 
 
@@ -49,6 +51,8 @@ class TaskDetail(BaseModel):
     candidates: list[RecordSummary]
     evaluations: list[RecordSummary]
     releases: list[RecordSummary]
+    features: list[FeatureSummary] = []
+    applicability_checks: list[ApplicabilityReport] = []
     readiness: CvTaskReadiness
 
 
@@ -63,9 +67,9 @@ RUN_KEYS = ("job_id", "job_ids", "split_id", "family", "base_repo", "base_file",
 CANDIDATE_KEYS = ("training_run_id", "split_id", "task_type", "classes", "family", "input_size",
                   "output_format", "val_metrics", "onnx_sha256", "size_bytes", "base", "epochs",
                   "completed_epoch", "elapsed_seconds", "registered_model_id", "latest_evaluation_id",
-                  "labels")
+                  "labels", "feature_cache")
 EVALUATION_KEYS = ("candidate_id", "split_id", "test_images", "test_groups", "metrics", "onnx_metrics",
-                   "counts", "coverage", "parity", "per_class", "failures", "conf", "iou", "report_rel")
+                   "counts", "coverage", "parity", "per_class", "per_group", "failures", "conf", "iou", "report_rel")
 RELEASE_KEYS = ("action", "model_id", "candidate_id", "evaluation_id", "slot", "previous", "reason", "at")
 
 
@@ -110,6 +114,10 @@ def task_detail(ws: Workspace, task_id: str) -> TaskDetail:
         candidates=[_summary(item, CANDIDATE_KEYS) for item in candidates],
         evaluations=[_summary(item, EVALUATION_KEYS) for item in evaluations],
         releases=[_summary(item, RELEASE_KEYS) for item in ws.list("model_release", task_id)],
+        features=[FeatureSummary.model_validate(item["data"])
+                  for item in ws.list("cv_feature_set", task_id)[-20:]],
+        applicability_checks=[ApplicabilityReport.model_validate(item["data"])
+                              for item in ws.list("cv_applicability", task_id)[-10:]],
         readiness=CvTaskReadiness(next_stage="search", progress=0, blockers=[], actions=[]),
     )
     detail.readiness = task_readiness(detail)
@@ -131,6 +139,9 @@ def task_readiness(detail: TaskDetail) -> CvTaskReadiness:
 
     if not detail.task.references:
         add("search_models", "search", True, "尚未记录本地或 Hugging Face 候选", "discovery")
+    if detail.datasets and not detail.applicability_checks:
+        add("check_applicability", "applicability", runtime_state == "installed",
+            "已有可选探针来源", "applicability")
     labelled_datasets = [item for item in detail.datasets if int(item.data.get("object_count", 0)) > 0]
     if not detail.datasets:
         blockers.append("缺少带真实标签的数据集")

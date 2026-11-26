@@ -14,6 +14,8 @@ from . import model_library
 from . import schemas as s
 from .core import Access, Settings, UserError
 from .cv import hub, runtime, service
+from .cv.applicability import ApplicabilityReport, ApplicabilityRequest, submit_check
+from .cv.embeddings import FeatureRequest, submit_features
 from .cv.examples import ExampleView
 from .cv.preview import DatasetSamplePage, dataset_samples, render_sample
 from .cv.schemas import (
@@ -161,6 +163,32 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
     def train(body: TrainingRequest, idempotency_key: str | None = Header(default=None)) -> dict:
         return service.submit_training(ws, jobs, body,
                                        operation_key="classic:" + idempotency_key if idempotency_key else None)
+
+    @router.post("/features", response_model=s.JobView)
+    def features(body: FeatureRequest, idempotency_key: str | None = Header(default=None)) -> dict:
+        return submit_features(ws, jobs, body,
+                               operation_key="classic:" + idempotency_key if idempotency_key else None)
+
+    @router.post("/applicability", response_model=s.JobView)
+    def applicability(body: ApplicabilityRequest, idempotency_key: str | None = Header(default=None)) -> dict:
+        if body.directory:
+            access.selected_source(body.directory)
+        return submit_check(ws, jobs, body,
+                            operation_key="classic:" + idempotency_key if idempotency_key else None)
+
+    @router.get("/applicability/{check_id}", response_model=ApplicabilityReport, response_model_exclude_none=True)
+    def applicability_report(check_id: str) -> dict:
+        return ws.ensure().get("cv_applicability", check_id)["data"]
+
+    @router.get("/applicability/{check_id}/examples/{image_id}.jpg", response_class=Response)
+    def applicability_example(check_id: str, image_id: str) -> Response:
+        record = ws.ensure().get("cv_applicability", check_id)
+        if not any(item["image_id"] == image_id for item in record["data"]["examples"]):
+            raise UserError("未找到探针样例", "cv_probe_example_missing", 404)
+        path = ws.require() / "results" / "cv-applicability" / record["id"] / "examples" / f"{image_id}.jpg"
+        if not path.is_file():
+            raise UserError("未找到探针样例", "cv_probe_example_missing", 404)
+        return Response(path.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
     @router.post("/training/{training_run_id}:resume", response_model=s.JobView)
     def resume(training_run_id: str, idempotency_key: str | None = Header(default=None)) -> dict:

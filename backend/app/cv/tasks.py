@@ -21,7 +21,7 @@ StageState = Literal["pending", "active", "done", "attention"]
 STAGES: tuple[StageName, ...] = ("search", "applicability", "annotation_spec", "annotation",
                                  "training", "evaluation", "registration", "monitoring")
 TASK_KINDS = ("cv_dataset", "cv_snapshot", "cv_training_run", "cv_candidate", "cv_evaluation",
-              "model_release", "cv_applicability", "annotation_spec", "drift_report")
+              "model_release", "cv_applicability", "cv_feature_set", "annotation_spec", "drift_report")
 
 
 class Applicability(BaseModel):

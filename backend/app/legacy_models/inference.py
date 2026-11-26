@@ -103,6 +103,10 @@ def to_rgb(raw: np.ndarray, valid: np.ndarray) -> tuple[np.ndarray, dict]:
 
 
 def classification_tensor(image: np.ndarray, preprocessing: dict) -> np.ndarray:
+    if preprocessing.get("type") == "dinov3_square":
+        from ..cv.dinov3_io import pixel_tensor
+
+        return pixel_tensor(image, preprocessing)[None]
     size = int(preprocessing.get("size", 224))
     picture = Image.fromarray(image, "RGB")
     if preprocessing.get("type") == "resize_shorter_center_crop":
@@ -122,6 +126,10 @@ def classification_tensor(image: np.ndarray, preprocessing: dict) -> np.ndarray:
 
 def semantic_tensor(image: np.ndarray, preprocessing: dict) -> np.ndarray:
     """RGB uint8 -> (1, 3, S, S); identical to the cv-train runner's canonical semantic input."""
+    if preprocessing.get("type") == "dinov3_square":
+        from ..cv.dinov3_io import pixel_tensor
+
+        return pixel_tensor(image, preprocessing)[None]
     size = int(preprocessing["size"])
     resized = cv2.resize(image, (size, size), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
     mean = np.asarray(preprocessing.get("mean", [0, 0, 0]), dtype=np.float32)

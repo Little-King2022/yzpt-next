@@ -15,6 +15,8 @@ from pydantic_ai_harness.step_persistence import annotate_tool_effect
 
 from ..core import Settings, UserError
 from ..cv import service
+from ..cv.applicability import ApplicabilityReport, ApplicabilityRequest, submit_check
+from ..cv.embeddings import DEFAULT_REPO, FeatureRequest, submit_features, validate_repo
 from ..cv.schemas import (
     DatasetImportRequest,
     DatasetInspectRequest,
@@ -68,6 +70,9 @@ Project crops provide plot, field and flight grouping keys. All tiles of one ras
 Saved model detections are unreviewed. Report their origin when using them for training or evaluation.
 Training families: YOLO26 for detection, instance segmentation and classification; SegFormer (MiT-B0…B5)
 for semantic segmentation, evaluated by mIoU, foreground IoU/Dice and per-image coverage error.
+DINOv3 provides frozen linear classification and semantic segmentation heads. Read dinov3.md for
+extract_cv_features and check_cv_applicability. Use a separate probe dataset to avoid overlap with
+training or locked tests. Report unverified Hub references and unavailable training lineage explicitly.
 Freeze a snapshot, create a grouped split, then train. The test subset is only for evaluate_cv_candidate,
 never for tuning. Without labels never report accuracy. A model is registered only after independent
 evaluation with passed ONNX parity; switching a default model is a separate approved operation.
@@ -92,9 +97,9 @@ targeted tests. Never patch source merely to accept corrupt data, invent labels,
 a one-off result for the current dataset. The independent supervisor owns apply, typecheck, restart and
 rollback. After reconnection, read the repair status, re-inspect the original source/task and retry the
 blocked domain operation; the business task, not the code change, is the completion condition.
-Annotation editing, SAM 3 pre-labelling, DINOv3 heads, applicability checks and drift monitoring are not
-available yet. Treat these planned product scopes as unavailable rather than silently expanding M1/M2;
-do not improvise them with native scripts.
+Annotation editing, SAM 3 pre-labelling and drift monitoring are planned. Always obtain DINOv3
+through the configured Hub download service. If it returns hub_gated, report the access requirement
+and wait for the user's download settings or access to change.
 """
 
 
@@ -168,6 +173,16 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
             return task_detail(ctx.deps.workspace, identifier)
         except UserError as error:
             raise _retry(error) from error
+
+    @tools.tool
+    def read_cv_applicability(ctx: RunContext[AgentDependencies], check_id: str) -> dict:
+        """Read a finished probe verdict and per-model domain and label evidence."""
+        ctx.deps.check_binding()
+        try:
+            report = ctx.deps.workspace.get("cv_applicability", check_id)
+        except UserError as error:
+            raise _retry(error) from error
+        return ApplicabilityReport.model_validate(report["data"]).model_dump(exclude_none=True)
 
     @tools.tool
     def read_cv_dataset_samples(
@@ -402,10 +417,42 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
 
     @tools.tool
     async def submit_cv_training(ctx: RunContext[AgentDependencies], request: TrainingRequest) -> JobView:
-        """Fine-tune on a split's train/val subsets as a supervised Job: YOLO26 for detection, instance
-        segmentation and classification, SegFormer (MiT-B0…B5 by model_size) for semantic segmentation.
-        Base weights come from Hugging Face at a pinned revision. Returns before training starts."""
+        """Train on train/val: YOLO26, SegFormer, or frozen DINOv3 (linear classification or
+        semantic segmentation). DINOv3 reuses cached features. Returns before training starts."""
+        if request.family == "dinov3":
+            approve_dino(ctx, request.base_repo or DEFAULT_REPO)
         return await submitted(ctx, lambda key: service.submit_training(
+            ctx.deps.workspace, ctx.deps.jobs, request, operation_key=key,
+            owner_run_id=ctx.run_id or ctx.deps.run_id))
+
+    def approve_dino(ctx: RunContext[AgentDependencies], repo_id: str) -> None:
+        ctx.deps.check_binding()
+        try:
+            validate_repo(repo_id)
+        except UserError as error:
+            raise _retry(error) from error
+        if not ctx.tool_call_approved:
+            raise ApprovalRequired(metadata={"action": "cv_dinov3_download", "items": [repo_id]})
+
+    @tools.tool(sequential=True)
+    async def extract_cv_features(ctx: RunContext[AgentDependencies], request: FeatureRequest) -> JobView:
+        """Cache pinned DINOv3 CLS embeddings and optional patch tokens for a split's train and val images."""
+        approve_dino(ctx, request.backbone.repo_id)
+        return await submitted(ctx, lambda key: submit_features(
+            ctx.deps.workspace, ctx.deps.jobs, request, operation_key=key,
+            owner_run_id=ctx.run_id or ctx.deps.run_id))
+
+    @tools.tool(sequential=True)
+    async def check_cv_applicability(ctx: RunContext[AgentDependencies], request: ApplicabilityRequest) -> JobView:
+        """Compare workshop candidates and library models on a dataset, snapshot or granted image directory.
+        Use domain distances for all eligible models and real probe metrics only when labels exist."""
+        if request.directory and ctx.deps.access is not None:
+            try:
+                ctx.deps.access.selected_source(request.directory)
+            except UserError as error:
+                raise _retry(error) from error
+        approve_dino(ctx, request.backbone.repo_id)
+        return await submitted(ctx, lambda key: submit_check(
             ctx.deps.workspace, ctx.deps.jobs, request, operation_key=key,
             owner_run_id=ctx.run_id or ctx.deps.run_id))
 

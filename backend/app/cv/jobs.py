@@ -35,6 +35,14 @@ def run(root: Path, params: dict, progress: Callable[[float, str], None], cancel
         return _evaluate(root, params, progress, cancel)
     if operation == "install_example":
         return _install_example(root, params, progress, cancel)
+    if operation == "dinov3_features":
+        from .embeddings import extract_split
+
+        return extract_split(root, params, progress, cancel)
+    if operation == "applicability":
+        from .applicability import run_check
+
+        return run_check(root, params, progress, cancel)
     raise UserError("模型工坊任务类型无效", "cv_unknown_operation")
 
 
@@ -110,7 +118,8 @@ def _segformer_base(params: dict, recipe: dict, run_dir: Path, progress, cancel=
     progress(0.01, "下载底座权重")
     settings = Settings()
     weights = download(settings, recipe["base_repo"], params["base_file"], recipe.get("base_revision"),
-                       lambda value, message: progress(0.01 + 0.017 * value, message), cancel=cancel)
+                       lambda value, message: progress(0.01 + 0.017 * value, message),
+                       cancel=cancel, source=recipe.get("base_source"))
     config = download(settings, recipe["base_repo"], "config.json", weights.revision,
                       cancel=cancel, source=weights.source)
     folder = run_dir / "base"
@@ -130,11 +139,17 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
     run_dir = root / run_rel
     run_dir.mkdir(parents=True, exist_ok=True)
     family = recipe.get("family") or "yolo"
-    semantic = family == "segformer"
-    yolo_task = None if semantic else cv_dataset.YOLO_TASK[params["task_type"]]
+    dino = family == "dinov3"
+    semantic = params["task_type"] == "semantic_segmentation"
+    yolo_task = cv_dataset.YOLO_TASK[params["task_type"]] if family == "yolo" else None
     base = params.get("base")
     operation = "segformer_train" if semantic else "yolo_train"
-    if params.get("resume") and semantic:
+    if dino:
+        from .dinov3_heads import prepare_training
+
+        operation = "dinov3_train"
+        base, request = prepare_training(root, run_dir, params, progress, cancel)
+    elif params.get("resume") and semantic:
         last = run_dir / "train" / "weights" / "last.pt"
         if not last.is_file():
             raise UserError("没有可续训的检查点", "cv_checkpoint_missing", 409)
@@ -167,7 +182,8 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
 
         progress(0.01, "下载底座权重")
         weights = download(Settings(), recipe["base_repo"], params["base_file"], recipe.get("base_revision"),
-                           lambda value, message: progress(0.01 + 0.019 * value, message), cancel=cancel)
+                           lambda value, message: progress(0.01 + 0.019 * value, message),
+                           cancel=cancel, source=recipe.get("base_source"))
         base = weights.model_dump()
         snapshot, split = _documents(root, params)
         progress(0.03, "导出训练数据")
@@ -188,7 +204,8 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
             "created_at": now()}, ensure_ascii=False, indent=2), "utf-8")
     result = runtime.run_operation(
         operation, request, run_dir / "logs" / job_id, cancel=cancel,
-        on_message=_relay(progress, run_dir / "metrics.jsonl"),
+        on_message=_relay((lambda value, label: progress(0.45 + 0.5 * value, label)) if dino else progress,
+                          run_dir / "metrics.jsonl"),
     )
     if base is None:
         base = json.loads((run_dir / "run.json").read_text("utf-8")).get("base")
@@ -204,7 +221,9 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
 
     with (stage / "model.onnx").open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if semantic:
+    if dino:
+        output_format = "semantic_logits" if semantic else "class_logits"
+    elif semantic:
         output_format = "semantic_logits"
     else:
         output_format = (detection_output_format(description, len(params["classes"]))
@@ -226,7 +245,14 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
                     "python": status.python},
         "created_at": now(),
     }
-    if semantic:
+    if dino:
+        candidate["labels"] = result["labels"]
+        candidate["feature_cache"] = request["cache_counts"]
+        candidate["preprocessing"] = base["preprocessing"] | {
+            "output": output_format, "labels": candidate["labels"],
+            "postprocess": "bilinear_logits_to_source_argmax" if semantic else "softmax",
+        }
+    elif semantic:
         size = recipe["imgsz"]
         candidate["labels"] = result.get("labels") or ["background", *params["classes"]]
         candidate["preprocessing"] = {
@@ -370,12 +396,21 @@ def _evaluate_semantic(root: Path, params: dict, progress, cancel, snapshot: dic
     exported = json.loads(data.read_text("utf-8"))["subsets"]["test"]
     if not exported:
         raise UserError("测试集为空", "cv_empty_test")
-    sample = exported[:params["max_prediction_images"]]
+    limit = params["max_prediction_images"]
+    if candidate.get("family") == "dinov3":
+        limit = max(1, limit)
+    sample = exported[:limit]
     predictions = directory / "predictions"
     request = {"weights": str(root / candidate["weights_rel"]), "onnx": str(root / candidate["onnx_rel"]),
                "data": str(data), "device": params["runner_device"],
                "sample": [item["image_id"] for item in sample], "predictions_dir": str(predictions)}
-    result = runtime.run_operation("segformer_eval", request, directory / "logs", cancel=cancel,
+    operation = "segformer_eval"
+    if candidate.get("family") == "dinov3":
+        from .dinov3_heads import resolve_candidate_base
+
+        operation = "dinov3_semantic_eval"
+        request["base_dir"] = str(resolve_candidate_base(candidate, cancel))
+    result = runtime.run_operation(operation, request, directory / "logs", cancel=cancel,
                                    on_message=_relay(lambda value, message: progress(0.05 + 0.8 * value, message)))
     torch_metrics, onnx_metrics = result["torch"], result["onnx"]
     progress(0.88, "应用推理对拍")
@@ -422,8 +457,12 @@ def _evaluate_semantic(root: Path, params: dict, progress, cancel, snapshot: dic
 def _evaluate(root: Path, params: dict, progress, cancel) -> dict:
     snapshot, split = _documents(root, params)
     candidate = params["candidate"]
-    if candidate.get("family") == "segformer":
+    if candidate["task_type"] == "semantic_segmentation":
         return _evaluate_semantic(root, params, progress, cancel, snapshot, split)
+    if candidate.get("family") == "dinov3":
+        from .dinov3_heads import evaluate_classification
+
+        return evaluate_classification(root, params, progress, cancel, snapshot, split)
     evaluation_id = params["evaluation_id"]
     yolo_task = cv_dataset.YOLO_TASK[candidate["task_type"]]
     directory = root / "runs" / candidate["training_run_id"] / "evaluations" / evaluation_id

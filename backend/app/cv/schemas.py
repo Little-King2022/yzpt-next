@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .hub import HubSource
 from .tasks import Applicability
 
 LocalFormat = Literal["yolo", "coco", "mask_folder", "image_folder", "voc", "labelme", "cvat", "label_studio"]
@@ -136,10 +137,11 @@ class SplitRequest(BaseModel):
 class TrainingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     split_id: str = Field(min_length=1, max_length=128)
-    family: Literal["yolo", "segformer"] | None = Field(
+    family: Literal["yolo", "segformer", "dinov3"] | None = Field(
         default=None,
         description="yolo for detection, instance segmentation and classification; segformer for "
-                    "semantic segmentation. Default follows the task type.")
+                    "semantic segmentation; dinov3 for frozen classification and semantic heads. "
+                    "Default follows the task type.")
     model_size: Literal["n", "s", "m", "l", "x"] = Field(
         default="n", description="YOLO26 n–x; for SegFormer n/s/m/l/x select MiT-B0/B1/B2/B3/B5")
     base_repo: str | None = Field(
@@ -148,6 +150,7 @@ class TrainingRequest(BaseModel):
     base_file: str | None = Field(default=None, max_length=200,
                                   description="Weights file in base_repo; default follows family, size and task")
     base_revision: str | None = Field(default=None, max_length=64)
+    base_source: HubSource | None = None
     epochs: int = Field(default=100, ge=1, le=2000)
     imgsz: int = Field(default=640, ge=64, le=2048)
     batch: int = Field(default=16, ge=1, le=512)

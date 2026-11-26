@@ -1626,6 +1626,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cv/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Features */
+        post: operations["features_api_v1_cv_features_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/applicability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Applicability */
+        post: operations["applicability_api_v1_cv_applicability_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/applicability/{check_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Applicability Report */
+        get: operations["applicability_report_api_v1_cv_applicability__check_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/applicability/{check_id}/examples/{image_id}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Applicability Example */
+        get: operations["applicability_example_api_v1_cv_applicability__check_id__examples__image_id__jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cv/training/{training_run_id}:resume": {
         parameters: {
             query?: never;
@@ -3980,6 +4048,95 @@ export interface components {
             /** Growth Stages */
             growth_stages?: string[];
         };
+        /** ApplicabilityReport */
+        ApplicabilityReport: {
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "use_directly" | "fine_tune" | "train_new" | "needs_annotation";
+            /** Reason */
+            reason: string;
+            /** Recommended Id */
+            recommended_id?: string | null;
+            /**
+             * Primary Metric
+             * @enum {string}
+             */
+            primary_metric: "top1" | "miou" | "map50" | "mask_map50";
+            /** Target Score */
+            target_score: number;
+            /** Minimum Labelled */
+            minimum_labelled: number;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "snapshot" | "dataset" | "directory";
+            /** Source Id */
+            source_id?: string | null;
+            /** Source Sha256 */
+            source_sha256: string;
+            /** Locked Images Excluded */
+            locked_images_excluded: number;
+            /** Image Count */
+            image_count: number;
+            /** Labelled Images */
+            labelled_images: number;
+            /** Models */
+            models: components["schemas"]["ModelEvidence"][];
+            /**
+             * Omitted Library Models
+             * @default 0
+             */
+            omitted_library_models: number;
+            /** Examples */
+            examples: components["schemas"]["ProbeExample"][];
+            base: components["schemas"]["DinoBase"];
+            /** Created At */
+            created_at: string;
+        };
+        /** ApplicabilityRequest */
+        ApplicabilityRequest: {
+            /** Task Id */
+            task_id: string;
+            /** Dataset Id */
+            dataset_id?: string | null;
+            /** Snapshot Id */
+            snapshot_id?: string | null;
+            /** Directory */
+            directory?: string | null;
+            /** Directory Format */
+            directory_format?: ("yolo" | "coco" | "mask_folder" | "image_folder") | null;
+            /** Library Model Ids */
+            library_model_ids?: string[] | null;
+            backbone?: components["schemas"]["FeatureSpec"];
+            /**
+             * Max Images
+             * @default 128
+             */
+            max_images: number;
+            /**
+             * Minimum Labelled
+             * @default 20
+             */
+            minimum_labelled: number;
+            /**
+             * Target Score
+             * @default 0.8
+             */
+            target_score: number;
+            /**
+             * Device
+             * @default auto
+             * @enum {string}
+             */
+            device: "auto" | "cpu" | "cuda:0";
+        };
         /** ApplyPlots */
         ApplyPlots: {
             /** Source Observation Id */
@@ -4893,6 +5050,76 @@ export interface components {
             /** Scenes */
             scenes?: components["schemas"]["DemoScene"][];
         };
+        /** DinoBase */
+        DinoBase: {
+            /** Repo Id */
+            repo_id: string;
+            /** Filename */
+            filename: string;
+            /** Revision */
+            revision: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "huggingface" | "modelscope";
+            /** Config Sha256 */
+            config_sha256: string;
+            /** Processor Sha256 */
+            processor_sha256: string;
+            /** Features */
+            features: number;
+            preprocessing: components["schemas"]["DinoPreprocessing"];
+        };
+        /** DinoPreprocessing */
+        DinoPreprocessing: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "dinov3_square";
+            /** Size */
+            size: number;
+            /**
+             * Interpolation
+             * @enum {string}
+             */
+            interpolation: "bilinear" | "bicubic";
+            /** Mean */
+            mean: number[];
+            /** Std */
+            std: number[];
+            /** Rgb Scale */
+            rgb_scale: string;
+            /** Version */
+            version: number;
+        };
+        /** Distance */
+        Distance: {
+            /** Reference Images */
+            reference_images: number;
+            /** Probe Images */
+            probe_images: number;
+            /** Centroid Cosine */
+            centroid_cosine?: number | null;
+            /** Mmd2 */
+            mmd2?: number | null;
+            /** Mmd2 P95 */
+            mmd2_p95?: number | null;
+            /** Kernel Sigma2 */
+            kernel_sigma2?: number | null;
+            /**
+             * Comparison Images
+             * @default 0
+             */
+            comparison_images: number;
+            /** Shifted */
+            shifted?: boolean | null;
+        };
         /** DistributionGroup */
         DistributionGroup: {
             /** Label */
@@ -5112,6 +5339,73 @@ export interface components {
             strata_count: number;
             /** Boundaries */
             boundaries: number[];
+        };
+        /** FeatureRequest */
+        FeatureRequest: {
+            /** Split Id */
+            split_id: string;
+            backbone?: components["schemas"]["FeatureSpec"];
+            /**
+             * Patches
+             * @default true
+             */
+            patches: boolean;
+            /**
+             * Device
+             * @default auto
+             * @enum {string}
+             */
+            device: "auto" | "cpu" | "cuda:0";
+        };
+        /** FeatureSpec */
+        FeatureSpec: {
+            /**
+             * Repo Id
+             * @default facebook/dinov3-vits16-pretrain-lvd1689m
+             */
+            repo_id: string;
+            /** Revision */
+            revision?: string | null;
+            /** Source */
+            source?: ("huggingface" | "modelscope") | null;
+            /**
+             * Imgsz
+             * @default 224
+             */
+            imgsz: number;
+            /**
+             * Batch
+             * @default 4
+             */
+            batch: number;
+        };
+        /** FeatureSummary */
+        FeatureSummary: {
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id: string;
+            /** Snapshot Id */
+            snapshot_id: string;
+            /** Split Id */
+            split_id: string;
+            /** Snapshot Sha256 */
+            snapshot_sha256: string;
+            /** Split Sha256 */
+            split_sha256: string;
+            base: components["schemas"]["DinoBase"];
+            /** Patches */
+            patches: boolean;
+            /** Image Count */
+            image_count: number;
+            /** Unique Images */
+            unique_images: number;
+            /** Extracted */
+            extracted: number;
+            /** Cache Hits */
+            cache_hits: number;
+            /** Created At */
+            created_at: string;
         };
         /** FieldInput */
         FieldInput: {
@@ -6209,6 +6503,45 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** ModelEvidence */
+        ModelEvidence: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "library" | "candidate" | "huggingface";
+            /** Sha256 */
+            sha256?: string | null;
+            distance?: components["schemas"]["Distance"] | null;
+            /** Reference Split Id */
+            reference_split_id?: string | null;
+            /** Reference Snapshot Id */
+            reference_snapshot_id?: string | null;
+            /** Reference Snapshot Sha256 */
+            reference_snapshot_sha256?: string | null;
+            /**
+             * Overlap Images
+             * @default 0
+             */
+            overlap_images: number;
+            /**
+             * Scored Images
+             * @default 0
+             */
+            scored_images: number;
+            /** Classes Present */
+            classes_present?: string[];
+            /** Metrics */
+            metrics?: {
+                [key: string]: unknown;
+            } | null;
+            /** Limitations */
+            limitations?: string[];
+        };
         /** Mosaic */
         Mosaic: {
             /** Observation Id */
@@ -6699,6 +7032,15 @@ export interface components {
             };
             /** Files */
             files: string[];
+        };
+        /** ProbeExample */
+        ProbeExample: {
+            /** Image Id */
+            image_id: string;
+            /** Name */
+            name: string;
+            /** Sha256 */
+            sha256: string;
         };
         /** Problem */
         Problem: {
@@ -7968,6 +8310,16 @@ export interface components {
             evaluations: components["schemas"]["RecordSummary"][];
             /** Releases */
             releases: components["schemas"]["RecordSummary"][];
+            /**
+             * Features
+             * @default []
+             */
+            features: components["schemas"]["FeatureSummary"][];
+            /**
+             * Applicability Checks
+             * @default []
+             */
+            applicability_checks: components["schemas"]["ApplicabilityReport"][];
             readiness: components["schemas"]["CvTaskReadiness"];
         };
         /** TaskExecution */
@@ -8111,9 +8463,9 @@ export interface components {
             split_id: string;
             /**
              * Family
-             * @description yolo for detection, instance segmentation and classification; segformer for semantic segmentation. Default follows the task type.
+             * @description yolo for detection, instance segmentation and classification; segformer for semantic segmentation; dinov3 for frozen classification and semantic heads. Default follows the task type.
              */
-            family?: ("yolo" | "segformer") | null;
+            family?: ("yolo" | "segformer" | "dinov3") | null;
             /**
              * Model Size
              * @description YOLO26 n–x; for SegFormer n/s/m/l/x select MiT-B0/B1/B2/B3/B5
@@ -8133,6 +8485,8 @@ export interface components {
             base_file?: string | null;
             /** Base Revision */
             base_revision?: string | null;
+            /** Base Source */
+            base_source?: ("huggingface" | "modelscope") | null;
             /**
              * Epochs
              * @default 100
@@ -18720,6 +19074,359 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobView"];
                 };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    features_api_v1_cv_features_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeatureRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applicability_api_v1_cv_applicability_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicabilityRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applicability_report_api_v1_cv_applicability__check_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicabilityReport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applicability_example_api_v1_cv_applicability__check_id__examples__image_id__jpg_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                check_id: string;
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {

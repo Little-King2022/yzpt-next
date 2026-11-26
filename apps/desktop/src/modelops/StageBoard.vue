@@ -6,9 +6,10 @@ import { mt, type ModelopsKey } from './zh-CN'
 defineProps<{ task: CvTask }>()
 const emit = defineEmits<{ open: [view: WorkshopView] }>()
 /** Stages that have no implementation yet keep their place on the board as `wip` (D-06). */
-const WIP = new Set(['applicability', 'annotation_spec', 'monitoring'])
+const WIP = new Set(['annotation_spec', 'monitoring'])
 const VIEW: Record<string, WorkshopView | undefined> = {
   search: 'discovery',
+  applicability: 'applicability',
   annotation: 'datasets',
   training: 'training',
   evaluation: 'evaluation',

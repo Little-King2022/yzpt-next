@@ -8,7 +8,9 @@ import { useModelops } from '../stores/modelops'
 import { useWorkbench } from '../stores/workbench'
 import StageBoard from './StageBoard.vue'
 import DiscoveryView from './views/DiscoveryView.vue'
+import ApplicabilityView from './views/ApplicabilityView.vue'
 import DatasetsView from './views/DatasetsView.vue'
+import FeaturesView from './views/FeaturesView.vue'
 import TrainingView from './views/TrainingView.vue'
 import EvaluationView from './views/EvaluationView.vue'
 import ModelsView from './views/ModelsView.vue'
@@ -24,7 +26,9 @@ const task = computed(() =>
 )
 const views = [
   { id: 'discovery', icon: 'target', component: DiscoveryView },
+  { id: 'applicability', icon: 'target', component: ApplicabilityView },
   { id: 'datasets', icon: 'image_multiple', component: DatasetsView },
+  { id: 'features', icon: 'layer', component: FeaturesView },
   { id: 'training', icon: 'data_usage', component: TrainingView },
   { id: 'evaluation', icon: 'checkmark_circle', component: EvaluationView },
   { id: 'models', icon: 'cube', component: ModelsView },

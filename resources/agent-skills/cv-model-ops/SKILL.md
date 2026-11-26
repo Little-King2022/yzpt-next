@@ -64,6 +64,10 @@ Record useful Hub candidates with `update_modelling_task`. A candidate is useful
 task, classes, input assumptions and accessible files fit the task; downloads or popularity alone
 are not evidence of applicability.
 
+Use `check_cv_applicability` when an independent probe is available. Compare the saved candidates
+and library models, review label coverage and domain evidence, and report what each candidate could
+actually be scored against. See [dinov3.md](dinov3.md).
+
 ## Data
 
 - Call `inspect_cv_dataset_source` before importing a new dataset. Use the returned format,
@@ -106,9 +110,9 @@ are not evidence of applicability.
   `install_cv_runtime`; the user approves it. Never pip-install with native scripts.
 - `submit_cv_training` fine-tunes YOLO26 (`model_size` n/s/m/l/x) for detection, instance
   segmentation and classification, and SegFormer (MiT-B0…B5) for semantic segmentation, from
-  weights pinned to a repository commit. Jobs record the actual download source, revision and hash.
-  Start small (n or s, moderate epochs) on modest GPUs; raise only
-  with evidence. See [yolo.md](yolo.md) and [segformer.md](segformer.md).
+  weights pinned to a repository commit. DINOv3 trains a linear head on frozen CLS or patch features.
+  Jobs record the download source, revision and hash. Start small on modest GPUs. See [yolo.md](yolo.md),
+  [segformer.md](segformer.md) and [dinov3.md](dinov3.md).
 - Training is a Job: poll `read_cv_job`, read `read_training_metrics` (validation only), end the
   turn with honest progress when it runs long. Wait at most twice for the same non-terminal Job in
   one turn unless it is about to finish. A cancelled or failed run with a checkpoint can be
@@ -135,6 +139,5 @@ are not evidence of applicability.
 
 ## Not available yet
 
-SAM 3 pre-labelling, the annotation review editor, DINOv3 heads, applicability checks and drift
-monitoring are planned workshop stages (see [sam3.md](sam3.md), [dinov3.md](dinov3.md)). Say they
-are not available; do not imitate them with native scripts or invented numbers.
+SAM 3 pre-labelling, the annotation review editor and drift monitoring are planned workshop stages
+(see [sam3.md](sam3.md)). Keep the supported workflows and observed results separate from these plans.
