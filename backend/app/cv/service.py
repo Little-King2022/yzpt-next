@@ -71,32 +71,48 @@ def submit_runtime_install(ws: Workspace, jobs, *, operation_key: str | None = N
 def inspect_source(ws: Workspace, body: DatasetInspectRequest) -> DatasetSourceInspection:
     root(ws)
     task = active_task(ws, body.task_id)
-    source = Path(body.path)
+    task_type = task["data"]["task_type"]
+    if body.hub:
+        from . import hub_dataset
+
+        return DatasetSourceInspection.model_validate(hub_dataset.inspect(ws.settings, body.hub, task_type))
+    source = Path(body.path or "")
     if not source.is_absolute():
         raise UserError("请使用数据集目录的绝对路径", "cv_relative_path")
+    if body.project:
+        from . import project_source
+
+        return DatasetSourceInspection.model_validate(project_source.inspect(source, body.project, task_type))
     return DatasetSourceInspection.model_validate(
-        cv_dataset.inspect_source(source, task["data"]["task_type"]),
+        cv_dataset.inspect_source(source, task_type),
     )
 
 def submit_import(ws: Workspace, jobs, body: DatasetImportRequest, *, operation_key: str | None = None,
                   owner_run_id: str | None = None) -> dict:
     root(ws)
     task = active_task(ws, body.task_id)
-    source = Path(body.path)
-    if not source.is_absolute():
-        raise UserError("请使用数据集目录的绝对路径", "cv_relative_path")
-    if not source.is_dir():
-        raise UserError("数据集目录不存在", "cv_source_missing", 404)
+    source = None
+    if body.path:
+        source = Path(body.path)
+        if not source.is_absolute():
+            raise UserError("请使用数据集目录的绝对路径", "cv_relative_path")
+        source = cv_dataset._source_root(source)
     if body.group_pattern:
         try:
             re.compile(body.group_pattern)
         except re.error as error:
             raise UserError("分组规则不是有效的正则表达式", "cv_group_pattern_invalid") from error
     params = body.model_dump() | {
-        "op": "import_dataset", "task_type": task["data"]["task_type"], "path": str(source.resolve()),
+        "op": "import_dataset", "task_type": task["data"]["task_type"], "path": str(source) if source else None,
         "classes": body.classes or task["data"].get("classes") or None,
         "dataset_id": uid(), "annotation_set_id": uid(),
     }
+    if body.hub:
+        from .hub import dataset_info
+
+        if not re.fullmatch(r"[0-9a-f]{40}", body.hub.revision):
+            params["hub"]["revision"] = dataset_info(ws.settings, body.hub.repo_id, body.hub.revision).sha
+        params["config_directory"] = str(ws.settings.directory)
     return jobs.submit("cv", f"导入数据集 {body.name}", params, operation_key=operation_key,
                        owner_run_id=owner_run_id)
 
@@ -125,8 +141,7 @@ def create_snapshot(ws: Workspace, body: SnapshotRequest) -> dict:
         manifest = cv_dataset.read_document(base / dataset["data"]["manifest_rel"],
                                             dataset["data"]["manifest_sha256"])
         annotations = cv_dataset.read_document(base / revision["path_rel"], revision["sha256"])
-        if task["data"]["task_type"] != "image_classification" and not any(
-                item.get("objects") for item in annotations["items"]):
+        if task["data"]["task_type"] != "image_classification" and not cv_dataset.has_effective_objects(annotations):
             raise UserError("数据集没有有效标注，不能冻结快照", "cv_no_annotations", 409)
         if annotations["classes"] != task["data"].get("classes") and task["data"].get("classes"):
             missing = set(task["data"]["classes"]) - set(annotations["classes"])
@@ -140,10 +155,12 @@ def create_snapshot(ws: Workspace, body: SnapshotRequest) -> dict:
         relative = f"snapshots/{identifier}.json"
         digest = cv_dataset.write_document(base / relative, document)
         summary = cv_dataset.summarize(document)
+        group_keys = [key for key in ("plot", "field", "flight")
+                      if all(image["groups"].get(key) for image in document["images"])]
         return ws.add("cv_snapshot", {
             "name": body.name or f"{dataset['name']} r{revision['revision']}",
             "task_type": document["task_type"], "classes": document["classes"], "path_rel": relative,
-            "sha256": digest, **references, **summary, "created_at": now()},
+            "sha256": digest, "group_keys": group_keys, **references, **summary, "created_at": now()},
             task["id"], identifier)
 
 
@@ -425,7 +442,7 @@ def publish_cv(ws: Workspace, session, job_id: str, job: dict, payload: dict) ->
     if operation == "import_dataset":
         dataset, annotation = payload["cv_dataset"], payload["annotation"]
         _add(session, "cv_dataset", dataset["id"], params["task_id"], params["name"], dataset | {
-            "source_path": params["path"], "group_by": params["group_by"],
+            "source_path": params["path"], "group_by": dataset.get("group_by", params["group_by"]),
             "group_pattern": params.get("group_pattern"), "task_type": params["task_type"],
             "annotation_set_id": annotation["id"], "job_id": job_id, "created_at": now()})
         _add(session, "annotation_set", annotation["id"], dataset["id"], params["name"], {

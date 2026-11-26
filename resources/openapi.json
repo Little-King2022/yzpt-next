@@ -13740,6 +13740,118 @@
         }
       }
     },
+    "/api/v1/cv/datasets/project-source": {
+      "get": {
+        "tags": [
+          "model-workshop"
+        ],
+        "summary": "Project Dataset Source",
+        "operationId": "project_dataset_source_api_v1_cv_datasets_project_source_get",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSourceCatalog"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/cv/datasets/{dataset_id}/samples": {
       "get": {
         "tags": [
@@ -30547,11 +30659,37 @@
             "title": "Task Id"
           },
           "path": {
-            "type": "string",
-            "maxLength": 1000,
-            "minLength": 1,
-            "title": "Path",
-            "description": "Absolute source directory"
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectDatasetSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HubDatasetSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "type": "string",
@@ -30560,13 +30698,24 @@
             "title": "Name"
           },
           "data_format": {
-            "type": "string",
-            "enum": [
-              "auto",
-              "yolo",
-              "coco",
-              "mask_folder",
-              "image_folder"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "yolo",
+                  "coco",
+                  "mask_folder",
+                  "image_folder",
+                  "voc",
+                  "labelme",
+                  "cvat",
+                  "label_studio"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "auto"
+              }
             ],
             "title": "Data Format",
             "default": "auto"
@@ -30614,7 +30763,6 @@
         "type": "object",
         "required": [
           "task_id",
-          "path",
           "name"
         ],
         "title": "DatasetImportRequest"
@@ -30628,18 +30776,43 @@
             "title": "Task Id"
           },
           "path": {
-            "type": "string",
-            "maxLength": 1000,
-            "minLength": 1,
-            "title": "Path",
-            "description": "Absolute source directory"
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectDatasetSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HubDatasetSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "task_id",
-          "path"
+          "task_id"
         ],
         "title": "DatasetInspectRequest"
       },
@@ -30791,12 +30964,28 @@
             "title": "Path"
           },
           "detected_format": {
-            "type": "string",
-            "enum": [
-              "yolo",
-              "coco",
-              "mask_folder",
-              "image_folder"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "yolo",
+                  "coco",
+                  "mask_folder",
+                  "image_folder",
+                  "voc",
+                  "labelme",
+                  "cvat",
+                  "label_studio"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "plot_crop",
+                  "orthomosaic_tiles",
+                  "huggingface"
+                ]
+              }
             ],
             "title": "Detected Format"
           },
@@ -30809,7 +30998,14 @@
             "title": "Compatible"
           },
           "image_count": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Image Count"
           },
           "annotation_file_count": {
@@ -30888,6 +31084,17 @@
             },
             "type": "array",
             "title": "Warnings"
+          },
+          "pinned_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Revision"
           }
         },
         "type": "object",
@@ -32086,6 +32293,55 @@
           "created_at"
         ],
         "title": "HistoryTurn"
+      },
+      "HubDatasetSource": {
+        "properties": {
+          "repo_id": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Repo Id"
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Revision"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 200000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "repo_id",
+          "revision"
+        ],
+        "title": "HubDatasetSource"
       },
       "HubDatasetSummary": {
         "properties": {
@@ -36000,6 +36256,123 @@
         ],
         "title": "Problem"
       },
+      "ProjectChoice": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ProjectChoice"
+      },
+      "ProjectDatasetSource": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Observation Id"
+          },
+          "raster_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Raster Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "plot_crop",
+              "orthomosaic_tiles"
+            ],
+            "title": "Mode",
+            "default": "plot_crop"
+          },
+          "buffer_m": {
+            "type": "number",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Buffer M",
+            "default": 0
+          },
+          "target_gsd_m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Gsd M"
+          },
+          "tile_size": {
+            "type": "integer",
+            "maximum": 4096.0,
+            "minimum": 32.0,
+            "title": "Tile Size",
+            "default": 640
+          },
+          "overlap": {
+            "type": "integer",
+            "exclusiveMaximum": 4096.0,
+            "minimum": 0.0,
+            "title": "Overlap",
+            "default": 128
+          },
+          "tile_extent": {
+            "type": "string",
+            "enum": [
+              "plots",
+              "raster"
+            ],
+            "title": "Tile Extent",
+            "default": "plots"
+          },
+          "class_attribute": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Attribute"
+          },
+          "detection_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detection Run Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "raster_id"
+        ],
+        "title": "ProjectDatasetSource"
+      },
       "ProjectLocation": {
         "properties": {
           "path": {
@@ -36012,6 +36385,112 @@
           "path"
         ],
         "title": "ProjectLocation"
+      },
+      "ProjectObservationChoice": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "plot_count": {
+            "type": "integer",
+            "title": "Plot Count"
+          },
+          "attributes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Attributes"
+          },
+          "rasters": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRasterChoice"
+            },
+            "type": "array",
+            "title": "Rasters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "experiment",
+          "plot_count",
+          "attributes",
+          "rasters"
+        ],
+        "title": "ProjectObservationChoice"
+      },
+      "ProjectRasterChoice": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "detection_runs": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectChoice"
+            },
+            "type": "array",
+            "title": "Detection Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ProjectRasterChoice"
+      },
+      "ProjectSourceCatalog": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectObservationChoice"
+            },
+            "type": "array",
+            "title": "Observations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "observations"
+        ],
+        "title": "ProjectSourceCatalog"
       },
       "ProjectUpdate": {
         "properties": {

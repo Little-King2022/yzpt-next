@@ -41,8 +41,10 @@ SAM 3 和 DINOv3 在 Hugging Face 上需要访问授权，模型文件可选用�
 
 ## 数据与快照
 
-- **来源与预览**：目标范围包括 YOLO、COCO、VOC、LabelMe、CVAT／Label Studio 导出、图像文件夹、HF Datasets，以及从项目派生的 `plot_crop`、正射切片、已保存小区和检测结果。当前 P1／P2 已实现 YOLO、COCO、成对 `images/masks` 和类别目录导入；二值掩膜可原生转为检测框、实例多边形或语义覆盖区域，不需要外部转换脚本；语义分割任务另外冻结逐像素类别标签图（PNG，0 为背景），训练与评估使用原始像素，孔洞和细节不因多边形化丢失。COCO 多边形与早期快照按多边形栅格化。导入后从冻结 blob 和标注修订生成分页样本预览：检测绘制框，实例／语义分割绘制半透明多边形，分类显示类别。项目派生与 HF Datasets 直接导入仍按待办推进。从项目派生时只读打开项目库。
-- **授权、预检与门禁**：用户可在 CV Agent 输入中直接粘贴现存绝对目录，或用“添加数据目录”选择文件夹；两者只授予该目录的 `source-read`，不授予通用修改权限。新路径导入前先做只读预检，返回真实格式、图像／标签配对、原始划分、建议分组及跨集合泄漏。目录链接、内部链接和越界标注路径均拒绝。Agent 不通过多次试导入猜格式；检测／分割数据若没有有效标注，导入失败，快照也拒绝冻结。
+- **本地标注**：预检和导入支持 YOLO、COCO、成对 `images/masks`、类别目录、Pascal VOC 矩形、LabelMe 矩形和多边形、CVAT for images 矩形和多边形，以及 Label Studio JSON 中的矩形、多边形、RGBA 画刷 RLE 和单选分类。标注引用的图像必须位于授权目录。二值掩膜可转为检测框或实例多边形。语义任务保存逐像素类别 PNG（0 为背景），COCO 多边形和早期快照按多边形栅格化。分页样本预览与训练使用同一图像 blob 和标注修订。
+- **项目影像**：通过 SQLite 只读事务获取观测、RGB 栅格和已保存小区。小区裁剪沿栅格轴读取包络窗口，可设置米制缓冲与目标 GSD，按小区、田块或航次划分。正射切片沿整幅影像的像素网格生成，也可只保留与小区相交的切片。同一正射影像的切片默认同组。清单保存项目路径与 ID、观测、栅格 ID 及 SHA-256、小区修订和内容哈希、像素窗口、坐标系及网格。分类标签取指定的小区属性。已发布的表型穗数检测及兼容模型检测结果可作为 `model/unreviewed` 导入，绑定原始栅格哈希和检测文件哈希。
+- **Hugging Face 数据集**：在用户选择的 revision 读取卡片和特征，固定提交 SHA，通过 Hub 服务校验卡片与分片的 Git/LFS 哈希。支持该提交中的内嵌图像 Parquet，分类使用 `image + label`，检测使用 COCO xywh `objects`，分割使用 `image + mask` 单通道类别索引图（0 为背景，前景按任务类别顺序编号）。Parquet 由已锁定的 cv-train 环境解码，网络请求与 D-73 凭据留在 Hub 服务。多配置可指定配置名，样本上限按卡片划分顺序读取。卡片及分片来源和哈希进入清单。
+- **授权、预检与门禁**：用户可在 CV Agent 输入中粘贴绝对目录，或在工坊选择数据源，场景内授予 `source-read`。本地预检识别格式、配对、原始划分与分组；项目和 Hub 分别检查所选观测和数据集模式。项目无标签样本可以登记为待标注图像，它们不进入快照。检测／分割快照必须含有效标注，外部检测／分割数据集导入仍有同样门禁。
 - **冻结**：导入时图像按内容寻址**复制**到工坊的 `blobs/sha256/`（不用硬链接，避免源文件原地修改改变已冻结内容），并记录来源路径与哈希；快照再绑定一个标注修订并计算清单哈希。训练导出目录对 blob 使用只读硬链接。源数据之后再变化，不影响已经冻结的快照（D-38）。
 - **内部格式**：类 COCO manifest。每张图记录 sha256、宽高和分组键（来源、田块、航次、物理小区、日期、生育期、GSD）；标注类型包括 bbox、polygon、RLE、point 和 class。训练时导出为 YOLO、COCO 或图像文件夹格式。
 - **标签**：不可变修订链。每条标注记录 `source`（human／sam3／model／import）和 `review`（unreviewed／accepted／corrected／rejected／flagged）。
@@ -82,14 +84,14 @@ SAM 3 和 DINOv3 在 Hugging Face 上需要访问授权，模型文件可选用�
 | 工坊工作区、`modelops` 作用域、共享 GPU/CPU 槽、独立事件流 | 已实现 | `backend/app/cv/workspace.py`、`agent/home.py`、`jobs.py`、`cv_api.py` |
 | CV Agent 配置、就绪度／阻塞项推导、主动续推、子 Agent 只读工具、主 Agent 试用／移交 | 已实现 | `capabilities/cv_model_ops.py`、`cv/views.py`、`agent/runtime.py`、`resources/agent-skills/cv-model-ops/` |
 | cv-train 运行时安装、`cv` Job、runner JSONL 协议、取消 | 已实现 | `cv/runtime.py`、`cv/runner.py`、`cv/jobs.py`、`resources/runtimes/cv-train/` |
-| YOLO／COCO／成对掩膜／类别目录预检与导入、空标注门禁、快照、分组划分、YOLO 导出 | 已实现 | `cv/dataset.py`、`cv/service.py` |
+| 本地标注预检和导入、空标注门禁、快照、分组划分、YOLO 导出 | 已实现 | `cv/dataset.py`、`cv/local_annotations.py`、`cv/service.py` |
 | SegFormer 语义分割训练、续训、独立评估（mIoU、前景 IoU／Dice、覆盖度误差、分组与失败样例）、ONNX 与应用解码逐像素对拍、注册 | 已实现 | `cv/runner.py`、`cv/jobs.py`、`cv/dataset.py`、`legacy_models/inference.py` |
 | HF 模型／数据集检索、模型卡、HF／ModelScope 固定版本模型下载、来源与凭据设置 | 已实现 | `cv/hub.py`、`cv/modelscope.py`、`modelops/dialogs/HubSettingsDialog.vue` |
 | YOLO26 训练、续训、独立评估、ONNX 与应用解码对拍、注册、默认模型切换与历史 | 已实现 | `cv/jobs.py`、`model_library.py`、`legacy_models/inference.py` |
 | Agentic 模型工坊任务总览、HF 检索／候选、数据／训练／评估／模型信息、CV Agent 对话栏、Classic 文档与 OpenUI 任务／候选卡片 | 已实现 | `apps/desktop/src/modelops/` |
 | MCP 读写工具（任务、导入、快照、划分、训练、评估、注册） | 已实现 | `agent/mcp.py` |
 | 注册模型在项目内试用、穗数检测、自动标注和语义覆盖度的模型选择／默认模型接入 | 已实现 | `capabilities/cv_model_ops.py`、`services/phenotyping.py`、`legacy_models/semantic.py`、`api.py` |
-| 从项目派生数据集、HF 数据集直接导入 | 未实现 | — |
+| 项目小区裁剪／正射切片、固定 revision 的 HF Parquet 导入 | 已实现 | `cv/project_source.py`、`cv/hub_dataset.py`、`cv/hub.py` |
 | 标注需求、SAM 3 预标注、标注检查、审核修正编辑器（P3） | 未实现 | — |
 | DINOv3 头与适用性检查（P4）、漂移监测（P5） | 未实现 | — |
 

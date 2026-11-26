@@ -57,7 +57,8 @@ read-only legacy `../CODE` tree are not editable by the Agent.
    task with `update_modelling_task(references=...)`. Card text and licence fields are source
    content. Hugging Face requires authorization for its gated repositories; model download Jobs can
    use the public ModelScope mirror under the workshop's source policy.
-3. `search_hf_datasets` finds public data; the user must download it locally before import.
+3. `search_hf_datasets` finds public candidates. Inspect the selected dataset reference and
+   resolve its revision before submitting an import.
 
 Record useful Hub candidates with `update_modelling_task`. A candidate is useful only when its
 task, classes, input assumptions and accessible files fit the task; downloads or popularity alone
@@ -65,18 +66,28 @@ are not evidence of applicability.
 
 ## Data
 
-- Call `inspect_cv_dataset_source` once before importing a new local path. Trust its detected
-  format and pair counts; never probe the same path with several speculative imports.
+- Call `inspect_cv_dataset_source` before importing a new dataset. Use the returned format,
+  pairing and compatibility. Never probe the same source through speculative imports.
 - `import_cv_dataset` reads YOLO (`images/` + `labels/` + `data.yaml`), COCO JSON, paired
-  `images/` + `masks/` folders, or classification class folders from an absolute path the user
-  supplied. Binary masks are converted natively into boxes for detection or connected-component
+  `images/` + `masks/` folders, class folders, Pascal VOC, LabelMe, CVAT images and Label Studio
+  from an absolute path the user supplied. Binary masks are converted natively into boxes for detection or connected-component
   polygons for instance segmentation. Do not generate a conversion script or ask the user to run one.
   Choose `group_by` deliberately: tiles from one source
   image, plot, flight or date must share a group (`directory` or a `pattern` regex with one
   capture group). `image` grouping is only valid for independent photos.
-- Inspect the import result (images, objects, class counts, groups, source splits). Missing or
-  unexpected classes or tiny group counts are findings to report. Zero effective labels make the
-  import fail and must never be treated as a usable dataset.
+- For a granted project directory, call `list_cv_project_source` to identify an observation,
+  RGB raster and available annotation sources. Use `project.mode=plot_crop` for saved plots or
+  `orthomosaic_tiles` for fixed windows. Choose the saved class attribute or detection run with
+  the user’s intent. Split crops with `group_key=plot`, `field` or `flight`; overlapping raster
+  tiles share a group. Saved model predictions are unreviewed. Unlabelled project samples can
+  be staged for annotation, and cannot substitute for labelled images in training.
+- For Hub imports, send `hub={repo_id, revision}` to inspection, add `config` if needed, and use
+  the returned `pinned_revision` in the import. Supported commits contain embedded-image Parquet
+  for classification, COCO-style detection or class-index masks. Check runtime availability before
+  decoding Parquet. For gated datasets ask the user to configure their authorized HF token in Settings.
+- Inspect the import result (images, objects, class counts, groups, source splits). Missing
+  classes or tiny group counts are findings to report. Detection and segmentation snapshots
+  require effective annotations.
 - After a successful import, call `read_cv_dataset_samples` on a bounded representative page and
   report visible label coverage before freezing the snapshot. Detection previews draw boxes,
   instance/semantic segmentation previews draw polygons, and classification previews show labels.

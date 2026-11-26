@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import Response, StreamingResponse
@@ -21,6 +22,7 @@ from .cv.schemas import (
     DatasetSourceInspection,
     DefaultModelRequest,
     EvaluationRequest,
+    ProjectSourceCatalog,
     RegisterRequest,
     SnapshotRequest,
     SplitRequest,
@@ -117,14 +119,23 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
 
     @router.post("/datasets:import", response_model=s.JobView)
     def import_dataset(body: DatasetImportRequest, idempotency_key: str | None = Header(default=None)) -> dict:
-        access.selected_source(body.path)
+        if body.path:
+            access.selected_source(body.path)
         return service.submit_import(ws, jobs, body,
                                      operation_key="classic:" + idempotency_key if idempotency_key else None)
 
     @router.post("/datasets:inspect", response_model=DatasetSourceInspection)
     def inspect_dataset(body: DatasetInspectRequest) -> DatasetSourceInspection:
-        access.selected_source(body.path)
+        if body.path:
+            access.selected_source(body.path)
         return service.inspect_source(ws, body)
+
+    @router.get("/datasets/project-source", response_model=ProjectSourceCatalog)
+    def project_dataset_source(path: str) -> ProjectSourceCatalog:
+        from .cv.project_source import catalog
+
+        access.selected_source(path)
+        return catalog(Path(path))
 
     @router.get("/datasets/{dataset_id}/samples", response_model=DatasetSamplePage)
     def samples(dataset_id: str, offset: int = 0, limit: int = 12) -> DatasetSamplePage:

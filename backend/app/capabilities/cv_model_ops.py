@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
@@ -19,6 +20,7 @@ from ..cv.schemas import (
     DatasetInspectRequest,
     DefaultModelRequest,
     EvaluationRequest,
+    ProjectSourceCatalog,
     RegisterRequest,
     ResumeRequest,
     SnapshotRequest,
@@ -51,13 +53,19 @@ Hub candidates on the task and explain why each candidate is relevant or unsuita
 Search and model cards use Hugging Face. Model downloads follow the workshop source policy; auto can
 use the public ModelScope mirror if Hugging Face access or connectivity fails. Use the existing Jobs
 for downloads and report the actual source or access failure returned by the Job.
-Before importing any new local path, call inspect_cv_dataset_source exactly once. Use its detected format,
-pair counts, warnings and suggested grouping; never probe a path by launching imports in several formats.
-Data enters as an imported dataset (YOLO, COCO, paired images/masks or class folders) through a durable Job. Choose group_by so
+Before importing a new dataset, call inspect_cv_dataset_source with its local path, project selection or
+Hugging Face dataset reference. For projects, use list_cv_project_source to resolve observations and RGB
+rasters from a user-granted project directory. Use the inspected commit SHA for a Hugging Face import.
+Use the detected format, pair counts, warnings and suggested grouping; never probe a path by launching
+imports in several formats.
+Data enters through a durable Job. Supported local sources include YOLO, COCO, paired masks, class folders,
+VOC, LabelMe, CVAT images and Label Studio. Choose group_by so
 tiles of one source image, plot or flight share a group; leakage across train/val/test invalidates results.
 Paired binary masks are imported natively as boxes or connected-component polygons; semantic tasks also
 freeze the exact per-pixel label map. Do not generate a conversion script or ask the user to run one.
-An import with zero effective labels is a failure, not a dataset.
+Project imports may stage unlabelled images for later annotation. A snapshot requires effective labels.
+Project crops provide plot, field and flight grouping keys. All tiles of one raster share a default group.
+Saved model detections are unreviewed. Report their origin when using them for training or evaluation.
 Training families: YOLO26 for detection, instance segmentation and classification; SegFormer (MiT-B0…B5)
 for semantic segmentation, evaluated by mIoU, foreground IoU/Dice and per-image coverage error.
 Freeze a snapshot, create a grouped split, then train. The test subset is only for evaluate_cv_candidate,
@@ -199,14 +207,27 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
         return status().model_dump()
 
     @tools.tool
-    def inspect_cv_dataset_source(ctx: RunContext[AgentDependencies],
-                                  request: DatasetInspectRequest) -> dict:
-        """Inspect one user-selected local dataset before import. Detect YOLO, COCO, paired
-        images/masks or class folders; return pair counts, compatibility, source splits and a
-        leakage-safe grouping suggestion. This does not copy files or create records."""
+    def list_cv_project_source(ctx: RunContext[AgentDependencies], path: str) -> ProjectSourceCatalog:
+        """List observations, RGB rasters, saved detection runs and class attributes in a granted project.
+        Use the user-supplied absolute directory. This reads the database without opening the project."""
+        from ..cv.project_source import catalog
+
         ctx.deps.check_binding()
         try:
             if ctx.deps.access is not None:
+                ctx.deps.access.selected_source(path)
+            return catalog(Path(path))
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
+    def inspect_cv_dataset_source(ctx: RunContext[AgentDependencies],
+                                  request: DatasetInspectRequest) -> dict:
+        """Inspect a granted local directory, project derivation or pinned Hugging Face dataset.
+        Returns format, compatibility, known counts, grouping and the resolved Hub commit when applicable."""
+        ctx.deps.check_binding()
+        try:
+            if request.path and ctx.deps.access is not None:
                 ctx.deps.access.selected_source(request.path)
             return service.inspect_source(ctx.deps.workspace, request).model_dump()
         except UserError as error:
@@ -239,7 +260,7 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
         ] | None = None,
         limit: int = Field(default=10, ge=1, le=30),
     ) -> list[dict]:
-        """Search Hugging Face datasets (public keywords only); importing requires a local copy."""
+        """Search Hugging Face datasets (public keywords only); inspect a candidate before direct import."""
         from ..cv.hub import search_datasets
 
         ctx.deps.check_binding()
@@ -345,9 +366,9 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
 
     @tools.tool
     async def import_cv_dataset(ctx: RunContext[AgentDependencies], request: DatasetImportRequest) -> JobView:
-        """Import a previously inspected local dataset folder (YOLO, COCO, paired masks or class folders) as a durable Job.
-        Images are copied into the workshop's content-addressed store; sources stay untouched."""
-        if ctx.deps.access is not None:
+        """Import a previously inspected local, project or Hugging Face dataset as a durable Job.
+        For Hub imports, set hub.revision to the commit SHA returned by inspection."""
+        if request.path and ctx.deps.access is not None:
             try:
                 ctx.deps.access.selected_source(request.path)
             except UserError as error:

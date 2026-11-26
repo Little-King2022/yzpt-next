@@ -138,8 +138,6 @@ def yolo_train(request: dict) -> None:
 
 
 def _val_metrics(result, task: str) -> dict:
-    if task == "classify":
-        return {"top1": float(result.top1), "top5": float(result.top5)}
     values = {
         "precision": float(result.box.mp), "recall": float(result.box.mr),
         "map50": float(result.box.map50), "map50_95": float(result.box.map),
@@ -149,22 +147,52 @@ def _val_metrics(result, task: str) -> dict:
     return values
 
 
-def _per_class(result, task: str) -> dict:
-    if task == "classify":
-        return {}
+def _per_class(result) -> dict:
     names = result.names
     return {names[int(index)]: float(value)
             for index, value in zip(result.box.ap_class_index, result.box.maps[result.box.ap_class_index])}
+
+
+def _classification_metrics(model, images: list[dict], *, size: int, device: str,
+                            start: float, interval: float, message: str, limit: int = 0) -> tuple[dict, float | None]:
+    top1 = top5 = sample_correct = 0
+    for index, item in enumerate(images):
+        if cancelled():
+            raise KeyboardInterrupt
+        prediction = model.predict(item["path"], imgsz=size, device=device, verbose=False)[0]
+        matches = int(prediction.probs.top1 == item["label"])
+        top1 += matches
+        top5 += int(item["label"] in prediction.probs.top5)
+        if index < limit:
+            sample_correct += matches
+        if index % 10 == 0 or index + 1 == len(images):
+            emit("progress", value=start + interval * (index + 1) / len(images), message=message)
+    return {"top1": top1 / len(images), "top5": top5 / len(images)}, sample_correct / limit if limit else None
 
 
 def yolo_eval(request: dict) -> None:
     from ultralytics import YOLO
 
     task, data = request["task"], request["data"]
+    if task == "classify":
+        # Ultralytics' directory validator requires a train directory even for split=test.
+        # Score the explicitly exported locked-test files without accessing any training images.
+        images, size = request["images"], int(request["imgsz"])
+        if not images:
+            raise ValueError("分类测试集为空")
+        torch_scores, app_reference = _classification_metrics(
+            YOLO(request["weights"], task=task), images, size=size, device=request.get("device", "cpu"),
+            start=0.1, interval=0.35, message="PyTorch 评估", limit=request.get("app_limit", 0),
+        )
+        onnx_scores, _ = _classification_metrics(
+            YOLO(request["onnx"], task=task), images, size=size, device="cpu",
+            start=0.45, interval=0.35, message="ONNX 评估",
+        )
+        emit("result", torch=torch_scores, onnx=onnx_scores, app_reference_top1=app_reference)
+        return
     common = dict(data=data, split="test", imgsz=int(request["imgsz"]), batch=int(request.get("batch", 8)),
                   device=request.get("device", "cpu"), plots=False, verbose=False)
-    if task != "classify":
-        common.update(conf=float(request.get("val_conf", 0.001)), iou=float(request.get("iou", 0.7)))
+    common.update(conf=float(request.get("val_conf", 0.001)), iou=float(request.get("iou", 0.7)))
     emit("progress", value=0.1, message="PyTorch 评估")
     torch_model = YOLO(request["weights"], task=task)
     torch_result = torch_model.val(**common, project=request["project"], name="torch", exist_ok=True)
@@ -174,26 +202,24 @@ def yolo_eval(request: dict) -> None:
     onnx_result = onnx_model.val(**onnx_common, project=request["project"], name="onnx", exist_ok=True)
     emit("progress", value=0.75, message="逐图预测")
     predictions = []
-    if task != "classify":
-        conf = float(request.get("conf", 0.25))
-        for index, item in enumerate(request.get("images", [])):
-            if cancelled():
-                emit("cancelled")
-                os._exit(130)
-            output = torch_model.predict(item["path"], imgsz=int(request["imgsz"]), conf=conf,
-                                         iou=float(request.get("iou", 0.7)),
-                                         device=request.get("device", "cpu"), verbose=False)[0]
-            boxes = output.boxes
-            predictions.append({
-                "image_id": item["image_id"], "count": int(len(boxes)),
-                "boxes": [[round(float(value), 2) for value in row] for row in boxes.xyxy.tolist()],
-                "scores": [round(float(value), 4) for value in boxes.conf.tolist()],
-                "classes": [int(value) for value in boxes.cls.tolist()],
-            })
-            emit("progress", value=0.75 + 0.2 * (index + 1) / max(len(request["images"]), 1),
-                 message="逐图预测")
+    conf = float(request.get("conf", 0.25))
+    for index, item in enumerate(request.get("images", [])):
+        if cancelled():
+            raise KeyboardInterrupt
+        output = torch_model.predict(item["path"], imgsz=int(request["imgsz"]), conf=conf,
+                                     iou=float(request.get("iou", 0.7)),
+                                     device=request.get("device", "cpu"), verbose=False)[0]
+        boxes = output.boxes
+        predictions.append({
+            "image_id": item["image_id"], "count": int(len(boxes)),
+            "boxes": [[round(float(value), 2) for value in row] for row in boxes.xyxy.tolist()],
+            "scores": [round(float(value), 4) for value in boxes.conf.tolist()],
+            "classes": [int(value) for value in boxes.cls.tolist()],
+        })
+        emit("progress", value=0.75 + 0.2 * (index + 1) / max(len(request["images"]), 1),
+             message="逐图预测")
     emit("result", torch=_val_metrics(torch_result, task), onnx=_val_metrics(onnx_result, task),
-         per_class=_per_class(torch_result, task), predictions=predictions,
+         per_class=_per_class(torch_result), predictions=predictions,
          speed=numbers(getattr(torch_result, "speed", None)))
 
 
@@ -624,8 +650,47 @@ def segformer_eval(request: dict) -> None:
          per_class=torch_scores["per_class_iou"], images=per_image)
 
 
+def hf_parquet(request: dict) -> None:
+    """Extract local, verified Parquet rows without sending image bytes through JSONL."""
+    from io import BytesIO
+
+    import polars as pl
+    from PIL import Image
+
+    directory = Path(request["directory"])
+    annotation = request["annotation"]
+    allowed = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp", "BMP": ".bmp", "TIFF": ".tif"}
+
+    def save(raw: dict, stem: str) -> str:
+        payload = raw.get("bytes") if isinstance(raw, dict) else None
+        if not payload:
+            raise ValueError("图像列必须内嵌图像字节")
+        with Image.open(BytesIO(payload)) as image:
+            suffix = allowed.get(image.format)
+        if not suffix:
+            raise ValueError("不支持 Parquet 中的图像编码")
+        name = stem + suffix
+        (directory / name).write_bytes(payload)
+        return name
+
+    table = pl.scan_parquet(request["path"]).select(["image", annotation]).head(request["limit"])
+    count = 0
+    with (directory / "rows.jsonl").open("w", encoding="utf-8") as stream:
+        for batch in table.collect_batches(chunk_size=64):
+            for row in batch.iter_rows(named=True):
+                if cancelled():
+                    raise KeyboardInterrupt
+                name = save(row["image"], f"image-{count:06d}")
+                value = save(row[annotation], f"mask-{count:06d}") if request["mask"] else row[annotation]
+                stream.write(json.dumps({"image": name, "annotation": value}, allow_nan=False) + "\n")
+                count += 1
+            emit("progress", message=f"解码分片 {count} 张")
+    emit("result", rows=count)
+
+
 OPERATIONS = {"probe": probe, "yolo_train": yolo_train, "yolo_eval": yolo_eval,
-              "segformer_train": segformer_train, "segformer_eval": segformer_eval}
+              "segformer_train": segformer_train, "segformer_eval": segformer_eval,
+              "hf_parquet": hf_parquet}
 
 
 def main() -> int:

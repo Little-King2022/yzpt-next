@@ -55,7 +55,7 @@ class TaskDetail(BaseModel):
 DATASET_KEYS = ("format", "classes", "image_count", "object_count", "class_counts", "group_count",
                 "source_splits", "group_by", "source_path", "annotation_set_id", "task_type")
 SNAPSHOT_KEYS = ("name", "task_type", "classes", "image_count", "object_count", "class_counts",
-                 "group_count", "dataset_id", "annotation_revision", "sha256")
+                 "group_count", "group_keys", "dataset_id", "annotation_revision", "sha256")
 SPLIT_KEYS = ("name", "snapshot_id", "strategy", "ratios", "seed", "group_key", "counts", "group_counts",
               "test_locked", "evaluation_count", "sha256")
 RUN_KEYS = ("job_id", "job_ids", "split_id", "family", "base_repo", "base_file", "recipe",
@@ -131,9 +131,7 @@ def task_readiness(detail: TaskDetail) -> CvTaskReadiness:
 
     if not detail.task.references:
         add("search_models", "search", True, "尚未记录本地或 Hugging Face 候选", "discovery")
-    labelled_datasets = [item for item in detail.datasets
-                         if detail.task.task_type == "image_classification"
-                         or int(item.data.get("object_count", 0)) > 0]
+    labelled_datasets = [item for item in detail.datasets if int(item.data.get("object_count", 0)) > 0]
     if not detail.datasets:
         blockers.append("缺少带真实标签的数据集")
         add("import_dataset", "annotation", True, "训练前需要导入真实标注数据", "datasets")

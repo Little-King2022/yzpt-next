@@ -10,6 +10,7 @@ import json
 import math
 import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Callable
 
 import numpy as np
@@ -17,6 +18,7 @@ import numpy as np
 from ..core import Settings, UserError, now, uid
 from . import dataset as cv_dataset
 from . import runtime
+from .schemas import HubDatasetSource, ProjectDatasetSource
 
 
 def run(root: Path, params: dict, progress: Callable[[float, str], None], cancel) -> dict:
@@ -37,16 +39,30 @@ def run(root: Path, params: dict, progress: Callable[[float, str], None], cancel
 
 
 def _import(root: Path, params: dict, progress, cancel) -> dict:
-    manifest, revision = cv_dataset.import_dataset(
-        root, Path(params["path"]), task_type=params["task_type"], data_format=params["data_format"],
-        classes=params.get("classes"), group_by=params["group_by"],
-        group_pattern=params.get("group_pattern"), progress=progress, cancel=cancel,
-    )
     job_id, dataset_id, set_id = params["_job_id"], params["dataset_id"], params["annotation_set_id"]
     stage = root / "cache" / job_id
+    stage.mkdir(parents=True, exist_ok=True)
+    if params.get("project") or params.get("hub"):
+        from . import hub_dataset, project_source
+
+        with TemporaryDirectory(dir=stage, prefix="source-") as temp:
+            options = {"working": Path(temp), "task_type": params["task_type"], "progress": progress, "cancel": cancel}
+            if params.get("project"):
+                manifest, revision = project_source.import_project(
+                    root, Path(params["path"]), ProjectDatasetSource.model_validate(params["project"]), **options)
+            else:
+                manifest, revision = hub_dataset.import_hub(
+                    Settings(Path(params["config_directory"])), root,
+                    HubDatasetSource.model_validate(params["hub"]), classes=params.get("classes"), **options)
+    else:
+        manifest, revision = cv_dataset.import_dataset(
+            root, Path(params["path"]), task_type=params["task_type"], data_format=params["data_format"],
+            classes=params.get("classes"), group_by=params["group_by"],
+            group_pattern=params.get("group_pattern"), progress=progress, cancel=cancel,
+        )
     manifest_sha = cv_dataset.write_document(stage / "manifest.json", manifest)
     revision_sha = cv_dataset.write_document(stage / "r0001.json", revision)
-    summary = cv_dataset.summarize(cv_dataset.snapshot_document(manifest, revision, {}))
+    summary = cv_dataset.summarize(cv_dataset.snapshot_document(manifest, revision, {}, summary=True))
     progress(0.95, "登记数据集")
     return {
         "op": "import_dataset",
@@ -54,12 +70,14 @@ def _import(root: Path, params: dict, progress, cancel) -> dict:
                    f"cache/{job_id}/r0001.json": f"annotations/{set_id}/r0001.json"},
         "cv_dataset": {"id": dataset_id, "manifest_rel": f"datasets/{dataset_id}/manifest.json",
                        "manifest_sha256": manifest_sha, "format": manifest["format"],
+                       "group_by": manifest["group_by"],
                        "classes": manifest["classes"], "image_count": len(manifest["images"]),
                        "source_splits": sorted({image["groups"].get("source_split") for image in manifest["images"]
                                                 if image["groups"].get("source_split")}),
-                       **{key: summary[key] for key in ("object_count", "class_counts", "group_count")}},
+                       "group_count": len({image["groups"]["group"] for image in manifest["images"]}),
+                       **{key: summary[key] for key in ("object_count", "class_counts")}},
         "annotation": {"id": set_id, "revision": 1, "path_rel": f"annotations/{set_id}/r0001.json",
-                       "sha256": revision_sha, "source": "import",
+                       "sha256": revision_sha, "source": revision["source"],
                        "object_count": summary["object_count"]},
     }
 
@@ -418,19 +436,22 @@ def _evaluate(root: Path, params: dict, progress, cancel) -> dict:
     if not test_images:
         raise UserError("测试集为空", "cv_empty_test")
     limit = params["max_prediction_images"]
-    sample = []
-    for image in test_images[:limit]:
+    files_for_runner = []
+    for image in test_images if yolo_task == "classify" else test_images[:limit]:
         suffix = Path(image["blob"]).suffix
         if yolo_task == "classify":
             path = data_dir / "test" / cv_dataset._class_folder(image["label"], snapshot["classes"]) / f"{image['id']}{suffix}"
+            item = {"label": image["label"]}
         else:
             path = data_dir / "images" / "test" / f"{image['id']}{suffix}"
-        sample.append({"image_id": image["id"], "path": str(path)})
+            item = {}
+        files_for_runner.append(item | {"image_id": image["id"], "path": str(path)})
+    sample = files_for_runner[:limit]
     size = candidate["input_size"][0]
     request = {"task": yolo_task, "weights": str(root / candidate["weights_rel"]),
                "onnx": str(root / candidate["onnx_rel"]), "data": str(data), "imgsz": size,
                "conf": params["conf"], "iou": params["iou"], "device": params["runner_device"],
-               "project": str(directory / "val"), "images": [] if yolo_task == "classify" else sample}
+               "project": str(directory / "val"), "images": files_for_runner, "app_limit": len(sample)}
     result = runtime.run_operation("yolo_eval", request, directory / "logs", cancel=cancel,
                                    on_message=_relay(lambda value, message: progress(0.05 + 0.8 * value, message)))
     torch_metrics, onnx_metrics = result["torch"], result["onnx"]
@@ -443,11 +464,12 @@ def _evaluate(root: Path, params: dict, progress, cancel) -> dict:
                     "created_at": now()}
     if yolo_task == "classify":
         labels = {image["id"]: image["label"] for image in test_images}
-        app_top1 = _app_classification(root / candidate["onnx_rel"], sample, labels, size, cancel)
+        app_top1 = _app_classification(root / candidate["onnx_rel"], sample, labels, size, cancel) if sample else None
         delta = abs(torch_metrics["top1"] - onnx_metrics["top1"])
+        app_delta = abs(app_top1 - result["app_reference_top1"]) if app_top1 is not None else None
         report["parity"] = {"onnx_top1_delta": delta, "app_top1": app_top1, "app_images": len(sample),
-                            "app_top1_delta": abs(app_top1 - torch_metrics["top1"]),
-                            "passed": delta <= 0.02 and abs(app_top1 - torch_metrics["top1"]) <= 0.02}
+                            "app_top1_delta": app_delta,
+                            "passed": delta <= 0.02 and app_delta is not None and app_delta <= 0.02}
     else:
         truth = cv_dataset.gt_counts(snapshot, split, "test")
         predicted = {item["image_id"]: item["count"] for item in result.get("predictions", [])}

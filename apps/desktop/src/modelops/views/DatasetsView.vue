@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import Icon from '../../app/Icon.vue'
+import YSelect from '../../ui/YSelect.vue'
 import { confirmAction } from '../../app/confirm'
 import { useModelops, type CvRecord } from '../../stores/modelops'
 import { useWorkbench } from '../../stores/workbench'
@@ -13,6 +14,7 @@ const store = useModelops(),
   workbench = useWorkbench()
 const importing = ref(false)
 const selectedDatasetId = ref('')
+const splitGroups = ref<Record<string, string>>({})
 const detail = computed(() =>
   store.detail?.task.id === store.selectedTaskId ? store.detail : null,
 )
@@ -46,7 +48,7 @@ async function split(record: CvRecord) {
       strategy: 'grouped',
       ratios: [0.7, 0.15, 0.15],
       seed: 0,
-      group_key: 'group',
+      group_key: splitGroups.value[record.id] ?? 'group',
     }),
   )
   if (result) ElMessage.success(mt('splitCreated'))
@@ -173,6 +175,19 @@ const annotationUnit = (record: CvRecord) =>
           <span class="mono hash" :title="String(item.data.sha256 ?? '')"
             >{{ mt('manifestHash') }} {{ String(item.data.sha256 ?? '').slice(0, 10) }}</span
           >
+          <YSelect
+            v-if="Array.isArray(item.data.group_keys) && item.data.group_keys.length"
+            :model-value="splitGroups[item.id] ?? 'group'"
+            :options="
+              ['group', ...item.data.group_keys].map((value) => ({
+                value: String(value),
+                label: mtOr('group_' + String(value)),
+              }))
+            "
+            :aria-label="mt('groupBy')"
+            width="104px"
+            @update:model-value="splitGroups[item.id] = $event"
+          />
           <button type="button" class="button small" @click="split(item)">
             {{ mt('createSplit') }}
           </button>

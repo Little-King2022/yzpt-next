@@ -8,6 +8,7 @@ never written to Job parameters, logs, tool results or runner environments.
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 from typing import Callable, Literal, Protocol
 
@@ -148,12 +149,13 @@ def _date(value) -> str | None:
     return value.isoformat() if hasattr(value, "isoformat") else (str(value) if value else None)
 
 
-def _hub_error(error: Exception) -> UserError:
+def _hub_error(error: Exception, *, dataset: bool = False) -> UserError:
     logger.warning("Hugging Face request failed: {}", type(error).__name__)
     name = type(error).__name__
     status = getattr(getattr(error, "response", None), "status_code", None)
     if name == "GatedRepoError" or status in {401, 403}:
-        return UserError("该模型需要在 Hugging Face 上获得访问授权", "hub_gated", 403)
+        resource = "数据集" if dataset else "模型"
+        return UserError(f"该{resource}需要在 Hugging Face 上获得访问授权", "hub_gated", 403)
     if status == 404 or name in {"RepositoryNotFoundError", "EntryNotFoundError", "RevisionNotFoundError"}:
         return UserError("Hugging Face 上没有找到该资源", "hub_not_found", 404)
     return UserError("无法访问 Hugging Face，请检查网络或镜像设置", "hub_unavailable", 502)
@@ -232,6 +234,52 @@ def model_card(settings: Settings, repo_id: str, max_chars: int = 6000) -> dict:
 
 def cache_directory(settings: Settings) -> Path:
     return settings.directory / "cv" / "hub-cache"
+
+
+def dataset_info(settings: Settings, repo_id: str, revision: str):
+    """Resolve a dataset ref and obtain the file identities at that revision."""
+    try:
+        info = _api(settings).dataset_info(repo_id, revision=revision, files_metadata=True)
+    except Exception as error:
+        raise _hub_error(error, dataset=True) from error
+    if not re.fullmatch(r"[0-9a-f]{40}", info.sha or ""):
+        raise UserError("Hugging Face 未返回可固定的提交版本", "hub_revision_missing", 409)
+    if re.fullmatch(r"[0-9a-fA-F]{40}", revision) and info.sha != revision.lower():
+        raise UserError("Hugging Face 返回的提交与请求版本不一致", "hub_revision_mismatch", 409)
+    return info
+
+
+def download_dataset_file(settings: Settings, info, entry, cancel: CancelSignal | None = None) -> HubFile:
+    from huggingface_hub import hf_hub_download
+
+    from ..agent.credentials import read_credential
+
+    check_cancel(cancel)
+    try:
+        path = Path(hf_hub_download(
+            info.id, entry.rfilename, repo_type="dataset", revision=info.sha,
+            cache_dir=str(cache_directory(settings)), endpoint=hub_settings(settings).endpoint,
+            token=read_credential(settings, TOKEN_REFERENCE) or False,
+        ))
+    except Exception as error:
+        raise _hub_error(error, dataset=True) from error
+    check_cancel(cancel)
+    size = path.stat().st_size
+    sha256 = hashlib.sha256()
+    git = hashlib.sha1(f"blob {size}\0".encode(), usedforsecurity=False)
+    with path.open("rb") as stream:
+        while chunk := stream.read(8 * 1024 * 1024):
+            check_cancel(cancel)
+            sha256.update(chunk)
+            git.update(chunk)
+    digest = sha256.hexdigest()
+    expected = entry.lfs.get("sha256") if isinstance(entry.lfs, dict) else getattr(entry.lfs, "sha256", None)
+    verified = digest == expected if expected else bool(entry.blob_id and git.hexdigest() == entry.blob_id)
+    if not verified or (entry.size is not None and size != entry.size):
+        raise UserError("Hugging Face 数据文件校验失败", "hub_hash_mismatch", 409)
+    check_cancel(cancel)
+    return HubFile(repo_id=info.id, filename=entry.rfilename, revision=info.sha,
+                   sha256=digest, size_bytes=size, path=str(path))
 
 
 def download(settings: Settings, repo_id: str, filename: str, revision: str | None = None,

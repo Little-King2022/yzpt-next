@@ -1524,6 +1524,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cv/datasets/project-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Dataset Source */
+        get: operations["project_dataset_source_api_v1_cv_datasets_project_source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cv/datasets/{dataset_id}/samples": {
         parameters: {
             query?: never;
@@ -4610,19 +4627,17 @@ export interface components {
         DatasetImportRequest: {
             /** Task Id */
             task_id: string;
-            /**
-             * Path
-             * @description Absolute source directory
-             */
-            path: string;
+            /** Path */
+            path?: string | null;
+            project?: components["schemas"]["ProjectDatasetSource"] | null;
+            hub?: components["schemas"]["HubDatasetSource"] | null;
             /** Name */
             name: string;
             /**
              * Data Format
              * @default auto
-             * @enum {string}
              */
-            data_format: "auto" | "yolo" | "coco" | "mask_folder" | "image_folder";
+            data_format: ("yolo" | "coco" | "mask_folder" | "image_folder" | "voc" | "labelme" | "cvat" | "label_studio") | "auto";
             /** Classes */
             classes?: string[] | null;
             /**
@@ -4639,11 +4654,10 @@ export interface components {
         DatasetInspectRequest: {
             /** Task Id */
             task_id: string;
-            /**
-             * Path
-             * @description Absolute source directory
-             */
-            path: string;
+            /** Path */
+            path?: string | null;
+            project?: components["schemas"]["ProjectDatasetSource"] | null;
+            hub?: components["schemas"]["HubDatasetSource"] | null;
         };
         /** DatasetMeta */
         DatasetMeta: {
@@ -4724,17 +4738,14 @@ export interface components {
         DatasetSourceInspection: {
             /** Path */
             path: string;
-            /**
-             * Detected Format
-             * @enum {string}
-             */
-            detected_format: "yolo" | "coco" | "mask_folder" | "image_folder";
+            /** Detected Format */
+            detected_format: ("yolo" | "coco" | "mask_folder" | "image_folder" | "voc" | "labelme" | "cvat" | "label_studio") | ("plot_crop" | "orthomosaic_tiles" | "huggingface");
             /** Task Type */
             task_type: string;
             /** Compatible */
             compatible: boolean;
             /** Image Count */
-            image_count: number;
+            image_count: number | null;
             /** Annotation File Count */
             annotation_file_count: number;
             /** Matched Pair Count */
@@ -4773,6 +4784,8 @@ export interface components {
             source_split_leakage_groups: number;
             /** Warnings */
             warnings?: string[];
+            /** Pinned Revision */
+            pinned_revision?: string | null;
         };
         /** DatasetUpdate */
         DatasetUpdate: {
@@ -5218,6 +5231,17 @@ export interface components {
              * @default false
              */
             continued: boolean;
+        };
+        /** HubDatasetSource */
+        HubDatasetSource: {
+            /** Repo Id */
+            repo_id: string;
+            /** Revision */
+            revision: string;
+            /** Config */
+            config?: string | null;
+            /** Limit */
+            limit?: number | null;
         };
         /** HubDatasetSummary */
         HubDatasetSummary: {
@@ -6687,10 +6711,92 @@ export interface components {
             /** Detail */
             detail?: string | null;
         };
+        /** ProjectChoice */
+        ProjectChoice: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** ProjectDatasetSource */
+        ProjectDatasetSource: {
+            /** Observation Id */
+            observation_id: string;
+            /** Raster Id */
+            raster_id: string;
+            /**
+             * Mode
+             * @default plot_crop
+             * @enum {string}
+             */
+            mode: "plot_crop" | "orthomosaic_tiles";
+            /**
+             * Buffer M
+             * @default 0
+             */
+            buffer_m: number;
+            /** Target Gsd M */
+            target_gsd_m?: number | null;
+            /**
+             * Tile Size
+             * @default 640
+             */
+            tile_size: number;
+            /**
+             * Overlap
+             * @default 128
+             */
+            overlap: number;
+            /**
+             * Tile Extent
+             * @default plots
+             * @enum {string}
+             */
+            tile_extent: "plots" | "raster";
+            /** Class Attribute */
+            class_attribute?: string | null;
+            /** Detection Run Id */
+            detection_run_id?: string | null;
+        };
         /** ProjectLocation */
         ProjectLocation: {
             /** Path */
             path: string;
+        };
+        /** ProjectObservationChoice */
+        ProjectObservationChoice: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Date */
+            date?: string | null;
+            /** Experiment */
+            experiment: string;
+            /** Plot Count */
+            plot_count: number;
+            /** Attributes */
+            attributes: string[];
+            /** Rasters */
+            rasters: components["schemas"]["ProjectRasterChoice"][];
+        };
+        /** ProjectRasterChoice */
+        ProjectRasterChoice: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Detection Runs */
+            detection_runs?: components["schemas"]["ProjectChoice"][];
+        };
+        /** ProjectSourceCatalog */
+        ProjectSourceCatalog: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Observations */
+            observations: components["schemas"]["ProjectObservationChoice"][];
         };
         /** ProjectUpdate */
         ProjectUpdate: {
@@ -18082,6 +18188,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetSourceInspection"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    project_dataset_source_api_v1_cv_datasets_project_source_get: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSourceCatalog"];
                 };
             };
             /** @description Bad Request */

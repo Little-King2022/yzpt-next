@@ -674,27 +674,38 @@ def create_mcp_server(
 
     @server.tool()
     @_expected_errors
+    def list_cv_project_source(path: str) -> dict:
+        """Inspect observations, RGB rasters and label sources in a granted project directory."""
+        from ..cv.project_source import catalog
+
+        access.selected_source(path)
+        return catalog(Path(path)).model_dump()
+
+    @server.tool()
+    @_expected_errors
     def inspect_cv_dataset_source(request: dict) -> dict:
-        """Inspect a granted local dataset before import; detect format, label pairing and grouping."""
+        """Inspect a granted local dataset, a project selection or a Hugging Face dataset revision."""
         from ..cv import service
         from ..cv.registry import workshop
         from ..cv.schemas import DatasetInspectRequest
 
         body = DatasetInspectRequest.model_validate(request)
-        access.selected(body.path)
+        if body.path:
+            access.selected_source(body.path)
         ws, _jobs = workshop()
         return service.inspect_source(ws, body).model_dump()
 
     @server.tool()
     @_expected_errors
     def import_cv_dataset(request: dict, operation_key: str) -> JobView:
-        """Submit a granted local YOLO, COCO, paired-mask or class-folder dataset to the global workshop."""
+        """Import a preflighted local, project or Hugging Face dataset in a global workshop Job."""
         from ..cv import service
         from ..cv.registry import workshop
         from ..cv.schemas import DatasetImportRequest
 
         body = DatasetImportRequest.model_validate(request)
-        access.selected(body.path)
+        if body.path:
+            access.selected_source(body.path)
         ws, model_jobs = workshop()
         return agent_job_view(service.submit_import(
             ws, model_jobs, body, operation_key=check_operation_key(operation_key)))

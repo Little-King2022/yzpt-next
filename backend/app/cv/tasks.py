@@ -162,8 +162,7 @@ def task_view(ws: Workspace, task_id: str, record: dict | None = None) -> CvTask
                          bool(data.get("references"))),
         "applicability": _stage(children["cv_applicability"], bool(children["cv_applicability"])),
         "annotation_spec": _stage(children["annotation_spec"], bool(children["annotation_spec"])),
-        "annotation": _stage(datasets, any(item["data"].get("object_count", 0) or
-                                           item["data"].get("image_count", 0) for item in datasets)),
+        "annotation": _stage(datasets, any(item["data"].get("object_count", 0) for item in datasets)),
         "training": _stage(runs, bool(children["cv_candidate"]), active=running, attention=latest_failed),
         "evaluation": _stage(evaluations, bool(evaluations)),
         "registration": _stage(releases, any(item["data"].get("action") == "register" for item in releases)),

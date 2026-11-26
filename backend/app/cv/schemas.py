@@ -8,13 +8,56 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .tasks import Applicability
 
+LocalFormat = Literal["yolo", "coco", "mask_folder", "image_folder", "voc", "labelme", "cvat", "label_studio"]
 
-class DatasetImportRequest(BaseModel):
+
+class ProjectDatasetSource(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    observation_id: str = Field(min_length=1, max_length=128)
+    raster_id: str = Field(min_length=1, max_length=128)
+    mode: Literal["plot_crop", "orthomosaic_tiles"] = "plot_crop"
+    buffer_m: float = Field(default=0, ge=0, le=1000)
+    target_gsd_m: float | None = Field(default=None, gt=0, le=100)
+    tile_size: int = Field(default=640, ge=32, le=4096)
+    overlap: int = Field(default=128, ge=0, lt=4096)
+    tile_extent: Literal["plots", "raster"] = "plots"
+    class_attribute: str | None = Field(default=None, max_length=128)
+    detection_run_id: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def check_grid(self) -> "ProjectDatasetSource":
+        if self.mode == "orthomosaic_tiles" and self.overlap >= self.tile_size:
+            raise ValueError("切片重叠必须小于切片尺寸")
+        if self.mode == "orthomosaic_tiles" and (self.target_gsd_m or self.buffer_m or self.class_attribute):
+            raise ValueError("缓冲、重采样和小区属性仅用于小区裁剪")
+        return self
+
+
+class HubDatasetSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    repo_id: str = Field(min_length=1, max_length=200)
+    revision: str = Field(min_length=1, max_length=200)
+    config: str | None = Field(default=None, min_length=1, max_length=128)
+    limit: int | None = Field(default=None, ge=1, le=200000)
+
+
+class SourceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     task_id: str = Field(min_length=1, max_length=128)
-    path: str = Field(min_length=1, max_length=1000, description="Absolute source directory")
+    path: str | None = Field(default=None, min_length=1, max_length=1000)
+    project: ProjectDatasetSource | None = None
+    hub: HubDatasetSource | None = None
+
+    @model_validator(mode="after")
+    def check_source(self) -> "SourceRequest":
+        if bool(self.path) == bool(self.hub) or (self.hub and self.project):
+            raise ValueError("请选择一个本地目录、项目目录或 Hugging Face 数据集")
+        return self
+
+
+class DatasetImportRequest(SourceRequest):
     name: str = Field(min_length=1, max_length=80)
-    data_format: Literal["auto", "yolo", "coco", "mask_folder", "image_folder"] = "auto"
+    data_format: LocalFormat | Literal["auto"] = "auto"
     classes: list[str] | None = Field(default=None, max_length=200)
     group_by: Literal["image", "directory", "pattern"] = Field(
         default="image",
@@ -29,18 +72,16 @@ class DatasetImportRequest(BaseModel):
         return self
 
 
-class DatasetInspectRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    task_id: str = Field(min_length=1, max_length=128)
-    path: str = Field(min_length=1, max_length=1000, description="Absolute source directory")
+class DatasetInspectRequest(SourceRequest):
+    pass
 
 
 class DatasetSourceInspection(BaseModel):
     path: str
-    detected_format: Literal["yolo", "coco", "mask_folder", "image_folder"]
+    detected_format: LocalFormat | Literal["plot_crop", "orthomosaic_tiles", "huggingface"]
     task_type: str
     compatible: bool
-    image_count: int
+    image_count: int | None
     annotation_file_count: int
     matched_pair_count: int | None = None
     unmatched_image_count: int = 0
@@ -52,6 +93,28 @@ class DatasetSourceInspection(BaseModel):
     suggested_group_count: int = 0
     source_split_leakage_groups: int = 0
     warnings: list[str] = Field(default_factory=list)
+    pinned_revision: str | None = None
+
+
+class ProjectChoice(BaseModel):
+    id: str
+    name: str
+
+
+class ProjectRasterChoice(ProjectChoice):
+    detection_runs: list[ProjectChoice] = Field(default_factory=list)
+
+
+class ProjectObservationChoice(ProjectChoice):
+    date: str | None = None
+    experiment: str
+    plot_count: int
+    attributes: list[str]
+    rasters: list[ProjectRasterChoice]
+
+
+class ProjectSourceCatalog(ProjectChoice):
+    observations: list[ProjectObservationChoice]
 
 
 class SnapshotRequest(BaseModel):

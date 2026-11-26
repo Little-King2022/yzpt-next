@@ -21,6 +21,7 @@ import re
 import shutil
 from collections import Counter, defaultdict
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Callable, Literal
 
 import cv2
@@ -130,13 +131,25 @@ def store_blob(root: Path, source: Path) -> tuple[str, str]:
     target = root / relative
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".part")
-        shutil.copyfile(source, temporary)
-        if file_digest(temporary) != digest:
+        with NamedTemporaryFile(dir=target.parent, suffix=".part", delete=False) as stream:
+            temporary = Path(stream.name)
+        try:
+            shutil.copyfile(source, temporary)
+            if file_digest(temporary) != digest:
+                raise UserError(f"文件在复制时发生变化：{source.name}", "cv_source_changed")
+            _publish_blob(temporary, target)
+        finally:
             temporary.unlink(missing_ok=True)
-            raise UserError(f"文件在复制时发生变化：{source.name}", "cv_source_changed")
-        temporary.replace(target)
     return relative, digest
+
+
+def _publish_blob(temporary: Path, target: Path) -> None:
+    try:
+        temporary.replace(target)
+    except PermissionError:
+        # On Windows another worker can already be reading the identical target.
+        if not target.is_file():
+            raise
 
 
 def image_size(path: Path) -> tuple[int, int]:
@@ -246,9 +259,15 @@ def _coco_files(root: Path) -> list[Path]:
 
 
 def detect_format(root: Path) -> str:
-    if _yolo_names(root) or any(
+    from .local_annotations import detect
+
+    if _yolo_names(root):
+        return "yolo"
+    if annotated := detect(root):
+        return annotated
+    if any(
         "labels" in {part.lower() for part in path.relative_to(root).parts[:-1]}
-        for path in _source_files(root)
+        for path in _source_files(root) if path.suffix.lower() == ".txt"
     ):
         return "yolo"
     pairs, unmatched_images, unmatched_masks = _mask_pairs(root)
@@ -272,6 +291,8 @@ def _suggest_group(paths: list[Path]) -> tuple[str, str | None]:
 
 def inspect_source(root: Path, task_type: TaskType) -> dict:
     """Inspect a user-selected source without copying it or guessing formats through failed Jobs."""
+    from . import local_annotations
+
     root = _source_root(root)
     detected = detect_format(root)
     warnings: list[str] = []
@@ -279,7 +300,10 @@ def inspect_source(root: Path, task_type: TaskType) -> dict:
     annotation_files = 0
     matched: int | None = None
     unmatched_images = unmatched_annotations = 0
-    if detected == "mask_folder":
+    if detected in local_annotations.FORMATS:
+        paths, annotation_files, classes, matched = local_annotations.inspect(root, detected, task_type)
+        compatible = bool(classes)
+    elif detected == "mask_folder":
         pairs, missing_masks, missing_images = _mask_pairs(root)
         paths = [image for image, _mask in pairs]
         annotation_files = len(pairs)
@@ -358,9 +382,13 @@ def store_label_map(workshop: Path, labels: np.ndarray) -> dict:
     target = workshop / relative
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".part")
-        temporary.write_bytes(data)
-        temporary.replace(target)
+        with NamedTemporaryFile(dir=target.parent, suffix=".part", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(data)
+        try:
+            _publish_blob(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
     return {"blob": relative, "sha256": digest, "encoding": "class_index_png"}
 
 
@@ -414,8 +442,14 @@ def import_dataset(
     limit: int = 200000,
 ) -> tuple[dict, dict]:
     """Return (dataset manifest, annotation revision); images are copied into the blob store."""
+    from . import local_annotations
+
     source = _source_root(source)
     data_format = detect_format(source) if data_format == "auto" else data_format
+    if data_format in local_annotations.FORMATS:
+        return local_annotations.import_local(
+            workshop, source, data_format, task_type=task_type, group_by=group_by,
+            group_pattern=group_pattern, progress=progress, cancel=cancel)
     if data_format == "image_folder" and task_type != "image_classification":
         raise UserError("图像文件夹格式只用于分类任务", "cv_format_task_mismatch")
     if data_format != "image_folder" and task_type == "image_classification":
@@ -624,7 +658,12 @@ def _parse_coco(root: Path, task_type: str) -> tuple[list[str], list[tuple[Path,
     return names, normalized
 
 
-def snapshot_document(dataset_manifest: dict, revision: dict, references: dict) -> dict:
+def has_effective_objects(revision: dict) -> bool:
+    return any(obj.get("review") != "rejected" for item in revision["items"]
+               for obj in item.get("objects", []))
+
+
+def snapshot_document(dataset_manifest: dict, revision: dict, references: dict, *, summary: bool = False) -> dict:
     items = {item["image_id"]: item for item in revision["items"]}
     images = []
     for image in dataset_manifest["images"]:
@@ -635,14 +674,19 @@ def snapshot_document(dataset_manifest: dict, revision: dict, references: dict) 
                 continue  # Unlabelled images cannot enter a training snapshot.
             entry["label"] = item["label"]
         else:
+            if item.get("labelled") is False and dataset_manifest["format"] in {"plot_crop", "orthomosaic_tiles"}:
+                continue
             entry["objects"] = [obj for obj in item.get("objects", []) if obj.get("review") != "rejected"]
             if item.get("mask"):
                 entry["mask"] = item["mask"]
         images.append(entry)
-    if not images:
+    if not images and not summary:
         raise UserError("快照中没有已标注图像", "cv_empty_snapshot")
-    return {"schema": "yzpt.cv.snapshot/1", "task_type": dataset_manifest["task_type"],
-            "classes": revision["classes"], "references": references, "images": images}
+    result = {"schema": "yzpt.cv.snapshot/1", "task_type": dataset_manifest["task_type"],
+              "classes": revision["classes"], "references": references, "images": images}
+    if "source" in dataset_manifest:
+        result["source"] = dataset_manifest["source"]
+    return result
 
 
 def summarize(snapshot: dict) -> dict:

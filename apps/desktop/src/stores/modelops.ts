@@ -240,7 +240,18 @@ export const useModelops = defineStore('modelops', () => {
   async function inspectDatasetSource(body: components['schemas']['DatasetInspectRequest']) {
     return unwrap(await api().POST('/api/v1/cv/datasets:inspect', { body }))
   }
-  async function loadDatasetSamples(datasetId: string, offset = 0, limit = 8, signal?: AbortSignal) {
+
+  async function projectDatasetSource(path: string) {
+    return unwrap(
+      await api().GET('/api/v1/cv/datasets/project-source', { params: { query: { path } } }),
+    )
+  }
+  async function loadDatasetSamples(
+    datasetId: string,
+    offset = 0,
+    limit = 8,
+    signal?: AbortSignal,
+  ) {
     const page = unwrap(
       await api().GET('/api/v1/cv/datasets/{dataset_id}/samples', {
         params: { path: { dataset_id: datasetId }, query: { offset, limit } },
@@ -369,6 +380,7 @@ export const useModelops = defineStore('modelops', () => {
     patchTask,
     importDataset,
     inspectDatasetSource,
+    projectDatasetSource,
     loadDatasetSamples,
     createSnapshot,
     createSplit,
