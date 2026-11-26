@@ -21,23 +21,31 @@ const form = reactive({
   device: 'cuda:0' as 'cuda:0' | 'cpu',
 })
 const model = computed(() => store.models.find((item) => item.id === form.model))
+const modelMetric = computed(
+  () => (model.value?.evaluation?.metrics as Record<string, number> | undefined)?.map50,
+)
 const canSubmit = computed(() => !!model.value?.available && !!store.datasetId)
 function useDefaults(id: string) {
   const entry = store.models.find((item) => item.id === id)
   if (entry) Object.assign(form, { confidence: entry.confidence, iou: entry.iou })
 }
 async function open() {
-  await store.perform(store.loadModels)
+  const defaults = await store.perform(async () => {
+    await store.loadModels()
+    return unwrap(await api().GET('/api/v1/cv/models/defaults'))
+  })
   const saved = (store.preferences.autolabel || {}) as Partial<typeof form>
   const available = store.models.filter((item) => item.available)
   const remembered = available.some((item) => item.id === saved.model)
+  const tracked = defaults?.defaults['task:plot_segmentation']
+  const preferred = available.find((item) => item.id === tracked)?.id
   Object.assign(form, {
-    model: remembered ? saved.model : available[0]?.id || '',
+    model: preferred || (remembered ? saved.model : available[0]?.id || ''),
     mode: saved.mode || 'overview',
     tile_size: saved.tile_size ?? 4096,
     device: store.gpuAvailable ? saved.device || 'cuda:0' : 'cpu',
   })
-  if (remembered)
+  if (remembered && !preferred)
     Object.assign(form, { confidence: saved.confidence ?? 0.45, iou: saved.iou ?? 0.25 })
   else useDefaults(form.model)
 }
@@ -47,7 +55,7 @@ async function installModel() {
   installing.value = true
   await store.perform(async () => {
     const installed = unwrap(
-      await api().POST('/api/v1/models:install', { body: { path: paths[0] } }),
+      await api().POST('/api/v1/models:install', { body: { path: paths[0], mode: 'selected' } }),
     )
     await store.loadModels()
     form.model = installed.id
@@ -154,6 +162,22 @@ async function submit() {
           <span v-if="model.classes?.length" class="muted"> · {{ model.classes?.join(', ') }}</span>
           <span v-if="model.scope === 'bundled'" class="chip">{{ t('bundled') }}</span>
         </dd>
+        <dt>{{ t('version') }}</dt>
+        <dd>{{ model.family ?? model.architecture }} · v{{ model.version }}</dd>
+        <template v-if="model.evaluation?.metrics">
+          <dt>mAP50</dt>
+          <dd>{{ modelMetric ?? '—' }}</dd>
+        </template>
+        <template v-if="Object.keys(model.applicability ?? {}).length">
+          <dt>{{ t('scope') }}</dt>
+          <dd>
+            {{
+              Object.values(model.applicability ?? {})
+                .filter(Boolean)
+                .join(' · ')
+            }}
+          </dd>
+        </template>
         <dt>SHA-256</dt>
         <dd class="mono small">{{ model.sha256 }}</dd>
         <dt>{{ t('modelSource') }}</dt>

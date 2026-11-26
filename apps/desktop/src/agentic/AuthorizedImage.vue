@@ -26,7 +26,7 @@ watch(
     try {
       const response = await authorizedFetch(src, {
         signal: controller.signal,
-        headers: scope === 'home' ? { 'X-Agent-Scope': 'home' } : {},
+        headers: scope === 'home' || scope === 'modelops' ? { 'X-Agent-Scope': scope } : {},
       })
       if (!response.ok) throw new Error(String(response.status))
       const blob = await response.blob()

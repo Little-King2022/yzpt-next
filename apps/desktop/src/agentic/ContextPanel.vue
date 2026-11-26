@@ -40,7 +40,8 @@ const tabs = computed(() =>
   allTabs.filter((item) => (home.value ? HOME_TABS.includes(item.id) : item.id !== 'projects')),
 )
 const documentLabel = computed<TextKey>(() =>
-  panel.document === 'tasks' ? 'navJobs' : panel.document === 'map' ? 'panelMap' : panel.document,
+  panel.document === 'tasks' ? 'navJobs' : panel.document === 'map' ? 'panelMap'
+    : panel.document === 'modelops' ? 'modelWorkshop' : panel.document,
 )
 const documentIcon = computed(() =>
   panel.document === 'phenotyping' ? 'data_area' : panel.document === 'overview' ? 'beaker' : panel.document === 'tasks' ? 'task_list_square_ltr' : 'map',

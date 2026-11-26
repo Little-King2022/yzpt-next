@@ -290,6 +290,8 @@ export class Backend {
       committed = true
       this.adopt(candidate)
       if (!this.stopping) this.notify(true)
+      const resumed = await this.control(candidate, `${path}/resume`, 10_000).catch(() => undefined)
+      if (!resumed?.ok) log.warn('后端修复已生效，但原 Agent 任务未能自动继续', id, resumed?.status)
       log.info('后端修复已验证', id)
     } catch (error) {
       if (candidate) await this.shutdown(candidate)
@@ -320,7 +322,7 @@ export class Backend {
     }
   }
 
-  async grant(path: string): Promise<void> {
+  async grant(path: string, mode: 'selected' | 'source' = 'selected'): Promise<void> {
     const connection = this.connection
     if (!connection) throw new Error('后端尚未就绪')
     const response = await fetch(`${connection.credentials.baseUrl}/api/v1/grants`, {
@@ -330,7 +332,7 @@ export class Backend {
         'X-Desktop-Key': connection.desktopKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ path }),
+      body: JSON.stringify({ path, mode }),
     })
     if (!response.ok) throw new Error('路径授权失败')
   }

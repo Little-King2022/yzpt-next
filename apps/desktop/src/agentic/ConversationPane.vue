@@ -13,6 +13,7 @@ import TaskRecommendations from './TaskRecommendations.vue'
 import UserMessageActions from './UserMessageActions.vue'
 import AgentProposal from '../agent/components/AgentProposal.vue'
 import { useAgentic } from './workspace'
+import { mt } from '../modelops/zh-CN'
 
 const agent = useAgent(),
   runState = useRuns(),
@@ -140,8 +141,13 @@ const projectName = computed(() => workbench.workspace.project?.name)
       <div class="conversation-column">
         <div v-if="!agent.turns.length" class="agentic-empty">
           <div class="empty-emblem"><Icon name="leaf_two" :size="30" /></div>
-          <h1>{{ t('agenticEmptyTitle') }}</h1>
+          <h1>{{ agent.workshopTaskId ? mt('cvAgent') : t('agenticEmptyTitle') }}</h1>
           <span v-if="projectName" class="muted">{{ projectName }}</span>
+          <div v-if="agent.workshopTaskId" class="cv-starters">
+            <button type="button" class="button small" @click="composer?.sendRecommendation('检查当前任务就绪度，并主动执行下一项安全步骤')">{{ mt('inspectReadiness') }}</button>
+            <button type="button" class="button small" @click="composer?.sendRecommendation('先检查本地模型库，再查找适合当前任务的 Hugging Face 候选')">{{ mt('searchCandidates') }}</button>
+            <button type="button" class="button small primary" @click="composer?.sendRecommendation('根据当前任务事实继续推进下一步；只有缺少必要选择时再问我')">{{ mt('continueNext') }}</button>
+          </div>
         </div>
         <template v-for="run in agent.turns" :key="run.id">
           <AgentTurn :run="run" :transcript="agent.transcript(run.id)" />

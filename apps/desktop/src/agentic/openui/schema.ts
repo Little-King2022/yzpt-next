@@ -20,7 +20,7 @@ export const ENTITY_TYPES = [
   'experiment', 'observation', 'dataset', 'field', 'plot', 'artifact', 'attachment', 'job',
   'project', 'analysis', 'measurement', 'measurement_job', 'report', 'recipe', 'pointcloud_result',
   'raster_regression', 'selection_set', 'plot_comparison', 'measurement_batch',
-  'phenotype_result_set', 'trial_plot', 'material',
+  'phenotype_result_set', 'trial_plot', 'material', 'cv_task',
 ] as const
 export const CLASSIC_PAGES = ['overview', 'map', 'attributes', 'tasks', 'catalog', 'table', 'phenotyping'] as const
 export const CLASSIC_RESULT_TYPES = [
@@ -93,11 +93,18 @@ const ClassicLink = z.object({
 const ClassicResultLink = z.object({
   entityType: z.enum(CLASSIC_RESULT_TYPES), entityId: z.string(), workspaceId: z.string(), label: z.string(),
 })
+const ModelOpsTask = z.object({ taskId: z.string(), label: z.string() })
+const ModelCandidate = z.object({
+  name: z.string(), family: z.string(), status: z.string(), metricLabel: z.string().optional(),
+  metricValue: z.string().optional(), taskId: z.string().optional(),
+})
 
 Field = z.union([TextField, Checkbox, Choice, Slider, DateInput])
 Node = z.union([
   Stack, Card, Text, Badge, Metric, Table, BarChart, Tabs, Dialog, Divider, Button, Form,
   TextField, Checkbox, Choice, Slider, DateInput, Image, EntityLink, ClassicLink, ClassicResultLink,
+  ModelOpsTask,
+  ModelCandidate,
 ])
 
 /** Name → description and props, in prompt order. Descriptions state units, ranges and choices. */
@@ -154,6 +161,14 @@ export const definitions = {
     props: ClassicResultLink,
     description: 'Local button to a saved result in Classic. Prefer show_classic_results over writing this by hand.',
   },
+  ModelOpsTask: {
+    props: ModelOpsTask,
+    description: 'Model-workshop modelling task card with live stage states and an open button; taskId from hand_over_modelling_task.',
+  },
+  ModelCandidate: {
+    props: ModelCandidate,
+    description: 'Registered or evaluated CV model candidate. Use only tool-returned status and metrics; taskId opens its workshop task.',
+  },
 } as const
 
 export type ComponentName = keyof typeof definitions
@@ -166,7 +181,7 @@ export const componentGroups = [
     components: ['Button', 'Form', 'TextField', 'Checkbox', 'Choice', 'Option', 'Slider', 'DateInput'],
     notes: ['Field values travel with every click inside the same Form. Use fields only when you need an answer.'],
   },
-  { name: 'Navigation', components: ['EntityLink', 'ClassicLink', 'ClassicResultLink'] },
+  { name: 'Navigation', components: ['EntityLink', 'ClassicLink', 'ClassicResultLink', 'ModelOpsTask', 'ModelCandidate'] },
 ]
 
 export const promptOptions = {

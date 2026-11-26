@@ -1,0 +1,172 @@
+import { test, expect, _electron as electron } from '@playwright/test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+/** Model workshop (D-70): Agentic page, task creation, stage board, CV dock and Classic document. */
+test('model workshop opens in Agentic and Classic with the same task', async () => {
+  test.setTimeout(120000)
+  const directory = await mkdtemp(join(tmpdir(), 'yzpt-modelops-'))
+  const runtime = join(directory, 'no-cv-runtime')
+  await mkdir(runtime)
+  const examples = join(directory, 'no-examples')
+  await mkdir(examples)
+  const source = join(directory, '外部 数据集')
+  await mkdir(join(source, 'images'), { recursive: true })
+  await mkdir(join(source, 'labels'), { recursive: true })
+  await writeFile(join(source, 'data.yaml'), 'path: .\ntrain: images\nnames:\n  0: 麦穗\n')
+  await writeFile(
+    join(source, 'images', 'plotA_01.png'),
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uoAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  )
+  await writeFile(join(source, 'labels', 'plotA_01.txt'), '0 0.5 0.5 1 1\n')
+  const screenshots = resolve('../../artifacts/modelops')
+  await mkdir(screenshots, { recursive: true })
+  const app = await electron.launch({
+    args: [resolve('.')],
+    env: {
+      ...process.env,
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
+      YZPT_USER_DATA: directory,
+      YZPT_CV_RUNTIME: runtime,
+      YZPT_CV_EXAMPLES: examples,
+    },
+  })
+  const errors: string[] = []
+  try {
+    const page = await app.firstWindow()
+    page.on('pageerror', (error) => errors.push(error.message))
+    await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
+
+    await page.locator('[data-nav="modelops"]').click()
+    const body = page.locator('.workshop-body')
+    await expect(body.getByText('暂无建模任务')).toBeVisible()
+    await expect(body.locator('.runtime')).toContainText('未安装')
+    await body.getByRole('button', { name: '新建任务' }).click()
+    const dialog = page.getByRole('dialog', { name: '新建任务' })
+    await dialog.getByRole('textbox').first().fill('麦穗检测')
+    await dialog.getByRole('textbox').nth(1).fill('麦穗')
+    await dialog.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await expect(body.locator('h2')).toHaveText('麦穗检测')
+    await expect(body.locator('.stage-board .stage')).toHaveCount(8)
+    await expect(body.locator('.stage.wip')).toHaveCount(3)
+    await expect(body.locator('.hero-card')).toContainText('完成度')
+    await expect(body.locator('.readiness-grid')).toContainText('缺少带真实标签的数据集')
+    await expect(page.locator('.workshop-sidebar .task-row')).toHaveCount(1)
+    await expect(page.locator('.cv-agent-main')).toBeVisible()
+    await expect(page.locator('.cv-agent-main .agentic-empty')).toContainText('CV Agent')
+    await expect(page.locator('.cv-agent-main .cv-starters .button')).toHaveCount(3)
+    await expect(
+      page.locator('.cv-agent-main textarea, .cv-agent-main [contenteditable]').first(),
+    ).toBeVisible()
+    await expect(page.locator('.workspace-dock .workshop-body')).toBeVisible()
+    await app.evaluate(({ dialog }, selected) => {
+      const state = globalThis as typeof globalThis & { __yzptDialogProperties?: string[] }
+      dialog.showOpenDialog = (async (...args: unknown[]) => {
+        const options = args.at(-1) as { properties?: string[] }
+        state.__yzptDialogProperties = options.properties
+        return { canceled: false, filePaths: [selected] }
+      }) as typeof dialog.showOpenDialog
+    }, source)
+    const composer = page.locator('.cv-agent-main textarea').first()
+    await page.getByRole('button', { name: '添加数据目录', exact: true }).click()
+    await expect(composer).toHaveValue(source)
+    expect(
+      await app.evaluate(() => {
+        const state = globalThis as typeof globalThis & { __yzptDialogProperties?: string[] }
+        return state.__yzptDialogProperties
+      }),
+    ).toContain('openDirectory')
+    for (const tab of ['训练', '验证', '模型库', '数据集', '任务']) {
+      await body.getByRole('tab', { name: tab }).click()
+      await expect(body.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
+    }
+    await body.getByRole('tab', { name: '数据集' }).click()
+    await body.getByRole('button', { name: '导入数据集' }).click()
+    const importDialog = page.getByRole('dialog', { name: '导入数据集' })
+    const sourceInput = importDialog.getByRole('textbox', { name: '数据目录' })
+    await sourceInput.fill(source)
+    await sourceInput.press('Tab')
+    await expect(importDialog.getByText('格式匹配', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(importDialog).toContainText('图像 1')
+    await importDialog.getByRole('button', { name: '导入数据集', exact: true }).click()
+    await expect(importDialog).toHaveCount(0)
+    await expect(body.locator('.dataset-card')).toHaveCount(1, { timeout: 30_000 })
+    await expect(body.locator('[data-dataset-preview] .sample-card')).toHaveCount(1, {
+      timeout: 30_000,
+    })
+    await expect(body.locator('[data-dataset-preview] img')).toBeVisible()
+    await body.getByRole('tab', { name: '任务' }).click()
+    await page.screenshot({ path: join(screenshots, 'agentic-workshop.png') })
+
+    // The workshop task is global: the Classic document lists the same task without the CV dock.
+    await page.locator('[data-nav="modelops"]').click()
+    await expect(page.locator('.modelops-page')).toHaveCount(0)
+    const task = await page.evaluate(async () => {
+      const { api, unwrap } = await import('/src/api/client.ts' as string)
+      return unwrap(await api().GET('/api/v1/cv/tasks'))
+    })
+    expect(task.map((item: { name: string }) => item.name)).toEqual(['麦穗检测'])
+    await page.evaluate(async (id: string) => {
+      const { useAgentic } = await import('/src/agentic/workspace.ts' as string)
+      useAgentic().openEntity('cv_task', id)
+    }, task[0].id)
+    await expect(page.locator('.modelops-page h2')).toHaveText('麦穗检测')
+    expect(errors).toEqual([])
+  } finally {
+    await app.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+/** The bundled example appears once, can be deleted like any task and added back on request. */
+test('bundled example is installed once, deletable and re-addable', async () => {
+  test.setTimeout(150000)
+  const directory = await mkdtemp(join(tmpdir(), 'yzpt-modelops-example-'))
+  const app = await electron.launch({
+    args: [resolve('.')],
+    env: {
+      ...process.env,
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
+      YZPT_USER_DATA: directory,
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
+    await page.locator('[data-nav="modelops"]').click()
+    const rows = page.locator('.workshop-sidebar .task-entry')
+    await expect(rows).toHaveCount(1, { timeout: 60000 })
+    await expect(rows.first()).toContainText('示例')
+    const body = page.locator('.workshop-body')
+    await expect(body.locator('.stage.done')).toHaveCount(3, { timeout: 30000 })
+    await body.getByRole('tab', { name: '验证' }).click()
+    await expect(body.locator('.metric').first()).toContainText('mAP50')
+    await page.screenshot({
+      path: join(resolve('../../artifacts/modelops'), 'example-evaluation.png'),
+    })
+
+    await rows.first().hover()
+    await rows.first().locator('.task-delete').click()
+    const confirmation = page.getByRole('alertdialog')
+    await confirmation.getByRole('button', { name: '删除', exact: true }).click()
+    await expect(rows).toHaveCount(0)
+    // Reopening the workshop does not bring a deleted example back.
+    await page.locator('[data-nav="modelops"]').click()
+    await page.locator('[data-nav="modelops"]').click()
+    await expect(page.locator('.workshop-body').getByText('暂无建模任务')).toBeVisible()
+    await expect(rows).toHaveCount(0)
+    await page.locator('.cv-task-list .add-example').click()
+    await expect(rows).toHaveCount(1, { timeout: 60000 })
+  } finally {
+    await app.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})

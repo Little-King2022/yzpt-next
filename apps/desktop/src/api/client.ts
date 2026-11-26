@@ -6,16 +6,24 @@ let credentials = { baseUrl: '', token: '' }
 /**
  * Global (home) conversations stay usable while a project is open. Requests that touch one carry
  * `X-Agent-Scope: home`, so the backend routes them to the home runtime instead of the project's.
+ * Model-workshop conversations (CV Model Ops Agent) carry `X-Agent-Scope: modelops` likewise.
  */
+export type AgentScope = 'home' | 'modelops'
 export const homeScope = { sessions: new Set<string>(), runs: new Set<string>() }
+export const modelopsScope = { sessions: new Set<string>(), runs: new Set<string>() }
 export const SCOPE_HEADER = 'X-Agent-Scope'
 const SCOPED_PATH = /^\/api\/v1\/agent\/(runs|sessions)\/([^/:?]+)/
 export function scopeHeaders(path: string): Record<string, string> {
   const match = SCOPED_PATH.exec(path.split('?')[0])
   if (!match) return {}
-  const ids = match[1] === 'runs' ? homeScope.runs : homeScope.sessions
-  return ids.has(decodeURIComponent(match[2])) ? { [SCOPE_HEADER]: 'home' } : {}
+  const id = decodeURIComponent(match[2])
+  const kind = match[1] === 'runs' ? 'runs' : 'sessions'
+  if (homeScope[kind].has(id)) return { [SCOPE_HEADER]: 'home' }
+  if (modelopsScope[kind].has(id)) return { [SCOPE_HEADER]: 'modelops' }
+  return {}
 }
+export const scopeHeader = (scope: AgentScope | null | undefined): Record<string, string> =>
+  scope ? { [SCOPE_HEADER]: scope } : {}
 let client = createClient<paths>({ fetch: backendFetch })
 async function backendFetch(input: RequestInfo | URL, init?: RequestInit) {
   // Keep request construction errors distinct from a failed connection.
@@ -71,8 +79,13 @@ export async function connect() {
       let scope = scopeHeaders(url.pathname)[SCOPE_HEADER]
       if (!scope && request.method === 'POST' && url.pathname === '/api/v1/agent/runs') {
         try {
-          const body = (await request.clone().json()) as { conversation_id?: string | null }
+          const body = (await request.clone().json()) as {
+            conversation_id?: string | null
+            task_id?: string | null
+          }
           if (body.conversation_id && homeScope.sessions.has(body.conversation_id)) scope = 'home'
+          else if (body.task_id || (body.conversation_id && modelopsScope.sessions.has(body.conversation_id)))
+            scope = 'modelops'
         } catch {
           // Not a JSON body; nothing to scope.
         }
@@ -113,11 +126,12 @@ export async function eventStream(
   onEvent: (event: { id: string; event: string; data: unknown }) => void,
   signal: AbortSignal,
   initialSequence = '0',
+  path = '/api/v1/events',
 ) {
   let sequence = initialSequence
   while (!signal.aborted) {
     try {
-      const response = await authorizedFetch('/api/v1/events', {
+      const response = await authorizedFetch(path, {
         headers: { 'Last-Event-ID': sequence },
         signal,
       })

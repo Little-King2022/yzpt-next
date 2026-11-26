@@ -246,10 +246,12 @@ else {
         ],
       }
       ipcMain.handle('dialog:open', async (_event, kind: string, multiple = false) => {
-        if (kind !== 'directory' && !filters[kind]) throw new Error('Unsupported dialog')
+        if (!['directory', 'source-directory'].includes(kind) && !filters[kind])
+          throw new Error('Unsupported dialog')
+        const directory = kind === 'directory' || kind === 'source-directory'
         const result = await dialog.showOpenDialog(window!, {
           properties:
-            kind === 'directory'
+            directory
               ? ['openDirectory', 'createDirectory']
               : multiple
                 ? ['openFile', 'multiSelections']
@@ -257,8 +259,26 @@ else {
           filters: filters[kind],
         })
         if (result.canceled) return []
-        for (const path of result.filePaths) await backend.grant(path)
+        for (const path of result.filePaths)
+          await backend.grant(path, kind === 'source-directory' ? 'source' : 'selected')
         return result.filePaths
+      })
+      ipcMain.handle('dialog:authorizeDirectory', async (_event, path: unknown) => {
+        if (typeof path !== 'string' || !path.trim() || path.length > 32_768)
+          throw new Error('数据目录无效')
+        const entered = path.trim()
+        const candidate = entered.startsWith('"') && entered.endsWith('"')
+          ? entered.slice(1, -1)
+          : entered
+        try {
+          const resolved = await realpath(candidate)
+          if (!(await stat(resolved)).isDirectory()) throw new Error('请选择数据目录')
+          await backend.grant(resolved, 'source')
+          return resolved
+        } catch (error) {
+          if (error instanceof Error && error.message === '请选择数据目录') throw error
+          throw new Error('数据目录不存在或无法访问')
+        }
       })
       ipcMain.handle('dialog:save', async (_event, format: string) => {
         const extensions: Record<string, string> = {

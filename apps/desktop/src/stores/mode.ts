@@ -1,11 +1,19 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { initialMode, MODE_KEY, type WorkbenchMode } from '../workbench/mode'
 
 export const useWorkbenchMode = defineStore('workbench-mode', () => {
   const mode = ref<WorkbenchMode>('classic')
   const narrowTab = ref<'conversation' | 'evidence'>('conversation')
   const libraryOpen = ref(false)
+  /** Agentic centre view: the model workshop replaces the conversation, like the tool library. */
+  const modelopsOpen = ref(false)
+  watch(libraryOpen, (open) => {
+    if (open) modelopsOpen.value = false
+  })
+  watch(modelopsOpen, (open) => {
+    if (open) libraryOpen.value = false
+  })
   const evidenceOpen = ref(localStorage.getItem('yzpt.agent.evidence.v1') !== 'closed')
   function showEvidence() {
     evidenceOpen.value = true
@@ -51,6 +59,7 @@ export const useWorkbenchMode = defineStore('workbench-mode', () => {
     mode,
     narrowTab,
     libraryOpen,
+    modelopsOpen,
     evidenceOpen,
     showEvidence,
     toggleEvidence,

@@ -10,6 +10,7 @@ import { useSettingsDialog } from '../stores/settings'
 import { useWorkbenchMode } from '../stores/mode'
 import { useAgentic } from '../agentic/workspace'
 import { usePhenotypeView } from '../phenotyping/state'
+import { useModelops, type WorkshopView } from '../stores/modelops'
 
 export type Context = Record<string, string | number | boolean | undefined>
 export interface Command {
@@ -558,6 +559,23 @@ function createRegistry(store: Store) {
         usePhenotypeView().show(tab)
         if (useWorkbenchMode().mode === 'agentic') useAgentic().showDocument('phenotyping')
         else store.openDocument('phenotyping')
+      },
+    })
+  for (const [view, title, icon] of [
+    ['datasets', 'modelopsDatasets', 'image_multiple'],
+    ['training', 'modelopsTraining', 'data_usage'],
+    ['evaluation', 'modelopsEvaluation', 'checkmark_circle'],
+    ['models', 'modelopsLibrary', 'cube'],
+  ] as const)
+    add({
+      id: `modelops.${view}`,
+      title,
+      icon,
+      featureId: 'F-CVM-01',
+      run: () => {
+        useModelops().view = view as WorkshopView
+        if (useWorkbenchMode().mode === 'agentic') useWorkbenchMode().modelopsOpen = true
+        else store.openDocument('modelops')
       },
     })
   const context = computed<Context>(() => ({

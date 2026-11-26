@@ -25,6 +25,8 @@ import { t } from '../../app/i18n'
 import { useWorkbench } from '../../stores/workbench'
 import AuthorizedImage from '../AuthorizedImage.vue'
 import ClassicLink from '../ClassicLink.vue'
+import ModelOpsTaskCard from '../../modelops/ModelOpsTaskCard.vue'
+import ModelCandidateCard from '../../modelops/ModelCandidateCard.vue'
 import { webUrl } from '../webSources'
 import { useAgentic } from '../workspace'
 import { actionPlan, mediaUrl } from './actions'
@@ -300,6 +302,12 @@ const renderers: Record<ComponentName, Component<ComponentRenderProps<Props>>> =
       target: { entityType: str(props.entityType), entityId: str(props.entityId), workspaceId: str(props.workspaceId) } as ClassicEntityTarget,
       label: str(props.label),
     })),
+  ModelOpsTask: stateless('ModelOpsTask', (props) =>
+    h(ModelOpsTaskCard, { taskId: str(props.taskId), label: str(props.label) })),
+  ModelCandidate: stateless('ModelCandidate', (props) => h(ModelCandidateCard, {
+    name: str(props.name), family: str(props.family), status: str(props.status),
+    metricLabel: str(props.metricLabel), metricValue: str(props.metricValue), taskId: str(props.taskId),
+  })),
 }
 
 export const library: Library = createLibrary({

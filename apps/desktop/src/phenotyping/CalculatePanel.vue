@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import Icon from '../app/Icon.vue'
 import { api, unwrap } from '../api/client'
@@ -30,6 +30,20 @@ const threshold = ref(0),
 const detectionModel = ref('panicle-yolo-detect-v1'),
   confidence = ref(0.1),
   iou = ref(0.5)
+const detectionModels = computed(() => workbench.models.filter((item) =>
+  item.available && (item.task === 'panicle_detection' || item.task === 'object_detection'))
+  .map((item) => ({ value: item.id, label: item.name, hint: `${item.family ?? item.architecture} · v${item.version}` })))
+const selectedDetectionModel = computed(() => workbench.models.find((item) => item.id === detectionModel.value))
+const selectedDetectionMetric = computed(() =>
+  (selectedDetectionModel.value?.evaluation?.metrics as Record<string, number> | undefined)?.map50)
+onMounted(() => {
+  void workbench.perform(async () => {
+    await workbench.loadModels()
+    const state = unwrap(await api().GET('/api/v1/cv/models/defaults'))
+    const tracked = state.defaults['legacy:tiller_count']
+    if (tracked && detectionModels.value.some((item) => item.value === tracked)) detectionModel.value = tracked
+  })
+})
 const expression = ref(''),
   expressionName = ref(pt('customMetric')),
   expressionUnit = ref('1'),
@@ -475,14 +489,13 @@ async function saveRecipe() {
               }}</span>
             </template>
             <template v-if="algorithms.includes('panicle_count')">
-              <label class="ph-field"
-                ><span>{{ pt('detectionModel') }}</span
-                ><input
-                  v-model="detectionModel"
-                  type="text"
-                  :aria-label="pt('detectionModel')"
-                  :disabled="busy"
-              /></label>
+              <label class="ph-field"><span>{{ pt('detectionModel') }}</span>
+                <YSelect v-model="detectionModel" :options="detectionModels" :aria-label="pt('detectionModel')" :disabled="busy" width="100%" />
+              </label>
+              <div v-if="selectedDetectionModel" class="ph-quality">
+                {{ selectedDetectionModel.family ?? selectedDetectionModel.architecture }} · v{{ selectedDetectionModel.version }}
+                <template v-if="selectedDetectionModel.evaluation?.metrics"> · mAP50 {{ selectedDetectionMetric ?? '—' }}</template>
+              </div>
               <div class="ph-field-row">
                 <label class="ph-field"
                   ><span>{{ pt('confidence') }}</span

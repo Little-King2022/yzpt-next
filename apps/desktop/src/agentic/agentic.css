@@ -441,6 +441,14 @@
   letter-spacing: -0.025em;
   margin: 4px 0 0;
 }
+.cv-starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 420px;
+  margin-top: 4px;
+}
 .turn {
   display: flex;
   flex-direction: column;
