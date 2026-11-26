@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
-from typing import Callable, Literal, Protocol
+from typing import Callable, Iterator, Literal, Protocol
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
@@ -236,6 +236,40 @@ def cache_directory(settings: Settings) -> Path:
     return settings.directory / "cv" / "hub-cache"
 
 
+def cached_model_revisions(settings: Settings, repo_id: str, filenames: tuple[str, ...],
+                           revision: str | None, source: HubSource | None) -> Iterator[tuple[HubSource, str]]:
+    from huggingface_hub.file_download import repo_folder_name
+
+    from . import modelscope
+
+    if revision is not None and not re.fullmatch(r"[0-9a-fA-F]{40}", revision):
+        return
+    policy = source or hub_settings(settings).source
+    cache = cache_directory(settings)
+    repositories: dict[HubSource, Path] = {
+        "huggingface": cache / repo_folder_name(repo_id=repo_id, repo_type="model") / "snapshots",
+        "modelscope": modelscope.snapshot_directory(cache, repo_id),
+    }
+    for provider, snapshots in repositories.items():
+        if policy not in ("auto", provider):
+            continue
+        try:
+            candidates = [snapshots / revision.lower()] if revision else sorted(
+                (path for path in snapshots.iterdir() if re.fullmatch(r"[0-9a-f]{40}", path.name)),
+                key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True,
+            )
+            for candidate in candidates:
+                if all((candidate / name).is_file() for name in filenames):
+                    yield provider, candidate.name
+                    break
+        except OSError:
+            continue
+
+
+def download_required() -> UserError:
+    return UserError("模型底座缓存不完整，请确认下载", "hub_download_required", 409)
+
+
 def dataset_info(settings: Settings, repo_id: str, revision: str):
     """Resolve a dataset ref and obtain the file identities at that revision."""
     try:
@@ -298,16 +332,18 @@ def require_file_access(settings: Settings, repo_id: str, filename: str, revisio
 
 def download(settings: Settings, repo_id: str, filename: str, revision: str | None = None,
              progress: Callable[[float, str], None] = lambda *_: None, *,
-             cancel: CancelSignal | None = None, source: HubSource | None = None) -> HubFile:
+             cancel: CancelSignal | None = None, source: HubSource | None = None,
+             cached_only: bool = False) -> HubFile:
     """Download a pinned file. Pass the returned source with its commit for companion files."""
     from . import modelscope
 
     check_cancel(cancel)
     policy = source or hub_settings(settings).source
+    cache_only = {"cached_only": True} if cached_only else {}
     hf_failure = None
     if policy != "modelscope":
         try:
-            return _download_hf(settings, repo_id, filename, revision, progress, cancel)
+            return _download_hf(settings, repo_id, filename, revision, progress, cancel, **cache_only)
         except UserError:
             raise
         except Exception as error:
@@ -316,7 +352,8 @@ def download(settings: Settings, repo_id: str, filename: str, revision: str | No
                 raise hf_failure from None
 
     try:
-        return modelscope.download(cache_directory(settings), repo_id, filename, revision, progress, cancel)
+        return modelscope.download(cache_directory(settings), repo_id, filename, revision, progress, cancel,
+                                   **cache_only)
     except UserError as error:
         if hf_failure is not None and error.code == "hub_not_found":
             raise UserError(f"{hf_failure}，ModelScope 上也没有找到该模型文件或版本",
@@ -338,8 +375,10 @@ def _can_fallback(error: Exception) -> bool:
 
 
 def _download_hf(settings: Settings, repo_id: str, filename: str, revision: str | None,
-                 progress: Callable[[float, str], None], cancel: CancelSignal | None) -> HubFile:
+                 progress: Callable[[float, str], None], cancel: CancelSignal | None, *,
+                 cached_only: bool = False) -> HubFile:
     from huggingface_hub import hf_hub_download
+    from huggingface_hub.errors import LocalEntryNotFoundError
 
     from ..agent.credentials import read_credential
 
@@ -353,16 +392,23 @@ def _download_hf(settings: Settings, repo_id: str, filename: str, revision: str 
         raise UserError("Hugging Face 仓库中没有该文件", "hub_not_found", 404)
     check_cancel(cancel)
     progress(0.1, f"下载 {filename}")
-    path = Path(hf_hub_download(
-        repo_id, filename, revision=pinned, cache_dir=str(cache_directory(settings)),
-        token=read_credential(settings, TOKEN_REFERENCE) or False,
-        endpoint=hub_settings(settings).endpoint,
-    ))
+    try:
+        path = Path(hf_hub_download(
+            repo_id, filename, revision=pinned, cache_dir=str(cache_directory(settings)),
+            token=read_credential(settings, TOKEN_REFERENCE) or False,
+            endpoint=hub_settings(settings).endpoint, local_files_only=cached_only,
+        ))
+    except LocalEntryNotFoundError:
+        if cached_only:
+            raise download_required() from None
+        raise
     check_cancel(cancel)
     digest = file_sha256(path, cancel)
     lfs = getattr(entry, "lfs", None)
     expected = (lfs.get("sha256") if isinstance(lfs, dict) else getattr(lfs, "sha256", None)) if lfs else None
     if expected and expected != digest:
+        if cached_only:
+            raise download_required()
         raise UserError("下载文件校验值不匹配", "hub_hash_mismatch", 409)
     check_cancel(cancel)
     progress(1.0, "下载完成")

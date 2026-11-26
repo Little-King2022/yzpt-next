@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import Feature from 'ol/Feature'
+import LineString from 'ol/geom/LineString'
+import Point from 'ol/geom/Point'
 import {
+  boundedSketchStyle,
   clampMapPoint,
   draftObjectIssue,
   mapRing,
@@ -37,6 +41,28 @@ describe('annotation pixel coordinates', () => {
     expect(clampMapPoint([-20, 1], 366, 491)).toEqual([0, 0])
     const ring = mapRing({ bbox: [356, 480, 60, 40] })
     expect(pixelGeometry(ring, 366, 491, false)).toEqual({ bbox: [356, 480, 10, 11] })
+  })
+
+  it('renders the draft cursor and polygon guide at the clipped position', () => {
+    const style = boundedSketchStyle(366, 491)
+    const point = new Feature(new Point([420, -550]))
+    const guide = new Feature(
+      new LineString([
+        [15, -18],
+        [400, -200],
+        [-8, 3],
+      ]),
+    )
+    expect(
+      ([style(point, 1)].flat()[0]!.getGeometryFunction()(point) as Point).getCoordinates(),
+    ).toEqual([366, -491])
+    expect(
+      ([style(guide, 1)].flat()[0]!.getGeometryFunction()(guide) as LineString).getCoordinates(),
+    ).toEqual([
+      [15, -18],
+      [366, -200],
+      [0, 0],
+    ])
   })
 
   it('flags a polygon collapsed by clamping and an unassigned object', () => {

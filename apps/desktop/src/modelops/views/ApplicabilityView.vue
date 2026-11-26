@@ -6,7 +6,7 @@ import { confirmAction } from '../../app/confirm'
 import { useModelops } from '../../stores/modelops'
 import { useWorkbench } from '../../stores/workbench'
 import YSelect from '../../ui/YSelect.vue'
-import { dinoBackbones } from '../dinov3'
+import { checkDinoCacheFirst, dinoBackbones } from '../dinov3'
 import { formatNumber, mt, mtOr } from '../zh-CN'
 import ProbeJob from './ProbeJob.vue'
 
@@ -81,13 +81,8 @@ async function choose() {
 async function check() {
   if (!ready.value || !store.detail || submitting.value) return
   const taskId = store.detail.task.id
+  const repoId = repo.value
   submitting.value = true
-  try {
-    await confirmAction(repo.value, mt('getDinoBackbone'))
-  } catch {
-    submitting.value = false
-    return
-  }
   try {
     const source: Pick<Request, 'directory' | 'directory_format' | 'snapshot_id' | 'dataset_id'> =
       sourceType.value === 'directory'
@@ -98,16 +93,20 @@ async function check() {
         : sourceType.value === 'snapshot'
           ? { snapshot_id: selectedSource.value }
           : { dataset_id: selectedSource.value }
+    const request: Omit<Request, 'cached_only'> = {
+      task_id: taskId,
+      backbone: { repo_id: repoId, imgsz: 224, batch: 4 },
+      ...source,
+      target_score: score.value,
+      minimum_labelled: minimum.value,
+      max_images: limit.value,
+      device: 'auto',
+    }
     const job = await workbench.perform(() =>
-      store.checkApplicability({
-        task_id: taskId,
-        backbone: { repo_id: repo.value, imgsz: 224, batch: 4 },
-        ...source,
-        target_score: score.value,
-        minimum_labelled: minimum.value,
-        max_images: limit.value,
-        device: 'auto',
-      }),
+      checkDinoCacheFirst(
+        (cached_only) => store.checkApplicability({ ...request, cached_only }),
+        () => confirmAction(repoId, mt('getDinoBackbone')),
+      ),
     )
     if (job) chosenReport.value = job.id
   } finally {

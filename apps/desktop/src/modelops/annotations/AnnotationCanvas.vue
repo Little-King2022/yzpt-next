@@ -20,7 +20,7 @@ import Stroke from 'ol/style/Stroke'
 import Style from 'ol/style/Style'
 import { authorizedFetch } from '../../api/client'
 import type { AnnotationImage, AnnotationIssue, AnnotationObject, GeometryEdit } from './api'
-import { clampMapPoint, classColor, mapRing, pixelGeometry } from './geometry'
+import { boundedSketchStyle, clampMapPoint, classColor, mapRing, pixelGeometry } from './geometry'
 import { mt } from '../zh-CN'
 
 const props = defineProps<{
@@ -121,6 +121,7 @@ function syncMode() {
   const clamp = (point: Coordinate) => clampMapPoint(point, width, height)
   draw = new Draw({
     type: polygon ? 'Polygon' : 'Circle',
+    style: boundedSketchStyle(width, height),
     geometryFunction(coordinates, geometry, projection) {
       if (!polygon) return box((coordinates as Coordinate[]).map(clamp), geometry, projection)
       const ring = (coordinates as Coordinate[][])[0]!.map(clamp)

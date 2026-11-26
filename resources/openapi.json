@@ -32258,7 +32258,8 @@
           },
           "labelled_images": {
             "type": "integer",
-            "title": "Labelled Images"
+            "title": "Labelled Images",
+            "description": "Distinct labelled images selected for metric scoring."
           },
           "independent_images_available": {
             "anyOf": [
@@ -32402,12 +32403,17 @@
           "backbone": {
             "$ref": "#/components/schemas/FeatureSpec"
           },
+          "cached_only": {
+            "type": "boolean",
+            "title": "Cached Only",
+            "default": false
+          },
           "max_images": {
             "type": "integer",
             "maximum": 256.0,
             "minimum": 1.0,
             "title": "Max Images",
-            "description": "Image limit per model for dataset probes.",
+            "description": "Per-model image limit for distance and scoring.",
             "default": 128
           },
           "minimum_labelled": {

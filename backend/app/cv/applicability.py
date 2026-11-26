@@ -46,7 +46,8 @@ class ApplicabilityRequest(BaseModel):
     directory_format: Literal["yolo", "coco", "mask_folder", "image_folder"] | None = None
     library_model_ids: list[str] | None = Field(default=None, max_length=30)
     backbone: FeatureSpec = Field(default_factory=FeatureSpec)
-    max_images: int = Field(default=128, ge=1, le=256, description="Image limit per model for dataset probes.")
+    cached_only: bool = False
+    max_images: int = Field(default=128, ge=1, le=256, description="Per-model image limit for distance and scoring.")
     minimum_labelled: int = Field(default=20, ge=8, le=256)
     target_score: float = Field(default=0.8, gt=0, le=1)
     device: Device = "auto"
@@ -116,7 +117,7 @@ class ApplicabilityReport(BaseModel):
     source_sha256: str
     locked_images_excluded: int
     image_count: int
-    labelled_images: int
+    labelled_images: int = Field(description="Distinct labelled images selected for metric scoring.")
     independent_images_available: int | None = Field(
         default=None, description="Unique dataset images independent of all compared models with verified lineage.",
     )
@@ -187,6 +188,10 @@ def submit_check(ws: Workspace, jobs, body: ApplicabilityRequest, *, operation_k
     base = root(ws)
     validate_repo(body.backbone.repo_id)
     device, runner_device = _devices(body.device)
+    cached_base = None
+    if body.cached_only:
+        resolved_base, folder = resolve_base(body.backbone, settings=ws.settings, cached_only=True)
+        cached_base = {"base": resolved_base, "folder": str(folder)}
     with ws.lock:
         task = active_task(ws, body.task_id)
         if body.snapshot_id:
@@ -212,7 +217,7 @@ def submit_check(ws: Workspace, jobs, body: ApplicabilityRequest, *, operation_k
             {"op": "applicability", "task_id": task["id"], "task_type": task["data"]["task_type"],
              "classes": task["data"].get("classes", []), "source": source, "models": models,
              "omitted_library_models": omitted, "locked_splits": locks, "request": body.model_dump(),
-             "device": device, "runner_device": runner_device},
+             "device": device, "runner_device": runner_device, "_cached_base": cached_base},
             operation_key=operation_key, owner_run_id=owner_run_id,
         )
 
@@ -225,20 +230,23 @@ def sample_images(images: list[dict], limit: int | None) -> list[dict]:
 
 
 def _read_probe(root: Path, source: dict, limit: int | None, locked: set[str], cancel, *,
-                task_type: TaskType, classes: list[str]) -> tuple[dict, int]:
+                task_type: TaskType, classes: list[str]) -> tuple[dict, set[str], int]:
     if source["type"] == "snapshot":
         document = open_ref(root, source)
+        images = document["images"]
     elif source["type"] == "dataset":
         manifest = open_ref(root, source)
         document = dataset.snapshot_document(manifest, open_ref(root, source["revision"]), {}, summary=True)
-        if not document["images"]:
-            document = {"images": manifest["images"], "classes": [], "task_type": None}
+        # Prefer the scoreable record when labelled and unlabelled rows share the same pixels.
+        labelled = {image["sha256"]: image for image in reversed(document["images"])}
+        images = [labelled.get(image["sha256"], image) for image in manifest["images"]]
     elif source.get("format"):
         manifest, revision = dataset.import_dataset(
             root, Path(source["directory"]), task_type=task_type, data_format=source["format"],
             classes=classes or None, cancel=cancel,
         )
         document = dataset.snapshot_document(manifest, revision, {})
+        images = document["images"]
     else:
         folder = dataset._source_root(Path(source["directory"]))
         images = []
@@ -253,10 +261,13 @@ def _read_probe(root: Path, source: dict, limit: int | None, locked: set[str], c
             if digest != image["sha256"]:
                 raise UserError("探针图像在读取时发生变化", "cv_source_changed")
             image["blob"] = blob
-        return {"images": selected, "classes": [], "task_type": None}, sum(
+        return {"images": selected, "classes": [], "task_type": None}, set(), sum(
             image["sha256"] in locked for image in images)
-    eligible = [image for image in document["images"] if image["sha256"] not in locked]
-    return document | {"images": sample_images(eligible, limit)}, len(document["images"]) - len(eligible)
+    eligible = [image for image in images if image["sha256"] not in locked]
+    sampled = sample_images(eligible, limit)
+    labelled_ids = {image["id"] for image in document["images"]}
+    labelled_ids.intersection_update(image["id"] for image in sampled)
+    return document | {"images": sampled}, labelled_ids, len(images) - len(eligible)
 
 
 @dataclass(frozen=True)
@@ -394,19 +405,21 @@ def _model_evidence(model: dict, task_type: str) -> ModelEvidence:
     return evidence
 
 
-def _select_model_probe(pool: list[dict], limit: int, reference: TrainingReference | None,
+def _select_model_probe(pool: list[dict], labelled: set[str], limit: int, reference: TrainingReference | None,
                         evidence: ModelEvidence, *, dataset_probe: bool) -> tuple[list[dict], list[dict]]:
     if reference is None:
         evidence.limitations.append("training_reference_missing")
-        return pool[:limit], []
+        scoring = [] if dataset_probe else [image for image in pool if image["id"] in labelled][:limit]
+        return scoring, []
     independent = [image for image in pool if image["sha256"] not in reference.fitted_hashes]
-    scoring = independent[:limit]
+    scoring = [image for image in independent if image["id"] in labelled][:limit]
+    distance = independent[:limit]
     evidence.overlap_images = len(pool) - len(independent)
     evidence.independent_images_available = len(independent) if dataset_probe else None
     evidence.reference_split_id = reference.split["id"]
     evidence.reference_snapshot_id = reference.snapshot["id"]
     evidence.reference_snapshot_sha256 = reference.snapshot["sha256"]
-    if not scoring:
+    if not independent:
         evidence.limitations.append("no_independent_probe")
     if not reference.training:
         evidence.limitations.append("reference_sample_small")
@@ -414,12 +427,12 @@ def _select_model_probe(pool: list[dict], limit: int, reference: TrainingReferen
 
     # Only use overlapping images to reach the minimum for MMD or a centroid.
     minimum = min(limit, 4 if len(reference.training) >= 8 else 1)
-    fallback_count = max(0, minimum - len(scoring))
+    fallback_count = max(0, minimum - len(distance))
     if not fallback_count:
-        return scoring, scoring
+        return scoring, distance
     fallback = [image for image in pool if image["sha256"] in reference.fitted_hashes][:fallback_count]
     evidence.distance_overlap_images = len(fallback)
-    return scoring, scoring + fallback
+    return scoring, distance + fallback
 
 
 def run_check(root: Path, params: dict, progress, cancel) -> dict:
@@ -433,13 +446,16 @@ def run_check(root: Path, params: dict, progress, cancel) -> dict:
         locked.update(image["sha256"] for image in image_subset(
             open_ref(root, refs["snapshot"]), open_ref(root, refs["split"]), ("test",)))
     dataset_probe = source["type"] == "dataset"
-    document, excluded = _read_probe(root, source, None if dataset_probe else body.max_images, locked, cancel,
-                                     task_type=task_type, classes=params["classes"])
+    document, labelled, excluded = _read_probe(
+        root, source, None if dataset_probe else body.max_images, locked, cancel,
+        task_type=task_type, classes=params["classes"],
+    )
     pool = document["images"]
     if not pool:
         raise UserError("排除锁定测试集后没有可用探针图像", "cv_empty_probe")
     classes = params["classes"] or document["classes"]
-    has_labels = document["task_type"] == task_type and set(classes) <= set(document["classes"])
+    if document["task_type"] != task_type or not set(classes) <= set(document["classes"]):
+        labelled.clear()
     models = params["models"]
     results = [_model_evidence(model, task_type) for model in models]
     references = []
@@ -455,22 +471,30 @@ def run_check(root: Path, params: dict, progress, cancel) -> dict:
         pool = common + [image for image in pool if image["sha256"] in fitted]
 
     comparisons = []
-    selected: set[str] = set()
+    scoring_ids: set[str] = set()
+    distance_ids: set[str] = set()
     for index, (model, evidence, reference) in enumerate(zip(models, results, references, strict=True)):
         if evidence.limitations:
             continue
         scoring, distance_images = _select_model_probe(
-            pool, body.max_images, reference, evidence, dataset_probe=dataset_probe,
+            pool, labelled, body.max_images, reference, evidence, dataset_probe=dataset_probe,
         )
-        selected.update(image["id"] for image in scoring + distance_images)
+        scoring_ids.update(image["id"] for image in scoring)
+        distance_ids.update(image["id"] for image in distance_images)
         comparisons.append((index, model, evidence, reference, scoring, distance_images))
+    selected = scoring_ids | distance_ids
     images = [image for image in pool if image["id"] in selected] if selected else pool[:body.max_images]
+    embedding_images = [image for image in images if image["id"] in distance_ids] if distance_ids else images
 
-    progress(0.03, "检查 DINOv3 底座授权")
-    resolved = resolve_base(body.backbone, cancel=cancel)
+    cached_base = params.get("_cached_base")
+    if cached_base:
+        resolved = cached_base["base"], Path(cached_base["folder"])
+    else:
+        progress(0.03, "检查 DINOv3 底座授权")
+        resolved = resolve_base(body.backbone, cancel=cancel, cached_only=body.cached_only)
     logs = root / "results" / "cv-applicability-logs" / identifier
     base, probe_entries, _ = embed_items(
-        root, images, body.backbone, logs / "probe", resolved=resolved, device=params["runner_device"],
+        root, embedding_images, body.backbone, logs / "probe", resolved=resolved, device=params["runner_device"],
         patches=False, progress=lambda value, label: progress(0.05 + 0.2 * value, label), cancel=cancel,
     )
     for index, model, evidence, reference, scoring, distance_images in comparisons:
@@ -488,7 +512,7 @@ def run_check(root: Path, params: dict, progress, cancel) -> dict:
             )
             if evidence.distance.shifted is None:
                 evidence.limitations.append("reference_sample_small")
-        if has_labels and scoring:
+        if scoring:
             try:
                 evaluated = _score_model(root, model, scoring, document, task_type, model_dir / "score", cancel)
                 evidence.metrics = evaluated.get("metrics")
@@ -503,9 +527,11 @@ def run_check(root: Path, params: dict, progress, cancel) -> dict:
                 evidence.limitations.append("inference_failed")
         progress(0.25 + 0.65 * (index + 1) / len(models), "比较模型证据")
     primary = PRIMARY_METRIC[task_type]
-    labelled = len(images) if has_labels else 0
+    labelled_count = len(scoring_ids)
     verdict, reason, recommended = verdict_for(results, primary, body.target_score, body.minimum_labelled,
-                                              classes, min(len(pool), body.max_images) if has_labels else 0)
+                                              classes, labelled_count)
+    if reason == "insufficient_labels" and dataset_probe and len(labelled) >= body.minimum_labelled:
+        reason = "insufficient_independent_labels"
     check_id = uid()
     target, stage = f"results/cv-applicability/{check_id}", root / "cache" / identifier / "applicability"
     examples, staged = _examples(root, images, stage, target)
@@ -517,7 +543,7 @@ def run_check(root: Path, params: dict, progress, cancel) -> dict:
         id=check_id, job_id=identifier, verdict=verdict, reason=reason, recommended_id=recommended, primary_metric=primary,
         target_score=body.target_score, minimum_labelled=body.minimum_labelled,
         source_type=source["type"], source_id=source.get("id"), source_sha256=source_sha256,
-        locked_images_excluded=excluded, image_count=len(images), labelled_images=labelled, models=results,
+        locked_images_excluded=excluded, image_count=len(images), labelled_images=labelled_count, models=results,
         independent_images_available=common_count,
         omitted_library_models=params["omitted_library_models"], examples=examples, base=base, created_at=now(),
     ).model_dump(exclude_none=True)
