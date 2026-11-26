@@ -336,7 +336,8 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
         runtime.repository.get_run(run_id)
         cursor = int(last_event_id) if last_event_id.isdigit() else max(after, 0)
-        return StreamingResponse(sse(runtime.repository, run_id, cursor), media_type="text/event-stream",
+        return StreamingResponse(sse(runtime.repository, run_id, cursor, live_events=runtime.live_model_frames.events),
+                                 media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @router.get("/runs/{run_id}/surfaces")

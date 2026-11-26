@@ -161,7 +161,7 @@ TERMINAL = {
 }
 
 
-async def sse(repository, run_id: str, after: int = 0) -> AsyncIterator[str]:
+async def sse(repository, run_id: str, after: int = 0, *, live_events=None) -> AsyncIterator[str]:
     """Replayable SSE: ``id`` is the durable event cursor, ``data`` one AG-UI event."""
     run = repository.get_run(run_id)
     hide_identifiers = not run.get("public_identifiers_filtered") and not identifiers_requested(run.get("prompt", ""))
@@ -177,10 +177,11 @@ async def sse(repository, run_id: str, after: int = 0) -> AsyncIterator[str]:
             return
     # Reconstruct tag state before the reconnect cursor.
     cursor = 0
+    read_events = live_events or repository.list_events
     text_filter = PublicTextEvents(hide_identifiers=hide_identifiers)
     idle = 0
     while True:
-        events = repository.list_events(run_id, after=cursor, limit=1000)
+        events = read_events(run_id, after=cursor, limit=1000)
         for event in events:
             cursor = max(cursor, event["event_id"])
             if event["type"] == EVENT_TYPE and (payload := _current(event["payload"])) is not None:

@@ -86,6 +86,16 @@ function find<K extends Block['kind']>(t: Transcript, kind: K, id: string) {
 /** Applies one AG-UI event. Mutates `t` in place so Vue reactivity tracks fine-grained edits. */
 export function applyEvent(t: Transcript, event: Raw): void {
   switch (event.type) {
+    case EventType.CUSTOM: {
+      if (event.name !== 'yzpt.model_attempt_retracted') break
+      const value = event.value as { messageIds?: unknown } | undefined
+      if (!Array.isArray(value?.messageIds)) break
+      const retracted = new Set<unknown>(value.messageIds)
+      t.blocks = t.blocks.filter((block) =>
+        (block.kind !== 'text' && block.kind !== 'reasoning') || !retracted.has(block.id),
+      )
+      break
+    }
     case EventType.RUN_STARTED:
       t.status = 'running'
       t.error = undefined

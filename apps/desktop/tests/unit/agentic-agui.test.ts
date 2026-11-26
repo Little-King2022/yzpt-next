@@ -32,6 +32,22 @@ function stream(text: string, chunk = 97) {
 }
 
 describe('AG-UI client', () => {
+  it('retracts only the failed model attempt before showing its replacement', () => {
+    const transcript = emptyTranscript('run')
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'previous', delta: '已保存' })
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'draft', delta: '临时答复' })
+    applyEvent(transcript, { type: 'REASONING_MESSAGE_START', messageId: 'thought' })
+    applyEvent(transcript, { type: 'REASONING_MESSAGE_CONTENT', messageId: 'thought', delta: '临时思考' })
+    const retraction = {
+      type: 'CUSTOM', name: 'yzpt.model_attempt_retracted', value: { messageIds: ['draft', 'thought'] },
+    }
+    expect(parseEvent(JSON.stringify(retraction))).toMatchObject(retraction)
+    applyEvent(transcript, retraction)
+    applyEvent(transcript, retraction)
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'retry', delta: '恢复成功' })
+    expect(transcript.blocks.map((block) => block.id)).toEqual(['previous', 'retry'])
+  })
+
   it('keeps a model retry as a replayable status in a successful run', () => {
     const transcript = emptyTranscript('run')
     applyEvent(transcript, { type: 'RUN_STARTED', threadId: 't', runId: 'run' })

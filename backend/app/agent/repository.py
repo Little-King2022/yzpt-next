@@ -7,11 +7,19 @@ import json
 import re
 from importlib.metadata import version
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core import UserError, now, uid
-from app.db import AgentCheckpoint, AgentRun, ControlRequest, Entity, RunEvent, Workspace
+from app.db import (
+    MODEL_FRAME_PENDING,
+    AgentCheckpoint,
+    AgentRun,
+    ControlRequest,
+    Entity,
+    RunEvent,
+    Workspace,
+)
 
 
 def payload_hash(payload: dict) -> str:
@@ -276,6 +284,19 @@ class AgentRepository:
                 .limit(max(1, min(limit, 5000)))
             )
             return [row.data | {"event_id": row.event_id} for row in rows]
+
+    def settle_model_frames(self, run_id: str, frames: list[dict]) -> None:
+        with self.ws.session() as session:
+            self._mutable(self._run(session, run_id))
+            if frames:
+                session.execute(update(RunEvent), [{
+                    "event_id": frame["event_id"],
+                    "data": {key: value for key, value in frame.items() if key != "event_id"},
+                } for frame in frames])
+            else:
+                session.execute(delete(RunEvent).where(
+                    RunEvent.run_id == run_id, RunEvent.data["type"].as_string() == MODEL_FRAME_PENDING,
+                ))
 
     def save_messages(self, run_id: str, sdk_version: str, messages_json: str | list,
                       *, run_fields: dict | None = None) -> None:

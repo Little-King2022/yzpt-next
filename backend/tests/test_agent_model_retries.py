@@ -1,15 +1,18 @@
+import asyncio
 import json
+import threading
 import time
 
 import httpx
 import pytest
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.models.function import DeltaToolCall
+from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall
 from test_agent_runtime import configure, wait_run
 from test_modelops import _results, _scripted, create_task, picture
 from test_modelops import workshop as workshop
 
 from app.agent import model_retries
+from app.agent.agui import sse
 from app.agent.language import VISIBLE_LANGUAGE
 
 SCOPE = {"X-Agent-Scope": "modelops"}
@@ -124,6 +127,87 @@ def test_completed_stream_with_invalid_tool_json_gets_model_feedback(client):
     assert wait_run(client, run_id)["status"] == "completed"
     assert len(seen["instructions"]) == 2
     assert not any(item["type"] == "model.retrying" for item in events(client, run_id))
+
+
+def test_streams_live_then_retracts_interrupted_attempt_in_both_protocols(client, monkeypatch):
+    configure(client, show_reasoning=True)
+    monkeypatch.setattr(model_retries, "MAX_BACKOFF_SECONDS", 0)
+    runtime = client.app.state.agent_runtime
+    fail_first, finish_retry = threading.Event(), threading.Event()
+    attempts = 0
+
+    async def script(messages, info):
+        nonlocal attempts
+        if not _results(messages):
+            yield call("load_capability", "load-compute", {"id": "domain_compute"})
+            return
+        assert "submit_native_job" in {tool.name for tool in info.function_tools}
+        attempts += 1
+        if attempts == 1:
+            yield {0: DeltaThinkingPart(content="临时思考")}
+            yield "临时答复"
+            yield {1: DeltaToolCall(name="submit_native_job", json_args=json.dumps({"script": "print('unreachable')"}),
+                                    tool_call_id="aborted-valid-call")}
+            yield {2: DeltaToolCall(name="read_job", json_args='{"job_id":"broken', tool_call_id="aborted-call")}
+            assert await asyncio.to_thread(fail_first.wait, 30)
+            raise httpx.ReadTimeout("stream interrupted after tool deltas")
+        yield {0: DeltaThinkingPart(content="重试思考")}
+        yield "重试答复"
+        assert await asyncio.to_thread(finish_retry.wait, 30)
+        yield "已完成"
+
+    _scripted(client, runtime, script, {})
+    run_id = start(client, "live-retraction")
+    agui = sse(runtime.repository, run_id, live_events=runtime.live_model_frames.events)
+    legacy = runtime.stream(run_id)
+
+    async def read_through(stream, predicate):
+        async with asyncio.timeout(15):
+            result = []
+            async for frame in stream:
+                for line in frame.splitlines():
+                    if line.startswith("data: ") and line != "data: [DONE]":
+                        result.append(json.loads(line[6:]))
+                        if predicate(result[-1]):
+                            return result
+        raise AssertionError("Expected live transcript frame was not emitted")
+
+    try:
+        first = client.portal.call(read_through, agui, lambda item: item.get("delta") == "临时答复")
+        first_legacy = client.portal.call(read_through, legacy, lambda item: item.get("delta") == "临时答复")
+        assert any(item.get("delta") == "临时思考" for item in first)
+        assert client.get(f"{RUNS}/{run_id}").json()["status"] == "running"
+        assert "临时答复" not in str(events(client, run_id))
+        assert runtime.jobs.list() == []
+
+        fail_first.set()
+        retried = client.portal.call(read_through, agui, lambda item: item.get("delta") == "重试答复")
+        retried_legacy = client.portal.call(read_through, legacy, lambda item: item.get("delta") == "重试答复")
+        retraction = next(item for item in retried if item.get("name") == "yzpt.model_attempt_retracted")
+        assert set(retraction["value"]["messageIds"]) == {
+            item["messageId"] for item in first if item.get("delta") in {"临时思考", "临时答复"}
+        }
+        legacy_retraction = next(item for item in retried_legacy if item["type"] == "data-model-attempt-retracted")
+        assert legacy_retraction["data"]["messageIds"] == [first_legacy[-1]["id"]]
+        assert any(item.get("activityType") == "yzpt.model_retry" for item in retried)
+        assert any(item["type"] == "data-model-retrying" for item in retried_legacy)
+        assert client.get(f"{RUNS}/{run_id}").json()["status"] == "running"
+    finally:
+        fail_first.set()
+        finish_retry.set()
+        client.portal.call(agui.aclose)
+        client.portal.call(legacy.aclose)
+
+    assert wait_run(client, run_id)["status"] == "completed"
+    assert attempts == 2 and runtime.jobs.list() == []
+    durable = events(client, run_id)
+    assert all(item["type"] != "model.frame_pending" for item in durable)
+    for text in ("临时答复", "临时思考", "aborted-valid-call", "aborted-call"):
+        assert text not in str(durable)
+        assert text not in str(runtime.repository.load_messages(run_id))
+    final_text = [item["payload"]["delta"] for item in durable if item["type"] == "agui"
+                  and item["payload"]["type"] == "TEXT_MESSAGE_CONTENT"]
+    assert "".join(final_text) == "重试答复已完成"
 
 
 def test_workshop_import_retry_wait_and_dataset_overview(workshop, tmp_path):

@@ -49,6 +49,7 @@ from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
 from .job_watches import JOB_WAIT_GUIDE, JobWatches
 from .language import VISIBLE_LANGUAGE
+from .live_model import LiveModelAttempt, LiveModelFrames, is_live_part
 from .model_retries import ModelRequestRetries, retry_reason
 from .models import AgentConfigView, AgentModelConfig, AgentModelSelection, AgentRunCreate
 from .persistence import ApplicationStepStore, portable_history, public_history, reconcile_history
@@ -184,6 +185,7 @@ class AgentRuntimeService:
         self.settings, self.jobs, self.access, self.plots = settings, jobs, access, plots
         self.config = ModelConfiguration(settings)
         self.repository = AgentRepository(workspace)
+        self.live_model_frames = LiveModelFrames(self.repository)
         self.active: dict[str, ActiveRun] = {}
         self.library_busy = False
         self.model_factory: Callable[[AgentModelConfig], Model] = self.config.model
@@ -291,6 +293,7 @@ class AgentRuntimeService:
             "type": "ACTIVITY_SNAPSHOT", "activityType": "yzpt.model_retry",
             "messageId": f"model-retry-{event['event_id']}", "content": payload,
         })
+        self._ui(run_id, {"type": "data-model-retrying", "data": payload, "transient": True})
 
     @property
     def memory(self):
@@ -410,7 +413,11 @@ class AgentRuntimeService:
             connections = [] if deps.read_only else [MCPConnection.model_validate(item) for item in
                            self.settings.read().get("agent_mcp_connections", [])]
             hooks = Hooks()
-            retries = ModelRequestRetries(self._model_retry, config.request_timeout)
+            child_retries = ModelRequestRetries(self._model_retry, config.request_timeout)
+
+            def preview_attempt() -> LiveModelAttempt:
+                return LiveModelAttempt(self.live_model_frames, run, adapter.build_event_stream,
+                                        show_reasoning=config.show_reasoning, hide_identifiers=hide_identifiers)
             base_instructions = (CV_OPS_INSTRUCTIONS if self.profile == "modelops"
                                  else INSTRUCTIONS + PROJECT_BACKGROUND)
 
@@ -434,7 +441,7 @@ class AgentRuntimeService:
                 toolsets=[enabled_tools(cv_model_ops_tools(self.settings, read_only=True))
                           if self.profile == "modelops" else enabled_tools(context_tools()),
                           enabled_tools(clock_tools())], capabilities=[
-                    retries,
+                    child_retries,
                     tool_error_hooks(),
                     SubrunLifecycle(self.repository, run, lambda: self._check(binding)),
                     StepPersistence(store=step_store, capture_frontier=True),
@@ -600,7 +607,7 @@ class AgentRuntimeService:
                             if memory_settings.enabled else []),
                           *mcp_client_toolsets(connections)], capabilities=[
                     hooks,
-                    retries,
+                    ModelRequestRetries(self._model_retry, config.request_timeout, preview_attempt),
                     tool_error_hooks(),
                     *([Planning(tools=planning_tools)] if planning_tools else []),
                     ToolOutputLimits(store=LocalFileStore(base_dir=root / "tool-output")),
@@ -758,7 +765,8 @@ class AgentRuntimeService:
                     ):
                         if event.__class__.__name__ == "AgentRunResultEvent":
                             result_holder["result"] = event.result
-                        yield event
+                        if not is_live_part(event):
+                            yield event
                 except RunCancelled as error:
                     self._persist_history(run_id, error.all_messages())
                     result_holder["error"] = error
@@ -1144,7 +1152,7 @@ class AgentRuntimeService:
             not run.get("public_identifiers_filtered") and not identifiers_requested(run["prompt"])
         ))
         while True:
-            events = self.repository.list_events(run_id, after=cursor)
+            events = self.live_model_frames.events(run_id, after=cursor)
             for event in events:
                 cursor = max(cursor, event["event_id"])
                 if event["type"] == "ui.chunk":

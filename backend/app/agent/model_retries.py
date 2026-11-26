@@ -1,4 +1,4 @@
-"""Retry a provider request before releasing its response to the agent graph."""
+"""Retry provider requests independently of tool execution."""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 
 from ..capabilities.context import AgentDependencies
+from .live_model import LiveModelAttempt
 
 MAX_RETRIES = 3
 MAX_BACKOFF_SECONDS = 30.0
@@ -79,6 +80,10 @@ def retry_reason(error: BaseException) -> str | None:
 
 
 class CompleteResponseModel(WrapperModel):
+    def __init__(self, model: Model, preview: Callable[[], LiveModelAttempt] | None) -> None:
+        super().__init__(model)
+        self.preview = preview
+
     @asynccontextmanager
     async def request_stream(
         self,
@@ -87,38 +92,52 @@ class CompleteResponseModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncIterator[CompletedStreamedResponse]:
-        # The SDK can retry stream-open failures. Read to the end before handing it a stream,
-        # so a failed attempt cannot publish transcript events or dispatch even one tool.
-        async with self.wrapped.request_stream(
-            messages, model_settings, model_request_parameters, run_context,
-        ) as stream:
-            events = [event async for event in stream]
-            response = stream.get()
-            finish = (response.provider_details or {}).get("finish_reason")
-            malformed = any(isinstance(part, ToolCallPart) and isinstance(part.args, str)
-                            and INVALID_JSON_KEY in part.args_as_dict() for part in response.parts)
-            # Chat Completions synthesizes 'stop' when the server closes without a marker.
-            # Keep accepting complete content from compatible endpoints that omit this field,
-            # but a malformed call with no terminal marker is an incomplete response.
-            missing_marker = isinstance(self.wrapped, OpenAIChatModel) and not finish
-            if response.state in {"incomplete", "interrupted"} or (
-                malformed and (missing_marker or response.finish_reason == "length")
-            ):
-                raise IncompleteModelStream(self.model_name, "Incomplete response stream")
+        attempt = self.preview() if self.preview else None
+        try:
+            async with self.wrapped.request_stream(
+                messages, model_settings, model_request_parameters, run_context,
+            ) as stream:
+                # The provider folds deltas into its response as usual. The transcript receives
+                # them immediately, while the graph can only dispatch from a settled response.
+                async for event in stream:
+                    if attempt:
+                        await attempt.receive(event)
+                response = stream.get()
+                self._check_complete(response)
+        except BaseException:
+            if attempt:
+                attempt.settle(accepted=False)
+            raise
+        if attempt:
+            attempt.settle(accepted=True)
         yield CompletedStreamedResponse(
-            response, model_request_parameters=stream.model_request_parameters, replay_events=events,
+            response, model_request_parameters=stream.model_request_parameters, replay_events=True,
         )
+
+    def _check_complete(self, response: ModelResponse) -> None:
+        finish = (response.provider_details or {}).get("finish_reason")
+        # Chat Completions can synthesize 'stop' without a terminal marker. Malformed
+        # tool arguments at that boundary indicate an interrupted stream.
+        missing_marker = isinstance(self.wrapped, OpenAIChatModel) and not finish
+        malformed = any(isinstance(part, ToolCallPart) and isinstance(part.args, str)
+                        and INVALID_JSON_KEY in part.args_as_dict() for part in response.parts)
+        if response.state in {"incomplete", "interrupted"} or (
+            malformed and (missing_marker or response.finish_reason == "length")
+        ):
+            raise IncompleteModelStream(self.model_name, "Incomplete response stream")
 
 
 class ModelRequestRetries(AbstractCapability[AgentDependencies]):
     id = "transient_model_retries"
 
-    def __init__(self, report: Callable[[str, dict], None], timeout: float) -> None:
+    def __init__(self, report: Callable[[str, dict], None], timeout: float,
+                 preview: Callable[[], LiveModelAttempt] | None = None) -> None:
         self.report = report
         self.timeout = timeout
+        self.preview = preview
 
     def get_wrapper_model(self, model: Model) -> Model:
-        return CompleteResponseModel(model)
+        return CompleteResponseModel(model, self.preview)
 
     async def prepare_model_request(
         self, ctx: RunContext[AgentDependencies], request_context: ModelRequestContext,

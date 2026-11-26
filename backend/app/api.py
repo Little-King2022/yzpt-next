@@ -21,7 +21,7 @@ from . import model_library
 from . import schemas as s
 from .asr import AsrRequest, AsrResult, AsrStatus, SpeechRecognizer
 from .core import Access, Settings, UserError, inside, merge_params
-from .db import Workspace
+from .db import MODEL_FRAME_PENDING, Workspace
 from .jobs import Events, Jobs
 from .parameters import layer_params
 from .plots import Plots, template, valid_crs
@@ -812,7 +812,7 @@ def create_app(
                     return
                 for item in selected_events.after(sequence):
                     sequence = item["id"]
-                    if item["event"] in ("ui.chunk", "agui", "text.delta"):
+                    if item["event"] in ("ui.chunk", "agui", "text.delta", MODEL_FRAME_PENDING):
                         # Per-run stream payloads are served by the run stream endpoints.
                         continue
                     # Legacy Classic consumes the payload directly. Agent additionally needs

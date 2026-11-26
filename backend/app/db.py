@@ -28,6 +28,8 @@ from sqlalchemy.pool import NullPool
 
 from .core import Settings, UserError, inside, now, sqlite_file_uri, sqlite_readonly_uri, uid
 
+MODEL_FRAME_PENDING = "model.frame_pending"
+
 # Alembic's `op` and `context` are process-wide proxies, so two databases cannot migrate at once.
 _MIGRATION_LOCK = threading.Lock()
 
@@ -262,6 +264,7 @@ class Workspace:
 
         recover_publications(self)
         with self.session() as session:
+            session.execute(delete(RunEvent).where(RunEvent.data["type"].as_string() == MODEL_FRAME_PENDING))
             workspace_id = self.list("project")[0]["id"]
 
             def recovery_event(event_type: str, payload: dict, run_id: str | None = None):
