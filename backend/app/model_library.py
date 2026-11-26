@@ -68,6 +68,7 @@ class ModelManifest(BaseModel):
     confidence: float = Field(default=0.45, ge=0.01, le=1)
     iou: float = Field(default=0.25, gt=0, le=1)
     preprocessing: dict = Field(default_factory=dict)
+    training_gsd_cm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     provenance: dict = Field(default_factory=dict)
     # Model-workshop fields (D-70–D-75); absent in manifests written before the workshop.
     family: Literal["yolo", "segformer", "sam3", "dinov3", "resnet", "legacy"] | None = None

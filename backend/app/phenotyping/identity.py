@@ -43,6 +43,8 @@ def measurement_identity(row: dict) -> dict[str, str]:
     elif algorithm == "zonal_stats":
         # Dataset roles alone do not establish the same physical quantity or vertical datum.
         variable = f"zonal-{_digest([source, params.get('zonal_band', 1), unit])[:24]}"
+    elif algorithm.startswith(("semantic_coverage:", "semantic_area:")):
+        variable = f"semantic-{_digest([algorithm, row.get('class_label'), row.get('sampling_scope')])[:24]}"
     elif not unit:
         variable = f"legacy-{_digest([algorithm, row.get('job_id')])[:24]}"
 
@@ -62,7 +64,12 @@ def measurement_identity(row: dict) -> dict[str, str]:
         settings["band_semantics"] = bands
         if not bands or any(not item.get("role") or not item.get("unit") for item in bands.values()):
             settings["unconfirmed_source"] = source
-    if algorithm not in {"coverage", "exg", "vari", "ndvi", "gndvi", "ndre",
+    if algorithm.startswith(("semantic_coverage:", "semantic_area:")):
+        sampling = params["semantic_sampling"]
+        settings.update({key: sampling[key] for key in
+                         ("training_gsd_cm", "overlap_pixels", "rgb_scaling")})
+        settings["band_map"] = params["band_map"]
+    elif algorithm not in {"coverage", "exg", "vari", "ndvi", "gndvi", "ndre",
                           "panicle_count", "band_math", "zonal_stats", "plant_height"}:
         settings["params"] = params
 

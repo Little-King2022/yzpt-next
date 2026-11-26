@@ -60,6 +60,9 @@ for semantic segmentation, evaluated by mIoU, foreground IoU/Dice and per-image 
 Freeze a snapshot, create a grouped split, then train. The test subset is only for evaluate_cv_candidate,
 never for tuning. Without labels never report accuracy. A model is registered only after independent
 evaluation with passed ONNX parity; switching a default model is a separate approved operation.
+For a SegFormer release, record training_gsd_cm only when the training images share a known fixed GSD.
+The registered model can then run in a project via try_cv_model or Classic 表型分析 → 模型解析 → 语义覆盖度.
+The separate approved project default slot is task:semantic_segmentation.
 Long work always runs as Jobs: poll read_cv_job / wait_for_cv_job and report real states, metrics and
 failures. Wait at most twice for the same non-terminal Job in one turn unless completion is imminent;
 otherwise report its current progress and let event-driven UI updates continue. Never invent metrics,
@@ -104,6 +107,7 @@ def _library(task: str | None = None) -> list[dict]:
             "id": item.id, "name": item.name, "task": item.task, "family": item.family,
             "architecture": item.architecture, "classes": item.classes[:50], "scope": item.scope,
             "available": item.available, "status": item.status, "input_size": item.input_size,
+            "version": item.version, "training_gsd_cm": item.training_gsd_cm,
             "applicability": item.applicability, "evaluation": {
                 key: item.evaluation.get(key)
                 for key in ("metrics", "counts", "coverage", "test_images", "test_groups")
@@ -441,7 +445,7 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
 
     @tools.tool(sequential=True)
     def set_default_cv_model(ctx: RunContext[AgentDependencies], request: DefaultModelRequest) -> dict:
-        """Switch the default model of an algorithm slot (e.g. legacy:tiller_count). Requires the user's
+        """Switch the default for an algorithm (e.g. legacy:tiller_count or task:semantic_segmentation). Requires the user's
         approval; historical Jobs keep their original model."""
         ctx.deps.check_binding()
         if not ctx.tool_call_approved:
@@ -482,8 +486,13 @@ def cv_bridge_tools(settings: Settings, *, read_only: bool = False) -> FunctionT
 
     @tools.tool
     async def try_cv_model(ctx: RunContext[AgentDependencies], request: LegacyModelRequest) -> JobView:
-        """Try one explicit registered model on the current project's saved plots without changing
-        any default. The request must name model_id and a compatible legacy algorithm."""
+        """Try a registered model on the current project's RGB raster without changing defaults.
+
+        Supply model_id and a compatible algorithm. For semantic_segmentation use semantic_coverage
+        on saved plots (omit plot_ids for all), or whole_raster=true with no plot_ids.
+        Set class_raster=true to publish a map layer. Read the Job and its measurement records for
+        per-class coverage, metric foreground area and evidence.
+        """
         from ..agent.repository import payload_hash
         from ..services.legacy_models import submit
 

@@ -7,16 +7,20 @@ import { useWorkbench } from '../../stores/workbench'
 import { mt } from '../zh-CN'
 
 const open = defineModel<boolean>({ required: true })
-const props = defineProps<{ candidateId: string; defaultName: string }>()
+const props = defineProps<{ candidateId: string; defaultName: string; semantic: boolean }>()
 const store = useModelops(),
   workbench = useWorkbench()
 const { layer, canCloseOnEscape } = useDialogLayer(() => open.value)
 const name = ref(''),
   confidence = ref(0.25),
   iou = ref(0.5),
+  gsd = ref<number>(),
   busy = ref(false)
 watch(open, (value) => {
-  if (value) name.value = props.defaultName
+  if (value) {
+    name.value = props.defaultName
+    gsd.value = undefined
+  }
 })
 async function submit() {
   if (!name.value.trim() || busy.value) return
@@ -28,6 +32,7 @@ async function submit() {
         name: name.value.trim(),
         confidence: confidence.value,
         iou: iou.value,
+        training_gsd_cm: props.semantic ? gsd.value : undefined,
       }),
     )
     if (model) {
@@ -54,7 +59,10 @@ async function submit() {
       <el-form-item :label="mt('modelName')" required>
         <el-input v-model="name" maxlength="120" />
       </el-form-item>
-      <div class="pair">
+      <el-form-item v-if="semantic" :label="mt('trainingGsd')">
+        <el-input-number v-model="gsd" :min="0.0001" :precision="4" :step="0.1" controls-position="right" />
+      </el-form-item>
+      <div v-else class="pair">
         <el-form-item label="Conf">
           <el-input-number v-model="confidence" :min="0.01" :max="1" :step="0.05" :precision="2" controls-position="right" />
         </el-form-item>

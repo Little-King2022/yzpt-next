@@ -131,6 +131,8 @@ def semantic_tensor(image: np.ndarray, preprocessing: dict) -> np.ndarray:
 
 def semantic_classes(logits: np.ndarray, width: int, height: int) -> np.ndarray:
     """(C, S, S) logits -> (H, W) uint8 classes; 0 is background and k + 1 the k-th model class."""
+    if logits.shape[1:] == (height, width):
+        return np.argmax(np.asarray(logits, dtype=np.float32), axis=0).astype(np.uint8)
     planes = [cv2.resize(np.asarray(plane, dtype=np.float32), (width, height), interpolation=cv2.INTER_LINEAR)
               for plane in logits]
     return np.argmax(np.stack(planes), axis=0).astype(np.uint8)
@@ -180,9 +182,11 @@ class RuntimeModel:
         self.model_path = model.path
         self.profile_prefix = options.profile_file_prefix if wants_cuda else ""
         self.input = self.session.get_inputs()[0].name
-        self.params, self.classes = params, model.classes
-        self.preprocessing = model.preprocessing
-        self.model = model.model_dump(exclude={"path", "scope", "available"}) | {
+        manifest = (params["_model"] if params.get("algorithm") == "semantic_coverage"
+                    else model.model_dump(exclude={"path", "scope", "available"}))
+        self.params, self.classes = params, manifest["classes"]
+        self.preprocessing = manifest["preprocessing"]
+        self.model = manifest | {
             "provider": "CUDAExecutionProvider" if use_cuda else "CPUExecutionProvider",
             "device": "cuda:0" if use_cuda else "cpu", "requested_device": params.get("_requested_device", params.get("device", "cpu")),
             "providers": self.session.get_providers(), "fallback_reason": self.fallback_reason,

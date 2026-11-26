@@ -5533,7 +5533,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "tiller_count" | "disease_detection" | "insect_detection" | "phenology_stage" | "growth_stage" | "lodging";
+            id: "tiller_count" | "disease_detection" | "insect_detection" | "phenology_stage" | "growth_stage" | "lodging" | "semantic_coverage";
             /** Name */
             name: string;
             /** Task */
@@ -5544,7 +5544,7 @@ export interface components {
              * Output Kind
              * @enum {string}
              */
-            output_kind: "detection" | "classification" | "heuristic_mask";
+            output_kind: "detection" | "classification" | "heuristic_mask" | "semantic_coverage";
             /** Unit */
             unit: string;
             /** Available */
@@ -5567,7 +5567,7 @@ export interface components {
              * Algorithm
              * @enum {string}
              */
-            algorithm: "tiller_count" | "disease_detection" | "insect_detection" | "phenology_stage" | "growth_stage" | "lodging";
+            algorithm: "tiller_count" | "disease_detection" | "insect_detection" | "phenology_stage" | "growth_stage" | "lodging" | "semantic_coverage";
             /** Plot Ids */
             plot_ids?: string[] | null;
             /** Model Id */
@@ -5597,6 +5597,24 @@ export interface components {
              * @default 10
              */
             min_valid_pixels: number;
+            /**
+             * Whole Raster
+             * @description 语义覆盖范围为整幅影像
+             * @default false
+             */
+            whole_raster: boolean;
+            /**
+             * Class Raster
+             * @description 登记语义类别栅格图层
+             * @default false
+             */
+            class_raster: boolean;
+            /**
+             * Tile Overlap
+             * @description 语义推理切片重叠比例
+             * @default 0.25
+             */
+            tile_overlap: number;
             /**
              * Name
              * @default
@@ -5938,6 +5956,12 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
+            /** Sampling Scope */
+            sampling_scope?: ("plot" | "raster") | null;
+            /** Model */
+            model?: {
+                [key: string]: unknown;
+            } | null;
         } & {
             [key: string]: unknown;
         };
@@ -6096,6 +6120,8 @@ export interface components {
             preprocessing?: {
                 [key: string]: unknown;
             };
+            /** Training Gsd Cm */
+            training_gsd_cm?: number | null;
             /** Provenance */
             provenance?: {
                 [key: string]: unknown;
@@ -7183,6 +7209,11 @@ export interface components {
              */
             iou: number;
             applicability?: components["schemas"]["Applicability"] | null;
+            /**
+             * Training Gsd Cm
+             * @description 训练图像的固定地面采样距离（厘米/像素）
+             */
+            training_gsd_cm?: number | null;
         };
         /** RegressionMetrics */
         RegressionMetrics: {

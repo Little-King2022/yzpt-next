@@ -1,6 +1,6 @@
 # CV 模型工坊
 
-本页描述 CV Model Ops Agent 和「模型工坊」的契约，依据是决策 D-50 与 D-70–D-75。**当前状态：P1 基础、P2 YOLO 闭环与 SegFormer 语义分割闭环已实现**（见下文“实现状态”）；SAM 3、DINOv3、适用性、标注编辑与漂移监测仍未实现。实施顺序和出口条件见[待办与验收](backlog.md)；没有实现的部分，不能凭本页宣称已有对应能力。
+本页描述 CV Model Ops Agent 和「模型工坊」的契约，依据是决策 D-50 与 D-70–D-77。**当前状态：P1 基础、P2 YOLO 闭环、SegFormer 语义分割闭环及项目内语义覆盖度已实现**（见下文“实现状态”）；SAM 3、DINOv3、适用性、标注编辑与漂移监测仍未实现。实施顺序和出口条件见[待办与验收](backlog.md)。
 
 模型工坊要解决的问题：模型库里没有合适的视觉模型时，由 Agent 把已有表型数据或外部数据集放到基础视觉模型上训练，得到一个可复用、可追溯、可监测的模型。
 
@@ -58,6 +58,13 @@ SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获
 
 `model.json` 新增可选字段 `family`、`runtime`、`status`、`lineage`、`evaluation`、`applicability`、`reference_profile`，并增加通用任务，如 `object_detection`、`instance_segmentation`、`image_classification`、`semantic_segmentation`、`oriented_detection`、`keypoint_detection`、`feature_extraction`。现有 manifest 不改动也必须继续有效。随包模型仍然只读。表型计算、自动标注和旧模型入口都可以按 `model_id` 试用兼容的模型；历史 Job 固定使用当时模型的 SHA（D-32、D-50）。
 
+## 项目内语义覆盖度
+
+- 在工坊注册通过独立评估和 ONNX 对拍的 SegFormer。训练图像有已知的固定 GSD 时在注册表单或 `register_cv_model` 填写 `training_gsd_cm`。已有模型的 `applicability.gsd_cm` 上下限相等时可作为固定值使用。其余未记录固定训练 GSD 的模型使用影像原分辨率，结果标记「训练 GSD 未记录」。
+- 在项目 Agent 加载 `cv_model_ops_bridge`，用 `list_cv_models(task="semantic_segmentation")` 查找注册模型，再用 `try_cv_model` 指定 `algorithm="semantic_coverage"`、模型、观测和 RGB 影像。在 Classic 进入「表型分析 → 模型解析 → 语义覆盖度」。两种入口均可计算所有已保存小区、指定小区或整幅影像，按需登记类别栅格。工坊的 `task:semantic_segmentation` 默认位置遵循 D-50 审批，试用模型只作用于当前 Job。
+- Job 以窗口读取 RGB，按固定训练 GSD 双线性重采样，使用模型输入尺寸切片并在重叠区线性加权融合 logits。地理坐标系以影像中心估计 GSD。分类使用同一语义解码规则，返回源像元格网时采用最近邻。覆盖度以小区内有效已分类像元为分母，背景也有覆盖度。米制投影下，各前景类别另登记一个 m² 面积表型，面积按源仿射行列式和分类像元数计算。
+- 类别 GeoTIFF 保留源影像的 CRS、仿射和尺寸，像元值为 0 背景、1 起按模型类别顺序编号、255 为 NoData。小区范围以保存的多边形为准。作业成果包含测量记录、JSON 和 CSV，记录模型编号、版本、ONNX SHA-256、影像记录与哈希、小区修订和实际采样参数。Classic 地图按 GeoTIFF 色表显示类别。
+
 ## 界面
 
 - **Agentic**：左侧栏的「模型工坊」入口切换中间区视图，与工具库互斥。进入后显示建模任务及对应 CV 会话。页面中间由 CV Agent 对话主导，阶段看板和当前阶段的结构化工作区（数据集、标注审核编辑器、训练指标、评估、模型库、监测）位于可收起的右侧栏；训练指标以多图网格同时展示，不要求逐项切换。主对话里用 OpenUI 卡片 `ModelOpsTask`、`ModelCandidate`、`DriftSummary` 等展示进度，并可跳转到工坊。
@@ -79,7 +86,7 @@ SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获
 | YOLO26 训练、续训、独立评估、ONNX 与应用解码对拍、注册、默认模型切换与历史 | 已实现 | `cv/jobs.py`、`model_library.py`、`legacy_models/inference.py` |
 | Agentic 模型工坊任务总览、HF 检索／候选、数据／训练／评估／模型信息、CV Agent 对话栏、Classic 文档与 OpenUI 任务／候选卡片 | 已实现 | `apps/desktop/src/modelops/` |
 | MCP 读写工具（任务、导入、快照、划分、训练、评估、注册） | 已实现 | `agent/mcp.py` |
-| 注册模型在项目内试用、穗数检测与自动标注的兼容任务选择／默认模型接入 | 已实现 | `capabilities/cv_model_ops.py`、`services/phenotyping.py`、`api.py` |
+| 注册模型在项目内试用、穗数检测、自动标注和语义覆盖度的模型选择／默认模型接入 | 已实现 | `capabilities/cv_model_ops.py`、`services/phenotyping.py`、`legacy_models/semantic.py`、`api.py` |
 | 从项目派生数据集、HF 数据集直接导入 | 未实现 | — |
 | 标注需求、SAM 3 预标注、标注检查、审核修正编辑器（P3） | 未实现 | — |
 | DINOv3 头与适用性检查（P4）、漂移监测（P5） | 未实现 | — |

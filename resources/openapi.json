@@ -33119,7 +33119,8 @@
               "insect_detection",
               "phenology_stage",
               "growth_stage",
-              "lodging"
+              "lodging",
+              "semantic_coverage"
             ],
             "title": "Id"
           },
@@ -33147,7 +33148,8 @@
             "enum": [
               "detection",
               "classification",
-              "heuristic_mask"
+              "heuristic_mask",
+              "semantic_coverage"
             ],
             "title": "Output Kind"
           },
@@ -33203,7 +33205,8 @@
               "insect_detection",
               "phenology_stage",
               "growth_stage",
-              "lodging"
+              "lodging",
+              "semantic_coverage"
             ],
             "title": "Algorithm"
           },
@@ -33268,6 +33271,26 @@
             "minimum": 1.0,
             "title": "Min Valid Pixels",
             "default": 10
+          },
+          "whole_raster": {
+            "type": "boolean",
+            "title": "Whole Raster",
+            "description": "语义覆盖范围为整幅影像",
+            "default": false
+          },
+          "class_raster": {
+            "type": "boolean",
+            "title": "Class Raster",
+            "description": "登记语义类别栅格图层",
+            "default": false
+          },
+          "tile_overlap": {
+            "type": "number",
+            "maximum": 0.5,
+            "minimum": 0.05,
+            "title": "Tile Overlap",
+            "description": "语义推理切片重叠比例",
+            "default": 0.25
           },
           "name": {
             "type": "string",
@@ -34180,6 +34203,33 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Params"
+          },
+          "sampling_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "plot",
+                  "raster"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sampling Scope"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           }
         },
         "additionalProperties": true,
@@ -34576,6 +34626,18 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Preprocessing"
+          },
+          "training_gsd_cm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Gsd Cm"
           },
           "provenance": {
             "additionalProperties": true,
@@ -37277,6 +37339,19 @@
                 "type": "null"
               }
             ]
+          },
+          "training_gsd_cm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Gsd Cm",
+            "description": "训练图像的固定地面采样距离（厘米/像素）"
           }
         },
         "additionalProperties": false,

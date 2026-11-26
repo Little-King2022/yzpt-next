@@ -528,7 +528,7 @@ def create_mcp_server(
     @server.tool()
     @_expected_errors
     def read_legacy_model_algorithms(binding: MCPWorkspaceBinding) -> list[LegacyAlgorithmView]:
-        """Read task-matched migrated model availability and actual categorical/detection output semantics."""
+        """Read project model algorithms, availability, defaults and output kinds, including semantic coverage."""
         from ..services.legacy_models import catalog
 
         with workspace.lock:
@@ -541,7 +541,11 @@ def create_mcp_server(
         request: LegacyModelRequest, binding: MCPWorkspaceBinding, operation_key: str,
         observation_revision: str, dataset_revision: str, plot_revision: int,
     ) -> JobView:
-        """Run a migrated trained model through the shared version-bound service and persistent Job."""
+        """Run project model inference through the shared revision-bound Job service.
+
+        semantic_coverage uses a registered semantic model or an approved default, with optional
+        whole_raster and class_raster output.
+        """
         from ..services.legacy_models import submit
 
         with workspace.lock:

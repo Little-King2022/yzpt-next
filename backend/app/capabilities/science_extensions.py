@@ -23,7 +23,7 @@ def science_extension_tools(*, read_only: bool = False) -> FunctionToolset[Agent
     def read_legacy_model_algorithms(
         ctx: RunContext[AgentDependencies],
     ) -> list[LegacyAlgorithmView]:
-        """Read actual migrated models and their output kind. Detection counts are not severity grades; classes are not numeric leaf ages."""
+        """Read project model algorithms, availability, defaults and output kinds, including semantic coverage."""
         from ..services.legacy_models import catalog
 
         ctx.deps.check_binding()
@@ -107,8 +107,10 @@ def science_extension_tools(*, read_only: bool = False) -> FunctionToolset[Agent
     async def submit_legacy_model_analysis(
         ctx: RunContext[AgentDependencies], request: LegacyModelRequest,
     ) -> JobView:
-        """Run a real migrated ONNX model on saved RGB plots or the explicit legacy lodging heuristic as a persistent Job.
+        """Run project RGB model inference or the explicit legacy lodging heuristic as a persistent Job.
 
+        For semantic_coverage, supply a registered semantic model or use task:semantic_segmentation's
+        approved default. Select saved plots or whole_raster and optionally publish class_raster.
         Never call disease/insect detections severity grades, or growth-stage classes numeric leaf age.
         Poll the Job and read actual measurement value_text/probabilities, QC and evidence.
         """

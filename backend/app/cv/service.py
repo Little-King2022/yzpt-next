@@ -352,7 +352,7 @@ def register_candidate(ws: Workspace, body: RegisterRequest):
         source=f"模型工坊训练：{task['name']}；底座 {data['base']['repo_id']}/{data['base']['filename']}"
                f"@{data['base']['revision'][:12]}",
         input_size=data["input_size"], classes=data["classes"], confidence=body.confidence, iou=body.iou,
-        preprocessing=preprocessing, provenance=provenance,
+        preprocessing=preprocessing, provenance=provenance, training_gsd_cm=body.training_gsd_cm,
         family=family, runtime="onnx", status="registered",
         lineage={"task_id": task["id"], "task_name": task["name"], "candidate_id": candidate["id"],
                  "training_run_id": data["training_run_id"], "snapshot_id": snapshot["id"],
@@ -394,6 +394,11 @@ def set_default_model(ws: Workspace, body: DefaultModelRequest) -> dict:
         model = model_library.resolve(body.model_id)
         if not model_library.task_compatible(model.task, required):
             raise UserError("模型任务与默认位置不一致", "model_task_mismatch")
+        if body.slot == "task:semantic_segmentation":
+            from ..legacy_models.semantic import supports_model
+
+            if not supports_model(model):
+                raise UserError("该模型未注册或不符合语义分割 ONNX 输入输出约定", "invalid_semantic_model")
     if body.task_id:
         ws.get("cv_task", body.task_id)
     release_id = uid()

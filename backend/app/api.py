@@ -593,22 +593,24 @@ def create_app(
             or not 0 <= z <= 30
         ):
             raise UserError("波段或瓦片参数无效", "invalid_bands")
-        statistics = data["meta"]["statistics"]
-        ranges = []
-        for index in indexes:
-            stat = statistics[index - 1]
-            if stretch == "percentile":
-                low, high = stat["p2"], stat["p98"]
-            elif stretch == "std":
-                low, high = stat["mean"] - 2 * stat["std"], stat["mean"] + 2 * stat["std"]
-            else:
-                low, high = stat["min"], stat["max"]
-            ranges.append((low, max(high, low + 1e-9)))
         try:
             with Reader(str(inside(ws.require(), data["path_rel"]))) as reader:
                 image = reader.tile(x, y, z, indexes=indexes, tilesize=256)
-                image.rescale(in_range=ranges)
-                color = cmap.get(colormap) if colormap else None
+                if data["meta"].get("data_role") == "semantic_class_mask":
+                    color = reader.colormap
+                else:
+                    ranges = []
+                    for index in indexes:
+                        stat = data["meta"]["statistics"][index - 1]
+                        if stretch == "percentile":
+                            low, high = stat["p2"], stat["p98"]
+                        elif stretch == "std":
+                            low, high = stat["mean"] - 2 * stat["std"], stat["mean"] + 2 * stat["std"]
+                        else:
+                            low, high = stat["min"], stat["max"]
+                        ranges.append((low, max(high, low + 1e-9)))
+                    image.rescale(in_range=ranges)
+                    color = cmap.get(colormap) if colormap else None
                 return Response(
                     image.render(img_format="PNG", colormap=color),
                     media_type="image/png",

@@ -44,6 +44,10 @@ def plot_window(source, geometry: dict, indexes: list[int], extent):
 
 
 def run(root: Path, params: dict, progress) -> dict:
+    if params["algorithm"] == "semantic_coverage":
+        from .semantic import run as run_semantic
+
+        return run_semantic(root, params, progress)
     from ..gis import import_data
 
     path = inside(root, params["_input"]["path_rel"])
@@ -185,12 +189,21 @@ def run(root: Path, params: dict, progress) -> dict:
         "definitions": {"classification": "categorical label and actual class probabilities; not numerical leaf age",
                         "detection": "class-aware cross-tile NMS, center in saved polygon; counts are not severity",
                         "agricultural_accuracy": "unverified"}}
-    result.update(algorithm_run=algorithm_run, algorithm_run_id=algorithm_run_id,
-                  measurement_count=len(result["measurements"]))
-    evidence = {"results.json": {"algorithm_run": algorithm_run, "measurements": result["measurements"]}}
+    evidence = {}
     if algorithm["output_kind"] == "detection":
         evidence["detections.geojson"] = {"type": "FeatureCollection", "features": all_detections,
                                           "crs": crs, "model": runtime.model}
+    return write_evidence(root, staging, job_id, algorithm_run, result, progress, evidence)
+
+
+def write_evidence(
+    root: Path, staging: Path, job_id: str, algorithm_run: dict, result: dict, progress,
+    additional: dict | None = None,
+) -> dict:
+    result.update(algorithm_run=algorithm_run, algorithm_run_id=algorithm_run["id"],
+                  measurement_count=len(result["measurements"]))
+    evidence = {"results.json": {"algorithm_run": algorithm_run, "measurements": result["measurements"]}}
+    evidence.update(additional or {})
     for name, payload in evidence.items():
         temporary = staging / name
         temporary.write_text(json.dumps(payload, ensure_ascii=False, allow_nan=False), encoding="utf-8")

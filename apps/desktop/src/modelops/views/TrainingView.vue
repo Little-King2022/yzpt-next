@@ -255,6 +255,7 @@ const evaluating = (candidate: CvRecord) =>
     <RegisterDialog
       :model-value="!!registering"
       :candidate-id="registering?.id ?? ''"
+      :semantic="detail.task.task_type === 'semantic_segmentation'"
       :default-name="`${detail.task.name} ${registering?.name ?? ''}`.trim()"
       @update:model-value="(value: boolean) => !value && (registering = null)"
     />

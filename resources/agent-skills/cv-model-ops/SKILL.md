@@ -113,8 +113,12 @@ are not evidence of applicability.
   annotation source). Small or single-field tests do not prove cross-site validity.
 - `register_cv_model` requires an evaluation with passed parity; it creates an immutable version
   and does not change defaults. `set_default_cv_model` switches an algorithm slot
-  (`legacy:tiller_count`, `legacy:disease_detection`, ...) after user approval; history is kept
+  (`legacy:tiller_count`, `legacy:disease_detection`, `task:semantic_segmentation`, ...) after user approval; history is kept
   and old Jobs keep their model.
+- For SegFormer, include `training_gsd_cm` at registration when the fixed training GSD is known.
+  After registration, use the project Agent for `try_cv_model` with `algorithm="semantic_coverage"`
+  and an explicit model, or open Classic 表型分析 → 模型解析 → 语义覆盖度. Read the Job and its
+  measurements to verify per-class coverage and any published class layer.
 
 ## Not available yet
 

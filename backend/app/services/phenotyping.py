@@ -40,7 +40,9 @@ def current_source(workspace: Workspace, dataset: dict) -> dict:
             )})}
 
 
-def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementRequest) -> dict:
+def prepare_measurement(
+    workspace: Workspace, plots: Plots, body: MeasurementRequest, *, whole_raster: bool = False,
+) -> dict:
     observation = workspace.get("observation", body.observation_id)
     dataset = workspace.get("dataset", body.dataset_id)
     if dataset["parent_id"] != observation["id"] or dataset["data"].get("kind") != "raster":
@@ -50,7 +52,9 @@ def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementReq
         key not in {"zonal_stats", "band_math", "plant_height"} for key in body.algorithms
     ):
         raise UserError("高程或掩膜数据不能作为植被指数波段", "invalid_spectral_input")
-    collection = plots.collection(observation["id"])
+    collection = ({"type": "FeatureCollection", "features": [], "crs": None,
+                   "revision": plots.revision(observation["id"])}
+                  if whole_raster else plots.collection(observation["id"]))
     layout = collection
     expected_plot_count = len(collection["features"])
     if body.plot_ids:
@@ -58,7 +62,7 @@ def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementReq
                                             if str(feature["id"]) in body.plot_ids]}
         if len(collection["features"]) != len(body.plot_ids):
             raise UserError("所选小区不属于当前观测或已删除", "invalid_plot_selection")
-    if not collection["features"]:
+    if not whole_raster and not collection["features"]:
         raise UserError("当前观测没有已保存的小区", "plots_required")
     path = inside(workspace.require(), dataset["data"]["path_rel"])
     if not path.is_file():
@@ -212,7 +216,8 @@ def list_measurements(workspace: Workspace, observation_id: str | None = None,
             revision, versions = geometries.get(data["observation_id"], (
                 (observation or {}).get("data", {}).get("plot_revision", 0), {},
             ))
-            if not observation or geometry_issue(data, revision, versions.get(data.get("plot_id"))):
+            if not observation or (data.get("sampling_scope") != "raster"
+                and geometry_issue(data, revision, versions.get(data.get("plot_id")))):
                 flags.append("stale_geometry")
             if data["dataset_id"] not in datasets:
                 flags.append("source_deleted")

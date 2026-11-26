@@ -110,6 +110,8 @@ class MeasurementView(BaseModel):
     dataset_id: str
     input_sha256: str
     params: dict[str, Any]
+    sampling_scope: Literal["plot", "raster"] | None = None
+    model: dict[str, Any] | None = None
 
 
 class RecipeSaveRequest(StrictModel):

@@ -14,6 +14,7 @@ const store = useModelops(),
 /** Algorithm slots whose model can be switched; tasks follow legacy_models/catalog.py. */
 const SLOTS: { slot: string; task: string; generic: string }[] = [
   { slot: 'task:plot_segmentation', task: 'plot_segmentation', generic: 'instance_segmentation' },
+  { slot: 'task:semantic_segmentation', task: 'semantic_segmentation', generic: 'semantic_segmentation' },
   { slot: 'legacy:tiller_count', task: 'tiller_detection', generic: 'object_detection' },
   { slot: 'legacy:disease_detection', task: 'disease_detection', generic: 'object_detection' },
   { slot: 'legacy:insect_detection', task: 'insect_detection', generic: 'object_detection' },
@@ -21,6 +22,7 @@ const SLOTS: { slot: string; task: string; generic: string }[] = [
   { slot: 'legacy:growth_stage', task: 'growth_stage_classification', generic: 'image_classification' },
 ]
 const slotLabel = (slot: string) => mt(slot.replace(':', '_') as ModelopsKey)
+const emptyDefault = (slot: string) => mt(slot === 'task:semantic_segmentation' ? 'noDefault' : 'builtIn')
 const choice = ref<Record<string, string>>({})
 const models = computed(() =>
   [...store.models].sort((a, b) => Number(a.scope === 'bundled') - Number(b.scope === 'bundled')),
@@ -59,7 +61,7 @@ async function makeDefault(model: CvModel) {
 }
 async function restore(slot: string) {
   try {
-    await confirmAction(`${slotLabel(slot)} → ${mt('builtIn')}`, mt('restoreDefault'))
+    await confirmAction(`${slotLabel(slot)} → ${emptyDefault(slot)}`, mt('restoreDefault'))
   } catch {
     return
   }
@@ -67,8 +69,8 @@ async function restore(slot: string) {
   if (entry) ElMessage.success(`${mt('defaultChanged')}：${slotLabel(slot)}`)
 }
 const history = computed(() => [...store.defaults.history].reverse().slice(0, 30))
-const modelName = (id: string | null | undefined) =>
-  id ? (store.models.find((item) => item.id === id)?.name ?? id) : mt('builtIn')
+const modelName = (id: string | null | undefined, slot: string) =>
+  id ? (store.models.find((item) => item.id === id)?.name ?? id) : emptyDefault(slot)
 </script>
 
 <template>
@@ -86,7 +88,7 @@ const modelName = (id: string | null | undefined) =>
           <th class="num">{{ mt('version') }}</th>
           <th>{{ mt('inputSize') }}</th>
           <th>{{ mt('applicabilityRange') }}</th>
-          <th class="num">mAP50 / Top-1</th>
+          <th class="num">mAP50 / Top-1 / mIoU</th>
           <th>{{ mt('defaultFor') }}</th>
           <th />
         </tr>
@@ -134,7 +136,7 @@ const modelName = (id: string | null | undefined) =>
         <tbody>
           <tr v-for="(id, slot) in store.defaults.defaults" :key="slot">
             <td>{{ slotLabel(String(slot)) }}</td>
-            <td>{{ modelName(id) }}</td>
+            <td>{{ modelName(id, String(slot)) }}</td>
             <td class="actions">
               <button type="button" class="button small" @click="restore(String(slot))">{{ mt('restoreDefault') }}</button>
             </td>
@@ -149,7 +151,7 @@ const modelName = (id: string | null | undefined) =>
           <tr v-for="entry in history" :key="String(entry.at) + String(entry.slot)">
             <td class="mono">{{ String(entry.at).slice(0, 19).replace('T', ' ') }}</td>
             <td>{{ slotLabel(String(entry.slot)) }}</td>
-            <td>{{ modelName(entry.previous as string | null) }} → {{ modelName(entry.model_id as string | null) }}</td>
+            <td>{{ modelName(entry.previous as string | null, String(entry.slot)) }} → {{ modelName(entry.model_id as string | null, String(entry.slot)) }}</td>
           </tr>
         </tbody>
       </table>

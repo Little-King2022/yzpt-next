@@ -132,6 +132,8 @@ class RegisterRequest(BaseModel):
     confidence: float = Field(default=0.25, ge=0.01, le=1)
     iou: float = Field(default=0.5, gt=0, le=1)
     applicability: Applicability | None = None
+    training_gsd_cm: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False, description="训练图像的固定地面采样距离（厘米/像素）")
 
 
 class DefaultModelRequest(BaseModel):
