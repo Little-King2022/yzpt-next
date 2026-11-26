@@ -56,6 +56,7 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 
 - **安装**：cv-train 是独立运行时，依赖由 `resources/runtimes/cv-train` 中的 uv 锁定，按需安装到 `%LOCALAPPDATA%/YZPT/runtime/cv-train`。主环境只新增 `huggingface_hub`，不变更 GDAL、ONNX Runtime 或 CUDA。
 - **执行**：Job kind 为 `cv`，涉及 torch 的操作由它以普通子进程运行 cv-train 解释器（`-I -X utf8`：隔离模式会忽略 `PYTHONUTF8`，所以 UTF-8 由命令行指定），因此可以使用 DataLoader 多进程。进程树、环境变量白名单和取消文件都复用原生 executor 的机制。runner 在 stdout 输出 ASCII 转义的 JSONL 消息（progress／metric／checkpoint／result／error），中文路径不受控制台代码页影响，指标写入 `metrics.jsonl`。
+- **取消与耗时**：CV Job 给运行时保留回收子进程的时间。Windows 核对 Job Object 中的活跃进程，SAM 3 取消时保留原修订。SAM 3 的逐图耗时覆盖推理和掩膜写入，模型下载与加载计入作业总耗时。
 - **凭据**：HF Token 按 D-51 存放，只在下载服务中注入，不进入脚本环境、上下文或工作区。端点可以配置为镜像。
 - **模型下载来源**（D-78）：在模型来源设置中选择 Hugging Face、ModelScope 或自动。自动优先 Hugging Face，遇到访问受限、网络失败或服务端故障时，尝试 ModelScope 上的同一仓库。显式版本在切换来源时原样保留，各站的提交号可能不同。Hugging Face 继续提供检索和模型卡。
 - **固定版本与缓存**：ModelScope 先将分支或标签解析为仓库提交，再用该提交列出并下载文件。校验 API 提供的 SHA-256 后登记实际来源、提交和摘要。相同来源、仓库和提交的文件共用一个目录，调用方可传回已下载文件的 `source` 与 `revision` 来固定配套文件。中断的文件保留为 `.part`，再次请求时通过 HTTP Range 续传。
@@ -104,9 +105,8 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 | MCP 读写工具（任务、导入、快照、划分、特征、适用性、训练、评估、注册） | 已实现 | `agent/mcp.py` |
 | 注册模型在项目内试用、穗数检测、自动标注和语义覆盖度的模型选择／默认模型接入 | 已实现 | `capabilities/cv_model_ops.py`、`services/phenotyping.py`、`legacy_models/semantic.py`、`api.py` |
 | 项目小区裁剪／正射切片、固定 revision 的 HF Parquet 导入 | 已实现 | `cv/project_source.py`、`cv/hub_dataset.py`、`cv/hub.py` |
-| 标注需求、SAM 3 预标注、标注检查、审核修正编辑器（P3） | 未实现 | — |
+| 标注需求、分组采样、SAM 3 预标注与框转掩膜、标注检查及候选分歧、审核修订与快照选择（P3） | 已实现。真实 GWHD 已验证预标注、框精修及审核快照训练。20 张水稻 UAV 测试切片用 `水稻穗, rice panicle` 与两个 0.5 阈值生成 0 个提案，掩膜 IoU 为 0。已验证 CUDA 推理途中取消会回收进程树，且同一请求可重跑 | `cv/annotations.py`、`cv/annotation_jobs.py`、`cv/sam3_runner.py`、`modelops/annotations/` |
 | DINOv3 特征缓存、线性头、独立评估、ONNX 注册与适用性检查（P4） | 已实现 | `cv/embeddings.py`、`cv/dinov3_heads.py`、`cv/dinov3_runner.py`、`cv/applicability.py`、`modelops/views/` |
-| 标注需求、分组采样、SAM 3 预标注与框转掩膜、标注检查及候选分歧、审核修订与快照选择（P3） | 已实现。真实 GWHD 验证中，RTX 3060 在两张图像上生成 69 个提案，框精修生成 1 个掩膜，PyTorch 峰值保留显存分别为 2.12 GiB 和 1.20 GiB | `cv/annotations.py`、`cv/annotation_jobs.py`、`cv/sam3_runner.py`、`modelops/annotations/` |
 | 漂移监测（P5） | 未实现 | — |
 
 ## 内置示例

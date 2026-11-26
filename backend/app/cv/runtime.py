@@ -20,6 +20,10 @@ from ..core import UserError, now
 SPEC = Path(__file__).resolve().parents[3] / "resources" / "runtimes" / "cv-train"
 RUNNER = Path(__file__).with_name("runner.py")
 PREFIX = "@@YZPT "
+RUNNER_CANCEL_GRACE = 15
+RUNNER_TREE_GRACE = 5
+RUNNER_LOG_GRACE = 10
+CV_WORKER_CANCEL_GRACE = RUNNER_CANCEL_GRACE + RUNNER_TREE_GRACE + RUNNER_LOG_GRACE + 2
 
 
 class RuntimeDevice(BaseModel):
@@ -207,7 +211,7 @@ def supervise(
                     stopped_by = "cancel" if cancel is not None and cancel.is_set() else "deadline"
                     cancel_file.touch()
                     try:
-                        process.wait(timeout=15)
+                        process.wait(timeout=RUNNER_CANCEL_GRACE)
                     except subprocess.TimeoutExpired:
                         if tree:
                             tree.terminate()
@@ -219,14 +223,27 @@ def supervise(
                 time.sleep(0.1)
             process.wait(timeout=30)
         finally:
-            reader.join(timeout=10)
-            if tree:
-                tree.close()
-            if process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
-    record.update(finished_at=now(), exit_code=process.returncode,
-                  state="succeeded" if result and process.returncode == 0 else "failed")
+            try:
+                if tree:
+                    try:
+                        # A descendant can outlive the launcher and retain the log pipe.
+                        tree.terminate()
+                        tree.wait_empty(timeout=RUNNER_TREE_GRACE)
+                    except TimeoutError as error:
+                        raise UserError("训练运行时进程尚未退出", "cv_runner_cleanup_pending", 409) from error
+                    finally:
+                        tree.close()
+            finally:
+                reader.join(timeout=RUNNER_LOG_GRACE)
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
+    state = "failed"
+    if stopped_by == "cancel" or cancelled:
+        state = "cancelled"
+    elif stopped_by is None and result and process.returncode == 0:
+        state = "succeeded"
+    record.update(finished_at=now(), exit_code=process.returncode, state=state)
     (directory / "process.json").write_text(json.dumps(record, ensure_ascii=False), "utf-8")
     if stopped_by == "deadline":
         raise UserError("训练运行时已超过执行期限", "deadline_exceeded")

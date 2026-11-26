@@ -533,9 +533,47 @@ def test_runner_supervision_relays_and_cancels(tmp_path):
                           on_message=lambda _message: None, environment=environment)
     assert error.value.code == "cancelled"
     record = json.loads((tmp_path / "b" / "process.json").read_text("utf-8"))
+    assert record["state"] == "cancelled" and record["exit_code"] == 130
     import psutil
 
     assert not psutil.pid_exists(record["pid"]) or psutil.Process(record["pid"]).status() == "zombie"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object process tree")
+def test_cv_runner_reaps_descendant_holding_the_log_pipe(tmp_path):
+    import psutil
+
+    from app.cv import runtime
+
+    child = tmp_path / "子进程.py"
+    child.write_text("import time\ntime.sleep(30)\n", "utf-8")
+    script = tmp_path / "启动器.py"
+    script.write_text(
+        "import json, os, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-I', sys.argv[1]])\n"
+        "print('@@YZPT ' + json.dumps({'type': 'progress', 'child_pid': child.pid}), flush=True)\n"
+        "while not os.path.exists(os.environ['YZPT_CANCEL_FILE']):\n"
+        "    time.sleep(0.05)\n"
+        "sys.exit(130)\n", "utf-8",
+    )
+    cancel = threading.Event()
+    children = []
+
+    def started(message):
+        children.append(psutil.Process(message["child_pid"]))
+        cancel.set()
+
+    started_at = time.monotonic()
+    with pytest.raises(UserError) as error:
+        runtime.supervise(
+            [sys.executable, "-I", "-X", "utf8", str(script), str(child)], tmp_path / "日志",
+            cancel=cancel, on_message=started,
+            environment=runtime.runner_environment(tmp_path / "cancel.requested"),
+            timeout_seconds=10,
+        )
+    assert error.value.code == "cancelled"
+    assert time.monotonic() - started_at < 5
+    assert children and all(not process.is_running() for process in children)
 
 
 def test_runtime_status_reports_missing(tmp_path, monkeypatch):

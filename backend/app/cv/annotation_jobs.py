@@ -427,13 +427,20 @@ def sam(root: Path, params: dict, progress, cancel) -> dict:
         timeout_seconds=3600,
     )
     proposals = dataset.read_document(stage / "proposals.json")
-    items, count, changed = import_proposals(root, manifest, previous, proposals, request["mode"])
+    items, count, changed = import_proposals(
+        root, manifest, previous, proposals, request["mode"], cancel=cancel
+    )
+    if cancel.is_set():
+        raise UserError("已取消", "cancelled")
+    image_seconds = result["image_seconds"]
+    inference_seconds = sum(image_seconds)
     provenance |= {
         "mode": request["mode"],
         "spec": params["spec"],
         "request": request,
         "images": [image["id"] for image in images],
         "torch_peak_bytes": result.get("torch_peak_bytes"),
+        "image_seconds": image_seconds,
     }
     document = annotations.revision_document(
         previous,
@@ -456,5 +463,7 @@ def sam(root: Path, params: dict, progress, cancel) -> dict:
             "model_source": provenance["source"],
             "model_revision": provenance["revision"],
             "torch_peak_bytes": result.get("torch_peak_bytes"),
+            "inference_seconds": inference_seconds,
+            "seconds_per_image": inference_seconds / len(images),
         },
     )

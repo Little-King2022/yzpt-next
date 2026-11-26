@@ -447,7 +447,12 @@ class Jobs:
                     terminal = True
                     break
                 elif kind == "error":
-                    pending_terminal = payload | {"state": "failed", "finished_at": now()}
+                    state = (
+                        "cancelled"
+                        if control["cancel"].is_set() or payload.get("error_code") == "cancelled"
+                        else "failed"
+                    )
+                    pending_terminal = payload | {"state": state, "finished_at": now()}
                     terminal = True
                     break
             if not terminal:
@@ -486,9 +491,14 @@ class Jobs:
                         and control.get("pending_terminal")
                         and process.is_alive()
                     ):
-                        # Let the native executor reap its independent process group or Job Object.
+                        # Let the worker reap its owned subprocesses before terminating the worker.
                         native_cancel.set()
-                        process.join(timeout=2)
+                        if data["type"] == "cv":
+                            from .cv.runtime import CV_WORKER_CANCEL_GRACE
+
+                            process.join(timeout=CV_WORKER_CANCEL_GRACE)
+                        else:
+                            process.join(timeout=2)
                     else:
                         process.join(timeout=0.3)
                     if process.is_alive():
@@ -503,6 +513,7 @@ class Jobs:
                     self._reconcile_native(identifier, data, control["root"])
                 if process is not None:
                     process.close()
+                    control.pop("process", None)
                 control["cleanup_confirmed"] = True
             except Exception:
                 logger.exception("Job {} process cleanup remains pending", identifier)
@@ -866,6 +877,8 @@ class Jobs:
         control = self.active.get(identifier)
         if control is not None and not control.get("published"):
             control["cancel"].set()
+            if (native_cancel := control.get("native_cancel")) is not None:
+                native_cancel.set()
         with self.ws.lock:
             data = self.ws.get("job", identifier)["data"]
             if (

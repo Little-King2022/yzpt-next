@@ -7,7 +7,7 @@ from pathlib import Path
 from shapely import make_valid
 from shapely.geometry import Polygon
 
-from ..core import inside, uid
+from ..core import UserError, inside, uid
 from . import annotation_checks, annotations, dataset
 
 
@@ -23,13 +23,15 @@ def _polygon(points: list, bbox: list) -> list:
 
 
 def import_proposals(
-    root: Path, manifest: dict, previous: dict, results: dict, mode: str
+    root: Path, manifest: dict, previous: dict, results: dict, mode: str, *, cancel
 ) -> tuple[list[dict], int, set[str]]:
     by_id = {item["image_id"]: item for item in previous["items"]}
     items = []
     count = 0
     changed = set()
     for image in manifest["images"]:
+        if cancel.is_set():
+            raise UserError("已取消", "cancelled")
         identifier = image["id"]
         existing = by_id.get(identifier, {"image_id": identifier, "objects": []})
         objects = {obj["id"]: obj for obj in annotations.objects(existing)}
@@ -40,6 +42,8 @@ def import_proposals(
         active = [obj for obj in objects.values() if obj["review"] != "rejected"]
         # Keep manual edits and existing imports. Reruns cannot pile near-identical proposals onto them.
         for row in proposals:
+            if cancel.is_set():
+                raise UserError("已取消", "cancelled")
             bbox = row["bbox"]
             polygon = _polygon(row["polygon"], bbox)
             obj = {

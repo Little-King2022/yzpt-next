@@ -124,6 +124,19 @@ class _BasicLimit(ctypes.Structure):
     ]
 
 
+class _BasicAccounting(ctypes.Structure):
+    _fields_ = [
+        ("TotalUserTime", ctypes.c_int64),
+        ("TotalKernelTime", ctypes.c_int64),
+        ("ThisPeriodTotalUserTime", ctypes.c_int64),
+        ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+        ("TotalPageFaultCount", wintypes.DWORD),
+        ("TotalProcesses", wintypes.DWORD),
+        ("ActiveProcesses", wintypes.DWORD),
+        ("TotalTerminatedProcesses", wintypes.DWORD),
+    ]
+
+
 class _IoCounters(ctypes.Structure):
     _fields_ = [
         (name, ctypes.c_uint64)
@@ -158,6 +171,11 @@ class _WindowsProcessTree:
             "CreateJobObjectW": ([ctypes.c_void_p, wintypes.LPCWSTR], wintypes.HANDLE),
             "SetInformationJobObject": (
                 [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD],
+                wintypes.BOOL,
+            ),
+            "QueryInformationJobObject": (
+                [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                 ctypes.POINTER(wintypes.DWORD)],
                 wintypes.BOOL,
             ),
             "AssignProcessToJobObject": ([wintypes.HANDLE, wintypes.HANDLE], wintypes.BOOL),
@@ -206,6 +224,21 @@ class _WindowsProcessTree:
     def terminate(self) -> None:
         if self.handle and not self.kernel.TerminateJobObject(self.handle, 1):
             raise ctypes.WinError(ctypes.get_last_error())
+
+    def wait_empty(self, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        accounting = _BasicAccounting()
+        while self.handle:
+            # JobObjectBasicAccountingInformation covers the entire owned tree.
+            if not self.kernel.QueryInformationJobObject(
+                self.handle, 1, ctypes.byref(accounting), ctypes.sizeof(accounting), None
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not accounting.ActiveProcesses:
+                return
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Windows Job Object still has active processes")
+            time.sleep(0.025)
 
     def close(self) -> None:
         if self.handle:

@@ -6,6 +6,7 @@ import json
 import math
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from time import perf_counter
 
 MAX_GPU_BYTES = 11 * 1024**3
 MAX_MASK_SIDE = 1536
@@ -116,10 +117,12 @@ def run(request: dict, emit: Callable, cancelled: Callable[[], bool]) -> None:
     mask_dir.mkdir(parents=True, exist_ok=True)
     proposals = {}
     count = 0
+    image_seconds = []
     with torch.inference_mode():
         for index, image in enumerate(request["images"], 1):
             if cancelled():
                 raise KeyboardInterrupt
+            started = perf_counter()
             if image["width"] * image["height"] > MAX_IMAGE_PIXELS:
                 raise ValueError("SAM 3 图像超过 6400 万像素，请先切片")
             rows = []
@@ -186,13 +189,18 @@ def run(request: dict, emit: Callable, cancelled: Callable[[], bool]) -> None:
                                 rows.append(row)
                                 count += 1
             proposals[image["id"]] = rows
+            torch.cuda.synchronize(device)
+            image_seconds.append(perf_counter() - started)
             emit(
                 "progress",
                 value=index / len(request["images"]),
                 message=f"SAM 3 标注 {index}/{len(request['images'])}",
             )
+    if cancelled():
+        raise KeyboardInterrupt
     output.write_text(json.dumps(proposals, ensure_ascii=True), "utf-8")
-    emit("result", proposals=count, torch_peak_bytes=torch.cuda.max_memory_reserved(0))
+    emit("result", proposals=count, torch_peak_bytes=torch.cuda.max_memory_reserved(0),
+         image_seconds=image_seconds)
 
 
 def _resize_mask(logits, size: tuple[int, int], threshold: float):
@@ -254,6 +262,8 @@ def _concepts(
             scores *= prediction.presence_logits[0].float().sigmoid()
         scores = scores.cpu()
         for selected in torch.nonzero(scores > request["confidence"]).flatten().tolist():
+            if cancelled():
+                raise KeyboardInterrupt
             yield (
                 _resize_mask(prediction.pred_masks[0, selected], size, request["mask_threshold"]),
                 (float(scores[selected])),
