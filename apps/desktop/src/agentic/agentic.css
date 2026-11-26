@@ -942,16 +942,15 @@
   padding: 2px 0 8px;
 }
 .thinking-pulse {
-  position: relative;
-  padding-left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--yz-muted);
   font-size: 12.5px;
   animation: agent-enter 200ms var(--yz-ease-spring);
 }
-.thinking-pulse .spine-node {
-  top: 6px;
-  background: var(--ag-live);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-live) 22%, transparent);
+.thinking-pulse .thinking-orbit {
+  color: var(--ag-live);
 }
 .thinking-label {
   background: linear-gradient(

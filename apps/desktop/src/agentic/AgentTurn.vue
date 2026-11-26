@@ -41,7 +41,7 @@ type Segment = { kind: 'steps'; id: string; blocks: Block[] } | { kind: 'block';
 const segments = computed<Segment[]>(() => {
   const result: Segment[] = []
   for (const block of props.transcript.blocks) {
-    if (block.kind === 'text' && !block.text && !block.streaming) continue
+    if (block.kind === 'text' && !block.text) continue
     if (block.kind === 'surface-draft' && !['queued', 'running', 'waiting_job'].includes(props.run.status)) continue
     const step = block.kind === 'tool' || block.kind === 'reasoning' || block.kind === 'subagent' || block.kind === 'activity'
     const last = result.at(-1)
@@ -58,7 +58,22 @@ function segmentKey(segment: Segment) {
   if (block.kind === 'surface-draft') return block.id
   return block.kind + ':' + block.id
 }
-const live = computed(() => props.transcript.status === 'running')
+const runActive = computed(() => ['queued', 'running', 'waiting_job'].includes(props.run.status))
+// AG-UI can replay a finished run through RUN_STARTED and RUN_FINISHED in separate reads.
+// Keep the live presentation for runs observed in progress, even when a reply ends in one read.
+const observedLive = ref(runActive.value)
+watch(runActive, (active) => {
+  if (active) observedLive.value = true
+})
+const live = computed(
+  () => observedLive.value &&
+    (props.transcript.status === 'running' || (runActive.value && props.transcript.status === 'idle')),
+)
+const waitingForOutput = computed(
+  () => live.value && !props.transcript.blocks.some(
+    (block) => isActive(block) || (block.kind === 'text' && block.streaming && !!block.text),
+  ),
+)
 const answer = computed(() =>
   props.transcript.blocks
     .filter((block): block is Extract<Block, { kind: 'text' }> => block.kind === 'text')
@@ -89,9 +104,10 @@ const expanded = (id: string, blocks: Block[]) =>
   open.value[id] ?? (live.value && blocks.some((block) => isActive(block)))
 function isActive(block: Block) {
   return (
-    (block.kind === 'tool' && (block.status === 'running' || block.status === 'streaming')) ||
-    (block.kind === 'reasoning' && block.streaming) ||
-    (block.kind === 'subagent' && block.status === 'running')
+    live.value &&
+    ((block.kind === 'tool' && (block.status === 'running' || block.status === 'streaming')) ||
+      (block.kind === 'reasoning' && block.streaming) ||
+      (block.kind === 'subagent' && block.status === 'running'))
   )
 }
 function summary(blocks: Block[]) {
@@ -118,7 +134,7 @@ function activityLabel(type: string) {
 const activeBlock = (blocks: Block[]) => [...blocks].reverse().find(isActive)
 function stepIcon(block: Block) {
   if (block.kind === 'tool') return toolIcon(block.name)
-  if (block.kind === 'reasoning') return block.streaming ? 'thinking_orbit' : 'thinking_orbit_done'
+  if (block.kind === 'reasoning') return isActive(block) ? 'thinking_orbit' : 'thinking_orbit_done'
   if (block.kind === 'subagent') return 'branch_fork'
   return 'sparkle'
 }
@@ -128,6 +144,8 @@ function headIcon(blocks: Block[]) {
   const awaiting = blocks.find((block) => block.kind === 'tool' && block.status === 'approval')
   if (awaiting) return stepIcon(awaiting)
   if (failedSteps(blocks)) return 'error_circle'
+  const last = [...blocks].reverse().find((block) => block.kind !== 'activity')
+  if (last?.kind === 'reasoning') return stepIcon(last)
   return blocks.length === 1 ? stepIcon(blocks[0]) : 'checkmark_circle'
 }
 /** The group title follows the step in progress; finished groups fall back to the summary. */
@@ -172,7 +190,7 @@ const statusTerminal = computed(() =>
 const userText = computed(() => props.run.prompt)
 const awaitingApproval = computed(() => props.run.status === 'waiting_approval' &&
   !!props.run.pending_approvals?.length && agent.turns.at(-1)?.id === props.run.id)
-const working = computed(() => live.value || ['queued', 'running', 'waiting_job'].includes(props.run.status))
+const working = computed(() => live.value || runActive.value)
 /** Wall-clock time of this task: ticking while it runs, fixed once it has finished. */
 const duration = computed(() => {
   const start = parseTime(props.run.created_at)
@@ -286,7 +304,7 @@ const action = computed(() => {
                     </details>
                     <button v-if="!agent.workshopTaskId" type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
                   </div>
-                  <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="block.streaming">
+                  <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="isActive(block)">
                     <summary><span class="step-name">{{ t('thinking') }}</span></summary>
                     <p>{{ block.text }}</p>
                   </details>
@@ -300,12 +318,18 @@ const action = computed(() => {
           </div>
         </section>
         <CodeChange v-else-if="segment.block.kind === 'code-change'" :change="segment.block.content" :conversation-id="run.conversation_id" />
-        <AgentMarkdown v-else-if="segment.block.kind === 'text'" :text="segment.block.text" :copyable="false" :streaming="segment.block.streaming" :sources="sources" @citation="openSources" :class="{ streaming: segment.block.streaming }" />
+        <AgentMarkdown v-else-if="segment.block.kind === 'text'"
+          :text="segment.block.text" :copyable="false"
+          :streaming="live && segment.block.streaming" :reveal-on-mount="observedLive"
+          :sources="sources" @citation="openSources" :class="{ streaming: live && segment.block.streaming }" />
         <OpenUiSurface v-else-if="segment.block.kind === 'surface' || segment.block.kind === 'surface-draft'"
           :surface="segment.block.content" :draft="segment.block.kind === 'surface-draft'" />
       </template>
       <ApprovalCard v-if="awaitingApproval" :run="run" />
-      <div v-if="live && !transcript.blocks.length" class="thinking-pulse" role="status"><span class="spine-node" /><span class="thinking-label">{{ t('agentWorking') }}</span></div>
+      <div v-if="waitingForOutput" class="thinking-pulse" role="status">
+        <Icon name="thinking_orbit" :size="15" />
+        <span class="thinking-label">{{ t('agentWorking') }}</span>
+      </div>
       <p v-if="transcript.error || (statusTerminal && run.message)" class="turn-error" role="alert">
         <Icon name="error_circle" :size="14" />{{ transcript.error || run.message }}
       </p>

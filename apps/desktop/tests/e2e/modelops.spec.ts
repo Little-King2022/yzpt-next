@@ -1,7 +1,128 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { createServer } from 'node:http'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+
+test('CV Agent animates live reasoning and short replies without animating history', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'yzpt-cv-stream-'))
+  const examples = join(directory, 'no-examples')
+  await mkdir(examples)
+  let startReasoning!: () => void
+  let finishAnswer!: () => void
+  const reasoning = new Promise<void>((done) => { startReasoning = done })
+  const answer = new Promise<void>((done) => { finishAnswer = done })
+  const provider = createServer(async (request, response) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    const chunk = (delta: object, finish: string | null = null) =>
+      `data: ${JSON.stringify({ id: 'cv-stream', object: 'chat.completion.chunk', created: 1,
+        model: 'fixture', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+    if (!body.stream || JSON.stringify(body.messages).includes('Name this conversation')) {
+      if (body.stream) {
+        response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+        response.end(chunk({ role: 'assistant', content: '阶段检查' }) + chunk({}, 'stop') + 'data: [DONE]\n\n')
+      } else {
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ id: 'title', object: 'chat.completion', created: 1, model: 'fixture',
+          choices: [{ index: 0, message: { role: 'assistant', content: '阶段检查' }, finish_reason: 'stop' }] }))
+      }
+      return
+    }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    response.flushHeaders()
+    await reasoning
+    response.write(chunk({ role: 'assistant', reasoning_content: '检查模型工坊当前任务。' }))
+    // Pydantic AI classifies the role and first thinking delta before reading the next frame.
+    response.write(chunk({ reasoning_content: '核对数据和划分状态。' }))
+    await answer
+    response.end(chunk({ content: '请先确认数据集已划分，再开始模型训练。' }) + chunk({}, 'stop') + 'data: [DONE]\n\n')
+  })
+  await new Promise<void>((done) => provider.listen(0, '127.0.0.1', done))
+  const { port } = provider.address() as { port: number }
+  const app = await electron.launch({
+    args: [resolve('.')],
+    env: {
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('YZPT_AGENT_'))),
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
+      YZPT_USER_DATA: directory,
+      YZPT_CV_EXAMPLES: examples,
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible()
+    const connection = await page.evaluate(() => window.yzpt.backend())
+    const headers = { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' }
+    const config = await fetch(connection.baseUrl + '/api/v1/agent/profiles', {
+      method: 'PUT', headers,
+      body: JSON.stringify({
+        active_profile_id: 'fixture',
+        profiles: [{ id: 'fixture', name: 'Fixture', provider: 'openai-compatible',
+          base_url: `http://127.0.0.1:${port}/v1`, selected_model_id: 'fixture',
+          models: [{ model_id: 'fixture', show_reasoning: true }] }],
+      }),
+    })
+    expect(config.ok).toBe(true)
+    const task = await fetch(connection.baseUrl + '/api/v1/cv/tasks', {
+      method: 'POST', headers,
+      body: JSON.stringify({ name: '麦穗检测', task_type: 'object_detection', classes: ['麦穗'] }),
+    })
+    expect(task.ok).toBe(true)
+    await page.reload()
+    await page.locator('[data-nav="modelops"]').click()
+    const chat = page.locator('.cv-agent-main')
+    const composer = chat.locator('textarea')
+    await expect(composer).toBeEnabled()
+    const observeReplyAnimation = () => {
+      document.addEventListener('animationstart', (event) => {
+        if (event.animationName === 'stream-fresh-in')
+          document.documentElement.dataset.replyAnimated = 'true'
+      })
+    }
+    await page.evaluate(observeReplyAnimation)
+    await composer.fill('检查当前任务。')
+    await composer.press('Enter')
+    await expect(chat.locator('.thinking-label')).toHaveCSS('animation-name', 'agent-shimmer')
+    startReasoning()
+    await expect(chat.locator('.spine.live .spine-title')).toHaveCSS('animation-name', 'agent-shimmer')
+    const dot = chat.locator('.head-icon.live .thinking-orbit circle').first()
+    await expect(dot).toBeVisible()
+    const firstX = await dot.getAttribute('cx')
+    await expect(dot).not.toHaveAttribute('cx', firstX!)
+    finishAnswer()
+    await expect(page.locator('html')).toHaveAttribute('data-reply-animated', 'true')
+    await expect(chat.locator('.markdown-body')).toHaveText('请先确认数据集已划分，再开始模型训练。')
+    await expect(chat.locator('.thinking-label, .spine.live')).toHaveCount(0)
+    await expect(chat.locator('.markdown-response.revealing')).toHaveCount(0)
+
+    await page.addInitScript(observeReplyAnimation)
+    await page.reload()
+    await page.locator('[data-nav="modelops"]').click()
+    await expect(chat.locator('.markdown-body')).toHaveText('请先确认数据集已划分，再开始模型训练。')
+    await expect(chat.locator('.markdown-response.revealing, .spine.live')).toHaveCount(0)
+    await expect(page.locator('html')).not.toHaveAttribute('data-reply-animated', 'true')
+
+    // A short reply and its terminal events can arrive in one read of the event stream.
+    await page.route('**/api/v1/agent/runs/*/agui?after=0', async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response })
+    }, { times: 1 })
+    await composer.fill('再次检查当前任务。')
+    await composer.press('Enter')
+    await expect(chat.locator('.markdown-body')).toHaveCount(2)
+    await expect(page.locator('html')).toHaveAttribute('data-reply-animated', 'true')
+  } finally {
+    startReasoning()
+    finishAnswer()
+    await app.close()
+    provider.closeAllConnections()
+    await new Promise<void>((done) => provider.close(() => done()))
+    await rm(directory, { recursive: true, force: true })
+  }
+})
 
 /** Model workshop (D-70): Agentic page, task creation, stage board, CV dock and Classic document. */
 test('model workshop opens in Agentic and Classic with the same task', async () => {
