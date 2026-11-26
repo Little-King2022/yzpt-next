@@ -73,7 +73,6 @@ async function loadProject(selected: string, authorize: boolean) {
     const available = result.observations.filter((item) => item.rasters.length)
     project.value = result
     observationId.value = available.length === 1 ? available[0].id : ''
-    emit('suggestName', result.name)
   } finally {
     if (request === catalogRequest) loading.value = false
   }
@@ -109,7 +108,15 @@ const selection = computed<Selection | null>(() => {
   }
 })
 
+const suggestedName = computed(() => {
+  if (!observation.value) return ''
+  const suffix = ` ${mt(mode.value)}`
+  return observation.value.name.slice(0, 80 - suffix.length).trimEnd() + suffix
+})
 watch(selection, (value) => emit('source', value), { immediate: true })
+watch(suggestedName, (value) => emit('suggestName', value))
+const currentPath = workbench.workspace.path
+if (currentPath) void loadProject(currentPath, true)
 </script>
 
 <template>

@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -294,6 +295,144 @@ test('model workshop opens in Agentic and Classic with the same task', async () 
     }, task[0].id)
     await expect(page.locator('.modelops-page h2')).toHaveText('麦穗检测')
     expect(errors).toEqual([])
+  } finally {
+    await app.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('review editor saves a first polygon on unlabelled project crops', async () => {
+  test.setTimeout(120000)
+  const directory = await mkdtemp(join(tmpdir(), 'yzpt-review-project-'))
+  const project = join(directory, '中文 项目')
+  const raster = join(directory, '中文 影像.tif')
+  await mkdir(project)
+  execFileSync(
+    resolve(process.platform === 'win32' ? '../../backend/.venv/Scripts/python.exe' : '../../backend/.venv/bin/python'),
+    [resolve('../../backend/tests/create_fixture.py'), raster],
+    { env: { ...process.env, PYTHONUTF8: '1' } },
+  )
+  const app = await electron.launch({
+    args: [resolve('.')],
+    env: {
+      ...process.env,
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
+      YZPT_USER_DATA: join(directory, 'settings'),
+      YZPT_CV_EXAMPLES: join(directory, 'no-examples'),
+    },
+  })
+  try {
+    const page = await app.firstWindow()
+    await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible()
+    const choose = (path: string) => app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
+    }, path)
+    await choose(project)
+    await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      const [path] = await window.yzpt.dialogs.open('directory')
+      await useWorkbench().newWorkspace({ path, name: 'test_project', region_code: '320682' })
+    })
+    const connection = await page.evaluate(() => window.yzpt.backend())
+    const rest = async (path: string, method = 'GET', body?: unknown) => {
+      const response = await fetch(connection.baseUrl + '/api/v1' + path, {
+        method,
+        headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      expect(response.ok, await response.clone().text()).toBe(true)
+      return response.json()
+    }
+    const experiment = await rest('/experiments', 'POST', { code: 'W01', name: '小麦试验' })
+    const sensors = await rest('/sensors')
+    const observation = await rest('/observations', 'POST', {
+      experiment_id: experiment.id, sensor_profile_id: sensors[0].id,
+      name: '抽穗期', observed_at: '2026-10-01T00:00:00Z',
+    })
+    const field = await rest('/fields', 'POST', {
+      observation_id: observation.id, code: 'F01', name: '田块', crs: 'EPSG:32650',
+    })
+    await rest('/plots:batch', 'POST', {
+      observation_id: observation.id, field_id: field.id, crs: 'EPSG:32650',
+      features: [{ geometry: { type: 'Polygon', coordinates: [[
+        [500005, 3299995], [500023.3, 3299995], [500023.3, 3299970.45],
+        [500005, 3299970.45], [500005, 3299995],
+      ]] } }],
+    })
+    await choose(raster)
+    await page.evaluate(() => window.yzpt.dialogs.open('raster'))
+    const rasterJob = await rest('/datasets:import', 'POST', {
+      path: raster, observation_id: observation.id, kind: 'raster',
+    })
+    await expect.poll(async () => (await rest('/jobs')).find(
+      (job: { id: string }) => job.id === rasterJob.id,
+    )?.state, { timeout: 30000 }).toBe('succeeded')
+
+    const task = await rest('/cv/tasks', 'POST', {
+      name: '穗实例分割', task_type: 'instance_segmentation', classes: [],
+    })
+    await rest(`/cv/tasks/${task.id}/annotation-spec`, 'PUT', {
+      geometry: 'polygon', classes: [{ name: '穗', prompt: 'wheat head' }],
+    })
+    await page.locator('[data-nav="modelops"]').click()
+    const body = page.locator('.workshop-body')
+    await body.getByRole('tab', { name: '数据集' }).click()
+    await body.getByRole('button', { name: '导入数据集' }).click()
+    const dialog = page.getByRole('dialog', { name: '导入数据集' })
+    await dialog.getByRole('combobox', { name: '数据来源' }).click()
+    await page.getByRole('option', { name: '育种项目' }).click()
+    await expect(dialog.getByRole('combobox', { name: '项目目录' })).toContainText('中文 项目')
+    const datasetName = dialog.getByRole('textbox', { name: '数据集名称' })
+    await expect(datasetName).toHaveValue('抽穗期 小区裁剪')
+    const pickDerivation = async (label: string) => {
+      await dialog.getByRole('combobox', { name: '派生方式' }).click()
+      await page.getByRole('option', { name: label }).click()
+    }
+    await pickDerivation('正射切片')
+    await expect(datasetName).toHaveValue('抽穗期 正射切片')
+    await datasetName.fill('手工命名')
+    await pickDerivation('小区裁剪')
+    await expect(datasetName).toHaveValue('手工命名')
+    await datasetName.fill('抽穗期 小区裁剪')
+    await dialog.getByRole('button', { name: '预检', exact: true }).click()
+    await expect(dialog.getByText('格式匹配', { exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: '导入数据集', exact: true }).click()
+    await expect(body.locator('.dataset-card')).toContainText('抽穗期 小区裁剪', { timeout: 30000 })
+    const dataset = (await rest(`/cv/tasks/${task.id}`)).datasets[0]
+    expect(dataset.data.classes).toEqual([])
+    const endpoint = `/cv/datasets/${dataset.id}/annotation`
+    const [sample] = (await rest(`${endpoint}/sampling`)).samples
+
+    await body.getByRole('tab', { name: '标注审核' }).click()
+    await expect(body.getByRole('button', { name: '穗', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    const canvas = body.getByRole('region', { name: '标注画布' })
+    await body.getByRole('button', { name: '适应画布' }).click()
+    const bounds = (await canvas.boundingBox())!
+    const drawPolygon = async (points: number[][]) => {
+      await body.getByRole('button', { name: '多边形' }).click()
+      for (const [x, y] of [...points, points[0]])
+        await canvas.click({ position: { x: bounds.width * x, y: bounds.height * y } })
+    }
+    const save = body.getByRole('button', { name: '保存修订' })
+    await drawPolygon([[0.92, 0.36], [0.97, 0.48], [0.92, 0.62]])
+    await expect(body.getByRole('status').getByText('标注问题 1')).toBeVisible()
+    await expect(body.locator('.review-footer .status-tag.failed').getByText('多边形无效')).toBeVisible()
+    await expect(save).toBeDisabled()
+    await body.getByRole('button', { name: '拒绝', exact: true }).click()
+    await expect(body.getByText('标注问题 1')).toHaveCount(0)
+    await drawPolygon([[0.46, 0.34], [0.94, 0.48], [0.5, 0.65]])
+    await expect(save).toBeEnabled()
+    await save.click()
+    await expect(body.locator('.revision-line')).toContainText('r2')
+    const frame = await rest(`${endpoint}/images/${sample.id}`)
+    expect(frame.classes).toEqual(['穗'])
+    expect(frame.objects[0].polygon.some(([x]: [number, number]) => x === sample.width)).toBe(true)
+
+    await body.getByRole('button', { name: '编辑需求' }).click()
+    const spec = page.getByRole('dialog', { name: '标注需求' })
+    await spec.getByRole('textbox', { name: '类别', exact: true }).fill('叶')
+    await spec.getByRole('button', { name: '保存需求' }).click()
+    await expect(body.getByRole('status').getByText(/类别不匹配.*穗.*叶/)).toBeVisible()
   } finally {
     await app.close()
     await rm(directory, { recursive: true, force: true })

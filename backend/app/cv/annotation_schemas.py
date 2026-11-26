@@ -177,6 +177,7 @@ class AnnotationEdit(Input):
 class AnnotationSave(Input):
     base_revision: int = Field(ge=1)
     image_id: Identifier
+    expected_classes: list[str] | None = Field(default=None, max_length=200)
     edits: list[AnnotationEdit] = Field(default_factory=list, max_length=4000)
     reviewed_empty: bool = False
     acknowledge_predictions: bool = False

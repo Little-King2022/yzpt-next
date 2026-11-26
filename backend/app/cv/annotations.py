@@ -74,6 +74,20 @@ def put_spec(ws: Workspace, task_id: str, body: AnnotationSpec) -> AnnotationSpe
         return _spec_view(ws.add("annotation_spec", payload, task_id))
 
 
+def review_classes(saved: list[str], spec: AnnotationSpecView | None) -> list[str]:
+    if spec is None:
+        if not saved:
+            raise UserError("请先保存标注需求", "cv_annotation_spec_required", 409)
+        return saved
+    requested = [item.name for item in spec.classes]
+    if saved and set(saved) != set(requested):
+        raise UserError(
+            f"类别不匹配：数据集 {'、'.join(saved)}，标注需求 {'、'.join(requested)}",
+            "cv_class_mismatch", 409,
+        )
+    return saved or requested
+
+
 def stratified(images: Sequence[dict], request: SamplingRequest) -> list[dict]:
     """Round-robin across seeded groups. Other samplers receive the same frozen manifest rows."""
     groups: dict[str, list[dict]] = defaultdict(list)
@@ -398,7 +412,10 @@ def revision_record(document: dict, path_rel: str, digest: str, **metadata) -> d
         issue_count=len(document.get("issues", [])),
         created_at=now(),
         **metadata,
-    ).model_dump() | {"path_rel": path_rel, "class_counts": dict(counts), "pending_count": pending}
+    ).model_dump() | {
+        "path_rel": path_rel, "classes": document["classes"],
+        "class_counts": dict(counts), "pending_count": pending,
+    }
 
 
 def publish_revision(session, row: Entity, record: dict) -> None:
@@ -412,6 +429,8 @@ def publish_revision(session, row: Entity, record: dict) -> None:
         dataset.data = dataset.data | {
             key: record[key] for key in ("object_count", "class_counts", "pending_count", "issue_count")
         }
+        if "classes" in record:
+            dataset.data = dataset.data | {"classes": record["classes"]}
         dataset.updated_at = row.updated_at
     Workspace.audit(
         session, "update", row.id, {"kind": "annotation_set", "revision": record["revision"]}
@@ -559,6 +578,9 @@ def save(ws: Workspace, dataset_id: str, body: AnnotationSave) -> AnnotationRevi
         _, annotation = records(ws, dataset_id)
         parent = require_head(annotation, body.base_revision)
         previous = read_revision(ws, parent)
+        classes = review_classes(previous["classes"], read_spec(ws, dataset["parent_id"]))
+        if body.expected_classes is not None and classes != body.expected_classes:
+            raise UserError("标注需求类别已更新，请重新加载修订", "cv_class_mismatch", 409)
         image = image_row(manifest(ws, dataset), body.image_id)
         original = image_item(previous, body.image_id)
         item = deepcopy(original)
@@ -567,9 +589,7 @@ def save(ws: Workspace, dataset_id: str, body: AnnotationSave) -> AnnotationRevi
         for change in body.edits:
             if change.id is not None and (change.id not in by_id or change.id in edited):
                 raise UserError("对象不存在或重复修改", "cv_annotation_object_missing", 409)
-            obj = _edit(
-                image, by_id.get(change.id), change, previous["classes"], previous["task_type"]
-            )
+            obj = _edit(image, by_id.get(change.id), change, classes, previous["task_type"])
             by_id[obj["id"]] = obj
             edited.add(obj["id"])
         item["objects"] = list(by_id.values())
@@ -599,7 +619,7 @@ def save(ws: Workspace, dataset_id: str, body: AnnotationSave) -> AnnotationRevi
         if not any(row["image_id"] == body.image_id for row in items):
             items.append(item)
         document = revision_document(
-            previous, parent, "human", "review", items=items, issues=issues
+            previous, parent, "human", "review", classes=classes, items=items, issues=issues
         )
         relative = f"annotations/{annotation['id']}/{uid()}.json"
         record = revision_record(

@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PIL import Image
+from test_cv_data_sources import project as project
 from test_modelops import create_task, imported, mask_dataset, wait_cv_job, yolo_dataset
 from test_modelops import workshop as workshop
 
@@ -213,6 +214,44 @@ def test_explicit_unlabelled_import_cannot_freeze_unreviewed_negatives(workshop,
         )
     )
     assert snap["data"]["image_count"] == 2 and snap["data"]["object_count"] == 1
+
+
+def test_first_review_adopts_spec_classes_for_unlabelled_project_crops(workshop, project):
+    path, selection, _run_ids, _raster_sha = project
+    workshop.app.state.access.grant_source(str(path))
+    task = create_task(workshop, "instance_segmentation", ())
+    job = _ok(workshop.post(CV + "/datasets:import", json={
+        "task_id": task["id"], "path": str(path), "name": "观测 小区裁剪", "project": selection,
+    }))
+    assert wait_cv_job(workshop, job["id"])["state"] == "succeeded"
+    dataset = _ok(workshop.get(f"{CV}/tasks/{task['id']}"))["datasets"][0]
+    base = _base(dataset)
+    images = _ok(workshop.get(base + "/sampling"))["samples"]
+    image_id = images[0]["id"]
+    frame = f"{base}/images/{image_id}"
+    assert _ok(workshop.get(frame))["classes"] == []
+    review = {
+        "base_revision": 1, "image_id": image_id,
+        "edits": [{"review": "corrected", "class_id": 0, "polygon": [[1, 1], [6, 1], [6, 6]]}],
+    }
+    endpoint = base + "/revisions"
+    assert workshop.post(endpoint, json=review).json()["code"] == "cv_annotation_spec_required"
+    spec = f"{CV}/tasks/{task['id']}/annotation-spec"
+    _ok(workshop.put(spec, json={"geometry": "polygon", "classes": [{"name": "穗"}]}))
+    stale = workshop.post(endpoint, json=review | {"expected_classes": ["叶"]})
+    assert stale.status_code == 409 and stale.json()["code"] == "cv_class_mismatch"
+    saved = _ok(workshop.post(endpoint, json=review | {"expected_classes": ["穗"]}))
+    assert (saved["revision"], saved["parent_revision"]) == (2, 1)
+    assert _ok(workshop.get(frame, params={"revision": 1}))["classes"] == []
+    current = _ok(workshop.get(frame))
+    assert current["classes"] == ["穗"] and current["objects"][0]["class_id"] == 0
+    assert _ok(workshop.get(f"{CV}/tasks/{task['id']}"))["datasets"][0]["data"]["classes"] == ["穗"]
+    snapshot = _ok(workshop.post(CV + "/snapshots", json={"dataset_id": dataset["id"]}))
+    assert snapshot["data"]["classes"] == ["穗"] and snapshot["data"]["image_count"] == 1
+    _ok(workshop.put(spec, json={"geometry": "polygon", "classes": [{"name": "叶"}]}))
+    conflict = workshop.post(endpoint, json=review | {"base_revision": 2})
+    assert conflict.status_code == 409 and conflict.json()["code"] == "cv_class_mismatch"
+    assert "穗" in conflict.json()["title"] and "叶" in conflict.json()["title"]
 
 
 def test_gated_hub_head_maps_unauthorized_without_download(monkeypatch, tmp_path):
