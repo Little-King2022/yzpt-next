@@ -43,6 +43,12 @@ def run(root: Path, params: dict, progress: Callable[[float, str], None], cancel
         from .applicability import run_check
 
         return run_check(root, params, progress, cancel)
+
+    if operation in {"annotation_check", "annotation_sam3"}:
+        from . import annotation_jobs
+
+        handler = annotation_jobs.checks if operation == "annotation_check" else annotation_jobs.sam
+        return handler(root, params, progress, cancel)
     raise UserError("模型工坊任务类型无效", "cv_unknown_operation")
 
 

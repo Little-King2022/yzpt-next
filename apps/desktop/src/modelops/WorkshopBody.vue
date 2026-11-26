@@ -11,6 +11,8 @@ import DiscoveryView from './views/DiscoveryView.vue'
 import ApplicabilityView from './views/ApplicabilityView.vue'
 import DatasetsView from './views/DatasetsView.vue'
 import FeaturesView from './views/FeaturesView.vue'
+
+import AnnotationsView from './views/AnnotationsView.vue'
 import TrainingView from './views/TrainingView.vue'
 import EvaluationView from './views/EvaluationView.vue'
 import ModelsView from './views/ModelsView.vue'
@@ -29,6 +31,8 @@ const views = [
   { id: 'applicability', icon: 'target', component: ApplicabilityView },
   { id: 'datasets', icon: 'image_multiple', component: DatasetsView },
   { id: 'features', icon: 'layer', component: FeaturesView },
+
+  { id: 'annotations', icon: 'edit', component: AnnotationsView },
   { id: 'training', icon: 'data_usage', component: TrainingView },
   { id: 'evaluation', icon: 'checkmark_circle', component: EvaluationView },
   { id: 'models', icon: 'cube', component: ModelsView },
@@ -133,7 +137,8 @@ async function install() {
             <Icon :name="item.icon" :size="15" />{{ mt(item.id) }}
           </TabsTrigger>
         </TabsList>
-        <TabsContent v-for="item in views" :key="item.id" :value="item.id" class="view-scroll">
+        <TabsContent v-for="item in views" :key="item.id" v-show="store.view === item.id"
+          :value="item.id" :force-mount="item.id === 'annotations'" class="view-scroll">
           <component :is="item.component" :key="task.id" />
         </TabsContent>
       </TabsRoot>

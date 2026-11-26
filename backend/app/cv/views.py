@@ -57,7 +57,8 @@ class TaskDetail(BaseModel):
 
 
 DATASET_KEYS = ("format", "classes", "image_count", "object_count", "class_counts", "group_count",
-                "source_splits", "group_by", "source_path", "annotation_set_id", "task_type")
+                "source_splits", "group_by", "source_path", "annotation_set_id", "task_type",
+                "pending_count", "issue_count")
 SNAPSHOT_KEYS = ("name", "task_type", "classes", "image_count", "object_count", "class_counts",
                  "group_count", "group_keys", "dataset_id", "annotation_revision", "sha256")
 SPLIT_KEYS = ("name", "snapshot_id", "strategy", "ratios", "seed", "group_key", "counts", "group_counts",
@@ -148,8 +149,10 @@ def task_readiness(detail: TaskDetail) -> CvTaskReadiness:
         add("import_dataset", "annotation", True, "训练前需要导入真实标注数据", "datasets")
     elif not labelled_datasets:
         blockers.append("已导入数据集没有有效标注")
-        add("inspect_dataset_source", "annotation", True,
-            "先检查数据源格式与图像／标签配对，再重新导入", "datasets")
+        add("review_annotations", "annotation", True, "待标注图像需要预标注或人工修正", "annotations")
+    elif not detail.snapshots and all(item.data.get("pending_count", 0) for item in labelled_datasets):
+        blockers.append("标注修订仍有待审核对象")
+        add("review_annotations", "annotation", True, "先复核提案和检查队列", "annotations")
     elif not detail.snapshots:
         add("create_snapshot", "annotation", True, "数据集尚未冻结为不可变快照", "datasets")
     elif not detail.splits:

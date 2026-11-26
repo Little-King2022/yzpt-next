@@ -13,7 +13,7 @@ export type CvJob = components['schemas']['JobView']
 export type CvHubSettings = components['schemas']['HubSettings']
 export type TrainingMetric = components['schemas']['TrainingMetric']
 export type WorkshopView =
-  | 'discovery' | 'applicability' | 'datasets' | 'features' | 'training' | 'evaluation' | 'models'
+  | 'discovery' | 'applicability' | 'datasets' | 'features' | 'annotations' | 'training' | 'evaluation' | 'models'
 export type CvExample = components['schemas']['ExampleView']
 export type HubModel = components['schemas']['HubModelSummary']
 export type HubDataset = components['schemas']['HubDatasetSummary']
@@ -262,9 +262,11 @@ export const useModelops = defineStore('modelops', () => {
     if (!signal?.aborted) datasetSamples.value = { ...datasetSamples.value, [datasetId]: page }
     return page
   }
-  async function createSnapshot(datasetId: string) {
+  async function createSnapshot(datasetId: string, annotationRevision?: number) {
     const record = unwrap(
-      await api().POST('/api/v1/cv/snapshots', { body: { dataset_id: datasetId } }),
+      await api().POST('/api/v1/cv/snapshots', {
+        body: { dataset_id: datasetId, annotation_revision: annotationRevision },
+      }),
     )
     await refreshDetail()
     return record

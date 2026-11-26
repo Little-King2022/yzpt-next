@@ -155,6 +155,7 @@ def task_view(ws: Workspace, task_id: str, record: dict | None = None) -> CvTask
     latest_failed = bool(runs) and runs[-1]["data"].get("job_id") is not None and (
         jobs.get(runs[-1]["data"]["job_id"]) == "failed")
     datasets = children["cv_dataset"]
+    labelled = any(item["data"].get("object_count", 0) for item in datasets)
     evaluations = children["cv_evaluation"]
     releases = children["model_release"]
     stages = {
@@ -162,7 +163,8 @@ def task_view(ws: Workspace, task_id: str, record: dict | None = None) -> CvTask
                          bool(data.get("references"))),
         "applicability": _stage(children["cv_applicability"], bool(children["cv_applicability"])),
         "annotation_spec": _stage(children["annotation_spec"], bool(children["annotation_spec"])),
-        "annotation": _stage(datasets, any(item["data"].get("object_count", 0) for item in datasets)),
+        "annotation": _stage(datasets, labelled, active=bool(datasets) and not labelled,
+                             attention=any(item["data"].get("pending_count") for item in datasets)),
         "training": _stage(runs, bool(children["cv_candidate"]), active=running, attention=latest_failed),
         "evaluation": _stage(evaluations, bool(evaluations)),
         "registration": _stage(releases, any(item["data"].get("action") == "register" for item in releases)),

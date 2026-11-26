@@ -33,6 +33,7 @@ from .cv.schemas import (
 from .cv.tasks import CvTaskCreate, CvTaskUpdate, CvTaskView, create_task, list_tasks, update_task
 from .cv.views import RecordSummary, TaskDetail, task_detail, training_metrics
 from .cv.workspace import ModelOpsWorkspace
+from .cv_annotation_api import annotation_router
 from .jobs import Events, Jobs
 
 
@@ -253,4 +254,5 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
         return StreamingResponse(generate(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
+    router.include_router(annotation_router(ws, jobs, settings))
     return router

@@ -76,7 +76,7 @@ def _class_counts(item: dict, classes: list[str], task_type: str) -> dict[str, i
         return {classes[label]: 1} if isinstance(label, int) and 0 <= label < len(classes) else {}
     counts = Counter(
         int(obj["class_id"]) for obj in item.get("objects", [])
-        if isinstance(obj.get("class_id"), int)
+        if isinstance(obj.get("class_id"), int) and obj.get("review") != "rejected"
     )
     return {classes[index]: count for index, count in sorted(counts.items()) if 0 <= index < len(classes)}
 
@@ -139,6 +139,8 @@ def render_sample(ws: Workspace, dataset_id: str, image_id: str) -> tuple[bytes,
     overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     for obj in item.get("objects", []):
+        if obj.get("review") == "rejected":
+            continue
         class_id = int(obj.get("class_id", 0))
         color = PALETTE[class_id % len(PALETTE)]
         points = _polygon(obj.get("polygon"), sx, sy)

@@ -27,6 +27,7 @@ const path = ref(''),
   pattern = ref(''),
   inspection = ref<components['schemas']['DatasetSourceInspection'] | null>(null),
   inspecting = ref(false),
+  forAnnotation = ref(false),
   busy = ref(false)
 const projectSource = ref<Pick<Schemas['DatasetInspectRequest'], 'path' | 'project'> | null>(null)
 const repoId = ref('')
@@ -45,16 +46,20 @@ const localFormats: Format[] = [
   'labelme',
   'cvat',
   'label_studio',
+  'unlabeled',
 ]
 let inspectionRequest = 0
 const formats = computed(() =>
-  (props.taskType === 'image_classification'
-    ? (['auto', 'image_folder', 'label_studio'] as const)
+  (forAnnotation.value
+    ? (['unlabeled'] as const)
+    : props.taskType === 'image_classification'
+      ? (['auto', 'image_folder', 'label_studio'] as const)
     : props.taskType === 'semantic_segmentation'
       ? (['auto', 'coco', 'mask_folder', 'labelme', 'cvat', 'label_studio'] as const)
       : localFormats.filter(
           (value) =>
-            value !== 'image_folder' && (value !== 'voc' || props.taskType === 'object_detection'),
+            !['image_folder', 'unlabeled'].includes(value) &&
+            (value !== 'voc' || props.taskType === 'object_detection'),
         )
   ).map((value) => ({ value, label: mt(value) })),
 )
@@ -72,6 +77,7 @@ function clearSource() {
   invalidate()
   path.value = name.value = pattern.value = ''
   format.value = 'auto'
+  forAnnotation.value = false
   groupBy.value = 'directory'
   projectSource.value = null
 }
@@ -104,7 +110,7 @@ async function inspect(source: string, authorize: boolean) {
     if (!name.value) name.value = granted.split(/[\\/]/).filter(Boolean).at(-1) ?? ''
     const result =
       (await workbench.perform(() =>
-        store.inspectDatasetSource({ task_id: props.taskId, path: granted }),
+        store.inspectDatasetSource({ task_id: props.taskId, path: granted, for_annotation: forAnnotation.value }),
       )) ?? null
     if (request !== inspectionRequest) return
     inspection.value = result
@@ -221,6 +227,7 @@ async function submit() {
           :aria-label="mt('sourceType')"
         />
       </el-form-item>
+      <el-checkbox v-if="sourceType === 'localSource'" v-model="forAnnotation" @change="path && inspect(path, false)">{{ mt('unlabeled') }}</el-checkbox>
       <el-form-item v-if="sourceType === 'localSource'" :label="mt('sourceFolder')" required>
         <div class="path-row">
           <el-input :model-value="path" @update:model-value="changed" @change="inspectPastedPath" />

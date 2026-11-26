@@ -158,6 +158,14 @@ def image_size(path: Path) -> tuple[int, int]:
     try:
         with Image.open(path) as picture:
             return int(picture.width), int(picture.height)
+    except Image.DecompressionBombError:
+        import rasterio
+
+        try:
+            with rasterio.open(path) as picture:
+                return picture.width, picture.height
+        except rasterio.errors.RasterioError as error:
+            raise UserError(f"无法读取图像：{path.name}", "cv_invalid_image") from error
     except Exception as error:
         raise UserError(f"无法读取图像：{path.name}", "cv_invalid_image") from error
 
@@ -167,6 +175,11 @@ def _images(directory: Path) -> list[Path]:
                    if path.suffix.lower() in IMAGE_SUFFIXES
                    and not any(part.startswith(".") for part in path.relative_to(directory).parts))
     return paths
+
+
+def _unlabelled_images(root: Path) -> list[Path]:
+    return [path for path in _images(root) if not {"masks", "labels", "annotations"}.intersection(
+        part.lower() for part in path.relative_to(root).parts[:-1])]
 
 
 def _source_split(relative: Path) -> str | None:
@@ -289,18 +302,21 @@ def _suggest_group(paths: list[Path]) -> tuple[str, str | None]:
     return "image", None
 
 
-def inspect_source(root: Path, task_type: TaskType) -> dict:
+def inspect_source(root: Path, task_type: TaskType, *, for_annotation: bool = False) -> dict:
     """Inspect a user-selected source without copying it or guessing formats through failed Jobs."""
     from . import local_annotations
 
     root = _source_root(root)
-    detected = detect_format(root)
+    detected = "unlabeled" if for_annotation else detect_format(root)
     warnings: list[str] = []
     classes: list[str] = []
     annotation_files = 0
     matched: int | None = None
     unmatched_images = unmatched_annotations = 0
-    if detected in local_annotations.FORMATS:
+    if detected == "unlabeled":
+        paths = _unlabelled_images(root)
+        compatible = bool(paths)
+    elif detected in local_annotations.FORMATS:
         paths, annotation_files, classes, matched = local_annotations.inspect(root, detected, task_type)
         compatible = bool(classes)
     elif detected == "mask_folder":
@@ -452,16 +468,20 @@ def import_dataset(
             group_pattern=group_pattern, progress=progress, cancel=cancel)
     if data_format == "image_folder" and task_type != "image_classification":
         raise UserError("图像文件夹格式只用于分类任务", "cv_format_task_mismatch")
-    if data_format != "image_folder" and task_type == "image_classification":
+    if data_format not in {"image_folder", "unlabeled"} and task_type == "image_classification":
         raise UserError("分类任务请使用按类别分目录的图像", "cv_format_task_mismatch")
-    if task_type == "semantic_segmentation" and data_format not in {"mask_folder", "coco"}:
+    if task_type == "semantic_segmentation" and data_format not in {"mask_folder", "coco", "unlabeled"}:
         raise UserError("语义分割数据请使用图像与掩膜或 COCO 多边形格式", "cv_format_task_mismatch")
     entries: list[tuple[Path, list[dict] | int | None]] = []
     # Semantic masks keep their exact pixels; polygons only serve previews and counts.
     label_sources: dict[Path, Path] = {}
     names = list(classes or [])
     copy_start = 0.05
-    if data_format == "yolo":
+    if data_format == "unlabeled":
+        if not names:
+            raise UserError("待标注图像需要先定义类别", "cv_annotation_spec_required", 409)
+        entries = [(image, None) for image in _unlabelled_images(source)]
+    elif data_format == "yolo":
         names = names or _yolo_names(source)
         for image in _images(source):
             label = _yolo_label(image, source)
@@ -514,7 +534,7 @@ def import_dataset(
         raise UserError("数据集中没有图像", "cv_empty_dataset")
     if len(entries) > limit:
         raise UserError(f"图像数量超过 {limit}", "cv_dataset_too_large")
-    if task_type != "image_classification":
+    if task_type != "image_classification" and data_format != "unlabeled":
         if not any(objects for _, objects in entries):
             raise UserError("数据集中没有有效标注，未创建数据集", "cv_no_annotations")
         for _, objects in entries:
@@ -535,7 +555,9 @@ def import_dataset(
         images.append({"id": image_id, "blob": blob, "sha256": digest, "file": relative.as_posix(),
                        "width": width, "height": height, "groups": groups})
         if task_type == "image_classification":
-            items.append({"image_id": image_id, "label": annotation})
+            labels = ([{"id": "label", "class_id": annotation, "source": "import", "review": "accepted"}]
+                      if annotation is not None else [])
+            items.append({"image_id": image_id, "label": annotation, "objects": labels})
         else:
             objects = [dict(item, id=f"o{number}") for number, item in
                        enumerate(_absolute(annotation or [], width, height), start=1)]
@@ -674,9 +696,12 @@ def snapshot_document(dataset_manifest: dict, revision: dict, references: dict, 
                 continue  # Unlabelled images cannot enter a training snapshot.
             entry["label"] = item["label"]
         else:
-            if item.get("labelled") is False and dataset_manifest["format"] in {"plot_crop", "orthomosaic_tiles"}:
-                continue
             entry["objects"] = [obj for obj in item.get("objects", []) if obj.get("review") != "rejected"]
+            staged = dataset_manifest.get("format") == "unlabeled" or (
+                dataset_manifest.get("format") in {"plot_crop", "orthomosaic_tiles"} and item.get("labelled") is False
+            )
+            if not entry["objects"] and staged and not item.get("reviewed_empty"):
+                continue
             if item.get("mask"):
                 entry["mask"] = item["mask"]
         images.append(entry)
@@ -861,7 +886,7 @@ def semantic_label_map(workshop: Path, image: dict) -> np.ndarray:
         return labels if labels.ndim == 2 else labels[..., 0]
     labels = np.zeros((height, width), dtype=np.uint8)
     for obj in image.get("objects", []):
-        if obj.get("polygon"):
+        if obj.get("polygon") and obj.get("review") != "rejected":
             points = np.round(np.asarray(obj["polygon"], dtype=np.float64)).astype(np.int32)
             cv2.fillPoly(labels, [points], int(obj["class_id"]) + 1)
     return labels

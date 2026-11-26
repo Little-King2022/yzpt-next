@@ -705,9 +705,17 @@ def hf_parquet(request: dict) -> None:
     emit("result", rows=count)
 
 
+def sam3_annotation(request: dict) -> None:
+    import runpy
+
+    run = runpy.run_path(str(Path(__file__).with_name("sam3_runner.py")))["run"]
+    run(request, emit, cancelled)
+
+
 OPERATIONS = {"probe": probe, "yolo_train": yolo_train, "yolo_eval": yolo_eval,
               "segformer_train": segformer_train, "segformer_eval": segformer_eval,
-              "hf_parquet": hf_parquet, "yolo_probe_eval": yolo_probe_eval}
+              "hf_parquet": hf_parquet, "yolo_probe_eval": yolo_probe_eval,
+              "sam3_annotation": sam3_annotation}
 
 
 def main() -> int:

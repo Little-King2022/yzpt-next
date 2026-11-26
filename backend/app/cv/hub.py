@@ -281,6 +281,20 @@ def download_dataset_file(settings: Settings, info, entry, cancel: CancelSignal 
     return HubFile(repo_id=info.id, filename=entry.rfilename, revision=info.sha,
                    sha256=digest, size_bytes=size, path=str(path))
 
+def require_file_access(settings: Settings, repo_id: str, filename: str, revision: str) -> None:
+    """Check a gated file with HEAD. This never transfers weight contents."""
+    from huggingface_hub import get_hf_file_metadata, hf_hub_url
+
+    api = _api(settings)
+    url = hf_hub_url(repo_id, filename, revision=revision, endpoint=api.endpoint)
+    try:
+        get_hf_file_metadata(url, token=api.token, timeout=15)
+    except Exception as error:
+        if getattr(getattr(error, "response", None), "status_code", None) in {401, 403}:
+            raise UserError(f"Hugging Face 未授权访问 {repo_id}，请申请访问并配置令牌",
+                            "hub_gated", 403) from error
+        raise _hub_error(error) from error
+
 
 def download(settings: Settings, repo_id: str, filename: str, revision: str | None = None,
              progress: Callable[[float, str], None] = lambda *_: None, *,

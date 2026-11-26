@@ -89,9 +89,10 @@ actually be scored against. See [dinov3.md](dinov3.md).
   the returned `pinned_revision` in the import. Supported commits contain embedded-image Parquet
   for classification, COCO-style detection or class-index masks. Check runtime availability before
   decoding Parquet. For gated datasets ask the user to configure their authorized HF token in Settings.
-- Inspect the import result (images, objects, class counts, groups, source splits). Missing
-  classes or tiny group counts are findings to report. Detection and segmentation snapshots
-  require effective annotations.
+- Inspect the import result (images, objects, class counts, groups, source splits). Missing or
+  unexpected classes or tiny group counts are findings to report. Standard detection and
+  segmentation imports with zero labels fail. For an intentional annotation intake, save
+  an annotation spec, inspect with `for_annotation=true` and import as `unlabeled`.
 - After a successful import, call `read_cv_dataset_samples` on a bounded representative page and
   report visible label coverage before freezing the snapshot. Detection previews draw boxes,
   instance/semantic segmentation previews draw polygons, and classification previews show labels.
@@ -103,6 +104,16 @@ actually be scored against. See [dinov3.md](dinov3.md).
   group leakage. Fewer than three groups cannot form an independent test set.
 - Before training, compare task classes with the snapshot classes and report empty or severely
   imbalanced classes. Do not silently rewrite labels.
+
+## Annotation and review
+
+- Save the annotation requirements with `save_cv_annotation_spec`. Use the sampling tool to select
+  representative images by group and see [sam3.md](sam3.md) for text prompts, exemplar boxes, and refinement.
+- `run_cv_annotation_checks` saves findings in a new revision. When a compatible candidate exists,
+  the check compares its predictions on eligible images and reports review leads, not test metrics.
+- Read the queue and revision diff, then open the workshop's annotation review tab for human decisions.
+  Every save creates another revision. Select the reviewed revision with `accept_cv_annotation_revision`
+  and pass its number to `create_dataset_snapshot` if freezing an explicit version.
 
 ## Training
 
@@ -139,5 +150,4 @@ actually be scored against. See [dinov3.md](dinov3.md).
 
 ## Not available yet
 
-SAM 3 pre-labelling, the annotation review editor and drift monitoring are planned workshop stages
-(see [sam3.md](sam3.md)). Keep the supported workflows and observed results separate from these plans.
+Drift monitoring remains planned.

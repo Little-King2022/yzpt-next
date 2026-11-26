@@ -20,6 +20,16 @@ from ..analysis.schemas import AnalysisRequest, AnalysisView, ReportRequest
 from ..capabilities.compute import agent_job_view
 from ..capabilities.context import ObservationRef, WorkspaceContext
 from ..core import Access, UserError
+from ..cv.annotation_schemas import (
+    AnnotationCheckRequest,
+    AnnotationDiff,
+    AnnotationHistory,
+    AnnotationQueue,
+    AnnotationSampleList,
+    AnnotationSpec,
+    AnnotationSpecView,
+    SamplingRequest,
+)
 from ..cv.applicability import ApplicabilityRequest
 from ..cv.embeddings import FeatureRequest
 from ..cv.tasks import CvTaskCreate, CvTaskView
@@ -663,6 +673,91 @@ def create_mcp_server(
         from ..cv.runtime import status
 
         return status().model_dump()
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_annotation_spec(task_id: str) -> AnnotationSpecView | None:
+        """Read the model workshop task's annotation requirements."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.read_spec(workshop()[0], task_id)
+
+    @server.tool()
+    @_expected_errors
+    def save_cv_annotation_spec(task_id: str, request: AnnotationSpec) -> AnnotationSpecView:
+        """Save the task's classes, geometry, counts, tile size and GSD."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.put_spec(workshop()[0], task_id, request)
+
+    @server.tool()
+    @_expected_errors
+    def sample_cv_annotation_images(dataset_id: str, request: SamplingRequest) -> AnnotationSampleList:
+        """Sample frozen images across dataset groups."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.sample(workshop()[0], dataset_id, request)
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_annotation_history(dataset_id: str) -> AnnotationHistory:
+        """Read immutable annotation revision lineage."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.history(workshop()[0], dataset_id)
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_annotation_diff(dataset_id: str, revision: int, offset: int = 0, limit: int = 25) -> AnnotationDiff:
+        """Read revision totals and a bounded page of changed objects compared with the parent."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.diff(workshop()[0], dataset_id, revision, max(0, offset), max(0, min(limit, 100)))
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_annotation_queue(dataset_id: str, revision: int | None = None,
+                                 offset: int = 0, limit: int = 50) -> AnnotationQueue:
+        """Read a bounded page of flagged items from a revision."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.queue(workshop()[0], dataset_id, revision, max(0, offset), max(1, min(limit, 100)))
+
+    @server.tool()
+    @_expected_errors
+    def run_cv_annotation_checks(dataset_id: str, request: AnnotationCheckRequest, operation_key: str) -> JobView:
+        """Queue annotation geometry and candidate disagreement checks."""
+        from ..cv import annotation_jobs
+        from ..cv.registry import workshop
+
+        ws, model_jobs = workshop()
+        return agent_job_view(annotation_jobs.submit_checks(
+            ws, model_jobs, dataset_id, request, operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def accept_cv_annotation_revision(dataset_id: str, revision: int) -> AnnotationHistory:
+        """Select an already-reviewed dataset revision for snapshotting."""
+        from ..cv import annotations
+        from ..cv.registry import workshop
+
+        return annotations.accept_revision(workshop()[0], dataset_id, revision)
+
+    @server.tool()
+    @_expected_errors
+    def check_sam3_access() -> dict[str, str]:
+        """Check the gated SAM 3 weight access. Download and GPU use require in-app approval."""
+        from ..cv import annotation_jobs
+        from ..cv.registry import settings
+
+        annotation_jobs.sam_access(settings())
+        return {"state": "authorized"}
 
     @server.tool()
     @_expected_errors

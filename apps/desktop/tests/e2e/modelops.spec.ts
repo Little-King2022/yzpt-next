@@ -1,6 +1,6 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import { createServer } from 'node:http'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -136,14 +136,11 @@ test('model workshop opens in Agentic and Classic with the same task', async () 
   await mkdir(join(source, 'images'), { recursive: true })
   await mkdir(join(source, 'labels'), { recursive: true })
   await writeFile(join(source, 'data.yaml'), 'path: .\ntrain: images\nnames:\n  0: 麦穗\n')
-  await writeFile(
-    join(source, 'images', 'plotA_01.png'),
-    Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uoAAAAASUVORK5CYII=',
-      'base64',
-    ),
+  await copyFile(
+    resolve('../../resources/examples/modelops/gwhd-wheat-heads/dataset/images/gwhd_00000.jpg'),
+    join(source, 'images', 'plotA_01.jpg'),
   )
-  await writeFile(join(source, 'labels', 'plotA_01.txt'), '0 0.5 0.5 1 1\n')
+  await writeFile(join(source, 'labels', 'plotA_01.txt'), '0 0.5 0.5 0.001 0.001\n')
   const screenshots = resolve('../../artifacts/modelops')
   await mkdir(screenshots, { recursive: true })
   const app = await electron.launch({
@@ -176,7 +173,7 @@ test('model workshop opens in Agentic and Classic with the same task', async () 
 
     await expect(body.locator('h2')).toHaveText('麦穗检测')
     await expect(body.locator('.stage-board .stage')).toHaveCount(8)
-    await expect(body.locator('.stage.wip')).toHaveCount(3)
+    await expect(body.locator('.stage.wip')).toHaveCount(1)
     await expect(body.locator('.hero-card')).toContainText('完成度')
     await expect(body.locator('.readiness-grid')).toContainText('缺少带真实标签的数据集')
     await expect(page.locator('.workshop-sidebar .task-row')).toHaveCount(1)
@@ -247,6 +244,28 @@ test('model workshop opens in Agentic and Classic with the same task', async () 
       timeout: 30_000,
     })
     await expect(body.locator('[data-dataset-preview] img')).toBeVisible()
+    await body.getByRole('tab', { name: '标注审核' }).click()
+    await body.getByRole('button', { name: '新建需求' }).click()
+    const annotationSpec = page.getByRole('dialog', { name: '标注需求' })
+    await annotationSpec.getByLabel('类别定义').fill('成熟小麦穗')
+    await annotationSpec.getByLabel('目标数量').fill('10')
+    await annotationSpec.getByRole('button', { name: '保存需求' }).click()
+    await expect(annotationSpec).toHaveCount(0)
+    await body.getByRole('button', { name: '检查标注', exact: true }).click()
+    await body.getByRole('button', { name: /目标过小/ }).click({ timeout: 30000 })
+    await body.getByRole('button', { name: '拒绝', exact: true }).click()
+    await body.getByRole('button', { name: '适应画布' }).click()
+    const canvas = body.getByRole('region', { name: '标注画布' })
+    await body.getByRole('button', { name: '矩形框' }).click()
+    const mapBounds = (await canvas.boundingBox())!
+    await canvas.click({ position: { x: mapBounds.width * 0.4, y: mapBounds.height * 0.4 } })
+    await canvas.click({ position: { x: mapBounds.width * 0.6, y: mapBounds.height * 0.6 } })
+    await expect(body.getByRole('combobox', { name: '目标' }).locator('option')).toHaveCount(3)
+    await body.getByRole('button', { name: '保存修订' }).click()
+    await expect(body.locator('.revision-line')).toContainText('r3')
+    await body.getByRole('button', { name: '冻结快照' }).click()
+    await expect(page.getByText('快照已冻结', { exact: true })).toBeVisible()
+    await page.screenshot({ path: join(screenshots, 'annotation-review.png') })
     await body.getByRole('tab', { name: '任务' }).click()
     await page.screenshot({ path: join(screenshots, 'agentic-workshop.png') })
 

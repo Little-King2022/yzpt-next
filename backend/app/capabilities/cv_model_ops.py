@@ -14,7 +14,18 @@ from pydantic_ai.toolsets import FunctionToolset
 from pydantic_ai_harness.step_persistence import annotate_tool_effect
 
 from ..core import Settings, UserError
-from ..cv import service
+from ..cv import annotation_jobs, annotations, service
+from ..cv.annotation_schemas import (
+    AnnotationCheckRequest,
+    AnnotationDiff,
+    AnnotationHistory,
+    AnnotationQueue,
+    AnnotationSampleList,
+    AnnotationSpec,
+    AnnotationSpecView,
+    SamAnnotationRequest,
+    SamplingRequest,
+)
 from ..cv.applicability import ApplicabilityReport, ApplicabilityRequest, submit_check
 from ..cv.embeddings import DEFAULT_REPO, FeatureRequest, submit_features, validate_repo
 from ..cv.schemas import (
@@ -68,6 +79,14 @@ freeze the exact per-pixel label map. Do not generate a conversion script or ask
 Project imports may stage unlabelled images for later annotation. A snapshot requires effective labels.
 Project crops provide plot, field and flight grouping keys. All tiles of one raster share a default group.
 Saved model detections are unreviewed. Report their origin when using them for training or evaluation.
+
+An ordinary import with zero effective labels fails. To intentionally start from unlabelled images,
+save an annotation spec, inspect with for_annotation=true and import as unlabeled.
+Use sample_cv_annotation_images, run_sam3_annotation and run_cv_annotation_checks for annotation work.
+SAM 3 needs explicit download and GPU approval. check_sam3_access reports Hugging Face's gate only.
+If the approved Job's download reports hub_gated, ask for authorized model access; do not retry or improvise.
+Inspect the flagged queue and revision diff. Direct the user to the annotation editor for human review;
+use accept_cv_annotation_revision and freeze the chosen revision after review.
 Training families: YOLO26 for detection, instance segmentation and classification; SegFormer (MiT-B0…B5)
 for semantic segmentation, evaluated by mIoU, foreground IoU/Dice and per-image coverage error.
 DINOv3 provides frozen linear classification and semantic segmentation heads. Read dinov3.md for
@@ -97,9 +116,8 @@ targeted tests. Never patch source merely to accept corrupt data, invent labels,
 a one-off result for the current dataset. The independent supervisor owns apply, typecheck, restart and
 rollback. After reconnection, read the repair status, re-inspect the original source/task and retry the
 blocked domain operation; the business task, not the code change, is the completion condition.
-Annotation editing, SAM 3 pre-labelling and drift monitoring are planned. Always obtain DINOv3
-through the configured Hub download service. If it returns hub_gated, report the access requirement
-and wait for the user's download settings or access to change.
+Drift monitoring remains planned. Always obtain DINOv3 download approval unless verified model files are cached.
+If access fails, report the Hub state and wait for the user's download settings or access to change.
 """
 
 
@@ -329,6 +347,84 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
         except UserError as error:
             raise _retry(error) from error
 
+    @tools.tool
+    def read_cv_annotation_spec(ctx: RunContext[AgentDependencies], task_id: str) -> AnnotationSpecView | None:
+        """Read the task's annotation classes, geometry and sampling requirements."""
+        ctx.deps.check_binding()
+        try:
+            return annotations.read_spec(ctx.deps.workspace, task_id)
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
+    def sample_cv_annotation_images(ctx: RunContext[AgentDependencies], dataset_id: str,
+                                    request: SamplingRequest) -> AnnotationSampleList:
+        """List frozen images to annotate using seeded round-robin sampling by group."""
+        ctx.deps.check_binding()
+        try:
+            return annotations.sample(ctx.deps.workspace, dataset_id, request)
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
+    def read_cv_annotation_history(ctx: RunContext[AgentDependencies], dataset_id: str) -> AnnotationHistory:
+        """Read annotation revision lineage, current head and snapshot selection."""
+        ctx.deps.check_binding()
+        try:
+            return annotations.history(ctx.deps.workspace, dataset_id)
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
+    def read_cv_annotation_diff(ctx: RunContext[AgentDependencies], dataset_id: str,
+                                revision: int, offset: int = Field(default=0, ge=0),
+                                limit: int = Field(default=25, ge=0, le=100)) -> AnnotationDiff:
+        """Compare an immutable revision with its parent. Report totals and one page of changed objects."""
+        ctx.deps.check_binding()
+        try:
+            return annotations.diff(ctx.deps.workspace, dataset_id, revision, offset, limit)
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
+    def read_cv_annotation_queue(
+        ctx: RunContext[AgentDependencies], dataset_id: str, revision: int | None = None,
+        offset: int = Field(default=0, ge=0), limit: int = Field(default=50, ge=1, le=100),
+    ) -> AnnotationQueue:
+        """Read one page of geometry and candidate findings for a particular revision."""
+        ctx.deps.check_binding()
+        try:
+            return annotations.queue(ctx.deps.workspace, dataset_id, revision, offset, limit)
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
+    def read_cv_annotation_image(ctx: RunContext[AgentDependencies], dataset_id: str, image_id: str,
+                                 revision: int | None = None, offset: int = Field(default=0, ge=0),
+                                 limit: int = Field(default=25, ge=1, le=100)) -> dict:
+        """Read one sampled image's dimensions and a page of object boxes, classes, sources and states.
+        Existing boxes can serve as same-image SAM 3 exemplar prompts."""
+        ctx.deps.check_binding()
+        try:
+            frame = annotations.read_image(ctx.deps.workspace, dataset_id, image_id, revision)
+            return {"image": frame.image.model_dump(), "revision": frame.revision, "classes": frame.classes,
+                    "total_objects": len(frame.objects),
+                    "objects": [obj.model_dump(exclude={"polygon", "mask_url"})
+                                for obj in frame.objects[offset:offset + limit]]}
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
+    def check_sam3_access(ctx: RunContext[AgentDependencies]) -> dict:
+        """Check Hugging Face access only, without downloading weights or using the GPU."""
+        ctx.deps.check_binding()
+        try:
+            annotation_jobs.sam_access(settings)
+        except UserError as error:
+            return {"state": "unauthorized" if error.code == "hub_gated" else "unavailable",
+                    "code": error.code, "message": error.title}
+        return {"state": "authorized"}
+
     if read_only:
         return tools
 
@@ -344,6 +440,46 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
         await annotate_tool_effect(ctx.deps.step_store, ctx, idempotency_key=key,
                                    effect_summary=json.dumps({"job_id": job["id"]}))
         return agent_job_view(job)
+
+    @tools.tool
+    def save_cv_annotation_spec(ctx: RunContext[AgentDependencies], task_id: str,
+                                request: AnnotationSpec) -> AnnotationSpecView:
+        """Create or replace the task's annotation requirements using the user's actual class definitions."""
+        ctx.deps.check_binding()
+        try:
+            return annotations.put_spec(ctx.deps.workspace, task_id, request)
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
+    async def run_cv_annotation_checks(ctx: RunContext[AgentDependencies], dataset_id: str,
+                                       request: AnnotationCheckRequest) -> JobView:
+        """Check a revision and create a new flagged revision. Compare a compatible candidate when available."""
+        return await submitted(ctx, lambda key: annotation_jobs.submit_checks(
+            ctx.deps.workspace, ctx.deps.jobs, dataset_id, request, operation_key=key,
+            owner_run_id=ctx.run_id or ctx.deps.run_id))
+
+    @tools.tool(sequential=True)
+    async def run_sam3_annotation(ctx: RunContext[AgentDependencies], dataset_id: str,
+                                  request: SamAnnotationRequest) -> JobView:
+        """Submit text/same-image exemplar pre-labelling or box refinement. A new revision contains unreviewed
+        proposals. The gated 3.44 GB Hugging Face download and CUDA execution require the user's approval."""
+        if not ctx.tool_call_approved:
+            raise ApprovalRequired(metadata={"action": "cv_sam3_annotation",
+                                             "items": ["facebook/sam3 · 3.44 GB · CUDA"]})
+        return await submitted(ctx, lambda key: annotation_jobs.submit_sam(
+            ctx.deps.workspace, ctx.deps.jobs, dataset_id, request, approved=True, operation_key=key,
+            owner_run_id=ctx.run_id or ctx.deps.run_id))
+
+    @tools.tool
+    def accept_cv_annotation_revision(ctx: RunContext[AgentDependencies], dataset_id: str,
+                                      revision: int) -> AnnotationHistory:
+        """Select an already-reviewed revision for subsequent snapshots. This does not bulk-accept objects."""
+        ctx.deps.check_binding()
+        try:
+            return annotations.accept_revision(ctx.deps.workspace, dataset_id, revision)
+        except UserError as error:
+            raise _retry(error) from error
 
     @tools.tool
     def create_modelling_task(ctx: RunContext[AgentDependencies], request: CvTaskCreate) -> dict:

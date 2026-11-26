@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .hub import HubSource
 from .tasks import Applicability
 
-LocalFormat = Literal["yolo", "coco", "mask_folder", "image_folder", "voc", "labelme", "cvat", "label_studio"]
+LocalFormat = Literal["yolo", "coco", "mask_folder", "image_folder", "voc", "labelme", "cvat", "label_studio",
+                      "unlabeled"]
 
 
 class ProjectDatasetSource(BaseModel):
@@ -74,7 +75,7 @@ class DatasetImportRequest(SourceRequest):
 
 
 class DatasetInspectRequest(SourceRequest):
-    pass
+    for_annotation: bool = False
 
 
 class DatasetSourceInspection(BaseModel):

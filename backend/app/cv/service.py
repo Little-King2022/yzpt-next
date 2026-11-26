@@ -85,7 +85,7 @@ def inspect_source(ws: Workspace, body: DatasetInspectRequest) -> DatasetSourceI
 
         return DatasetSourceInspection.model_validate(project_source.inspect(source, body.project, task_type))
     return DatasetSourceInspection.model_validate(
-        cv_dataset.inspect_source(source, task_type),
+        cv_dataset.inspect_source(source, task_type, for_annotation=body.for_annotation),
     )
 
 def submit_import(ws: Workspace, jobs, body: DatasetImportRequest, *, operation_key: str | None = None,
@@ -103,9 +103,17 @@ def submit_import(ws: Workspace, jobs, body: DatasetImportRequest, *, operation_
             re.compile(body.group_pattern)
         except re.error as error:
             raise UserError("分组规则不是有效的正则表达式", "cv_group_pattern_invalid") from error
+    classes = body.classes or task["data"].get("classes") or None
+    if body.data_format == "unlabeled":
+        from .annotations import read_spec
+
+        spec = read_spec(ws, task["id"])
+        if spec is None:
+            raise UserError("请先保存标注需求", "cv_annotation_spec_required", 409)
+        classes = [item.name for item in spec.classes]
     params = body.model_dump() | {
         "op": "import_dataset", "task_type": task["data"]["task_type"], "path": str(source) if source else None,
-        "classes": body.classes or task["data"].get("classes") or None,
+        "classes": classes,
         "dataset_id": uid(), "annotation_set_id": uid(),
     }
     if body.hub:
@@ -121,7 +129,7 @@ def submit_import(ws: Workspace, jobs, body: DatasetImportRequest, *, operation_
 def _revision(ws: Workspace, dataset: dict, number: int | None) -> dict:
     annotation = ws.get("annotation_set", dataset["data"]["annotation_set_id"])
     revisions = annotation["data"]["revisions"]
-    number = number or annotation["data"]["current_revision"]
+    number = number or annotation["data"].get("accepted_revision") or annotation["data"]["current_revision"]
     entry = next((item for item in revisions if item["revision"] == number), None)
     if entry is None:
         raise UserError("标注修订不存在", "cv_revision_missing", 404)
@@ -142,8 +150,11 @@ def create_snapshot(ws: Workspace, body: SnapshotRequest) -> dict:
         manifest = cv_dataset.read_document(base / dataset["data"]["manifest_rel"],
                                             dataset["data"]["manifest_sha256"])
         annotations = cv_dataset.read_document(base / revision["path_rel"], revision["sha256"])
-        if task["data"]["task_type"] != "image_classification" and not cv_dataset.has_effective_objects(annotations):
-            raise UserError("数据集没有有效标注，不能冻结快照", "cv_no_annotations", 409)
+        from .annotations import validate_for_snapshot
+
+        validate_for_snapshot(annotations, allow_imported_project_predictions=(
+            manifest.get("format") in {"plot_crop", "orthomosaic_tiles"} and revision["revision"] == 1
+        ))
         if annotations["classes"] != task["data"].get("classes") and task["data"].get("classes"):
             missing = set(task["data"]["classes"]) - set(annotations["classes"])
             if missing:
@@ -476,6 +487,11 @@ def publish_cv(ws: Workspace, session, job_id: str, job: dict, payload: dict) ->
     elif operation == "applicability":
         report = payload["applicability"]
         _add(session, "cv_applicability", report["id"], params["task_id"], report["verdict"], report)
+
+    elif operation in {"annotation_check", "annotation_sam3"}:
+        from .annotation_jobs import publish
+
+        publish(session, params, payload)
     elif operation == "evaluate":
         evaluation = payload["evaluation"]
         candidate = params["candidate"]

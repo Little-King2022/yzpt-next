@@ -20,6 +20,8 @@ const KINDS: Record<string, { title: TextKey; approve: TextKey; decline: TextKey
   permanent_delete: { title: 'permanentDeleteApproval', approve: 'approvePermanentDelete', decline: 'keepFiles', icon: 'delete', danger: true },
   cv_runtime_install: { title: 'cvRuntimeInstallApproval', approve: 'approveInstall', decline: 'declineAction', icon: 'arrow_download', danger: false },
   cv_dinov3_download: { title: 'cvDinov3DownloadApproval', approve: 'approveDownload', decline: 'declineAction', icon: 'arrow_download', danger: false },
+
+  cv_sam3_annotation: { title: 'cvSam3Approval', approve: 'cvSam3Approve', decline: 'declineAction', icon: 'arrow_download', danger: false },
   cv_set_default: { title: 'cvSetDefaultApproval', approve: 'approveSwitch', decline: 'declineAction', icon: 'arrow_swap', danger: false },
   cv_delete_task: { title: 'cvDeleteTaskApproval', approve: 'approvePermanentDelete', decline: 'keepFiles', icon: 'delete', danger: true },
 }

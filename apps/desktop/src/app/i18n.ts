@@ -360,6 +360,8 @@ export const zh = {
   approvePermanentDelete: '永久删除',
   keepFiles: '保留',
   cvRuntimeInstallApproval: '安装训练运行时',
+  cvSam3Approval: 'SAM 3 权重下载与 GPU 使用',
+  cvSam3Approve: '确认运行',
   approveInstall: '安装',
   cvDinov3DownloadApproval: '获取 DINOv3 底座',
   approveDownload: '确认获取',
