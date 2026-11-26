@@ -4510,6 +4510,8 @@ export interface components {
             base_revision: number;
             /** Image Id */
             image_id: string;
+            /** Expected Classes */
+            expected_classes?: string[] | null;
             /** Edits */
             edits?: components["schemas"]["AnnotationEdit"][];
             /**

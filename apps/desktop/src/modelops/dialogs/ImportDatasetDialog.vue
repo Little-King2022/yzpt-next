@@ -49,6 +49,7 @@ const localFormats: Format[] = [
   'unlabeled',
 ]
 let inspectionRequest = 0
+let projectNameSuggestion = ''
 const formats = computed(() =>
   (forAnnotation.value
     ? (['unlabeled'] as const)
@@ -80,6 +81,7 @@ function clearSource() {
   forAnnotation.value = false
   groupBy.value = 'directory'
   projectSource.value = null
+  projectNameSuggestion = ''
 }
 watch(open, (value) => {
   if (!value) return invalidate()
@@ -90,6 +92,10 @@ watch(open, (value) => {
   revision.value = 'main'
 })
 watch(sourceType, clearSource, { flush: 'sync' })
+function suggestProjectName(value: string) {
+  if (!name.value.trim() || name.value === projectNameSuggestion) name.value = value
+  projectNameSuggestion = value
+}
 function changed(value: string) {
   path.value = value
   invalidate()
@@ -242,7 +248,7 @@ async function submit() {
         v-else-if="sourceType === 'projectSource' && open"
         :task-type="taskType"
         @source="projectSource = $event"
-        @suggest-name="name ||= $event"
+        @suggest-name="suggestProjectName"
       />
       <template v-else>
         <div class="pair">

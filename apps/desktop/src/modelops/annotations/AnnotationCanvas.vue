@@ -2,8 +2,10 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Collection from 'ol/Collection'
 import Feature from 'ol/Feature'
-import Map from 'ol/Map'
+import OlMap from 'ol/Map'
 import View from 'ol/View'
+import type { Coordinate } from 'ol/coordinate'
+import Point from 'ol/geom/Point'
 import Polygon from 'ol/geom/Polygon'
 import Draw, { createBox } from 'ol/interaction/Draw'
 import Modify from 'ol/interaction/Modify'
@@ -12,12 +14,13 @@ import VectorLayer from 'ol/layer/Vector'
 import Projection from 'ol/proj/Projection'
 import ImageStatic from 'ol/source/ImageStatic'
 import VectorSource from 'ol/source/Vector'
+import CircleStyle from 'ol/style/Circle'
 import Fill from 'ol/style/Fill'
 import Stroke from 'ol/style/Stroke'
 import Style from 'ol/style/Style'
 import { authorizedFetch } from '../../api/client'
 import type { AnnotationImage, AnnotationIssue, AnnotationObject, GeometryEdit } from './api'
-import { classColor, mapRing, pixelGeometry } from './geometry'
+import { clampMapPoint, classColor, mapRing, pixelGeometry } from './geometry'
 import { mt } from '../zh-CN'
 
 const props = defineProps<{
@@ -26,6 +29,7 @@ const props = defineProps<{
   selected: string
   mode: 'select' | 'box' | 'polygon'
   editable: boolean
+  invalidObjects: ReadonlyMap<string, string>
   issue?: AnnotationIssue
 }>()
 const emit = defineEmits<{
@@ -46,19 +50,30 @@ const vector = new VectorLayer({
   style(feature) {
     const object = feature.get('object') as AnnotationObject | undefined
     const isSelected = object?.id === props.selected
-    const color = object ? classColor(object.class_id) : '#facc15'
-    return new Style({
-      zIndex: isSelected ? 2 : 1,
+    const invalid = !!object && props.invalidObjects.has(object.id)
+    const color = invalid ? '#f87171' : object ? classColor(object.class_id) : '#facc15'
+    const outline = new Style({
+      zIndex: invalid ? 3 : isSelected ? 2 : 1,
       stroke: new Stroke({
-        color: isSelected ? '#f8fafc' : color,
-        width: isSelected ? 3 : 2,
-        lineDash: object?.review === 'flagged' || !object ? [5, 4] : undefined,
+        color: isSelected && !invalid ? '#f8fafc' : color,
+        width: isSelected || invalid ? 3 : 2,
+        lineDash: invalid || object?.review === 'flagged' || !object ? [5, 4] : undefined,
       }),
       fill: new Fill({ color: color + (isSelected ? '55' : '22') }),
     })
+    if (!invalid) return outline
+    const point = (feature.getGeometry() as Polygon).getFirstCoordinate()
+    return [
+      outline,
+      new Style({
+        geometry: new Point(point),
+        zIndex: 3,
+        image: new CircleStyle({ radius: 4, fill: new Fill({ color }) }),
+      }),
+    ]
   },
 })
-let map: Map | undefined
+let map: OlMap | undefined
 let draw: Draw | undefined
 let observer: ResizeObserver | undefined
 const selectedFeatures = new Collection<Feature<Polygon>>()
@@ -102,9 +117,18 @@ function syncMode() {
   modify.setActive(props.editable && props.mode === 'select')
   if (!props.editable || props.mode === 'select') return
   const polygon = props.mode === 'polygon'
+  const box = createBox()
+  const clamp = (point: Coordinate) => clampMapPoint(point, width, height)
   draw = new Draw({
     type: polygon ? 'Polygon' : 'Circle',
-    geometryFunction: polygon ? undefined : createBox(),
+    geometryFunction(coordinates, geometry, projection) {
+      if (!polygon) return box((coordinates as Coordinate[]).map(clamp), geometry, projection)
+      const ring = (coordinates as Coordinate[][])[0]!.map(clamp)
+      if (ring.length) ring.push([...ring[0]!])
+      const shape = (geometry as Polygon | undefined) ?? new Polygon([])
+      shape.setCoordinates([ring])
+      return shape
+    },
   })
   draw.on('drawend', ({ feature }) => {
     const geometry = feature.getGeometry() as Polygon
@@ -156,7 +180,7 @@ async function displayMask() {
 }
 onMounted(async () => {
   if (!target.value) return
-  map = new Map({
+  map = new OlMap({
     target: target.value,
     layers: [raster, maskLayer, vector],
     view: new View({
@@ -206,6 +230,10 @@ onMounted(async () => {
   }
 })
 watch(() => [props.objects, props.selected, props.issue], renderObjects)
+watch(
+  () => props.invalidObjects,
+  () => vector.changed(),
+)
 watch(() => [props.mode, props.editable], syncMode)
 watch(() => props.issue, focusIssue)
 watch(() => selectedMask()?.mask_url, displayMask, { immediate: true })

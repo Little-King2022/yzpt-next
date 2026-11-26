@@ -31911,6 +31911,21 @@
             "minLength": 1,
             "title": "Image Id"
           },
+          "expected_classes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Classes"
+          },
           "edits": {
             "items": {
               "$ref": "#/components/schemas/AnnotationEdit"

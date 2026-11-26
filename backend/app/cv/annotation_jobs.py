@@ -160,9 +160,7 @@ def submit_sam(
         saved = annotations.read_revision(ws, parent)
         if spec.geometry == "class":
             raise UserError("SAM 3 预标注适用于检测和分割", "cv_sam3_geometry", 409)
-        described = {item.name: item for item in spec.classes}
-        if set(described) != set(saved["classes"]):
-            raise UserError("数据集和标注需求的类别不一致", "cv_class_mismatch")
+        classes = annotations.review_classes(saved["classes"], spec)
         if body.mode == "prelabel":
             missing = [item.name for item in spec.classes if item.prompt is None]
             if missing:
@@ -197,7 +195,7 @@ def submit_sam(
             if (
                 image is None
                 or prompt.image_id not in selected
-                or prompt.class_id >= len(described)
+                or prompt.class_id >= len(classes)
             ):
                 raise UserError("示例框需要绑定到所选图像和类别", "cv_sam3_exemplar_invalid")
             x, y, w, h = prompt.bbox
@@ -220,6 +218,7 @@ def submit_sam(
                 "image_ids": selected,
                 "skipped_test_images": len(requested) - len(selected) if requested else 0,
                 "spec": spec.model_dump(),
+                "classes": classes,
                 "request": request,
                 "_agent_request_hash": request_hash,
             },
@@ -385,6 +384,7 @@ def sam(root: Path, params: dict, progress, cancel) -> dict:
 
     settings = Settings()
     manifest, previous = _load(root, params)
+    previous = previous | {"classes": params.get("classes", previous["classes"])}
     selected = set(params["image_ids"])
     request = params["request"]
     by_item = {item["image_id"]: item for item in previous["items"]}

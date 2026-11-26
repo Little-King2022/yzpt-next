@@ -18,7 +18,7 @@ import {
   type AnnotationSpec,
   type GeometryEdit,
 } from '../annotations/api'
-import { classColor } from '../annotations/geometry'
+import { classColor, draftObjectIssue, reviewClasses } from '../annotations/geometry'
 import { mt, mtOr } from '../zh-CN'
 
 type Schemas = components['schemas']
@@ -53,6 +53,7 @@ const classId = ref(0)
 const reviewedEmpty = ref(false)
 const acknowledge = ref(false)
 const edits = ref<Record<string, AnnotationEdit>>({})
+const draftClasses = ref<string[]>()
 const error = ref('')
 const busy = ref(false)
 const loading = ref(false)
@@ -75,6 +76,31 @@ const geometry = computed(() =>
       ? 'class'
       : 'polygon',
 )
+const specClasses = computed(() => spec.value?.classes.map((row) => row.name))
+const classState = computed(() =>
+  reviewClasses(image.value?.classes ?? [], specClasses.value, isHead.value),
+)
+const classes = computed(() => draftClasses.value ?? classState.value.names)
+const classMismatch = computed(
+  () =>
+    classState.value.mismatch ||
+    (draftClasses.value !== undefined &&
+      (draftClasses.value.length !== classState.value.names.length ||
+        draftClasses.value.some((label, index) => label !== classState.value.names[index]))),
+)
+const canAnnotate = computed(
+  () => editable.value && classes.value.length > 0 && !classMismatch.value,
+)
+watch(
+  dirty,
+  (value) => {
+    draftClasses.value = value ? [...classState.value.names] : undefined
+  },
+  { flush: 'sync' },
+)
+watch(classes, (names) => {
+  if (classId.value >= names.length) classId.value = 0
+})
 const visibleObjects = computed(() => {
   const list = (image.value?.objects ?? []).map((obj) => {
     const draft = edits.value[obj.id]
@@ -86,17 +112,35 @@ const visibleObjects = computed(() => {
       ...changes,
       polygon,
       class_id: changes.class_id ?? obj.class_id,
+      has_mask: changes.bbox || changes.polygon ? false : obj.has_mask,
       mask_url: changes.bbox || changes.polygon ? null : obj.mask_url,
     }
   })
   for (const [id, draft] of Object.entries(edits.value)) {
-    if (!draft.id && draft.class_id !== undefined && draft.class_id !== null) {
-      list.push({ ...draft, id, class_id: draft.class_id, source: 'human', has_mask: false })
+    if (!draft.id) {
+      list.push({ ...draft, id, class_id: draft.class_id ?? -1, source: 'human', has_mask: false })
     }
   }
   return list
 })
 const currentObject = computed(() => visibleObjects.value.find((obj) => obj.id === selected.value))
+const invalidObjects = computed(() => {
+  const issues = new Map<string, Parameters<typeof mt>[0]>()
+  if (!image.value) return issues
+  const { width, height } = image.value.image
+  const multipleLabels =
+    geometry.value === 'class' &&
+    visibleObjects.value.filter((row) => row.review !== 'rejected').length > 1
+  for (const object of visibleObjects.value) {
+    if (edits.value[object.id]?.review !== 'corrected') continue
+    const issue = draftObjectIssue(object, classes.value.length, geometry.value, width, height)
+    if (issue) issues.set(object.id, issue)
+    else if (multipleLabels) issues.set(object.id, 'annotationSingleClass')
+  }
+  return issues
+})
+const selectedIssue = computed(() => invalidObjects.value.get(selected.value))
+const canSave = computed(() => canAnnotate.value && dirty.value && !invalidObjects.value.size)
 const jobs = computed(() =>
   store.jobs
     .filter(
@@ -111,7 +155,7 @@ const activeJob = computed(() =>
 )
 const samReady = computed(
   () =>
-    editable.value &&
+    canAnnotate.value &&
     !!spec.value &&
     !dirty.value &&
     !activeJob.value &&
@@ -131,7 +175,7 @@ const hasCandidate = computed(() =>
   store.detail?.candidates.some((row) => row.data.task_type === taskType.value),
 )
 const classLabel = (index: number | null | undefined) =>
-  index == null ? '' : (image.value?.classes[index] ?? '')
+  index == null ? '' : (classes.value[index] ?? '')
 function describeError(cause: unknown) {
   return cause instanceof Error ? cause.message : mt('annotationError')
 }
@@ -204,7 +248,6 @@ async function refresh(
     selected.value = options.issue?.object_ids?.[0] ?? ''
     edits.value = {}
     mode.value = 'select'
-    if (frame && classId.value >= frame.classes.length) classId.value = 0
   } catch (cause) {
     if (loadSequence === sequence) error.value = describeError(cause)
   } finally {
@@ -216,7 +259,8 @@ watch(
     () => task.value?.id,
     () => task.value?.stages.find((stage) => stage.stage === 'annotation_spec')?.updated_at,
   ],
-  () => {
+  ([id], previous) => {
+    if (id !== previous?.[0]) spec.value = null
     if (visited.value) void loadSpec()
   },
   { immediate: true },
@@ -256,13 +300,14 @@ watch(
 function selectObject(id: string) {
   selected.value = id
   const row = visibleObjects.value.find((obj) => obj.id === id)
-  if (row) classId.value = row.class_id
+  if (row && classLabel(row.class_id)) classId.value = row.class_id
 }
 function changeMode(next: Mode) {
-  if (!editable.value) return
+  if (!canAnnotate.value) return
   mode.value = next
 }
 function draw(value: GeometryEdit) {
+  if (!canAnnotate.value) return
   const id = `new-${++nextDraft}`
   edits.value = { ...edits.value, [id]: { ...value, review: 'corrected', class_id: classId.value } }
   reviewedEmpty.value = false
@@ -270,11 +315,12 @@ function draw(value: GeometryEdit) {
   mode.value = 'select'
 }
 function modify(id: string, value: GeometryEdit) {
+  if (!canAnnotate.value) return
   const existing = edits.value[id] ?? { id }
   edits.value = { ...edits.value, [id]: { ...existing, ...value, review: 'corrected' } }
 }
 function applyClass() {
-  if (!editable.value) return
+  if (!canAnnotate.value) return
   if (!currentObject.value && geometry.value === 'class') {
     draw({})
     return
@@ -287,7 +333,7 @@ function applyClass() {
   }
 }
 function review(next: 'accepted' | 'rejected') {
-  if (!currentObject.value || !editable.value) return
+  if (!currentObject.value || !canAnnotate.value) return
   const id = currentObject.value.id
   if (next === 'accepted' && edits.value[id]?.review === 'corrected') return
   if (id.startsWith('new-')) {
@@ -306,11 +352,12 @@ function clearDraft() {
   mode.value = 'select'
 }
 function save() {
-  if (!dirty.value || !editable.value || !image.value) return
+  if (!canSave.value || !image.value) return
   void perform(async () => {
     await annotationApi.save(datasetId.value, {
       base_revision: revision.value,
       image_id: imageId.value,
+      expected_classes: image.value?.classes.length === 0 ? classes.value : undefined,
       edits: Object.values(edits.value),
       reviewed_empty: reviewedEmpty.value,
       acknowledge_predictions: acknowledge.value,
@@ -681,6 +728,13 @@ function keyboard(event: KeyboardEvent) {
         <span v-if="image" class="mono">{{ image.image.width }} × {{ image.image.height }}</span>
       </div>
       <div v-if="image" class="review">
+        <div v-if="classMismatch || (isHead && !classes.length)" role="status">
+          <span v-if="classMismatch" class="status-tag failed class-mismatch">
+            {{ mt('annotationClassMismatch') }} · {{ mt('datasets') }} {{ classes.join('、') }} ·
+            {{ mt('annotation_spec') }} {{ specClasses?.join('、') }}
+          </span>
+          <span v-else class="status-tag">{{ mt('annotationSpecRequired') }}</span>
+        </div>
         <div class="review-tools">
           <div class="draw-tools">
             <button
@@ -689,7 +743,7 @@ function keyboard(event: KeyboardEvent) {
               :class="{ active: mode === 'select' }"
               :title="`${mt('annotationSelect')} (Esc)`"
               :aria-label="mt('annotationSelect')"
-              :disabled="!editable"
+              :disabled="!canAnnotate"
               @click="changeMode('select')"
             >
               <Icon name="cursor" :size="16" />
@@ -701,7 +755,7 @@ function keyboard(event: KeyboardEvent) {
               :class="{ active: mode === geometry }"
               :title="`${mt(geometry)} (${geometry === 'box' ? 'B' : 'P'})`"
               :aria-label="mt(geometry)"
-              :disabled="!editable"
+              :disabled="!canAnnotate"
               @click="changeMode(geometry)"
             >
               <Icon name="draw_shape" :size="16" />
@@ -709,7 +763,7 @@ function keyboard(event: KeyboardEvent) {
           </div>
           <div class="palette" :aria-label="mt('annotationClass')">
             <button
-              v-for="(label, index) in image.classes"
+              v-for="(label, index) in classes"
               :key="label"
               class="palette-chip"
               type="button"
@@ -729,7 +783,8 @@ function keyboard(event: KeyboardEvent) {
           >
             <option value="">{{ mt('annotationSelectObject') }}</option>
             <option v-for="(row, index) in visibleObjects" :key="row.id" :value="row.id">
-              {{ index + 1 }} · {{ classLabel(row.class_id) }} · {{ mt(row.review) }}
+              {{ index + 1 }} · {{ classLabel(row.class_id) }} ·
+              {{ mt(invalidObjects.get(row.id) ?? row.review) }}
             </option>
           </select>
           <template v-if="currentObject">
@@ -737,6 +792,7 @@ function keyboard(event: KeyboardEvent) {
               mt(currentObject.review)
             }}</span>
             <span>{{ mt(currentObject.source) }}</span>
+            <span v-if="selectedIssue" class="status-tag failed">{{ mt(selectedIssue) }}</span>
             <span v-if="currentObject.score != null" class="mono"
               >{{ (currentObject.score * 100).toFixed(0) }}%</span
             >
@@ -746,7 +802,7 @@ function keyboard(event: KeyboardEvent) {
               class="button small"
               type="button"
               :title="`${mt('annotationAccept')} (A)`"
-              :disabled="!editable || !currentObject"
+              :disabled="!canAnnotate || !currentObject || !!selectedIssue"
               @click="review('accepted')"
             >
               {{ mt('annotationAccept') }}
@@ -755,7 +811,7 @@ function keyboard(event: KeyboardEvent) {
               class="button small"
               type="button"
               :title="`${mt('annotationReject')} (X)`"
-              :disabled="!editable || !currentObject"
+              :disabled="!canAnnotate || !currentObject"
               @click="review('rejected')"
             >
               {{ mt('annotationReject') }}
@@ -763,7 +819,7 @@ function keyboard(event: KeyboardEvent) {
             <button
               class="button small"
               type="button"
-              :disabled="!editable || (!currentObject && geometry !== 'class')"
+              :disabled="!canAnnotate || (!currentObject && geometry !== 'class')"
               @click="applyClass"
             >
               {{ mt('annotationApplyClass') }}
@@ -772,23 +828,26 @@ function keyboard(event: KeyboardEvent) {
           <label
             v-if="geometry !== 'class' && !visibleObjects.some((row) => row.review !== 'rejected')"
           >
-            <input v-model="reviewedEmpty" type="checkbox" :disabled="!editable" />{{
+            <input v-model="reviewedEmpty" type="checkbox" :disabled="!canAnnotate" />{{
               mt('annotationConfirmEmpty')
             }}
           </label>
           <label v-if="image.issues.some((issue) => issue.code === 'model_false_positive')">
-            <input v-model="acknowledge" type="checkbox" :disabled="!editable" />{{
+            <input v-model="acknowledge" type="checkbox" :disabled="!canAnnotate" />{{
               mt('annotationConfirmPredictions')
             }}
           </label>
           <div class="save-tools">
+            <span v-if="invalidObjects.size" class="status-tag failed" role="status">
+              {{ mt('annotationDraftIssues') }} {{ invalidObjects.size }}
+            </span>
             <button v-if="dirty" class="button small" type="button" @click="clearDraft">
               {{ mt('annotationDiscard') }}
             </button>
             <button
               class="button primary small"
               type="button"
-              :disabled="!editable || !dirty"
+              :disabled="!canSave"
               :title="`${mt('annotationSave')} (Ctrl+S)`"
               @click="save"
             >
@@ -802,7 +861,8 @@ function keyboard(event: KeyboardEvent) {
           :objects="visibleObjects"
           :selected="selected"
           :mode="mode"
-          :editable="editable"
+          :editable="canAnnotate"
+          :invalid-objects="invalidObjects"
           :issue="activeIssue"
           @select="selectObject"
           @draw="draw"
@@ -964,6 +1024,12 @@ input:not([type='checkbox']) {
   display: grid;
   min-width: 0;
   gap: 8px;
+}
+.class-mismatch {
+  min-height: 20px;
+  height: auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .review-tools {
   background: var(--yz-subtle);
