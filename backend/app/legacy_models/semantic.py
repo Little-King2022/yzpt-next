@@ -310,7 +310,7 @@ def _dataset(
         "crs": source.crs.to_string(),
         "bbox": list(transform_bounds(source.crs, "EPSG:4326", *source.bounds)),
         "size_bytes": path.stat().st_size,
-        "style": {"bands": [1], "visible": True, "opacity": 1},
+        "style": {"bands": [1], "visible": True, "opacity": 1, "semantic_background_visible": False},
         "meta": {
             "data_role": "semantic_class_mask",
             "width": source.width,

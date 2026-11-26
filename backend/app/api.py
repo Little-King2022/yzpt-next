@@ -579,6 +579,7 @@ def create_app(
         bands: str = "1,2,3",
         stretch: str = "percentile",
         colormap: str | None = None,
+        semantic_background_visible: bool | None = None,
     ):
         data = ws.get("dataset", identifier)["data"]
         if data["kind"] != "raster":
@@ -597,7 +598,12 @@ def create_app(
             with Reader(str(inside(ws.require(), data["path_rel"]))) as reader:
                 image = reader.tile(x, y, z, indexes=indexes, tilesize=256)
                 if data["meta"].get("data_role") == "semantic_class_mask":
-                    color = reader.colormap
+                    visible = semantic_background_visible
+                    if visible is None:
+                        visible = data.get("style", {}).get("semantic_background_visible") is True
+                    color = dict(reader.colormap)
+                    color[0] = (*color[0][:3], 255 if visible else 0)
+                    color[255] = (0, 0, 0, 0)
                 else:
                     ranges = []
                     for index in indexes:

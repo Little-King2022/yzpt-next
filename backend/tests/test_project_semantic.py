@@ -224,18 +224,31 @@ def test_semantic_project_job_and_class_tiles(client, observation, rgb, register
             np.array([1] * 16 + [0] * 16 + [2] * 28 + [255] * 212, dtype=np.uint8)[None], 24, axis=0
         )
         np.testing.assert_array_equal(target.read(1), expected)
-        palette = set(target.colormap(1)[i] for i in (0, 1, 2))
+        palette = [target.colormap(1)[i] for i in (0, 1, 2)]
     lon, lat = Transformer.from_crs("EPSG:32650", "EPSG:4326", always_xy=True).transform(
         500000.24, 3299999.88
     )
     tile = morecantile.tms.get("WebMercatorQuad").tile(lon, lat, 24)
-    png = client.get(
-        f"/api/v1/tiles/{result['dataset_ids'][0]}/{tile.z}/{tile.x}/{tile.y}.png?bands=1"
-    )
-    assert png.status_code == 200, png.text
-    colors = set(Image.open(BytesIO(png.content)).convert("RGBA").get_flattened_data())
-    assert colors & palette
-    assert any(color[-1] == 0 for color in colors)
+    url = f"/api/v1/tiles/{result['dataset_ids'][0]}/{tile.z}/{tile.x}/{tile.y}.png"
+
+    def pixels(**query):
+        png = client.get(url, params={"bands": 1, **query})
+        assert png.status_code == 200, png.text
+        return np.asarray(Image.open(BytesIO(png.content)).convert("RGBA"))
+
+    hidden = pixels()
+    assert not (hidden == palette[0]).all(axis=2).any()
+    assert all((hidden == color).all(axis=2).any() for color in palette[1:])
+    style = dataset["style"] | {"semantic_background_visible": True}
+    response = client.put(f"/api/v1/datasets/{result['dataset_ids'][0]}",
+                          json={"name": dataset["name"], "style": style})
+    assert response.status_code == 200, response.text
+    visible = pixels()
+    background = (visible == palette[0]).all(axis=2)
+    assert background.any() and (hidden[background, 3] == 0).all()
+    np.testing.assert_array_equal(visible[~background], hidden[~background])
+    assert (visible[:, :, 3] == 0).any()  # NoData stays transparent with background shown.
+    np.testing.assert_array_equal(pixels(semantic_background_visible="false"), hidden)
     print(f"Plot results: {first}, {second}; class raster {expected.shape}; SHA256 {model.sha256}")
 
 

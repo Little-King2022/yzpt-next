@@ -16,7 +16,11 @@ const detail = computed(() => store.detail)
 const training = ref(false)
 const registering = ref<CvRecord | null>(null)
 const selectedRun = ref('')
-const runs = computed(() => [...(detail.value?.training_runs ?? [])].reverse())
+const runs = computed(() => [...(detail.value?.training_runs ?? [])].reverse().map((run) => {
+  const job = store.jobFor(String(run.data.job_id ?? ''))
+  if (!job) return run
+  return { ...run, job_state: job.state, job_progress: job.progress, job_message: job.message }
+}))
 watch(
   runs,
   (value) => {

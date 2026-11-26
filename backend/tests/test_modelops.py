@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -455,8 +456,12 @@ def test_register_requires_evaluation_then_default_switch(workshop, tmp_path):
             "candidate": candidate, "split_id": split["id"], "task_id": task["id"]}},
             {"op": "evaluate", "evaluation": evaluation})
     assert ws.get("cv_split", split["id"])["data"]["evaluation_count"] == 1
-    model = service.register_candidate(ws, RegisterRequest(candidate_id="c1", name="麦穗 YOLO26n"))
-    assert model.id.endswith("-v1") and model.scope == "user" and model.family == "yolo"
+    response = workshop.post("/api/v1/cv/candidates/c1:register", json={
+        "candidate_id": "c1", "name": "麦穗 YOLO26n", "slug": "wheat-yolo26n-v1", "training_gsd_cm": 1.25})
+    assert response.status_code == 200, response.text
+    model = model_library.resolve(response.json()["id"])
+    assert model.id == "wheat-yolo26n-v1" and model.scope == "user" and model.family == "yolo"
+    assert model.training_gsd_cm == 1.25 and model.provenance["training_gsd_source"] == "explicit"
     assert model_library.task_compatible(model.task, "panicle_detection") is True
     assert model_library.task_compatible("instance_segmentation", "plot_segmentation") is True
     assert model.preprocessing["output"] == "end2end_xyxy_score_class"
@@ -482,6 +487,59 @@ def test_register_requires_evaluation_then_default_switch(workshop, tmp_path):
     assert stages["training"] == "done" and stages["evaluation"] == "done" and stages["registration"] == "done"
     releases = workshop.get(f"/api/v1/cv/tasks/{task['id']}").json()["releases"]
     assert [item["data"]["action"] for item in releases] == ["register", "set_default"]
+    changes = [item["data"]["id"] for item in workshop.app.state.modelops_jobs.events.after(0)
+               if item["event"] == "domain.changed" and item["data"].get("kind") == "model_release"]
+    assert {item["id"] for item in releases}.issubset(changes)
+    assert len(changes) == 3  # register, set and clear
+
+
+@pytest.mark.parametrize("slug", ["rice-panicle-b0", "rice-panicle-b0-v1", "rice-panicle-b0-v1-v1",
+                                 "rice-panicle-b0-version-2", "rice-panicle-b0-v1.2.3"])
+def test_version_uses_base_slug_and_reserves_existing_versions(tmp_path, monkeypatch, slug):
+    from app import model_library
+
+    monkeypatch.setenv("YZPT_CONFIG", str(tmp_path))
+    monkeypatch.setattr(model_library, "scan", lambda *, task: [SimpleNamespace(id="rice-panicle-b0-v1-v1")])
+    assert model_library.next_version_id(slug) == "rice-panicle-b0-v2"
+
+
+@pytest.mark.parametrize("slug", ["rice-yolo-v8", "rice-yolo-v8-v1", "rice-yolo-v8-v1-v1",
+                                 "rice-yolo-v8-version-2"])
+def test_release_version_keeps_versioned_architecture(tmp_path, monkeypatch, slug):
+    from app import model_library
+
+    monkeypatch.setenv("YZPT_CONFIG", str(tmp_path))
+    existing = [SimpleNamespace(id="rice-yolo-v8")]
+    monkeypatch.setattr(model_library, "scan", lambda *, task: existing)
+    assert model_library.next_version_id(slug) == "rice-yolo-v8-v1"
+    existing.append(SimpleNamespace(id="rice-yolo-v8-v1"))
+    assert model_library.next_version_id(slug) == "rice-yolo-v8-v2"
+
+
+def test_candidate_training_gsd_uses_frozen_train_subset_and_resize(workshop):
+    from app.cv import service
+
+    ws = workshop.app.state.modelops_workspace.ensure()
+    root = ws.require()
+    snapshot = {"images": [
+        {"id": "a", "width": 128, "height": 128, "gsd_xy_m": [.01, .01]},
+        {"id": "b", "width": 64, "height": 64, "groups": {"gsd": .02}},
+        {"id": "c", "width": 64, "height": 64},
+    ]}
+    split = {"assignment": {"a": "train", "b": "train", "c": "test"}}
+    snapshot_path, split_path = "snapshots/test.json", "splits/test.json"
+    ws.add("cv_snapshot", {"path_rel": snapshot_path,
+                           "sha256": cv_dataset.write_document(root / snapshot_path, snapshot)},
+           identifier="gsd-snapshot")
+    ws.add("cv_split", {"path_rel": split_path, "sha256": cv_dataset.write_document(root / split_path, split)},
+           identifier="gsd-split")
+    ws.add("cv_candidate", {"task_type": "semantic_segmentation", "input_size": [64, 64],
+                            "snapshot_id": "gsd-snapshot", "split_id": "gsd-split"}, identifier="gsd-model")
+    assert service.candidate_training_gsd(ws, "gsd-model") == pytest.approx(2)
+    split["assignment"]["c"] = "train"
+    assert service._fixed_training_gsd_cm(snapshot, split, [64, 64]) is None
+    snapshot["images"][2]["gsd_xy_m"] = [.02, .04]
+    assert service._fixed_training_gsd_cm(snapshot, split, [64, 64]) is None
 
 
 def test_runner_protocol_keeps_non_ascii_paths_under_isolated_mode(tmp_path, capsys):

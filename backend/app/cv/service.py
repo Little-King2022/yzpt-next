@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from pathlib import Path
+from statistics import median
 
 from ..core import UserError, now, uid
 from ..db import Entity, Workspace
@@ -346,6 +348,44 @@ def _slug(task: dict, candidate: dict, requested: str | None) -> str:
     return f"{ascii_name or 'workshop'}-{candidate['data'].get('family', 'yolo')}-{kind}"[:54]
 
 
+def _fixed_training_gsd_cm(snapshot: dict, split: dict, size: list[int]) -> float | None:
+    """Report a single GSD only if all model-sized training inputs agree within one percent."""
+    distances = []
+    for image in snapshot["images"]:
+        if split["assignment"].get(image["id"]) != "train":
+            continue
+        xy = image.get("gsd_xy_m")
+        if xy is None:
+            scalar = image.get("groups", {}).get("gsd")
+            xy = [scalar, scalar]
+        if not isinstance(xy, list) or len(xy) != 2 or not all(
+            type(value) in {int, float} and math.isfinite(value) and value > 0 for value in xy
+        ):
+            return None
+        distances.extend((100 * xy[0] * image["width"] / size[0],
+                          100 * xy[1] * image["height"] / size[1]))
+    if distances and math.isclose(min(distances), max(distances), rel_tol=0.01):
+        return median(distances)
+    return None
+
+
+def candidate_training_gsd(ws: Workspace, candidate_id: str) -> float | None:
+    base = root(ws)
+    candidate = ws.get("cv_candidate", candidate_id)["data"]
+    if candidate["task_type"] != "semantic_segmentation":
+        return None
+    snapshot = ws.get("cv_snapshot", candidate["snapshot_id"])["data"]
+    split = ws.get("cv_split", candidate["split_id"])["data"]
+    if not snapshot.get("path_rel") or not split.get("path_rel"):
+        return None
+    try:
+        images = cv_dataset.read_document(base / snapshot["path_rel"], snapshot["sha256"])
+        assignment = cv_dataset.read_document(base / split["path_rel"], split["sha256"])
+    except FileNotFoundError:
+        return None
+    return _fixed_training_gsd_cm(images, assignment, candidate["input_size"])
+
+
 def register_candidate(ws: Workspace, body: RegisterRequest):
     from .. import model_library
 
@@ -385,29 +425,36 @@ def register_candidate(ws: Workspace, body: RegisterRequest):
         provenance = {"exporter": "ultralytics", "runtime": data.get("runtime", {}), "opset": 17}
     applicability = (body.applicability.model_dump(mode="json", exclude_none=True) if body.applicability
                      else {key: value for key, value in task["data"].get("applicability", {}).items() if value})
-    identifier = model_library.next_version_id(_slug(task, candidate, body.slug))
-    manifest = model_library.ModelManifest(
-        id=identifier, name=body.name, version=identifier.rsplit("-v", 1)[-1], task=data["task_type"],
-        architecture=architecture,
-        file="model.onnx", sha256=data["onnx_sha256"], size_bytes=data["size_bytes"],
-        source=f"模型工坊训练：{task['name']}；底座 {data['base']['repo_id']}/{data['base']['filename']}"
-               f"@{data['base']['revision'][:12]}",
-        input_size=data["input_size"], classes=data["classes"], confidence=body.confidence, iou=body.iou,
-        preprocessing=preprocessing, provenance=provenance, training_gsd_cm=body.training_gsd_cm,
-        family=family, runtime="onnx", status="registered",
-        lineage={"task_id": task["id"], "task_name": task["name"], "candidate_id": candidate["id"],
-                 "training_run_id": data["training_run_id"], "snapshot_id": snapshot["id"],
-                 "snapshot_sha256": snapshot["data"]["sha256"], "split_id": split["id"],
-                 "split_sha256": split["data"]["sha256"], "base": data["base"], "recipe": recipe},
-        evaluation={"evaluation_id": evaluation["id"], "metrics": evaluation["data"].get("metrics", {}),
-                    "counts": evaluation["data"].get("counts"),
-                    "coverage": evaluation["data"].get("coverage"), "parity": parity,
-                    "test_images": evaluation["data"].get("test_images"),
-                    "test_groups": evaluation["data"].get("test_groups")},
-        applicability=applicability,
-    )
-    model = model_library.register(base / data["dir_rel"], manifest)
+    metadata_gsd = (candidate_training_gsd(ws, candidate["id"]) if body.training_gsd_cm is None else None)
+    training_gsd = body.training_gsd_cm if body.training_gsd_cm is not None else metadata_gsd
+    if training_gsd is not None:
+        provenance["training_gsd_source"] = "training_snapshot" if metadata_gsd is not None else "explicit"
     with ws.lock:
+        existing = ws.get("cv_candidate", candidate["id"])["data"].get("registered_model_id")
+        if existing:
+            return model_library.resolve(existing)
+        identifier = model_library.next_version_id(_slug(task, candidate, body.slug))
+        manifest = model_library.ModelManifest(
+            id=identifier, name=body.name, version=identifier.rsplit("-v", 1)[-1], task=data["task_type"],
+            architecture=architecture,
+            file="model.onnx", sha256=data["onnx_sha256"], size_bytes=data["size_bytes"],
+            source=f"模型工坊训练：{task['name']}；底座 {data['base']['repo_id']}/{data['base']['filename']}"
+                   f"@{data['base']['revision'][:12]}",
+            input_size=data["input_size"], classes=data["classes"], confidence=body.confidence, iou=body.iou,
+            preprocessing=preprocessing, provenance=provenance, training_gsd_cm=training_gsd,
+            family=family, runtime="onnx", status="registered",
+            lineage={"task_id": task["id"], "task_name": task["name"], "candidate_id": candidate["id"],
+                     "training_run_id": data["training_run_id"], "snapshot_id": snapshot["id"],
+                     "snapshot_sha256": snapshot["data"]["sha256"], "split_id": split["id"],
+                     "split_sha256": split["data"]["sha256"], "base": data["base"], "recipe": recipe},
+            evaluation={"evaluation_id": evaluation["id"], "metrics": evaluation["data"].get("metrics", {}),
+                        "counts": evaluation["data"].get("counts"),
+                        "coverage": evaluation["data"].get("coverage"), "parity": parity,
+                        "test_images": evaluation["data"].get("test_images"),
+                        "test_groups": evaluation["data"].get("test_groups")},
+            applicability=applicability,
+        )
+        model = model_library.register(base / data["dir_rel"], manifest)
         ws.update("cv_candidate", candidate["id"], {"registered_model_id": model.id})
         ws.add("model_release", {"name": model.id, "action": "register", "model_id": model.id,
                                  "candidate_id": candidate["id"], "evaluation_id": evaluation["id"],

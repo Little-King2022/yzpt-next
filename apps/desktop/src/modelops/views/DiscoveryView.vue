@@ -13,9 +13,15 @@ const detail = computed(() => store.detail)
 const task = computed(() => detail.value?.task)
 const scope = computed(() => [task.value?.applicability.crop, task.value?.applicability.view,
   task.value?.applicability.sensor].filter(Boolean).join(' · '))
-const localModels = computed(() => store.models.filter((item) =>
-  item.task === task.value?.task_type || (task.value?.task_type === 'object_detection' && item.task.endsWith('_detection')) ||
-  (task.value?.task_type === 'image_classification' && item.task.endsWith('_classification'))).slice(0, 12))
+const localModels = computed(() => {
+  const released = new Map(detail.value?.releases.flatMap((record, index) =>
+    record.data.action === 'register' ? [[record.data.model_id, index] as const] : []))
+  return store.models.filter((item) =>
+    item.task === task.value?.task_type || (task.value?.task_type === 'object_detection' && item.task.endsWith('_detection')) ||
+    (task.value?.task_type === 'image_classification' && item.task.endsWith('_classification')))
+    .sort((a, b) => (released.get(b.id) ?? -1) - (released.get(a.id) ?? -1))
+    .slice(0, 12)
+})
 const references = computed(() => (task.value?.references ?? []) as CandidateReference[])
 const recorded = (source: string, id: string) => references.value.some((item) => item.source === source && item.id === id)
 const destination = (action: string | null | undefined) => action as WorkshopView | undefined

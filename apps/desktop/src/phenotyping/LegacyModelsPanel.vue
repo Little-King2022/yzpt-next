@@ -289,9 +289,10 @@ async function submit() {
             <template v-if="modelMiou !== undefined">
               · mIoU {{ formatNumber(modelMiou) }}
             </template>
-            · {{ trainingGsd == null
-              ? lt('trainingGsdUnknown')
-              : `${formatNumber(trainingGsd)} cm` }}
+            <span v-if="trainingGsd == null" class="ph-quality warning">
+              <Icon name="warning" :size="12" />{{ lt('trainingGsdUnknown') }}
+            </span>
+            <template v-else> · {{ formatNumber(trainingGsd) }} cm</template>
           </div>
           <label class="ph-check">
             <input v-model="classRaster" type="checkbox" :disabled="busy" />

@@ -97,12 +97,13 @@ function scheduleAgentRefresh() {
   clearTimeout(agentRefreshTimer)
   if (!mounted || !conversationAvailable.value || !agent.active) return
   agentRefreshTimer = setTimeout(async () => {
-    await store.refreshDetail().catch(() => undefined)
+    const training = store.activeJobs.some((job) =>
+      job.params?.op === 'train' && job.params.task_id === store.selectedTaskId)
+    if (!training) await store.refreshDetail().catch(() => undefined)
     scheduleAgentRefresh()
   }, 1200)
 }
-// CV Agent tools can create snapshots and splits synchronously without producing a Job event.
-// Keep derived task counts fresh during the run and reconcile once more at its terminal state.
+// Keep a fallback for synchronous Agent tools and reconcile once more at the run's terminal state.
 watch(
   () => conversationAvailable.value && agent.active,
   (active, previous) => {
