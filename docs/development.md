@@ -38,6 +38,14 @@ uv run --directory backend python -m app.diagnostics
 
 CUDA 安装到独立用户运行时目录，可通过 `YZPT_CUDA_RUNTIME` 指定位置，配置后重启。macOS 使用 ONNX Runtime CPU。记录实际 provider、节点执行或回退原因，不据历史开发机结果承诺当前硬件可用。
 
+模型工坊的训练运行时（D-71，PyTorch/Ultralytics，约数 GB）：
+
+```sh
+uv run --project backend python resources/tools/setup_cv_runtime.py
+```
+
+依赖锁定在 `resources/runtimes/cv-train`，安装到 `%LOCALAPPDATA%/YZPT/runtime/cv-train`，可用 `YZPT_CV_RUNTIME` 指定位置；应用内也可以通过审批后的安装 Job 完成。修改依赖后在该目录执行 `uv lock`，并保持 `required-environments` 覆盖 Windows x64 与 macOS arm64。
+
 真实演示资源：
 
 ```sh

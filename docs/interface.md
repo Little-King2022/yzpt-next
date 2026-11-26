@@ -10,6 +10,8 @@ Agentic 左侧组织导航和会话，中间承载用户目标、回答与活动
 
 无项目时使用主页运行时；打开项目后，全局会话与项目会话分组显示。全局会话请求用 `X-Agent-Scope: home`，不误带项目引用和观测绑定。项目打开事件在该次 Run 结束后执行；主页文件和历史会话仍保持原作用域。
 
+模型工坊（D-70）是 Agentic 中间区的独立视图，与工具库互斥。进入后，左侧显示建模任务及其会话，页面中间是 CV Agent 对话，右侧可收起栏承载阶段、数据集、训练、验证和模型等结构化工作区，请求头为 `X-Agent-Scope: modelops`。任务与会话列表均复用右键菜单、更多菜单和键盘删除契约。主对话与工坊对话同时存在、互不覆盖。Classic 通过「模型」文档全宽复用同一组结构化视图。契约见 [CV 模型工坊](cv-model-ops.md)。
+
 ## 精确导航
 
 对象入口共用 [entity_navigation.py](../backend/app/services/entity_navigation.py)与 `GET /api/v1/navigation/{kind}/{identifier}`，前端通过 [classicNavigation.ts](../apps/desktop/src/app/classicNavigation.ts)等共享入口消费。

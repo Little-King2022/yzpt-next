@@ -1,0 +1,87 @@
+# CV 模型工坊
+
+本页描述 CV Model Ops Agent 和「模型工坊」的契约，依据是决策 D-50 与 D-70–D-75。**当前状态：P1 基础与 P2 YOLO 闭环已实现**（见下文“实现状态”）；SAM 3、DINOv3、适用性、标注编辑与漂移监测仍未实现。实施顺序和出口条件见[待办与验收](backlog.md)；没有实现的部分，不能凭本页宣称已有对应能力。
+
+模型工坊要解决的问题：模型库里没有合适的视觉模型时，由 Agent 把已有表型数据或外部数据集放到基础视觉模型上训练，得到一个可复用、可追溯、可监测的模型。
+
+## 能力链
+
+| 环节 | 产出（工坊实体） | 要点 |
+|---|---|---|
+| HF 检索 | 候选清单 | 先查本地模型库，再查 Hugging Face 模型和数据集；只返回有界摘要：任务、库、license 字段、是否 gated、参数量、base_model |
+| 适用性检查 | `cv_applicability` | 在探针集上比较库内模型、HF 候选和 SAM 3 零样本，并计算 DINOv3 域距离。结论四选一：直接用／微调／新训／需要标注。没有标签时只给分布统计和样例，不报精度 |
+| 标注需求 | `annotation_spec` | 写明类别定义、几何类型、各类数量、切片 GSD；用 DINOv3 聚类做多样性采样，得到待标清单 |
+| 模型适配 | 训练配方 | 类别映射、输入尺寸与切片方式、多光谱转 3 通道的策略；根据显存选择家族和规模 |
+| 标注检查与微调 | `annotation_set` 新修订 | 检查格式、越界、重复、极小框、类别不一致，用交叉验证找分歧；SAM 3 预标注和掩膜精修；人工在编辑器中审核修正 |
+| 训练 | `cv_training_run`、`cv_candidate` | 支持取消、checkpoint 和续训，续训需保存 optimizer、scheduler、AMP、epoch 和 seed；只有权重不算可续训 |
+| 独立验证 | `cv_evaluation` | 只有评估操作能读取测试集，并记录评估次数。报告分组指标和失败样例，做 ONNX 与 torch 对拍，并与当前默认模型对比 |
+| 注册 | 用户模型库条目、`model_release` | 生成不可变版本 `<slug>-v<N>`，写入谱系和参考画像；设为默认要单独审批 |
+| 漂移与更新 | `drift_report` | 计算嵌入 MMD、OOD 比例、置信度 PSI 和类别分布变化。主动采样后得到新快照，续训产出新候选，再在新旧两个测试集上评估 |
+
+看板上的阶段只是实体状态的视图，不规定 Agent 的执行顺序（D-43/44）。
+
+## 三类底座
+
+| 家族 | 首期用途 | 训练 | 部署 |
+|---|---|---|---|
+| YOLO（Ultralytics YOLO26，兼容 YOLO11） | 检测、实例分割、分类、OBB、姿态的生产模型 | 全量微调；大图按 GSD 重叠切片 | 导出 ONNX，接入现有 onnxruntime 推理；需要同时支持 YOLO26 end-to-end 输出和 YOLO11 输出 |
+| SAM 3 | 文本／示例提示预标注、框转掩膜、零样本基线、蒸馏教师 | 首期不微调 | 只在 cv-train 运行时中使用 |
+| DINOv3（web 与 sat 两种预训练权重） | 分类头、线性分割头、kNN；采样、域距离和漂移所用的嵌入 | 冻结骨干，按快照缓存特征，只训练头 | 骨干和头一起导出 ONNX，在主程序推理 |
+
+SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获得访问授权。第二期再做 SAM 3 LoRA／官方微调、时序跟踪和 DINOv3 骨干微调。
+
+## 工作区与 Agent
+
+- **模型工坊工作区**：位于 `<YZPT_CONFIG>/modelops`，schema 和迁移与项目相同，自带 Jobs，写法参照 `agent/home.py`。API 通过请求头 `X-Agent-Scope: modelops` 路由到这里。project、home、modelops 三个作用域的事件、Run 和 Job 互相隔离；GPU 槽和 CPU 槽在进程级共享。
+- **CV Agent**：独立的 Runtime 配置，有专属指令和 `cv-model-ops` Skill，CV 工具集常驻。每个 Run 绑定一个建模任务 `cv_task`，并在指令中注入该任务的当前状态摘要。独立评估可以委派给只读子 Agent。
+- **主 Agent**：通过延迟加载的桥接工具查询模型库和任务状态、在当前项目上试用已注册模型（不改变默认值），或创建建模任务移交给 CV Agent。它不在主对话里执行标注和训练；漂移检查在 P5 接入。
+- **审批点**：安装运行时、下载 gated 或大体积模型、设为默认、永久删除（D-67）。
+- **MCP**：暴露任务创建、数据集导入、快照、划分、训练、独立评估、注册和只读查询；运行时安装与默认模型切换仍保留应用内审批（D-46/48）。
+
+## 数据与快照
+
+- **来源与预览**：目标范围包括 YOLO、COCO、VOC、LabelMe、CVAT／Label Studio 导出、图像文件夹、HF Datasets，以及从项目派生的 `plot_crop`、正射切片、已保存小区和检测结果。当前 P1／P2 已实现 YOLO、COCO、成对 `images/masks` 和类别目录导入；二值掩膜可原生转为检测框、实例多边形或语义覆盖区域，不需要外部转换脚本。导入后从冻结 blob 和标注修订生成分页样本预览：检测绘制框，实例／语义分割绘制半透明多边形，分类显示类别。项目派生与 HF Datasets 直接导入仍按待办推进。从项目派生时只读打开项目库。
+- **授权、预检与门禁**：用户可在 CV Agent 输入中直接粘贴现存绝对目录，或用“添加数据目录”选择文件夹；两者只授予该目录的 `source-read`，不授予通用修改权限。新路径导入前先做只读预检，返回真实格式、图像／标签配对、原始划分、建议分组及跨集合泄漏。目录链接、内部链接和越界标注路径均拒绝。Agent 不通过多次试导入猜格式；检测／分割数据若没有有效标注，导入失败，快照也拒绝冻结。
+- **冻结**：导入时图像按内容寻址**复制**到工坊的 `blobs/sha256/`（不用硬链接，避免源文件原地修改改变已冻结内容），并记录来源路径与哈希；快照再绑定一个标注修订并计算清单哈希。训练导出目录对 blob 使用只读硬链接。源数据之后再变化，不影响已经冻结的快照（D-38）。
+- **内部格式**：类 COCO manifest。每张图记录 sha256、宽高和分组键（来源、田块、航次、物理小区、日期、生育期、GSD）；标注类型包括 bbox、polygon、RLE、point 和 class。训练时导出为 YOLO、COCO 或图像文件夹格式。
+- **标签**：不可变修订链。每条标注记录 `source`（human／sam3／model／import）和 `review`（unreviewed／accepted／corrected／rejected／flagged）。
+- **划分**：按田块、航次或物理小区分组；同一源图的切片不能跨集合。测试集在建立 SplitManifest 时锁定。
+
+## 训练运行时
+
+- **安装**：cv-train 是独立运行时，依赖由 `resources/runtimes/cv-train` 中的 uv 锁定，按需安装到 `%LOCALAPPDATA%/YZPT/runtime/cv-train`。主环境只新增 `huggingface_hub`，不变更 GDAL、ONNX Runtime 或 CUDA。
+- **执行**：Job kind 为 `cv`，涉及 torch 的操作由它以普通子进程运行 cv-train 解释器（`-I`，`PYTHONUTF8=1`），因此可以使用 DataLoader 多进程。进程树、环境变量白名单和取消文件都复用原生 executor 的机制。runner 在 stdout 输出 JSONL 消息（progress／metric／checkpoint／result／error），指标写入 `metrics.jsonl`。
+- **凭据**：HF Token 按 D-51 存放，只在下载服务中注入，不进入脚本环境、上下文或工作区。端点可以配置为镜像。
+
+## 模型库
+
+`model.json` 新增可选字段 `family`、`runtime`、`status`、`lineage`、`evaluation`、`applicability`、`reference_profile`，并增加通用任务，如 `object_detection`、`instance_segmentation`、`image_classification`、`semantic_segmentation`、`oriented_detection`、`keypoint_detection`、`feature_extraction`。现有 manifest 不改动也必须继续有效。随包模型仍然只读。表型计算、自动标注和旧模型入口都可以按 `model_id` 试用兼容的模型；历史 Job 固定使用当时模型的 SHA（D-32、D-50）。
+
+## 界面
+
+- **Agentic**：左侧栏的「模型工坊」入口切换中间区视图，与工具库互斥。进入后显示建模任务及对应 CV 会话。页面中间由 CV Agent 对话主导，阶段看板和当前阶段的结构化工作区（数据集、标注审核编辑器、训练指标、评估、模型库、监测）位于可收起的右侧栏；训练指标以多图网格同时展示，不要求逐项切换。主对话里用 OpenUI 卡片 `ModelOpsTask`、`ModelCandidate`、`DriftSummary` 等展示进度，并可跳转到工坊。
+- **Classic**：Ribbon 新增「模型」组，打开 `modelops` 文档。这里复用同一组视图，不含 CV 对话栏；表型面板中的模型选择器会显示注册模型的版本、指标和适用范围。
+- **标注审核编辑器**：用 OpenLayers 在像素坐标中显示图像，支持框和多边形、类别色板、接受／拒绝／修正、flagged 队列和快捷键。每次保存生成一个新修订。
+
+界面文案遵循 D-22 和 [AGENTS.md](../AGENTS.md)，交互约定见[界面与交互](interface.md)。
+
+## 实现状态
+
+| 能力 | 状态 | 代码 |
+|---|---|---|
+| 工坊工作区、`modelops` 作用域、共享 GPU/CPU 槽、独立事件流 | 已实现 | `backend/app/cv/workspace.py`、`agent/home.py`、`jobs.py`、`cv_api.py` |
+| CV Agent 配置、就绪度／阻塞项推导、主动续推、子 Agent 只读工具、主 Agent 试用／移交 | 已实现 | `capabilities/cv_model_ops.py`、`cv/views.py`、`agent/runtime.py`、`resources/agent-skills/cv-model-ops/` |
+| cv-train 运行时安装、`cv` Job、runner JSONL 协议、取消 | 已实现 | `cv/runtime.py`、`cv/runner.py`、`cv/jobs.py`、`resources/runtimes/cv-train/` |
+| YOLO／COCO／成对掩膜／类别目录预检与导入、空标注门禁、快照、分组划分、YOLO 导出 | 已实现 | `cv/dataset.py`、`cv/service.py` |
+| HF 模型／数据集检索、模型卡、固定 revision 下载、令牌与端点设置 | 已实现 | `cv/hub.py`、`modelops/dialogs/HubSettingsDialog.vue` |
+| YOLO26 训练、续训、独立评估、ONNX 与应用解码对拍、注册、默认模型切换与历史 | 已实现 | `cv/jobs.py`、`model_library.py`、`legacy_models/inference.py` |
+| Agentic 模型工坊任务总览、HF 检索／候选、数据／训练／评估／模型信息、CV Agent 对话栏、Classic 文档与 OpenUI 任务／候选卡片 | 已实现 | `apps/desktop/src/modelops/` |
+| MCP 读写工具（任务、导入、快照、划分、训练、评估、注册） | 已实现 | `agent/mcp.py` |
+| 注册模型在项目内试用、穗数检测与自动标注的兼容任务选择／默认模型接入 | 已实现 | `capabilities/cv_model_ops.py`、`services/phenotyping.py`、`api.py` |
+| 从项目派生数据集、HF 数据集直接导入 | 未实现 | — |
+| 标注需求、SAM 3 预标注、标注检查、审核修正编辑器（P3） | 未实现 | — |
+| DINOv3 头与适用性检查（P4）、漂移监测（P5） | 未实现 | — |
+
+## 内置示例
+
+示例由 `resources/examples/modelops/<id>/example.json` 描述（任务、数据集、划分和可选的训练／评估结果），通用代码按清单安装，代码中不写具体示例。首次打开模型工坊时，未安装过的示例以一个 `install_example` Job 写入为普通建模任务；用户可以像其他任务一样删除，删除后不会自动恢复，可在任务列表用「添加示例」重新加入。示例图像、ONNX 与权重用 Git LFS 存储，并随安装包复制。
