@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AuthorizedImage from '../agentic/AuthorizedImage.vue'
 import Icon from '../app/Icon.vue'
 import { useModelops } from '../stores/modelops'
@@ -9,29 +9,36 @@ import { mt, mtOr } from './zh-CN'
 const props = defineProps<{ datasetId: string }>()
 const store = useModelops(),
   workbench = useWorkbench()
-const offset = ref(0)
 const limit = 8
 const page = computed(() => store.datasetSamples[props.datasetId])
+const offset = computed(() => page.value?.offset ?? 0)
 const loading = ref(false)
+let request: AbortController | undefined
 async function load(next = offset.value) {
+  request?.abort()
+  const controller = new AbortController()
+  request = controller
   loading.value = true
   try {
-    const result = await workbench.perform(() =>
-      store.loadDatasetSamples(props.datasetId, next, limit),
-    )
-    if (result) offset.value = result.offset
+    await workbench.perform(async () => {
+      try {
+        await store.loadDatasetSamples(props.datasetId, next, limit, controller.signal)
+      } catch (error) {
+        if (!controller.signal.aborted) throw error
+      }
+    })
   } finally {
-    loading.value = false
+    if (request === controller) loading.value = false
   }
 }
 watch(
   () => props.datasetId,
   () => {
-    offset.value = 0
     void load(0)
   },
   { immediate: true },
 )
+onBeforeUnmount(() => request?.abort())
 const end = computed(() =>
   Math.min((page.value?.offset ?? 0) + (page.value?.samples.length ?? 0), page.value?.total ?? 0),
 )
@@ -45,7 +52,9 @@ const end = computed(() =>
         <span v-if="page" class="status-tag">{{ mtOr(page.task_type) }}</span>
       </div>
       <span class="spacer" />
-      <span v-if="page" class="range">{{ page.offset + 1 }}–{{ end }} / {{ page.total }}</span>
+      <span v-if="page" class="range">
+        {{ page.samples.length ? `${page.offset + 1}–${end}` : '0' }} / {{ page.total }}
+      </span>
       <button
         type="button"
         class="agent-icon-button small"
@@ -124,7 +133,7 @@ header > div {
 }
 .sample-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 172px), 1fr));
   gap: 10px;
 }
 .sample-card {
@@ -132,7 +141,7 @@ header > div {
   overflow: hidden;
   border: 1px solid var(--yz-border);
   border-radius: 10px;
-  background: var(--yz-bg);
+  background: var(--yz-panel);
   box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
 }
 .sample-image {

@@ -19,10 +19,7 @@ const store = useModelops(),
   workbench = useWorkbench()
 const creating = ref(false)
 async function choose(task: CvTask) {
-  await workbench.perform(async () => {
-    await store.select(task.id)
-    await agent.enterWorkshop(task.id, task.conversation_ids)
-  })
+  if (task.id !== store.selectedTaskId) await workbench.perform(() => store.select(task.id))
 }
 const conversations = computed(() => {
   const ids = new Set(store.selectedTask?.conversation_ids ?? [])
@@ -128,7 +125,7 @@ function sessionKeys(event: KeyboardEvent, session: Session) {
         </div>
       </div>
     </template>
-    <NewTaskDialog v-model="creating" @created="choose" />
+    <NewTaskDialog v-model="creating" />
   </div>
 </template>
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BuiltinActionType, Renderer, type ActionEvent, type OpenUIError } from '@openuidev/vue-lang'
+import { BuiltinActionType, provideFormName, Renderer, type ActionEvent, type OpenUIError } from '@openuidev/vue-lang'
 import type { SurfaceContent } from './agui'
 import { library, NAVIGATION_COMPONENTS } from './openui/library'
 import { formValues } from './openui/actions'
@@ -12,6 +12,8 @@ import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 
 const props = defineProps<{ surface: SurfaceContent; draft?: boolean }>()
+// Standalone controls have no form. A nested OpenUiForm supplies its own name.
+provideFormName(ref<string>())
 const submitted = ref(false)
 const busy = ref(false)
 const workbench = useWorkbench()

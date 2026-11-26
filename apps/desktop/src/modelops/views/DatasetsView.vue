@@ -13,7 +13,9 @@ const store = useModelops(),
   workbench = useWorkbench()
 const importing = ref(false)
 const selectedDatasetId = ref('')
-const detail = computed(() => store.detail)
+const detail = computed(() =>
+  store.detail?.task.id === store.selectedTaskId ? store.detail : null,
+)
 watch(
   () => detail.value?.datasets.map((item) => item.id) ?? [],
   (ids) => {
@@ -152,7 +154,11 @@ const annotationUnit = (record: CvRecord) =>
           </button>
         </div>
       </article>
-      <DatasetPreview v-if="selectedDatasetId" :dataset-id="selectedDatasetId" />
+      <DatasetPreview
+        v-if="selectedDatasetId"
+        :key="selectedDatasetId"
+        :dataset-id="selectedDatasetId"
+      />
     </div>
 
     <template v-if="detail.snapshots.length">
@@ -228,7 +234,9 @@ const annotationUnit = (record: CvRecord) =>
 }
 .dataset-list {
   display: grid;
+  min-width: 0;
   gap: 8px;
+  container-type: inline-size;
 }
 .dataset-card {
   display: grid;
@@ -302,12 +310,21 @@ const annotationUnit = (record: CvRecord) =>
   align-items: center;
   gap: 5px;
 }
-@media (max-width: 980px) {
+@container (max-width: 560px) {
   .dataset-card {
     grid-template-columns: 38px minmax(0, 1fr) auto;
   }
   .updated {
     display: none;
+  }
+}
+@container (max-width: 385px) {
+  .dataset-card {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+  .dataset-actions {
+    grid-column: 2;
+    justify-content: flex-end;
   }
 }
 </style>

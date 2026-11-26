@@ -271,18 +271,21 @@ const action = computed(() => {
               <ol class="spine-steps">
                 <li v-for="block in segment.blocks" :key="block.kind + block.id" :class="['step', block.kind, 'status' in block ? block.status : '', { active: isActive(block) }]">
                   <span class="step-icon"><Icon :name="stepIcon(block)" :size="13" /></span>
-                  <details v-if="block.kind === 'tool'" class="tool-activity" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
-                    <summary>
-                      <span class="step-name">{{ toolLabel(block.name, block.args) }}</span>
-                      <span class="step-hint">{{ argumentHint(block.args) }}</span>
-                      <Icon v-if="block.status === 'error'" name="error_circle" :size="14" />
-                      <button type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click.prevent="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
-                    </summary>
-                    <div class="step-io">
-                      <span>{{ t('taskInput') }}</span><pre>{{ formatJson(block.args) }}</pre>
-                      <template v-if="block.result"><span>{{ t('taskOutput') }}</span><pre>{{ formatJson(block.result).slice(0, 4000) }}</pre></template>
-                    </div>
-                  </details>
+                  <div v-if="block.kind === 'tool'" class="tool-step" :class="{ 'has-inspector': !agent.workshopTaskId }">
+                    <details class="tool-activity" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
+                      <summary>
+                        <span class="step-name">{{ toolLabel(block.name, block.args) }}</span>
+                        <span class="step-hint">{{ argumentHint(block.args) }}</span>
+                        <Icon v-if="block.status === 'error'" name="error_circle" :size="14" />
+                        <Icon name="chevron_down" :size="13" class="tool-chevron" />
+                      </summary>
+                      <div class="step-io">
+                        <span>{{ t('taskInput') }}</span><pre>{{ formatJson(block.args) }}</pre>
+                        <template v-if="block.result"><span>{{ t('taskOutput') }}</span><pre>{{ formatJson(block.result).slice(0, 4000) }}</pre></template>
+                      </div>
+                    </details>
+                    <button v-if="!agent.workshopTaskId" type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
+                  </div>
                   <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="block.streaming">
                     <summary><span class="step-name">{{ t('thinking') }}</span></summary>
                     <p>{{ block.text }}</p>

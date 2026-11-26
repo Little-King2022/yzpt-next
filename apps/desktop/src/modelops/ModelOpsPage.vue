@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '../app/Icon.vue'
 import ConversationPane from '../agentic/ConversationPane.vue'
 import { useAgent } from '../stores/agent'
@@ -18,14 +18,36 @@ const store = useModelops(),
 const DOCK = 'yzpt.modelops.workspace-dock.v2'
 function saved() {
   try {
-    return JSON.parse(localStorage.getItem(DOCK) || '{}') as { open?: boolean; width?: number }
+    return (JSON.parse(localStorage.getItem(DOCK) || '{}') ?? {}) as {
+      open?: boolean
+      width?: number
+    }
   } catch {
     return {}
   }
 }
-const dockOpen = ref(saved().open !== false),
-  dockWidth = ref(saved().width ?? 560),
-  creating = ref(false)
+const preference = saved()
+const dockOpen = ref(preference.open !== false)
+const dockWidth = ref(
+  typeof preference.width === 'number' && Number.isFinite(preference.width)
+    ? preference.width
+    : 560,
+)
+const creating = ref(false)
+const ready = ref(false)
+const page = ref<HTMLElement>()
+const pageWidth = ref(0)
+const maxWidth = computed(() =>
+  Math.max(0, Math.floor(Math.min(pageWidth.value * 0.62, pageWidth.value - 6))),
+)
+const minWidth = computed(() => Math.min(360, maxWidth.value))
+const visibleWidth = computed(() => clampWidth(dockWidth.value))
+const conversationAvailable = computed(
+  () => ready.value && !!store.selectedTaskId && agent.workshopTaskId === store.selectedTaskId,
+)
+let observer: ResizeObserver | undefined
+let mounted = false
+let drag: { id: number; x: number; width: number } | undefined
 let agentRefreshTimer: ReturnType<typeof setTimeout> | undefined
 watch([dockOpen, dockWidth], () => {
   try {
@@ -37,31 +59,42 @@ watch([dockOpen, dockWidth], () => {
 async function enter() {
   const task = store.selectedTask
   if (task) await agent.enterWorkshop(task.id, task.conversation_ids)
+  else await agent.leaveWorkshop()
 }
 onMounted(() => {
+  mounted = true
+  if (page.value) {
+    pageWidth.value = page.value.clientWidth
+    observer = new ResizeObserver(([entry]) => {
+      pageWidth.value = entry.contentRect.width
+    })
+    observer.observe(page.value)
+  }
   void workbench.perform(async () => {
     await store.attach()
     await runState.syncModelops().catch(() => undefined)
-    await enter()
+    if (mounted) ready.value = true
   })
 })
-watch(
-  () => store.selectedTaskId,
-  (id, previous) => {
-    if (id && previous !== undefined && id !== previous) void workbench.perform(enter)
-  },
-)
+watch([ready, () => store.selectedTaskId], ([loaded]) => {
+  if (loaded) void workbench.perform(enter)
+})
 // A new CV conversation joins its task; refresh the task to list it.
 watch(
   () => agent.conversationId,
   (id) => {
-    if (id && store.selectedTask && !store.selectedTask.conversation_ids.includes(id))
+    if (
+      conversationAvailable.value &&
+      id &&
+      store.selectedTask &&
+      !store.selectedTask.conversation_ids.includes(id)
+    )
       void store.refreshDetail().catch(() => undefined)
   },
 )
 function scheduleAgentRefresh() {
   clearTimeout(agentRefreshTimer)
-  if (!agent.active) return
+  if (!mounted || !conversationAvailable.value || !agent.active) return
   agentRefreshTimer = setTimeout(async () => {
     await store.refreshDetail().catch(() => undefined)
     scheduleAgentRefresh()
@@ -70,7 +103,7 @@ function scheduleAgentRefresh() {
 // CV Agent tools can create snapshots and splits synchronously without producing a Job event.
 // Keep derived task counts fresh during the run and reconcile once more at its terminal state.
 watch(
-  () => agent.active,
+  () => conversationAvailable.value && agent.active,
   (active, previous) => {
     if (active) scheduleAgentRefresh()
     else {
@@ -80,70 +113,85 @@ watch(
   },
 )
 onBeforeUnmount(() => {
+  mounted = false
+  observer?.disconnect()
   clearTimeout(agentRefreshTimer)
   store.detach()
   void agent.leaveWorkshop()
 })
-function resize(event: PointerEvent) {
-  const start = event.clientX,
-    initial = dockWidth.value
+function clampWidth(width: number) {
+  return Math.round(Math.min(maxWidth.value, Math.max(minWidth.value, width)))
+}
+function startResize(event: PointerEvent) {
+  if (event.button !== 0 || !event.isPrimary) return
   const target = event.currentTarget as HTMLElement
   target.setPointerCapture(event.pointerId)
-  const move = (next: PointerEvent) => {
-    dockWidth.value = Math.round(
-      Math.min(window.innerWidth * 0.65, Math.max(420, initial - (next.clientX - start))),
-    )
-  }
-  const up = () => {
-    target.removeEventListener('pointermove', move)
-    target.removeEventListener('pointerup', up)
-  }
-  target.addEventListener('pointermove', move)
-  target.addEventListener('pointerup', up)
+  drag = { id: event.pointerId, x: event.clientX, width: visibleWidth.value }
+}
+function moveResize(event: PointerEvent) {
+  if (drag?.id === event.pointerId)
+    dockWidth.value = clampWidth(drag.width + drag.x - event.clientX)
+}
+function endResize(event: PointerEvent) {
+  if (drag?.id === event.pointerId) drag = undefined
+}
+function nudge(event: KeyboardEvent) {
+  const direction = event.key === 'ArrowLeft' ? 1 : event.key === 'ArrowRight' ? -1 : 0
+  if (!direction) return
+  event.preventDefault()
+  dockWidth.value = clampWidth(visibleWidth.value + direction * (event.shiftKey ? 48 : 16))
 }
 </script>
 
 <template>
   <section
+    ref="page"
     class="modelops-page"
-    :style="{ '--dock-width': `${dockWidth}px` }"
+    :style="{ '--dock-width': `${visibleWidth}px` }"
     :class="{ 'dock-closed': !dockOpen }"
   >
-    <main class="cv-agent-main" :aria-label="mt('cvAgent')">
-      <ConversationPane />
-      <button
-        v-if="!dockOpen"
-        type="button"
-        class="button small workspace-toggle"
-        @click="dockOpen = true"
-      >
-        <Icon name="panel_right" :size="15" />{{ mt('showWorkspace') }}
-      </button>
-    </main>
+    <div class="cv-agent-main" :aria-label="mt('cvAgent')">
+      <ConversationPane workshop :available="conversationAvailable">
+        <template #panel-toggle>
+          <button
+            type="button"
+            class="agent-icon-button workspace-toggle"
+            :aria-label="mt(dockOpen ? 'hideWorkspace' : 'showWorkspace')"
+            :title="mt(dockOpen ? 'hideWorkspace' : 'showWorkspace')"
+            :aria-expanded="dockOpen"
+            aria-controls="modelops-workspace"
+            @click="dockOpen = !dockOpen"
+          >
+            <Icon :name="dockOpen ? 'panel_right_contract' : 'panel_right'" :size="17" />
+          </button>
+        </template>
+      </ConversationPane>
+    </div>
     <div
       v-show="dockOpen"
       class="column-handle"
       role="separator"
       aria-orientation="vertical"
       :aria-label="mt('workspace')"
-      @pointerdown="resize"
+      aria-controls="modelops-workspace"
+      :aria-valuemin="minWidth"
+      :aria-valuemax="maxWidth"
+      :aria-valuenow="visibleWidth"
+      tabindex="0"
+      @pointerdown="startResize"
+      @pointermove="moveResize"
+      @lostpointercapture="endResize"
+      @keydown="nudge"
     />
-    <aside v-show="dockOpen" class="workspace-dock" :aria-label="mt('workspace')">
-      <WorkshopBody @create="creating = true">
-        <template #actions>
-          <button
-            type="button"
-            class="agent-icon-button"
-            :aria-label="mt('hideWorkspace')"
-            :title="mt('hideWorkspace')"
-            @click="dockOpen = false"
-          >
-            <Icon name="panel_right_contract" :size="16" />
-          </button>
-        </template>
-      </WorkshopBody>
+    <aside
+      id="modelops-workspace"
+      v-show="dockOpen"
+      class="workspace-dock"
+      :aria-label="mt('workspace')"
+    >
+      <WorkshopBody @create="creating = true" />
     </aside>
-    <NewTaskDialog v-model="creating" @created="(task) => store.select(task.id)" />
+    <NewTaskDialog v-model="creating" />
   </section>
 </template>
 
@@ -152,6 +200,7 @@ function resize(event: PointerEvent) {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto var(--dock-width);
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
@@ -161,27 +210,30 @@ function resize(event: PointerEvent) {
 .cv-agent-main,
 .workspace-dock {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   background: var(--yz-bg);
 }
 .cv-agent-main {
-  position: relative;
   overflow: hidden;
+  container-type: inline-size;
 }
 .workspace-dock {
   position: relative;
   z-index: 1;
   border-left: 1px solid var(--yz-border);
 }
-.cv-agent-main :deep(.conversation-pane) {
-  min-height: 0;
+.workspace-toggle[aria-expanded='true'] {
+  color: var(--yz-accent);
+  background: var(--yz-accent-soft);
 }
-.workspace-toggle {
-  position: absolute;
-  z-index: 2;
-  top: 9px;
-  right: 12px;
-  box-shadow: var(--yz-shadow-sm);
+@container (max-width: 480px) {
+  .cv-agent-main :deep(.messages) {
+    padding-inline: 14px;
+  }
+  .cv-agent-main :deep(.turn-actions) {
+    flex-wrap: wrap;
+  }
 }
 </style>

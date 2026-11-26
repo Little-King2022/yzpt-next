@@ -9,13 +9,10 @@ const emit = defineEmits<{ open: [view: WorkshopView] }>()
 const WIP = new Set(['applicability', 'annotation_spec', 'monitoring'])
 const VIEW: Record<string, WorkshopView | undefined> = {
   search: 'discovery',
-  applicability: 'discovery',
-  annotation_spec: 'discovery',
   annotation: 'datasets',
   training: 'training',
   evaluation: 'evaluation',
   registration: 'models',
-  monitoring: 'discovery',
 }
 const ICON: Record<string, string> = {
   pending: 'chevron_right',
@@ -35,12 +32,13 @@ const ICON: Record<string, string> = {
       <button
         type="button"
         :disabled="!VIEW[item.stage]"
-        :title="mt(item.stage as ModelopsKey)"
         @click="VIEW[item.stage] && emit('open', VIEW[item.stage]!)"
       >
         <Icon :name="ICON[item.state]" :size="14" />
         <span class="name">{{ mt(item.stage as ModelopsKey) }}</span>
-        <span v-if="WIP.has(item.stage) && item.state === 'pending'" class="status-tag">{{ mt('wip') }}</span>
+        <span v-if="WIP.has(item.stage) && item.state === 'pending'" class="status-tag">{{
+          mt('wip')
+        }}</span>
         <span v-else-if="item.count" class="count">{{ item.count }}</span>
       </button>
     </li>
@@ -50,7 +48,7 @@ const ICON: Record<string, string> = {
 <style scoped>
 .stage-board {
   display: flex;
-  gap: 4px;
+  gap: 3px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -59,9 +57,9 @@ const ICON: Record<string, string> = {
 .stage button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 10px;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px;
   border: 1px solid var(--yz-border);
   border-radius: var(--yz-radius);
   background: var(--yz-panel);
@@ -89,7 +87,11 @@ const ICON: Record<string, string> = {
   background: var(--yz-warning-soft);
 }
 .stage.wip button {
-  opacity: 0.65;
+  background: transparent;
+  border-color: transparent;
+}
+.stage.wip .status-tag {
+  padding-inline: 4px;
 }
 .count {
   font-variant-numeric: tabular-nums;

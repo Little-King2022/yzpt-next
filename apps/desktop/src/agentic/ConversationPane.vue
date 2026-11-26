@@ -15,6 +15,9 @@ import AgentProposal from '../agent/components/AgentProposal.vue'
 import { useAgentic } from './workspace'
 import { mt } from '../modelops/zh-CN'
 
+const props = withDefaults(defineProps<{ workshop?: boolean; available?: boolean }>(), {
+  available: true,
+})
 const agent = useAgent(),
   runState = useRuns(),
   workbench = useWorkbench(),
@@ -22,9 +25,9 @@ const agent = useAgent(),
 const scroller = ref<HTMLElement>(),
   atBottom = ref(true),
   unread = ref(false)
-const session = computed(() =>
-  runState.sessionRecords.find((item) => item.id === agent.conversationId),
-)
+const session = computed(() => props.available
+  ? runState.sessionRecords.find((item) => item.id === agent.conversationId)
+  : undefined)
 const proposalsFor = (runId: string) => runState.proposals.filter((item) => item.run_id === runId)
 const inputsFor = (runId: string) =>
   runState.controls.filter(
@@ -129,27 +132,31 @@ const projectName = computed(() => workbench.workspace.project?.name)
         <button v-else class="title-button" :title="t('rename')" @dblclick="startRename" @click="startRename">{{ session.title }}</button>
         <span v-if="agent.selected" class="status-tag" :class="agent.selected.status">{{ t(agent.selected.status as TextKey) }}</span>
       </template>
-      <strong v-else class="pane-title">{{ t('newConversation') }}</strong>
+      <strong v-else class="pane-title">{{ workshop ? mt('cvAgent') : t('newConversation') }}</strong>
       <span class="spacer" />
-      <button v-if="agent.canContinue" class="header-action" :disabled="agent.submitting" @click="requestContinue">{{ t('continueRun') }}</button>
-      <button v-if="agent.active" class="header-action" :disabled="agent.pausing || agent.cancelling" @click="workbench.perform(agent.pause)">{{ t(agent.pausing ? 'pausing' : 'pauseRun') }}</button>
-      <button v-if="agent.selected?.observation_id" class="agent-icon-button" :aria-label="t('manualTakeover')" :title="t('manualTakeover')" @click="workbench.perform(() => agent.handoff('takeover'))"><Icon name="hand_left" :size="17" /></button>
-      <button v-if="agent.turns.length" class="agent-icon-button" :aria-label="t('reconnect')" :title="t('reconnect')" @click="workbench.perform(agent.reconnect)"><Icon name="arrow_sync" :size="16" /></button>
-      <button class="agent-icon-button" :aria-label="t(panel.panelOpen ? 'closePanel' : 'openPanel')" :title="t(panel.panelOpen ? 'closePanel' : 'openPanel')" :aria-pressed="panel.panelOpen" @click="panel.togglePanel()"><Icon name="panel_right" :size="17" /></button>
+      <template v-if="available">
+        <button v-if="agent.canContinue" class="header-action" :disabled="agent.submitting" @click="requestContinue">{{ t('continueRun') }}</button>
+        <button v-if="agent.active" class="header-action" :disabled="agent.pausing || agent.cancelling" @click="workbench.perform(agent.pause)">{{ t(agent.pausing ? 'pausing' : 'pauseRun') }}</button>
+        <button v-if="!workshop && agent.selected?.observation_id" class="agent-icon-button" :aria-label="t('manualTakeover')" :title="t('manualTakeover')" @click="workbench.perform(() => agent.handoff('takeover'))"><Icon name="hand_left" :size="17" /></button>
+        <button v-if="agent.turns.length" class="agent-icon-button" :aria-label="t('reconnect')" :title="t('reconnect')" @click="workbench.perform(agent.reconnect)"><Icon name="arrow_sync" :size="16" /></button>
+      </template>
+      <slot name="panel-toggle">
+        <button class="agent-icon-button" :aria-label="t(panel.panelOpen ? 'closePanel' : 'openPanel')" :title="t(panel.panelOpen ? 'closePanel' : 'openPanel')" :aria-pressed="panel.panelOpen" @click="panel.togglePanel()"><Icon name="panel_right" :size="17" /></button>
+      </slot>
     </header>
     <div ref="scroller" class="messages selectable-text" @scroll="scroll">
-      <div class="conversation-column">
+      <div v-show="available" class="conversation-column">
         <div v-if="!agent.turns.length" class="agentic-empty">
-          <div class="empty-emblem"><Icon name="leaf_two" :size="30" /></div>
-          <h1>{{ agent.workshopTaskId ? mt('cvAgent') : t('agenticEmptyTitle') }}</h1>
-          <span v-if="projectName" class="muted">{{ projectName }}</span>
-          <div v-if="agent.workshopTaskId" class="cv-starters">
+          <div class="empty-emblem"><Icon :name="workshop ? 'brain_circuit' : 'leaf_two'" :size="30" /></div>
+          <h1>{{ workshop ? mt('cvAgent') : t('agenticEmptyTitle') }}</h1>
+          <span v-if="!workshop && projectName" class="muted">{{ projectName }}</span>
+          <div v-if="workshop" class="cv-starters">
             <button type="button" class="button small" @click="composer?.sendRecommendation('检查当前任务就绪度，并主动执行下一项安全步骤')">{{ mt('inspectReadiness') }}</button>
             <button type="button" class="button small" @click="composer?.sendRecommendation('先检查本地模型库，再查找适合当前任务的 Hugging Face 候选')">{{ mt('searchCandidates') }}</button>
             <button type="button" class="button small primary" @click="composer?.sendRecommendation('根据当前任务事实继续推进下一步；只有缺少必要选择时再问我')">{{ mt('continueNext') }}</button>
           </div>
         </div>
-        <template v-for="run in agent.turns" :key="run.id">
+        <template v-for="run in available ? agent.turns : []" :key="run.id">
           <AgentTurn :run="run" :transcript="agent.transcript(run.id)" />
           <article v-for="input in inputsFor(run.id)" :key="input.request_id" class="turn">
             <div class="user-block">
@@ -162,15 +169,15 @@ const projectName = computed(() => workbench.workspace.project?.name)
           </article>
           <AgentProposal v-for="proposal in proposalsFor(run.id)" :key="proposal.id" :proposal="proposal" />
         </template>
-        <TaskRecommendations :disabled="!composer?.recommendationReady"
+        <TaskRecommendations v-if="!workshop" :disabled="!composer?.recommendationReady"
           @send="composer?.sendRecommendation($event)" @edit="composer?.editRecommendation($event)" />
         <p v-if="agent.streamError" class="turn-error" role="alert"><Icon name="error_circle" :size="14" />{{ agent.streamError.message }}</p>
       </div>
     </div>
     <Transition name="jump-pill">
-      <button v-if="unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
+      <button v-if="available && unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
     </Transition>
-    <Composer ref="composer" />
+    <Composer v-if="available" ref="composer" />
     <el-dialog
       v-model="budgetOpen"
       :z-index="budgetLayer"

@@ -84,7 +84,7 @@ function taskKeys(event: KeyboardEvent, task: CvTask) {
   <section class="cv-task-list" :class="{ compact: props.compact }">
     <header>
       <span>{{ mt('tasks') }}</span>
-      <span class="count">{{ tasks.length }}</span>
+      <span v-if="store.loaded" class="count">{{ tasks.length }}</span>
       <button
         v-if="addable.length"
         type="button"
@@ -105,7 +105,7 @@ function taskKeys(event: KeyboardEvent, task: CvTask) {
         <Icon name="add" :size="15" />
       </button>
     </header>
-    <div v-if="!tasks.length" class="empty">
+    <div v-if="store.loaded && !tasks.length" class="empty">
       <Icon name="brain_circuit" :size="22" />
       <span>{{ mt('noTasks') }}</span>
       <button type="button" class="button small primary" @click="emit('create')">

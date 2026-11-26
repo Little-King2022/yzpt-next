@@ -44,6 +44,7 @@ test('model workshop opens in Agentic and Classic with the same task', async () 
     await page.locator('[data-nav="modelops"]').click()
     const body = page.locator('.workshop-body')
     await expect(body.getByText('暂无建模任务')).toBeVisible()
+    await expect(page.locator('.cv-agent-main .composer')).toHaveCount(0)
     await expect(body.locator('.runtime')).toContainText('未安装')
     await body.getByRole('button', { name: '新建任务' }).click()
     const dialog = page.getByRole('dialog', { name: '新建任务' })
@@ -64,7 +65,16 @@ test('model workshop opens in Agentic and Classic with the same task', async () 
     await expect(
       page.locator('.cv-agent-main textarea, .cv-agent-main [contenteditable]').first(),
     ).toBeVisible()
-    await expect(page.locator('.workspace-dock .workshop-body')).toBeVisible()
+    const dock = page.locator('.workspace-dock')
+    await expect(dock).toBeVisible()
+    await page.getByRole('button', { name: '隐藏任务工作区' }).click()
+    await expect(dock).toBeHidden()
+    await page.getByRole('button', { name: '显示任务工作区' }).click()
+    await expect(dock.locator('h2')).toHaveText('麦穗检测')
+    const handle = page.getByRole('separator', { name: '任务工作区' })
+    const width = Number(await handle.getAttribute('aria-valuenow'))
+    await handle.press('ArrowRight')
+    await expect(handle).toHaveAttribute('aria-valuenow', String(width - 16))
     await app.evaluate(({ dialog }, selected) => {
       const state = globalThis as typeof globalThis & { __yzptDialogProperties?: string[] }
       dialog.showOpenDialog = (async (...args: unknown[]) => {

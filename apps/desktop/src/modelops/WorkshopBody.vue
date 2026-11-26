@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import Icon from '../app/Icon.vue'
 import { confirmAction } from '../app/confirm'
-import { useModelops, type WorkshopView } from '../stores/modelops'
+import { useModelops } from '../stores/modelops'
 import { useWorkbench } from '../stores/workbench'
 import StageBoard from './StageBoard.vue'
 import DiscoveryView from './views/DiscoveryView.vue'
@@ -18,14 +19,20 @@ import { mt, type ModelopsKey } from './zh-CN'
 const emit = defineEmits<{ create: [] }>()
 const store = useModelops(),
   workbench = useWorkbench()
-const task = computed(() => store.detail?.task ?? store.selectedTask)
-const views: { id: WorkshopView; label: ModelopsKey; icon: string }[] = [
-  { id: 'discovery', label: 'discovery', icon: 'target' },
-  { id: 'datasets', label: 'datasets', icon: 'image_multiple' },
-  { id: 'training', label: 'training', icon: 'data_usage' },
-  { id: 'evaluation', label: 'evaluation', icon: 'checkmark_circle' },
-  { id: 'models', label: 'models', icon: 'cube' },
-]
+const task = computed(() =>
+  store.detail?.task.id === store.selectedTaskId ? store.detail.task : store.selectedTask,
+)
+const views = [
+  { id: 'discovery', icon: 'target', component: DiscoveryView },
+  { id: 'datasets', icon: 'image_multiple', component: DatasetsView },
+  { id: 'training', icon: 'data_usage', component: TrainingView },
+  { id: 'evaluation', icon: 'checkmark_circle', component: EvaluationView },
+  { id: 'models', icon: 'cube', component: ModelsView },
+] as const
+function selectView(value: string | number) {
+  const view = views.find((item) => item.id === value)
+  if (view) store.view = view.id
+}
 const runtime = computed(() => store.runtime)
 const hubOpen = ref(false)
 const taskSettingsOpen = ref(false)
@@ -53,21 +60,35 @@ async function install() {
 <template>
   <section class="workshop-body">
     <header class="workshop-head">
-      <template v-if="task">
-        <h2>{{ task.name }}</h2>
-        <span class="status-tag">{{ mt(task.task_type as ModelopsKey) }}</span>
-        <span v-for="name in task.classes.slice(0, 8)" :key="name" class="status-tag">{{ name }}</span>
-      </template>
-      <span v-else class="title">{{ mt('title') }}</span>
-      <span class="spacer" />
+      <span class="workshop-mark"
+        ><Icon :name="task ? 'layer' : 'brain_circuit'" :size="18"
+      /></span>
+      <div class="workshop-identity">
+        <h2>{{ task?.name || mt('title') }}</h2>
+        <div v-if="task" class="task-tags">
+          <span class="status-tag task-type">{{ mt(task.task_type as ModelopsKey) }}</span>
+          <span v-for="name in task.classes.slice(0, 8)" :key="name" class="class-name">{{
+            name
+          }}</span>
+        </div>
+      </div>
       <span
         v-if="runtime"
         class="runtime"
         :class="runtime.state"
-        :title="runtime.torch ? `torch ${runtime.torch} · ultralytics ${runtime.ultralytics}` : mt('runtime')"
+        :title="
+          [
+            mt('runtime'),
+            runtimeLabel,
+            runtime.torch && `PyTorch ${runtime.torch}`,
+            runtime.ultralytics && `Ultralytics ${runtime.ultralytics}`,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        "
       >
         <Icon :name="runtime.state === 'installed' ? 'flash' : 'warning'" :size="14" />
-        {{ mt('runtime') }} · {{ runtimeLabel }}
+        <span>{{ runtimeLabel }}</span>
       </span>
       <button
         v-if="task"
@@ -99,35 +120,26 @@ async function install() {
       >
         <Icon name="globe" :size="16" />
       </button>
-      <slot name="actions" />
     </header>
     <template v-if="task">
       <StageBoard :task="task" class="stages" @open="(view) => (store.view = view)" />
-      <nav class="view-tabs" role="tablist">
-        <button
-          v-for="item in views"
-          :key="item.id"
-          type="button"
-          role="tab"
-          :aria-selected="store.view === item.id"
-          :class="{ active: store.view === item.id }"
-          @click="store.view = item.id"
-        >
-          <Icon :name="item.icon" :size="15" />{{ mt(item.label) }}
-        </button>
-      </nav>
-      <div class="view-scroll">
-        <DiscoveryView v-if="store.view === 'discovery'" />
-        <DatasetsView v-else-if="store.view === 'datasets'" />
-        <TrainingView v-else-if="store.view === 'training'" />
-        <EvaluationView v-else-if="store.view === 'evaluation'" />
-        <ModelsView v-else />
-      </div>
+      <TabsRoot :model-value="store.view" class="workshop-views" @update:model-value="selectView">
+        <TabsList class="view-tabs" :aria-label="mt('workspace')">
+          <TabsTrigger v-for="item in views" :key="item.id" :value="item.id">
+            <Icon :name="item.icon" :size="15" />{{ mt(item.id) }}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent v-for="item in views" :key="item.id" :value="item.id" class="view-scroll">
+          <component :is="item.component" :key="task.id" />
+        </TabsContent>
+      </TabsRoot>
     </template>
     <div v-else-if="store.loaded" class="workshop-empty">
       <Icon name="brain_circuit" :size="32" />
       <strong>{{ mt('noTasks') }}</strong>
-      <button type="button" class="button primary" @click="emit('create')">{{ mt('newTask') }}</button>
+      <button type="button" class="button primary" @click="emit('create')">
+        {{ mt('newTask') }}
+      </button>
     </div>
     <HubSettingsDialog v-model="hubOpen" />
     <TaskSettingsDialog v-model="taskSettingsOpen" />
@@ -137,7 +149,7 @@ async function install() {
 <style scoped>
 .workshop-body {
   display: grid;
-  grid-template-rows: auto auto auto 1fr;
+  grid-template-rows: auto auto minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -147,28 +159,64 @@ async function install() {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 48px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--yz-border);
+  padding: 12px 14px;
+  background: var(--yz-subtle);
   flex-wrap: wrap;
+}
+.workshop-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--yz-radius);
+  background: var(--yz-accent-soft);
+  color: var(--yz-accent);
+}
+.workshop-identity {
+  display: grid;
+  flex: 1 1 120px;
+  min-width: 0;
+  gap: 4px;
 }
 h2 {
   margin: 0;
   font-size: var(--yz-fs-lg);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
-.title {
-  font-weight: 600;
+.task-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  font-size: var(--yz-fs-xs);
+  color: var(--yz-muted);
 }
-.spacer {
-  flex: 1;
+.task-type {
+  background: var(--yz-accent-soft);
+  color: var(--yz-accent);
+}
+.class-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .runtime {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: min(180px, 100%);
+  padding: 4px 7px;
+  border: 1px solid var(--yz-border);
+  border-radius: 999px;
+  background: var(--yz-panel);
   font-size: var(--yz-fs-xs);
   color: var(--yz-muted);
+}
+.runtime span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .runtime.missing,
 .runtime.broken {
@@ -178,28 +226,41 @@ h2 {
   width: 90px;
 }
 .stages {
-  padding: 10px 16px 0;
+  padding: 0 14px 10px;
+  background: var(--yz-subtle);
+}
+.workshop-views {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
 }
 .view-tabs {
   display: flex;
   gap: 2px;
-  padding: 10px 16px 0;
+  padding: 0 14px;
   border-bottom: 1px solid var(--yz-border);
+  overflow-x: auto;
 }
 .view-tabs button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  height: 36px;
   padding: 0 12px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--yz-muted);
+  white-space: nowrap;
   cursor: pointer;
 }
-.view-tabs button.active {
-  color: var(--yz-text);
+.view-tabs button:hover {
+  background: var(--yz-hover);
+}
+.view-tabs button[data-state='active'] {
+  color: var(--yz-accent);
   border-bottom-color: var(--yz-accent);
 }
 .view-scroll {

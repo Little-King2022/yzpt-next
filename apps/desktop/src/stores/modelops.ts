@@ -147,7 +147,6 @@ export const useModelops = defineStore('modelops', () => {
     ])
     await Promise.all([refreshDetail(), refreshExamples()])
     loaded.value = true
-    listen()
   }
   function scheduleDetail() {
     clearTimeout(detailTimer)
@@ -198,6 +197,7 @@ export const useModelops = defineStore('modelops', () => {
   async function attach() {
     users++
     await load()
+    if (users) listen()
   }
   function detach() {
     users = Math.max(0, users - 1)
@@ -240,13 +240,14 @@ export const useModelops = defineStore('modelops', () => {
   async function inspectDatasetSource(body: components['schemas']['DatasetInspectRequest']) {
     return unwrap(await api().POST('/api/v1/cv/datasets:inspect', { body }))
   }
-  async function loadDatasetSamples(datasetId: string, offset = 0, limit = 8) {
+  async function loadDatasetSamples(datasetId: string, offset = 0, limit = 8, signal?: AbortSignal) {
     const page = unwrap(
       await api().GET('/api/v1/cv/datasets/{dataset_id}/samples', {
         params: { path: { dataset_id: datasetId }, query: { offset, limit } },
+        signal,
       }),
     )
-    datasetSamples.value = { ...datasetSamples.value, [datasetId]: page }
+    if (!signal?.aborted) datasetSamples.value = { ...datasetSamples.value, [datasetId]: page }
     return page
   }
   async function createSnapshot(datasetId: string) {

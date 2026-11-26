@@ -114,15 +114,17 @@ function toggleFolder(id: string) {
     // Expansion state is a viewer preference only.
   }
 }
-function newConversation() {
+async function newConversation() {
   mode.modelopsOpen = false
-  void agent.newTask()
   if (mode.libraryOpen) mode.libraryOpen = false
+  await agent.leaveWorkshop()
+  await agent.newTask()
 }
-function open(id: string) {
+async function open(id: string) {
   mode.libraryOpen = false
   mode.modelopsOpen = false
-  void workbench.perform(() => agent.openConversation(id))
+  await agent.leaveWorkshop()
+  await workbench.perform(() => agent.openConversation(id))
 }
 async function beginRename(id: string, current: string) {
   renaming.value = id

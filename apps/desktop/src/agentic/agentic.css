@@ -873,7 +873,24 @@
 .tool-activity.failed .step-name {
   color: var(--yz-danger);
 }
+.tool-step {
+  position: relative;
+}
+.tool-step.has-inspector summary {
+  padding-right: 27px;
+}
+.tool-chevron {
+  flex: none;
+  color: var(--yz-faint);
+  rotate: -90deg;
+}
+.tool-activity[open] .tool-chevron {
+  rotate: 0deg;
+}
 .step-open {
+  position: absolute;
+  top: 3px;
+  right: 3px;
   border: 0;
   background: transparent;
   color: var(--yz-faint);
@@ -891,7 +908,7 @@
   background: var(--yz-hover);
   color: var(--yz-text);
 }
-.step summary:hover .step-open,
+.tool-step:hover .step-open,
 .step-open:focus-visible {
   opacity: 1;
 }

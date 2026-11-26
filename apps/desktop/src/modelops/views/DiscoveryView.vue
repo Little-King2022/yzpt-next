@@ -50,7 +50,7 @@ const openUrl = (url: string) => workbench.perform(() => window.yzpt.shell.openE
     <section class="hero-card">
       <div class="objective">
         <span class="eyebrow">{{ mt('objective') }}</span>
-        <strong>{{ task.description || task.name }}</strong>
+        <p>{{ task.description || task.name }}</p>
         <div class="tag-row">
           <span class="status-tag">{{ mt(task.task_type as ModelopsKey) }}</span>
           <span v-for="name in task.classes" :key="name" class="status-tag">{{ name }}</span>
@@ -63,12 +63,12 @@ const openUrl = (url: string) => workbench.perform(() => window.yzpt.shell.openE
         <small>{{ mtOr(detail.readiness.next_stage) }}</small>
       </div>
       <dl class="facts">
-        <dt>{{ mt('datasets') }}</dt><dd>{{ detail.datasets.length }}</dd>
-        <dt>{{ mt('snapshots') }}</dt><dd>{{ detail.snapshots.length }}</dd>
-        <dt>{{ mt('training') }}</dt><dd>{{ detail.training_runs.length }}</dd>
-        <dt>{{ mt('candidates') }}</dt><dd>{{ detail.candidates.length }}</dd>
-        <dt>{{ mt('evaluation') }}</dt><dd>{{ detail.evaluations.length }}</dd>
-        <dt>{{ mt('sourceProject') }}</dt><dd>{{ task.origin.project_name ?? '—' }}</dd>
+        <div><dt>{{ mt('datasets') }}</dt><dd>{{ detail.datasets.length }}</dd></div>
+        <div><dt>{{ mt('snapshots') }}</dt><dd>{{ detail.snapshots.length }}</dd></div>
+        <div><dt>{{ mt('training') }}</dt><dd>{{ detail.training_runs.length }}</dd></div>
+        <div><dt>{{ mt('candidates') }}</dt><dd>{{ detail.candidates.length }}</dd></div>
+        <div><dt>{{ mt('evaluation') }}</dt><dd>{{ detail.evaluations.length }}</dd></div>
+        <div v-if="task.origin.project_name"><dt>{{ mt('sourceProject') }}</dt><dd>{{ task.origin.project_name }}</dd></div>
       </dl>
     </section>
 
@@ -92,7 +92,10 @@ const openUrl = (url: string) => workbench.perform(() => window.yzpt.shell.openE
       <div class="reference-list">
         <div v-for="item in references" :key="`${item.source}:${item.id}`" class="reference-row">
           <span class="status-tag">{{ item.source === 'library' ? mt('localModels') : 'HF' }}</span>
-          <strong>{{ item.id }}</strong><span class="muted">{{ item.note }}</span><span class="spacer" />
+          <div class="reference-info">
+            <strong>{{ item.id }}</strong>
+            <span v-if="item.note" class="muted">{{ item.note }}</span>
+          </div>
           <button type="button" class="agent-icon-button small" :title="mt('removeCandidate')" :aria-label="mt('removeCandidate')" @click="remove(item.source, item.id)"><Icon name="dismiss" :size="13" /></button>
         </div>
       </div>
@@ -131,14 +134,41 @@ const openUrl = (url: string) => workbench.perform(() => window.yzpt.shell.openE
 <style scoped src="./views.css"></style>
 <style scoped>
 .discovery-view { gap: 14px; }
-.hero-card { display: grid; grid-template-columns: minmax(220px, 1.4fr) 180px minmax(220px, 1fr); gap: 18px; padding: 16px; border: 1px solid var(--yz-border); border-radius: var(--yz-radius-lg); background: linear-gradient(135deg, var(--yz-panel), var(--yz-hover)); }
-.objective { display: grid; align-content: start; gap: 8px; }.objective > strong { font-size: var(--yz-fs-lg); }.eyebrow,.muted,.result-meta,small { color: var(--yz-muted); font-size: var(--yz-fs-xs); }
-.progress-card { display: grid; align-content: center; gap: 5px; }.progress-card strong { font-size: 28px; font-variant-numeric: tabular-nums; }.progress-card progress { width: 100%; }
-.facts { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin: 0; font-size: var(--yz-fs-sm); }.facts dt { color: var(--yz-muted); }.facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.hero-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(92px, 24%);
+  align-items: start;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius-lg);
+  background: var(--yz-subtle);
+}
+.objective { display: grid; gap: 7px; min-width: 0; }
+.objective p { margin: 0; line-height: 1.65; overflow-wrap: anywhere; }
+.eyebrow,.muted,.result-meta,small { color: var(--yz-muted); font-size: var(--yz-fs-xs); }
+.eyebrow { font-weight: 600; }
+.progress-card { display: grid; gap: 5px; align-content: start; }
+.progress-card strong { font-size: 28px; font-variant-numeric: tabular-nums; }
+.progress-card progress { width: 100%; height: 6px; accent-color: var(--yz-accent); }
+.facts {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--yz-border);
+}
+.facts > div { display: grid; flex: 1 1 56px; gap: 4px; min-width: 0; }
+.facts dt { color: var(--yz-muted); font-size: var(--yz-fs-xs); }
+.facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .panel { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--yz-border); border-radius: var(--yz-radius-lg); background: var(--yz-panel); }.panel h3 { margin: 0; color: var(--yz-text); }
 .readiness-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }.next-action { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 0; border-radius: var(--yz-radius); background: var(--yz-hover); color: var(--yz-text); text-align: left; cursor: pointer; }.next-action span { display: grid; gap: 2px; }.next-action:disabled { opacity: .55; cursor: default; }.blocker { display: flex; gap: 7px; align-items: center; color: var(--yz-warning); font-size: var(--yz-fs-sm); }
-.reference-list { display: grid; gap: 4px; }.reference-row { display: flex; align-items: center; gap: 7px; min-width: 0; }.spacer { flex: 1; }
-.result-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 9px; }.result-card { display: grid; gap: 9px; padding: 11px; border: 1px solid var(--yz-border); border-radius: var(--yz-radius); }.result-card header { display: flex; align-items: center; gap: 6px; min-width: 0; }.result-card header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.tag-row,.result-meta,.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; }.card-actions { justify-content: flex-end; }
+.reference-list { display: grid; gap: 6px; }
+.reference-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 6px 0; }
+.reference-info { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.result-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 9px; }.result-card { display: grid; gap: 9px; padding: 11px; border: 1px solid var(--yz-border); border-radius: var(--yz-radius); }.result-card header { display: flex; align-items: center; gap: 6px; min-width: 0; }.result-card header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.tag-row,.result-meta,.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; }.card-actions { justify-content: flex-end; }
 .search-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }.empty.small { padding: 10px; }
-@media (max-width: 1000px) { .hero-card { grid-template-columns: 1fr 160px; }.facts { grid-column: 1 / -1; }.readiness-grid { grid-template-columns: 1fr; } }
+@container (max-width: 470px) { .readiness-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

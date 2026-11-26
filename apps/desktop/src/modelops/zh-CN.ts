@@ -223,6 +223,7 @@ export const modelopsZh = {
   trainingMetrics: '训练指标',
   semanticTrainingWip: '语义分割训练开发中',
   workspace: '任务工作区',
+  cvPromptExample: '检查数据集划分和训练就绪度',
   showWorkspace: '显示任务工作区',
   hideWorkspace: '隐藏任务工作区',
   openTask: '打开任务',
