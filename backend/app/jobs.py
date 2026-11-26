@@ -91,6 +91,10 @@ def worker(kind: str, root: str, params: dict, messages, native_cancel=None) -> 
 
             execute = run_analysis if kind == "analysis" else run_report
             result = execute(Path(root), params, progress)
+        elif kind == "cv":
+            from .cv.jobs import run as run_cv
+
+            result = run_cv(Path(root), params, progress, native_cancel)
         elif kind == "native_exec":
             from .agent.native import NativeExecutionRequest, NativeExecutor
 
@@ -177,15 +181,16 @@ class Events:
 
 
 class Jobs:
-    def __init__(self, workspace: Workspace, events: Events):
+    def __init__(self, workspace: Workspace, events: Events, *, share: "Jobs | None" = None):
         self.ws, self.events = workspace, events
         self.events.attach(workspace)
         self.active: dict[str, dict] = {}
         self.lock = threading.RLock()
         self.context = mp.get_context("spawn")
-        self.cpu_slots = 2
-        self.slots = threading.Semaphore(self.cpu_slots)
-        self.gpu_slot = threading.Semaphore(1)
+        # One process shares its CPU and GPU slots between workspaces (project and model workshop).
+        self.cpu_slots = share.cpu_slots if share else 2
+        self.slots = share.slots if share else threading.Semaphore(self.cpu_slots)
+        self.gpu_slot = share.gpu_slot if share else threading.Semaphore(1)
         self.accepting = True
 
     def list(self) -> list[dict]:
@@ -379,7 +384,9 @@ class Jobs:
                 change.update(runtime=runtime, params=data["params"])
                 logger.info("Job {} runtime {}", identifier, runtime)
             self.update(identifier, change)
-            native_cancel = self.context.Event() if data["type"] == "native_exec" else None
+            native_cancel = (
+                self.context.Event() if data["type"] in {"native_exec", "cv"} else None
+            )
             control["native_cancel"] = native_cancel
             process = self.context.Process(
                 target=worker,
@@ -799,6 +806,10 @@ class Jobs:
                         from .services.raster_regression import publish_regression
 
                         publish_regression(self.ws, session, identifier, data, payload)
+                    elif data["type"] == "cv":
+                        from .cv.service import publish_cv
+
+                        publish_cv(self.ws, session, identifier, data, payload)
                     elif data["type"] in {"analysis", "report"}:
                         from .services.analysis import publish_analysis, publish_report
 

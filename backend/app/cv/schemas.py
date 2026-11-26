@@ -1,0 +1,130 @@
+"""Typed requests for model-workshop services; shared by REST, the CV Agent and the bridge."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .tasks import Applicability
+
+
+class DatasetImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str = Field(min_length=1, max_length=128)
+    path: str = Field(min_length=1, max_length=1000, description="Absolute source directory")
+    name: str = Field(min_length=1, max_length=80)
+    data_format: Literal["auto", "yolo", "coco", "mask_folder", "image_folder"] = "auto"
+    classes: list[str] | None = Field(default=None, max_length=200)
+    group_by: Literal["image", "directory", "pattern"] = Field(
+        default="image",
+        description="Leakage unit for splits: image, parent directory or regex group on the relative path. "
+                    "Tiles cut from one source image or plot must share a group.")
+    group_pattern: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def check_pattern(self) -> "DatasetImportRequest":
+        if self.group_by == "pattern" and not self.group_pattern:
+            raise ValueError("group_pattern is required for group_by=pattern")
+        return self
+
+
+class DatasetInspectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str = Field(min_length=1, max_length=128)
+    path: str = Field(min_length=1, max_length=1000, description="Absolute source directory")
+
+
+class DatasetSourceInspection(BaseModel):
+    path: str
+    detected_format: Literal["yolo", "coco", "mask_folder", "image_folder"]
+    task_type: str
+    compatible: bool
+    image_count: int
+    annotation_file_count: int
+    matched_pair_count: int | None = None
+    unmatched_image_count: int = 0
+    unmatched_annotation_count: int = 0
+    source_splits: list[str] = Field(default_factory=list)
+    classes: list[str] = Field(default_factory=list)
+    suggested_group_by: Literal["image", "directory", "pattern"] = "image"
+    suggested_group_pattern: str | None = None
+    suggested_group_count: int = 0
+    source_split_leakage_groups: int = 0
+    warnings: list[str] = Field(default_factory=list)
+
+
+class SnapshotRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset_id: str = Field(min_length=1, max_length=128)
+    annotation_revision: int | None = Field(default=None, ge=1)
+    name: str | None = Field(default=None, max_length=80)
+
+
+class SplitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    snapshot_id: str = Field(min_length=1, max_length=128)
+    strategy: Literal["grouped", "source"] = "grouped"
+    ratios: tuple[float, float, float] = (0.7, 0.15, 0.15)
+    seed: int = Field(default=0, ge=0, le=2**31 - 1)
+    group_key: str = Field(default="group", max_length=40)
+
+
+class TrainingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    split_id: str = Field(min_length=1, max_length=128)
+    family: Literal["yolo"] = "yolo"
+    model_size: Literal["n", "s", "m", "l", "x"] = "n"
+    base_repo: str = Field(default="Ultralytics/YOLO26", max_length=200)
+    base_file: str | None = Field(default=None, max_length=200,
+                                  description="Weights file in base_repo; default follows size and task")
+    base_revision: str | None = Field(default=None, max_length=64)
+    epochs: int = Field(default=100, ge=1, le=2000)
+    imgsz: int = Field(default=640, ge=64, le=2048)
+    batch: int = Field(default=16, ge=1, le=512)
+    patience: int = Field(default=50, ge=1, le=2000)
+    seed: int = Field(default=0, ge=0, le=2**31 - 1)
+    workers: int = Field(default=2, ge=0, le=16)
+    device: Literal["auto", "cpu", "cuda:0"] = "auto"
+    hyperparameters: dict[str, float | int | bool | str] = Field(default_factory=dict, max_length=30)
+
+
+ALLOWED_HYPERPARAMETERS = {
+    "lr0", "lrf", "momentum", "weight_decay", "warmup_epochs", "optimizer", "cos_lr",
+    "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear", "perspective",
+    "flipud", "fliplr", "mosaic", "mixup", "copy_paste", "close_mosaic", "dropout", "freeze",
+    "rect", "cache", "single_cls", "box", "cls", "dfl",
+}
+
+
+class ResumeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    training_run_id: str = Field(min_length=1, max_length=128)
+
+
+class EvaluationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate_id: str = Field(min_length=1, max_length=128)
+    conf: float = Field(default=0.25, gt=0, lt=1)
+    iou: float = Field(default=0.7, gt=0, le=1)
+    device: Literal["auto", "cpu", "cuda:0"] = "auto"
+    max_prediction_images: int = Field(default=200, ge=0, le=2000)
+
+
+class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=120)
+    slug: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{1,53}$")
+    confidence: float = Field(default=0.25, ge=0.01, le=1)
+    iou: float = Field(default=0.5, gt=0, le=1)
+    applicability: Applicability | None = None
+
+
+class DefaultModelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slot: str = Field(pattern=r"^(legacy:[a-z_]+|task:[a-z_]+)$",
+                      description="legacy:<algorithm> or task:<model task>")
+    model_id: str | None = Field(default=None, max_length=64, description="None restores the built-in default")
+    reason: str = Field(default="", max_length=300)
+    task_id: str | None = Field(default=None, max_length=128)

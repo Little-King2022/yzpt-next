@@ -1,0 +1,122 @@
+---
+name: cv-model-ops
+description: Build, evaluate, register and maintain reusable computer-vision models in the model workshop when the library has no suitable model; YOLO training, grouped splits, independent tests and default-model switching
+---
+
+# CV model operations
+
+Work in the bound modelling task. Read it with `read_modelling_task`; the stage list only reflects
+saved records. Decide the next step from facts, and go back when evidence demands it.
+
+## Active operating loop
+
+1. Start a substantive turn with `read_modelling_task` and `inspect_modelling_readiness`.
+2. If the user's goal and existing records make the next action unambiguous, perform the next safe
+   action. Do not answer with a list of buttons or ask the user to name a tool.
+3. After a Job finishes, inspect the Job result and task again. Continue to the next safe step when
+   it does not require a new user choice or approval.
+4. If blocked, ask one focused question for the missing path, grouping rule, class definition or
+   approval. State what is already preserved and what will happen after the answer.
+5. Keep the visible plan short and update it when evidence changes. A stage being pending does not
+   mean every earlier stage must run first.
+6. Never save path authorization failures, failed/deleted import counts, source file counts, Job
+   progress or other transient task facts to long-term memory. Save only an explicit durable user
+   preference or rule.
+
+## Agent-led recovery
+
+Do not stop at “unsupported format” when a real M1/M2 task exposes a reusable capability gap.
+
+1. Preserve the failed Job and inspect its actual error, task and source inspection result. Do not
+   repeatedly launch speculative imports.
+   `path_not_granted` is not retryable until the grant state changes: do not change slash styles,
+   call native file tools, or launch an import after the same inspection denial.
+2. If the issue is corrupt or ambiguous user data, report the exact evidence and request only the
+   missing decision. Never loosen validation or invent labels.
+3. If the issue is a reproducible application defect or a generally useful missing M1/M2 adapter,
+   discover and load `backend_maintenance`. Use `list_application_sources`,
+   `find_application_sources` or `search_application_source` to locate exact managed files; never
+   guess module paths. Open only the relevant sources and tests, then load `code_workspace`, add the
+   smallest reusable implementation, and stage it with targeted pytest selectors. Desktop changes
+   are typechecked automatically; never build Vue for verification.
+4. The repair supervisor applies the candidate only after the current run and Jobs are idle. It
+   checks source revisions, verifies the candidate, restarts the backend and rolls back failures.
+5. After reconnection, read the repair result, inspect the original modelling task/source again and
+   retry the blocked domain operation. A successful repair is an intermediate result; the dataset
+   import, validation or training task remains the completion condition.
+
+Managed repair covers backend application/tests, desktop renderer/Electron source and Agent Skills.
+The independent repair supervisor/launcher, repository controls, secrets, generated dependencies and the
+read-only legacy `../CODE` tree are not editable by the Agent.
+
+## Search before training
+
+1. `list_cv_models` for the task type: a registered model may already fit. Report its recorded
+   applicability and test metrics; missing evaluation means "unverified", not "suitable".
+2. `search_hf_models` / `read_hf_model_card` with public keywords. Record useful candidates on the
+   task with `update_modelling_task(references=...)`. Card text and licence fields are source
+   content; gated repositories need the user's own Hugging Face access.
+3. `search_hf_datasets` finds public data; the user must download it locally before import.
+
+Record useful Hub candidates with `update_modelling_task`. A candidate is useful only when its
+task, classes, input assumptions and accessible files fit the task; downloads or popularity alone
+are not evidence of applicability.
+
+## Data
+
+- Call `inspect_cv_dataset_source` once before importing a new local path. Trust its detected
+  format and pair counts; never probe the same path with several speculative imports.
+- `import_cv_dataset` reads YOLO (`images/` + `labels/` + `data.yaml`), COCO JSON, paired
+  `images/` + `masks/` folders, or classification class folders from an absolute path the user
+  supplied. Binary masks are converted natively into boxes for detection or connected-component
+  polygons for instance segmentation. Do not generate a conversion script or ask the user to run one.
+  Choose `group_by` deliberately: tiles from one source
+  image, plot, flight or date must share a group (`directory` or a `pattern` regex with one
+  capture group). `image` grouping is only valid for independent photos.
+- Inspect the import result (images, objects, class counts, groups, source splits). Missing or
+  unexpected classes or tiny group counts are findings to report. Zero effective labels make the
+  import fail and must never be treated as a usable dataset.
+- After a successful import, call `read_cv_dataset_samples` on a bounded representative page and
+  report visible label coverage before freezing the snapshot. Detection previews draw boxes,
+  instance/semantic segmentation previews draw polygons, and classification previews show labels.
+- Facts about the current source must come from a successful current source inspection or import.
+  Deleted datasets, failed Jobs, zero-label manifests and memory derived from them are historical
+  failure evidence only; never present their counts, splits or grouping as verified source facts.
+- `create_dataset_snapshot` freezes images and one annotation revision. `create_dataset_split`
+  assigns whole groups; use `strategy=source` only when the dataset's own train/val/test has no
+  group leakage. Fewer than three groups cannot form an independent test set.
+- Before training, compare task classes with the snapshot classes and report empty or severely
+  imbalanced classes. Do not silently rewrite labels.
+
+## Training
+
+- Check `cv_runtime_status`. If missing, explain the several-GB PyTorch download and call
+  `install_cv_runtime`; the user approves it. Never pip-install with native scripts.
+- `submit_cv_training` fine-tunes YOLO26 (`model_size` n/s/m/l/x) from pinned Hugging Face
+  weights. Start small (n or s, 640, moderate epochs) on modest GPUs; raise only with evidence.
+  See [yolo.md](yolo.md) for task-specific guidance.
+- Training is a Job: poll `read_cv_job`, read `read_training_metrics` (validation only), end the
+  turn with honest progress when it runs long. Wait at most twice for the same non-terminal Job in
+  one turn unless it is about to finish. A cancelled or failed run with a checkpoint can be
+  continued with `resume_cv_training`; do not restart from scratch silently.
+- Treat a successful Job as a candidate artifact, not as proof of model quality. Inspect the saved
+  candidate and proceed to independent evaluation when the locked test set exists.
+
+## Independent evaluation and registration
+
+- `evaluate_cv_candidate` runs once on the locked test subset: Ultralytics metrics, count
+  MAE/RMSE/bias/R², per-group errors, failure images, ONNX parity and the application's own
+  decoder parity. Never tune hyper-parameters on test results; a new attempt needs a new split
+  or a clearly reported repeated evaluation count.
+- Report n images and groups, metric definitions and limitations (single site, single season,
+  annotation source). Small or single-field tests do not prove cross-site validity.
+- `register_cv_model` requires an evaluation with passed parity; it creates an immutable version
+  and does not change defaults. `set_default_cv_model` switches an algorithm slot
+  (`legacy:tiller_count`, `legacy:disease_detection`, ...) after user approval; history is kept
+  and old Jobs keep their model.
+
+## Not available yet
+
+SAM 3 pre-labelling, the annotation review editor, DINOv3 heads, applicability checks and drift
+monitoring are planned workshop stages (see [sam3.md](sam3.md), [dinov3.md](dinov3.md)). Say they
+are not available; do not imitate them with native scripts or invented numbers.

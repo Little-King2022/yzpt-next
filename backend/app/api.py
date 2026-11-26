@@ -57,7 +57,17 @@ def create_app(
     home_runtime = AgentRuntimeService(
         home_workspace, settings, None, access, None, home=True, project_workspace=ws,
     )
-    active_runtime = ActiveRuntime(agent_runtime, home_runtime)
+    from .cv import registry as cv_registry
+    from .cv.workspace import ModelOpsWorkspace
+
+    modelops_workspace = ModelOpsWorkspace(settings)
+    modelops_events = Events()
+    modelops_jobs = Jobs(modelops_workspace, modelops_events, share=jobs)
+    cv_registry.configure(modelops_workspace, modelops_jobs, settings)
+    modelops_runtime = AgentRuntimeService(
+        modelops_workspace, settings, modelops_jobs, access, None, profile="modelops",
+    )
+    active_runtime = ActiveRuntime(agent_runtime, home_runtime, modelops_runtime)
     mcp_server = create_mcp_server(ws, jobs, access, plots)
     mcp_app = mcp_server.streamable_http_app(
         streamable_http_path="/", json_response=True, stateless_http=True,
@@ -77,9 +87,12 @@ def create_app(
             finally:
                 await agent_runtime.shutdown()
                 await home_runtime.shutdown()
+                await modelops_runtime.shutdown()
                 await asyncio.to_thread(jobs.shutdown)
+                await asyncio.to_thread(modelops_jobs.shutdown)
                 ws.close()
                 home_workspace.close()
+                modelops_workspace.close()
 
     def authorize(authorization: str = Header(default="")) -> None:
         if not secrets.compare_digest(authorization, "Bearer " + token):
@@ -100,12 +113,17 @@ def create_app(
     )
     api.state.agent_runtime = agent_runtime
     api.state.home_runtime = home_runtime
+    api.state.modelops_runtime = modelops_runtime
+    api.state.modelops_workspace, api.state.modelops_jobs = modelops_workspace, modelops_jobs
     from .demo import demo_router
     from .science_api import science_router
 
     api.include_router(science_router(ws, jobs, plots, access))
     api.include_router(demo_router(ws, settings, jobs, agent_runtime, home_runtime))
     api.include_router(agent_router(active_runtime))
+    from .cv_api import cv_router
+
+    api.include_router(cv_router(modelops_workspace, modelops_jobs, modelops_events, access, settings))
     api.mount(PREFIX + "/mcp", BearerProtectedApp(mcp_app, token))
     maintenance_available = repair_enabled()
     repair_fence: str | None = os.environ.get("YZPT_REPAIR_VERIFY") if maintenance_available else None
@@ -138,14 +156,16 @@ def create_app(
         nonlocal repair_fence
         require_supervisor(x_desktop_key)
         with ws.lock:
-            record = repair_record(settings, ws, identifier)
+            record = repair_record(settings, ws, identifier, modelops_workspace)
             if record["state"] != "queued":
                 raise UserError("后端修订不再等待应用", "repair_not_queued", 422)
             if repair_fence not in {None, identifier} or active_mutations:
                 raise UserError("仍有项目操作正在执行", "repair_busy", 409)
             agent_runtime.require_idle()
             home_runtime.require_idle()
+            modelops_runtime.require_idle()
             jobs.require_idle()
+            modelops_jobs.require_idle()
             if agent_runtime.repository.get_run(record["run_id"])["status"] != "completed":
                 raise UserError("发起修订的任务没有成功完成", "repair_origin_incomplete", 422)
             repair_fence = identifier
@@ -159,11 +179,45 @@ def create_app(
             repair_fence = None
         return {"released": True}
 
+    @api.post("/internal/backend-maintenance/{identifier}/resume", include_in_schema=False)
+    async def resume_repaired_task(identifier: str, x_desktop_key: str = Header(default="")):
+        """Continue the originating Agent run after an independently verified repair."""
+        require_supervisor(x_desktop_key)
+        record = repair_record(settings, ws, identifier, modelops_workspace)
+        if record["state"] != "applied":
+            raise UserError("应用修订尚未验证生效", "repair_not_applied", 409)
+        runtime = (
+            modelops_runtime
+            if modelops_workspace.path and record["workspace_path"] == str(modelops_workspace.path)
+            else agent_runtime
+        )
+        scope = record.get("restart_scope", "backend")
+        prompt = (
+            "独立修订监督器已验证并应用上一轮修订。先读取修订状态，再重新检查原任务和输入数据；"
+            "如果修订已在当前运行环境生效，重试先前失败的领域操作并继续完成原任务。"
+        )
+        if scope == "application":
+            prompt += "本次包含 Electron 主进程源码，需完整重启桌面应用后再验证依赖该代码的操作。"
+        from .agent.models import AgentRunCreate
+
+        origin = runtime.repository.get_run(record["run_id"])
+        successor = runtime.create(AgentRunCreate(
+            request_id=f"repair-resume-{identifier}", prompt=prompt,
+            conversation_id=origin["conversation_id"], task_id=origin.get("task_id"),
+            reasoning_effort=origin.get("reasoning_effort"), web_mode=origin.get("web_mode", "off"),
+        ))
+        return {"run_id": successor["id"], "restart_scope": scope}
+
     @api.get(PREFIX + "/agent/backend-repairs/{repair_id}", response_model=RepairStatus)
     def get_backend_repair(repair_id: str, path: str | None = None):
         if not maintenance_available:
             raise UserError("后端修订监督器不可用", "repair_unavailable", 403)
-        return repair_status(settings, ws, repair_id, path)
+        try:
+            return repair_status(settings, ws, repair_id, path)
+        except UserError as error:
+            if error.code != "repair_wrong_project":
+                raise
+            return repair_status(settings, modelops_workspace, repair_id, path)
 
     origins = os.environ.get(
         "YZPT_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173,null"
@@ -218,8 +272,11 @@ def create_app(
     def grant(body: s.PathRequest, x_desktop_key: str = Header(default="")) -> dict:
         if not secrets.compare_digest(x_desktop_key, desktop_key):
             raise UserError("系统路径授权无效", "forbidden", 403)
-        access.grant(body.path)
-        return {"granted": True}
+        if body.mode == "source":
+            access.grant_source(body.path)
+        else:
+            access.grant(body.path)
+        return {"granted": True, "mode": body.mode}
 
     @api.get("/health", response_model=s.Health)
     def health() -> dict:
@@ -234,7 +291,9 @@ def create_app(
     @api.post("/shutdown")
     async def shutdown() -> dict:
         await agent_runtime.shutdown()
+        await modelops_runtime.shutdown()
         await asyncio.to_thread(jobs.shutdown)
+        await asyncio.to_thread(modelops_jobs.shutdown)
         if hasattr(api.state, "server"):
             api.state.server.should_exit = True
         return {"stopping": True}
@@ -621,7 +680,7 @@ def create_app(
     def auto_label(body: s.AutoLabelInput) -> dict:
         if body.model_id:
             addin = model_library.resolve(body.model_id)
-            if addin.task != "plot_segmentation":
+            if not model_library.task_compatible(addin.task, "plot_segmentation"):
                 raise UserError("该模型不用于数字小区分割", "model_task_mismatch")
             body = body.model_copy(
                 update={

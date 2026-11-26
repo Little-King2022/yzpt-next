@@ -1,0 +1,514 @@
+"""Model-workshop domain services shared by REST, the CV Agent, the bridge and MCP (D-46/48)."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+
+from ..core import UserError, now, uid
+from ..db import Entity, Workspace
+from . import dataset as cv_dataset
+from . import runtime
+from .schemas import (
+    ALLOWED_HYPERPARAMETERS,
+    DatasetImportRequest,
+    DatasetInspectRequest,
+    DatasetSourceInspection,
+    DefaultModelRequest,
+    EvaluationRequest,
+    RegisterRequest,
+    ResumeRequest,
+    SnapshotRequest,
+    SplitRequest,
+    TrainingRequest,
+)
+from .workspace import ModelOpsWorkspace
+
+BASE_SUFFIX = {"object_detection": "", "instance_segmentation": "-seg", "image_classification": "-cls"}
+PARITY_MAP_DELTA = 0.02
+
+
+def root(ws: Workspace) -> Path:
+    if isinstance(ws, ModelOpsWorkspace):
+        ws.ensure()
+    return ws.require()
+
+
+def active_task(ws: Workspace, task_id: str) -> dict:
+    task = ws.get("cv_task", task_id)
+    if task["data"].get("status") == "archived":
+        raise UserError("建模任务已归档", "cv_task_archived", 409)
+    return task
+
+
+def _devices(requested: str) -> tuple[str, str]:
+    """(Job slot device, runner device). Only CUDA takes the shared GPU slot."""
+    status = runtime.require_installed()
+    if requested == "cuda:0" and not status.cuda_available:
+        raise UserError("训练运行时没有可用的 CUDA", "cv_cuda_unavailable", 409)
+    if requested == "auto":
+        if status.cuda_available:
+            return "cuda:0", "0"
+        return "cpu", "cpu"
+    return requested, "0" if requested == "cuda:0" else "cpu"
+
+
+# Runtime ------------------------------------------------------------------------------------
+
+def submit_runtime_install(ws: Workspace, jobs, *, operation_key: str | None = None,
+                           owner_run_id: str | None = None) -> dict:
+    root(ws)
+    runtime.find_uv()
+    return jobs.submit("cv", "安装训练运行时", {"op": "runtime_install"},
+                       operation_key=operation_key, owner_run_id=owner_run_id)
+
+
+# Datasets -----------------------------------------------------------------------------------
+
+def inspect_source(ws: Workspace, body: DatasetInspectRequest) -> DatasetSourceInspection:
+    root(ws)
+    task = active_task(ws, body.task_id)
+    source = Path(body.path)
+    if not source.is_absolute():
+        raise UserError("请使用数据集目录的绝对路径", "cv_relative_path")
+    return DatasetSourceInspection.model_validate(
+        cv_dataset.inspect_source(source, task["data"]["task_type"]),
+    )
+
+def submit_import(ws: Workspace, jobs, body: DatasetImportRequest, *, operation_key: str | None = None,
+                  owner_run_id: str | None = None) -> dict:
+    root(ws)
+    task = active_task(ws, body.task_id)
+    source = Path(body.path)
+    if not source.is_absolute():
+        raise UserError("请使用数据集目录的绝对路径", "cv_relative_path")
+    if not source.is_dir():
+        raise UserError("数据集目录不存在", "cv_source_missing", 404)
+    if body.group_pattern:
+        try:
+            re.compile(body.group_pattern)
+        except re.error as error:
+            raise UserError("分组规则不是有效的正则表达式", "cv_group_pattern_invalid") from error
+    params = body.model_dump() | {
+        "op": "import_dataset", "task_type": task["data"]["task_type"], "path": str(source.resolve()),
+        "classes": body.classes or task["data"].get("classes") or None,
+        "dataset_id": uid(), "annotation_set_id": uid(),
+    }
+    return jobs.submit("cv", f"导入数据集 {body.name}", params, operation_key=operation_key,
+                       owner_run_id=owner_run_id)
+
+
+def _revision(ws: Workspace, dataset: dict, number: int | None) -> dict:
+    annotation = ws.get("annotation_set", dataset["data"]["annotation_set_id"])
+    revisions = annotation["data"]["revisions"]
+    number = number or annotation["data"]["current_revision"]
+    entry = next((item for item in revisions if item["revision"] == number), None)
+    if entry is None:
+        raise UserError("标注修订不存在", "cv_revision_missing", 404)
+    return entry | {"annotation_set_id": annotation["id"]}
+
+
+def create_snapshot(ws: Workspace, body: SnapshotRequest) -> dict:
+    base = root(ws)
+    with ws.lock:
+        dataset = ws.get("cv_dataset", body.dataset_id)
+        task = active_task(ws, dataset["parent_id"])
+        revision = _revision(ws, dataset, body.annotation_revision)
+        for existing in ws.list("cv_snapshot", task["id"]):
+            data = existing["data"]
+            if (data["dataset_sha256"] == dataset["data"]["manifest_sha256"]
+                    and data["annotation_sha256"] == revision["sha256"]):
+                return existing
+        manifest = cv_dataset.read_document(base / dataset["data"]["manifest_rel"],
+                                            dataset["data"]["manifest_sha256"])
+        annotations = cv_dataset.read_document(base / revision["path_rel"], revision["sha256"])
+        if task["data"]["task_type"] != "image_classification" and not any(
+                item.get("objects") for item in annotations["items"]):
+            raise UserError("数据集没有有效标注，不能冻结快照", "cv_no_annotations", 409)
+        if annotations["classes"] != task["data"].get("classes") and task["data"].get("classes"):
+            missing = set(task["data"]["classes"]) - set(annotations["classes"])
+            if missing:
+                raise UserError(f"数据集缺少任务类别：{'、'.join(sorted(missing))}", "cv_class_mismatch")
+        references = {"dataset_id": dataset["id"], "dataset_sha256": dataset["data"]["manifest_sha256"],
+                      "annotation_set_id": revision["annotation_set_id"],
+                      "annotation_revision": revision["revision"], "annotation_sha256": revision["sha256"]}
+        document = cv_dataset.snapshot_document(manifest, annotations, references)
+        identifier = uid()
+        relative = f"snapshots/{identifier}.json"
+        digest = cv_dataset.write_document(base / relative, document)
+        summary = cv_dataset.summarize(document)
+        return ws.add("cv_snapshot", {
+            "name": body.name or f"{dataset['name']} r{revision['revision']}",
+            "task_type": document["task_type"], "classes": document["classes"], "path_rel": relative,
+            "sha256": digest, **references, **summary, "created_at": now()},
+            task["id"], identifier)
+
+
+def create_split(ws: Workspace, body: SplitRequest) -> dict:
+    base = root(ws)
+    with ws.lock:
+        snapshot = ws.get("cv_snapshot", body.snapshot_id)
+        active_task(ws, snapshot["parent_id"])
+        document = cv_dataset.read_document(base / snapshot["data"]["path_rel"], snapshot["data"]["sha256"])
+        split = cv_dataset.split_document(document, strategy=body.strategy, ratios=body.ratios,
+                                          seed=body.seed, group_key=body.group_key)
+        assignment_sha256 = hashlib.sha256(cv_dataset.canonical(split["assignment"])).hexdigest()
+        for existing in ws.list("cv_split", snapshot["id"]):
+            if existing["data"]["assignment_sha256"] == assignment_sha256:
+                return existing
+        identifier = uid()
+        relative = f"splits/{identifier}.json"
+        digest = cv_dataset.write_document(base / relative, split | {"snapshot_sha256": snapshot["data"]["sha256"]})
+        return ws.add("cv_split", {
+            "name": f"{body.strategy} {'/'.join(str(round(value, 2)) for value in split['ratios'])} s{body.seed}",
+            "task_id": snapshot["parent_id"], "snapshot_id": snapshot["id"],
+            "snapshot_sha256": snapshot["data"]["sha256"], "strategy": body.strategy,
+            "ratios": split["ratios"], "seed": body.seed, "group_key": body.group_key,
+            "counts": split["counts"], "group_counts": split["group_counts"], "path_rel": relative,
+            "sha256": digest,
+            "assignment_sha256": assignment_sha256,
+            "test_locked": True, "evaluation_count": 0, "created_at": now()}, snapshot["id"], identifier)
+
+
+# Training -----------------------------------------------------------------------------------
+
+def submit_training(ws: Workspace, jobs, body: TrainingRequest, *, operation_key: str | None = None,
+                    owner_run_id: str | None = None) -> dict:
+    root(ws)
+    unknown = set(body.hyperparameters) - ALLOWED_HYPERPARAMETERS
+    if unknown:
+        raise UserError(f"不支持的训练参数：{'、'.join(sorted(unknown))}", "cv_invalid_hyperparameter")
+    split = ws.get("cv_split", body.split_id)
+    snapshot = ws.get("cv_snapshot", split["data"]["snapshot_id"])
+    task = active_task(ws, snapshot["parent_id"])
+    if task["data"]["task_type"] != "image_classification" and int(
+            snapshot["data"].get("object_count", 0)) <= 0:
+        raise UserError("快照没有有效标注，不能训练", "cv_no_annotations", 409)
+    if split["data"]["counts"].get("val", 0) == 0:
+        raise UserError("验证集为空，无法训练", "cv_empty_val")
+    task_type = task["data"]["task_type"]
+    if task_type not in BASE_SUFFIX:
+        raise UserError("当前训练运行时尚未接入语义分割训练", "cv_training_unavailable", 409)
+    slot_device, runner_device = _devices(body.device)
+    base_file = body.base_file or f"yolo26{body.model_size}{BASE_SUFFIX[task_type]}.pt"
+    training_run_id = uid()
+    params = {
+        "op": "train", "task_id": task["id"], "task_type": task_type,
+        "classes": snapshot["data"]["classes"], "split_id": split["id"],
+        "split_rel": split["data"]["path_rel"], "split_sha256": split["data"]["sha256"],
+        "snapshot_id": snapshot["id"], "snapshot_rel": snapshot["data"]["path_rel"],
+        "snapshot_sha256": snapshot["data"]["sha256"], "training_run_id": training_run_id,
+        "base_file": base_file, "recipe": body.model_dump(), "device": slot_device,
+        "runner_device": runner_device,
+    }
+    with ws.lock:
+        job = jobs.submit("cv", f"训练 {task['name']}", params, operation_key=operation_key,
+                          owner_run_id=owner_run_id)
+        existing = next((item for item in ws.list("cv_training_run", task["id"])
+                         if job["id"] in item["data"].get("job_ids", [])), None)
+        if existing is None:
+            run_id = job["params"]["training_run_id"]
+            ws.add("cv_training_run", {
+                "name": f"{body.family}26{body.model_size} {body.epochs}e", "job_id": job["id"],
+                "job_ids": [job["id"]], "split_id": split["id"], "snapshot_id": snapshot["id"],
+                "family": body.family, "base_repo": body.base_repo, "base_file": base_file,
+                "recipe": body.model_dump(), "run_rel": f"runs/{run_id}", "created_at": now()},
+                task["id"], run_id)
+    return job
+
+
+def submit_resume(ws: Workspace, jobs, body: ResumeRequest, *, operation_key: str | None = None,
+                  owner_run_id: str | None = None) -> dict:
+    base = root(ws)
+    run = ws.get("cv_training_run", body.training_run_id)
+    task = active_task(ws, run["parent_id"])
+    previous = ws.get("job", run["data"]["job_id"])["data"]
+    if previous["state"] in {"queued", "running"}:
+        raise UserError("训练仍在运行", "cv_training_running", 409)
+    if previous["state"] == "succeeded":
+        raise UserError("训练已完成，不能续训", "cv_training_finished", 409)
+    if not (base / run["data"]["run_rel"] / "train" / "weights" / "last.pt").is_file():
+        raise UserError("没有可续训的检查点", "cv_checkpoint_missing", 409)
+    split = ws.get("cv_split", run["data"]["split_id"])
+    snapshot = ws.get("cv_snapshot", run["data"]["snapshot_id"])
+    slot_device, runner_device = _devices(run["data"]["recipe"].get("device", "auto"))
+    params = dict(previous["params"])
+    params = {key: value for key, value in params.items() if not key.startswith("_")} | {
+        "resume": True, "resumed_from_job_id": previous["id"], "device": slot_device,
+        "runner_device": runner_device, "split_sha256": split["data"]["sha256"],
+        "snapshot_sha256": snapshot["data"]["sha256"]}
+    with ws.lock:
+        job = jobs.submit("cv", f"续训 {task['name']}", params, operation_key=operation_key,
+                          owner_run_id=owner_run_id)
+        current = ws.get("cv_training_run", run["id"])
+        if job["id"] not in current["data"].get("job_ids", []):
+            ws.update("cv_training_run", run["id"], {
+                "job_id": job["id"], "job_ids": [*current["data"].get("job_ids", []), job["id"]]})
+    return job
+
+
+# Evaluation ---------------------------------------------------------------------------------
+
+def submit_evaluation(ws: Workspace, jobs, body: EvaluationRequest, *, operation_key: str | None = None,
+                      owner_run_id: str | None = None) -> dict:
+    root(ws)
+    candidate = ws.get("cv_candidate", body.candidate_id)
+    task = active_task(ws, candidate["parent_id"])
+    split = ws.get("cv_split", candidate["data"]["split_id"])
+    snapshot = ws.get("cv_snapshot", split["data"]["snapshot_id"])
+    if split["data"]["counts"].get("test", 0) == 0:
+        raise UserError("该划分没有测试集", "cv_empty_test", 409)
+    slot_device, runner_device = _devices(body.device)
+    params = body.model_dump() | {
+        "op": "evaluate", "task_id": task["id"], "evaluation_id": uid(),
+        "candidate": candidate["data"] | {"id": candidate["id"]}, "split_id": split["id"],
+        "split_rel": split["data"]["path_rel"], "split_sha256": split["data"]["sha256"],
+        "snapshot_rel": snapshot["data"]["path_rel"], "snapshot_sha256": snapshot["data"]["sha256"],
+        "device": slot_device, "runner_device": runner_device,
+    }
+    return jobs.submit("cv", f"独立评估 {task['name']}", params, operation_key=operation_key,
+                       owner_run_id=owner_run_id)
+
+
+# Registration and default models ------------------------------------------------------------
+
+def _slug(task: dict, candidate: dict, requested: str | None) -> str:
+    if requested:
+        return requested
+    ascii_name = re.sub(r"[^a-z0-9]+", "-", task["name"].lower()).strip("-")
+    kind = {"object_detection": "detect", "instance_segmentation": "seg",
+            "image_classification": "cls"}[candidate["data"]["task_type"]]
+    return f"{ascii_name or 'workshop'}-yolo-{kind}"[:54]
+
+
+def register_candidate(ws: Workspace, body: RegisterRequest):
+    from .. import model_library
+
+    base = root(ws)
+    candidate = ws.get("cv_candidate", body.candidate_id)
+    task = active_task(ws, candidate["parent_id"])
+    data = candidate["data"]
+    if data.get("registered_model_id"):
+        return model_library.resolve(data["registered_model_id"])
+    evaluations = [item for item in ws.list("cv_evaluation", candidate["id"])
+                   if item["data"].get("split_id") == data["split_id"]]
+    if not evaluations:
+        raise UserError("候选模型尚未在独立测试集上评估", "cv_evaluation_missing", 409)
+    evaluation = evaluations[-1]
+    parity = evaluation["data"].get("parity", {})
+    if not parity.get("passed"):
+        raise UserError("ONNX 推理对拍未通过，不能注册", "cv_parity_failed", 409)
+    split = ws.get("cv_split", data["split_id"])
+    snapshot = ws.get("cv_snapshot", data["snapshot_id"])
+    yolo_task = cv_dataset.YOLO_TASK[data["task_type"]]
+    size = data["input_size"][0]
+    if yolo_task == "classify":
+        preprocessing = {"type": "resize_shorter_center_crop", "size": size, "mean": [0, 0, 0],
+                         "std": [1, 1, 1], "rgb_scale": "uint8 / 255", "output": "probabilities"}
+    else:
+        preprocessing = {"type": "letterbox", "size": size, "rgb_scale": "uint8 / 255", "padding": 114,
+                         "output": data.get("output_format") or "xywh_class_scores"}
+    applicability = (body.applicability.model_dump(mode="json", exclude_none=True) if body.applicability
+                     else {key: value for key, value in task["data"].get("applicability", {}).items() if value})
+    identifier = model_library.next_version_id(_slug(task, candidate, body.slug))
+    recipe = data.get("recipe", {})
+    manifest = model_library.ModelManifest(
+        id=identifier, name=body.name, version=identifier.rsplit("-v", 1)[-1], task=data["task_type"],
+        architecture=f"ultralytics-yolo26{recipe.get('model_size', '')}-{yolo_task}",
+        file="model.onnx", sha256=data["onnx_sha256"], size_bytes=data["size_bytes"],
+        source=f"模型工坊训练：{task['name']}；底座 {data['base']['repo_id']}/{data['base']['filename']}"
+               f"@{data['base']['revision'][:12]}",
+        input_size=data["input_size"], classes=data["classes"], confidence=body.confidence, iou=body.iou,
+        preprocessing=preprocessing,
+        provenance={"exporter": "ultralytics", "runtime": data.get("runtime", {}), "opset": 17},
+        family="yolo", runtime="onnx", status="registered",
+        lineage={"task_id": task["id"], "task_name": task["name"], "candidate_id": candidate["id"],
+                 "training_run_id": data["training_run_id"], "snapshot_id": snapshot["id"],
+                 "snapshot_sha256": snapshot["data"]["sha256"], "split_id": split["id"],
+                 "split_sha256": split["data"]["sha256"], "base": data["base"], "recipe": recipe},
+        evaluation={"evaluation_id": evaluation["id"], "metrics": evaluation["data"].get("metrics", {}),
+                    "counts": evaluation["data"].get("counts"), "parity": parity,
+                    "test_images": evaluation["data"].get("test_images"),
+                    "test_groups": evaluation["data"].get("test_groups")},
+        applicability=applicability,
+    )
+    model = model_library.register(base / data["dir_rel"], manifest)
+    with ws.lock:
+        ws.update("cv_candidate", candidate["id"], {"registered_model_id": model.id})
+        ws.add("model_release", {"name": model.id, "action": "register", "model_id": model.id,
+                                 "candidate_id": candidate["id"], "evaluation_id": evaluation["id"],
+                                 "at": now()}, task["id"])
+    return model
+
+
+def slot_task(slot: str) -> str:
+    from ..legacy_models.catalog import ALGORITHMS
+
+    kind, _, name = slot.partition(":")
+    if kind == "legacy":
+        if name not in ALGORITHMS or not ALGORITHMS[name]["model_id"]:
+            raise UserError("该算法不使用模型", "cv_invalid_slot")
+        return ALGORITHMS[name]["task"]
+    return name
+
+
+def set_default_model(ws: Workspace, body: DefaultModelRequest) -> dict:
+    from .. import model_library
+
+    root(ws)
+    required = slot_task(body.slot)
+    if body.model_id:
+        model = model_library.resolve(body.model_id)
+        if not model_library.task_compatible(model.task, required):
+            raise UserError("模型任务与默认位置不一致", "model_task_mismatch")
+    if body.task_id:
+        ws.get("cv_task", body.task_id)
+    release_id = uid()
+    entry = model_library.set_default(body.slot, body.model_id, release_id=release_id, reason=body.reason)
+    with ws.lock:
+        ws.add("model_release", {"name": body.model_id or "built-in", "action": "set_default",
+                                 "slot": body.slot, "model_id": body.model_id,
+                                 "previous": entry["previous"], "reason": body.reason, "at": entry["at"]},
+               body.task_id, release_id)
+    return entry
+
+
+# Publication (Job supervisor, inside its transaction) ----------------------------------------
+
+def _add(session, kind: str, identifier: str, parent_id: str | None, name: str, data: dict) -> None:
+    session.add(Entity(id=identifier, kind=kind, parent_id=parent_id, name=name, code="", data=data,
+                       created_at=now(), updated_at=now()))
+    Workspace.audit(session, "create", identifier, {"kind": kind})
+
+
+def publish_cv(ws: Workspace, session, job_id: str, job: dict, payload: dict) -> None:
+    params = job["params"]
+    operation = payload.get("op")
+    if operation == "import_dataset":
+        dataset, annotation = payload["cv_dataset"], payload["annotation"]
+        _add(session, "cv_dataset", dataset["id"], params["task_id"], params["name"], dataset | {
+            "source_path": params["path"], "group_by": params["group_by"],
+            "group_pattern": params.get("group_pattern"), "task_type": params["task_type"],
+            "annotation_set_id": annotation["id"], "job_id": job_id, "created_at": now()})
+        _add(session, "annotation_set", annotation["id"], dataset["id"], params["name"], {
+            "current_revision": 1, "revisions": [annotation | {"job_id": job_id, "created_at": now()}]})
+    elif operation == "train":
+        candidate = payload["candidate"]
+        _add(session, "cv_candidate", candidate["id"], params["task_id"],
+             f"{params['recipe']['family']}26{params['recipe']['model_size']}", candidate)
+        run = session.get(Entity, params["training_run_id"])
+        if run is not None:
+            run.data = run.data | {"candidate_ids": [*run.data.get("candidate_ids", []), candidate["id"]],
+                                   "val_metrics": candidate.get("val_metrics", {})}
+            run.updated_at = now()
+    elif operation == "install_example":
+        _publish_example(session, job_id, params, payload)
+    elif operation == "evaluate":
+        evaluation = payload["evaluation"]
+        candidate = params["candidate"]
+        _add(session, "cv_evaluation", evaluation["id"], candidate["id"], f"test {evaluation['test_images']}",
+             evaluation | {"job_id": job_id, "task_id": params["task_id"]})
+        split = session.get(Entity, params["split_id"])
+        if split is not None:
+            split.data = split.data | {"evaluation_count": int(split.data.get("evaluation_count", 0)) + 1}
+            split.updated_at = now()
+        row = session.get(Entity, candidate["id"])
+        if row is not None:
+            row.data = row.data | {"latest_evaluation_id": evaluation["id"]}
+            row.updated_at = now()
+
+
+def _publish_example(session, job_id: str, params: dict, payload: dict) -> None:
+    """Every record of a bundled example appears in one transaction, as ordinary workshop data."""
+    from sqlalchemy import select
+
+    example = payload["example"]
+    task = payload["task"]
+    stamp = now()
+    task_id = params["task_id"]
+    _add(session, "cv_task", task_id, None, task["name"], {
+        "name": task["name"], "task_type": task["task_type"], "classes": task["classes"],
+        "description": task["description"], "applicability": task["applicability"],
+        "origin": {"example": example["id"], "source": task.get("source", {})},
+        "status": "active", "references": [], "conversation_ids": [], "example": example})
+    dataset = payload["example_dataset"]
+    _add(session, "cv_dataset", params["dataset_id"], task_id, dataset["name"], dataset | {
+        "id": params["dataset_id"], "manifest_rel": f"datasets/{params['dataset_id']}/manifest.json",
+        "task_type": task["task_type"], "annotation_set_id": params["annotation_set_id"],
+        "source_path": None, "job_id": job_id, "example": example["id"], "created_at": stamp})
+    annotation = payload["annotation"]
+    _add(session, "annotation_set", params["annotation_set_id"], params["dataset_id"], dataset["name"], {
+        "current_revision": 1, "revisions": [{
+            "id": params["annotation_set_id"], "revision": 1, "source": "import",
+            "path_rel": f"annotations/{params['annotation_set_id']}/r0001.json",
+            "sha256": annotation["sha256"], "object_count": annotation["object_count"],
+            "job_id": job_id, "created_at": stamp}]})
+    snapshot = payload["snapshot"]
+    _add(session, "cv_snapshot", params["snapshot_id"], task_id, f"{dataset['name']} r1", snapshot | {
+        "name": f"{dataset['name']} r1", "task_type": task["task_type"], "classes": task["classes"],
+        "path_rel": f"snapshots/{params['snapshot_id']}.json", "created_at": stamp})
+    split = payload["split"]
+    ratios = "/".join(str(round(value, 2)) for value in split["ratios"])
+    _add(session, "cv_split", params["split_id"], params["snapshot_id"],
+         f"{split['strategy']} {ratios} s{split['seed']}", split | {
+             "name": f"{split['strategy']} {ratios} s{split['seed']}", "task_id": task_id,
+             "snapshot_id": params["snapshot_id"], "snapshot_sha256": snapshot["sha256"],
+             "path_rel": f"splits/{params['split_id']}.json", "test_locked": True,
+             "evaluation_count": 1 if payload.get("evaluation") else 0, "created_at": stamp})
+    candidate = payload.get("candidate")
+    if candidate:
+        recipe = candidate.get("recipe", {})
+        _add(session, "cv_training_run", params["training_run_id"], task_id,
+             f"{candidate.get('family', 'yolo')}26{recipe.get('model_size', '')} {recipe.get('epochs', '')}e", {
+                 "job_id": None, "job_ids": [], "completed": True, "split_id": params["split_id"],
+                 "snapshot_id": params["snapshot_id"], "family": candidate.get("family", "yolo"),
+                 "base_repo": candidate.get("base", {}).get("repo_id"),
+                 "base_file": candidate.get("base", {}).get("filename"), "recipe": recipe,
+                 "run_rel": f"runs/{params['training_run_id']}", "candidate_ids": [candidate["id"]],
+                 "val_metrics": candidate.get("val_metrics", {}), "example": example["id"],
+                 "created_at": stamp})
+        evaluation = payload.get("evaluation")
+        if evaluation:
+            candidate = candidate | {"latest_evaluation_id": evaluation["id"]}
+            _add(session, "cv_evaluation", evaluation["id"], candidate["id"],
+                 f"test {evaluation.get('test_images')}", evaluation | {"job_id": None, "task_id": task_id})
+        _add(session, "cv_candidate", candidate["id"], task_id,
+             f"{candidate.get('family', 'yolo')}26{recipe.get('model_size', '')}", candidate)
+    record = session.scalars(select(Entity).where(
+        Entity.kind == "cv_example", Entity.code == example["id"], Entity.deleted_at.is_(None))).first()
+    if record is not None:
+        record.data = record.data | {"state": "installed", "task_id": task_id, "version": example["version"],
+                                     "updated": stamp}
+        record.updated_at = stamp
+
+
+def active_jobs_for(ws: Workspace, jobs, task_id: str) -> list[dict]:
+    return [job for job in jobs.list() if job["state"] in {"queued", "running"}
+            and (job.get("params", {}).get("task_id") == task_id)]
+
+
+def delete_task(ws: Workspace, jobs, task_id: str) -> dict:
+    """Soft-delete a task and its records; files stay in the workshop folder (D-29)."""
+    from .examples import dismiss
+
+    root(ws)
+    with ws.lock:
+        task = ws.get("cv_task", task_id)
+        if active_jobs_for(ws, jobs, task_id):
+            raise UserError("建模任务仍有作业运行，请先取消或等待完成", "cv_task_busy", 409)
+        summary = ws.delete("cv_task", task_id, cascade=True)
+        dismiss(ws, task)
+    return {"deleted": True, "task_id": task_id, "name": task["name"]} | {
+        key: value for key, value in summary.items() if key == "deleted"}
+
+
+def delete_dataset(ws: Workspace, jobs, dataset_id: str) -> dict:
+    """Remove a dataset from its task; frozen snapshots and splits keep their own content."""
+    root(ws)
+    with ws.lock:
+        dataset = ws.get("cv_dataset", dataset_id)
+        if active_jobs_for(ws, jobs, dataset["parent_id"]):
+            raise UserError("建模任务仍有作业运行，请先取消或等待完成", "cv_task_busy", 409)
+        ws.delete("cv_dataset", dataset_id, cascade=True)
+    return {"deleted": True, "dataset_id": dataset_id, "name": dataset["name"]}

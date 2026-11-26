@@ -114,10 +114,10 @@ def prepare_measurement(workspace: Workspace, plots: Plots, body: MeasurementReq
     if height:
         prepared["_height"] = height
     if "panicle_count" in body.algorithms:
-        from ..model_library import resolve
+        from ..model_library import resolve, task_compatible
 
         model = resolve(body.detection_model_id)
-        if model.task != "panicle_detection":
+        if not task_compatible(model.task, "panicle_detection"):
             raise UserError("须选择穗数检测模型", "model_task_mismatch")
         prepared["_model"] = model.model_dump(exclude={"path", "scope", "available"})
     return prepared

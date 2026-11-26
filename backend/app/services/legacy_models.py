@@ -4,7 +4,7 @@ from ..core import UserError
 from ..db import Workspace
 from ..legacy_models.catalog import ALGORITHMS, catalog
 from ..legacy_models.schemas import LegacyModelRequest
-from ..model_library import resolve
+from ..model_library import default_model, resolve, task_compatible
 from ..phenotyping.schemas import MeasurementRequest
 from ..plots import Plots
 from .phenotyping import prepare_measurement, publish_measurements
@@ -21,8 +21,10 @@ def prepare(workspace: Workspace, plots: Plots, body: LegacyModelRequest) -> dic
     params["band_map"] = shared["band_map"]
     algorithm = ALGORITHMS[body.algorithm]
     if algorithm["model_id"]:
-        model = resolve(body.model_id or algorithm["model_id"])
-        if model.task != algorithm["task"]:
+        # Explicit trial model, else the tracked user default (D-50), else the bundled model.
+        model = resolve(body.model_id or default_model(f"legacy:{body.algorithm}")
+                        or algorithm["model_id"])
+        if not task_compatible(model.task, algorithm["task"]):
             raise UserError("模型任务与算法不一致", "model_task_mismatch")
         params["_model"] = model.model_dump(exclude={"path", "scope", "available"})
         params["model_id"] = model.id

@@ -20,6 +20,7 @@ from ..analysis.schemas import AnalysisRequest, AnalysisView, ReportRequest
 from ..capabilities.compute import agent_job_view
 from ..capabilities.context import ObservationRef, WorkspaceContext
 from ..core import Access, UserError
+from ..cv.tasks import CvTaskCreate, CvTaskView
 from ..db import Workspace
 from ..jobs import Jobs
 from ..legacy_models.schemas import LegacyAlgorithmView, LegacyModelRequest
@@ -620,5 +621,137 @@ def create_mcp_server(
                         model[field] = model[field][:20]
                 result["model"] = model
             return result
+
+    @server.tool()
+    @_expected_errors
+    def list_cv_models(task: str | None = None) -> list[dict]:
+        """List bundled and user CV models with task, classes, evaluation summary and defaults."""
+        from ..capabilities.cv_model_ops import _library
+
+        return _library(task)
+
+    @server.tool()
+    @_expected_errors
+    def list_modelling_tasks(include_archived: bool = False) -> list[dict]:
+        """List model-workshop modelling tasks (global, independent of the open project)."""
+        from ..cv.registry import workshop
+        from ..cv.tasks import list_tasks
+
+        ws, _jobs = workshop()
+        return [item.model_dump(exclude={"conversation_ids"}) for item in list_tasks(ws, include_archived)]
+
+    @server.tool()
+    @_expected_errors
+    def read_modelling_task(task_id: str) -> dict:
+        """Read one modelling task with datasets, splits, training runs, candidates and evaluations."""
+        from ..cv.registry import workshop
+        from ..cv.views import task_detail
+
+        ws, _jobs = workshop()
+        return task_detail(ws, task_id).model_dump()
+
+    @server.tool()
+    @_expected_errors
+    def cv_runtime_status() -> dict:
+        """Report the separately installed cv-train runtime (torch, CUDA, devices)."""
+        from ..cv.runtime import status
+
+        return status().model_dump()
+
+    @server.tool()
+    @_expected_errors
+    def create_modelling_task(request: CvTaskCreate) -> CvTaskView:
+        """Create a global model-workshop task from an explicit target, classes and applicability."""
+        from ..cv.registry import workshop
+        from ..cv.tasks import create_task
+
+        ws, _jobs = workshop()
+        return create_task(ws, request)
+
+    @server.tool()
+    @_expected_errors
+    def inspect_cv_dataset_source(request: dict) -> dict:
+        """Inspect a granted local dataset before import; detect format, label pairing and grouping."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import DatasetInspectRequest
+
+        body = DatasetInspectRequest.model_validate(request)
+        access.selected(body.path)
+        ws, _jobs = workshop()
+        return service.inspect_source(ws, body).model_dump()
+
+    @server.tool()
+    @_expected_errors
+    def import_cv_dataset(request: dict, operation_key: str) -> JobView:
+        """Submit a granted local YOLO, COCO, paired-mask or class-folder dataset to the global workshop."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import DatasetImportRequest
+
+        body = DatasetImportRequest.model_validate(request)
+        access.selected(body.path)
+        ws, model_jobs = workshop()
+        return agent_job_view(service.submit_import(
+            ws, model_jobs, body, operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def create_cv_snapshot(request: dict) -> dict:
+        """Freeze one imported dataset and annotation revision as an immutable snapshot."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import SnapshotRequest
+
+        ws, _jobs = workshop()
+        return service.create_snapshot(ws, SnapshotRequest.model_validate(request))
+
+    @server.tool()
+    @_expected_errors
+    def create_cv_split(request: dict) -> dict:
+        """Create a leakage-safe grouped train, validation and locked-test split."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import SplitRequest
+
+        ws, _jobs = workshop()
+        return service.create_split(ws, SplitRequest.model_validate(request))
+
+    @server.tool()
+    @_expected_errors
+    def submit_cv_training(request: dict, operation_key: str) -> JobView:
+        """Submit YOLO training in the separately installed cv-train runtime."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import TrainingRequest
+
+        ws, model_jobs = workshop()
+        return agent_job_view(service.submit_training(
+            ws, model_jobs, TrainingRequest.model_validate(request),
+            operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def submit_cv_evaluation(request: dict, operation_key: str) -> JobView:
+        """Evaluate a candidate on its locked test set and run ONNX application parity."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import EvaluationRequest
+
+        ws, model_jobs = workshop()
+        return agent_job_view(service.submit_evaluation(
+            ws, model_jobs, EvaluationRequest.model_validate(request),
+            operation_key=check_operation_key(operation_key)))
+
+    @server.tool()
+    @_expected_errors
+    def register_cv_model(request: dict) -> dict:
+        """Register an independently evaluated, parity-passed candidate without changing defaults."""
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import RegisterRequest
+
+        ws, _jobs = workshop()
+        return service.register_candidate(ws, RegisterRequest.model_validate(request)).model_dump()
 
     return server

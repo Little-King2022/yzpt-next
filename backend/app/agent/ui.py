@@ -100,7 +100,7 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
         # endpoint (and its worker thread) sees it.
         from .home import REQUEST_SCOPE
 
-        REQUEST_SCOPE.set("home" if x_agent_scope == "home" else None)
+        REQUEST_SCOPE.set(x_agent_scope if x_agent_scope in ("home", "modelops") else None)
 
     router = APIRouter(prefix="/api/v1/agent", tags=["agent"], dependencies=[Depends(request_scope)])
     def proposals():

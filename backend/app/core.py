@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
+import stat
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 from urllib.parse import quote
+
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
 
 
 def now() -> str:
@@ -34,15 +38,89 @@ class UserError(Exception):
 class Access:
     def __init__(self) -> None:
         self.paths: set[Path] = set()
+        self.source_paths: set[Path] = set()
 
     def grant(self, path: str) -> None:
         self.paths.add(Path(path).resolve())
+
+    def grant_source(self, path: str) -> Path:
+        """Grant one existing directory for read-only domain ingestion."""
+        candidate = Path(path)
+        try:
+            info = candidate.lstat()
+            resolved = candidate.resolve(strict=True)
+        except OSError as error:
+            raise UserError("数据源目录不存在", "source_path_missing", 404) from error
+        if not resolved.is_dir():
+            raise UserError("数据源路径必须是文件夹", "source_path_not_directory", 422)
+        if candidate.is_symlink() or getattr(info, "st_file_attributes", 0) & _REPARSE_POINT:
+            raise UserError("数据源目录不能是链接", "source_path_link", 422)
+        self.source_paths.add(resolved)
+        return resolved
 
     def selected(self, path: str) -> Path:
         resolved = Path(path).resolve()
         if resolved not in self.paths:
             raise UserError("请通过文件对话框选择路径", "path_not_granted", 403)
         return resolved
+
+    def selected_source(self, path: str) -> Path:
+        resolved = Path(path).resolve()
+        if resolved not in self.paths and resolved not in self.source_paths:
+            raise UserError("请选择数据源文件夹或在消息中粘贴完整路径", "source_path_not_granted", 403)
+        if not resolved.is_dir():
+            raise UserError("数据源目录不存在", "source_path_missing", 404)
+        return resolved
+
+
+_QUOTED_PATH = re.compile(r"[\"'“‘](.*?)[\"'”’]")
+_WINDOWS_PATH = re.compile(r"(?i)(?:[a-z]:[\\/]|\\\\)[^\r\n\"<>|?*]+")
+_POSIX_PATH = re.compile(r"(?<![\w:])/(?:[^\s\r\n\"'<>|?*]+)")
+_PATH_END = " \t.,;:!?。，；：！？、)]}）】》"
+_PATH_BOUNDARIES = "\t\r\n,;!?。，；！？、)]}）】》"
+
+
+def explicit_source_directories(text: str, limit: int = 8) -> list[Path]:
+    """Find existing absolute directories explicitly present in one user message.
+
+    Tool arguments never call this helper, so a model cannot authorize a guessed path.
+    """
+    raw = [match.group(1) for match in _QUOTED_PATH.finditer(text)]
+    raw += [match.group(0) for match in _WINDOWS_PATH.finditer(text)]
+    if os.name != "nt":
+        raw += [match.group(0) for match in _POSIX_PATH.finditer(text)]
+    found: list[Path] = []
+    seen: set[Path] = set()
+    for value in raw:
+        candidate = value.rstrip(_PATH_END)
+        attempts = [candidate]
+        attempts.extend(
+            candidate[:index].rstrip(_PATH_END)
+            for index, char in reversed(list(enumerate(candidate)))
+            if char in _PATH_BOUNDARIES and candidate[:index].rstrip(_PATH_END)
+        )
+        while " " in candidate:
+            candidate = candidate.rsplit(" ", 1)[0].rstrip(_PATH_END)
+            attempts.append(candidate)
+        for attempt in attempts:
+            path = Path(attempt)
+            if not path.is_absolute():
+                continue
+            try:
+                info = path.lstat()
+                resolved = path.resolve(strict=True)
+            except OSError:
+                continue
+            if (not resolved.is_dir() or path.is_symlink()
+                    or getattr(info, "st_file_attributes", 0) & _REPARSE_POINT):
+                continue
+            if resolved not in seen:
+                found.append(resolved)
+                seen.add(resolved)
+            break
+        if len(found) >= limit:
+            break
+    return found
 
 
 def inside(root: Path, reference: str) -> Path:

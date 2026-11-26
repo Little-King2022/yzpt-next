@@ -19,6 +19,36 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .core import UserError
 
 MANIFEST = "model.json"
+DEFAULTS = "defaults.json"
+
+DOMAIN_TASKS = (
+    "plot_segmentation", "panicle_detection", "tiller_detection", "disease_detection",
+    "insect_detection", "phenology_classification", "growth_stage_classification",
+)
+GENERIC_TASKS = (
+    "object_detection", "instance_segmentation", "image_classification", "semantic_segmentation",
+    "oriented_detection", "keypoint_detection", "feature_extraction",
+)
+ModelTask = Literal[
+    "plot_segmentation", "panicle_detection", "tiller_detection", "disease_detection",
+    "insect_detection", "phenology_classification", "growth_stage_classification",
+    "object_detection", "instance_segmentation", "image_classification", "semantic_segmentation",
+    "oriented_detection", "keypoint_detection", "feature_extraction",
+]
+# A generic workshop model can be tried wherever the domain task has the same output contract.
+COMPATIBLE_TASKS = {
+    "panicle_detection": "object_detection",
+    "tiller_detection": "object_detection",
+    "disease_detection": "object_detection",
+    "insect_detection": "object_detection",
+    "plot_segmentation": "instance_segmentation",
+    "phenology_classification": "image_classification",
+    "growth_stage_classification": "image_classification",
+}
+
+
+def task_compatible(model_task: str, required_task: str) -> bool:
+    return model_task == required_task or COMPATIBLE_TASKS.get(required_task) == model_task
 
 
 class ModelManifest(BaseModel):
@@ -27,10 +57,7 @@ class ModelManifest(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{1,63}$")
     name: str = Field(min_length=1, max_length=120)
     version: str = Field(default="1", max_length=32)
-    task: Literal[
-        "plot_segmentation", "panicle_detection", "tiller_detection", "disease_detection",
-        "insect_detection", "phenology_classification", "growth_stage_classification",
-    ] = "plot_segmentation"
+    task: ModelTask = "plot_segmentation"
     architecture: str = Field(default="yolo-seg", max_length=64)
     file: str = Field(pattern=r"^[^/\\]+\.onnx$")
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -42,6 +69,14 @@ class ModelManifest(BaseModel):
     iou: float = Field(default=0.25, gt=0, le=1)
     preprocessing: dict = Field(default_factory=dict)
     provenance: dict = Field(default_factory=dict)
+    # Model-workshop fields (D-70–D-75); absent in manifests written before the workshop.
+    family: Literal["yolo", "sam3", "dinov3", "resnet", "legacy"] | None = None
+    runtime: Literal["onnx", "torch"] = "onnx"
+    status: Literal["candidate", "registered", "retired"] = "registered"
+    lineage: dict = Field(default_factory=dict)
+    evaluation: dict = Field(default_factory=dict)
+    applicability: dict = Field(default_factory=dict)
+    reference_profile: dict = Field(default_factory=dict)
 
 
 class ModelAddin(ModelManifest):
@@ -215,7 +250,7 @@ def install(
 
 
 def _user_manifest(model_id: str) -> Path:
-    model = next((item for item in scan() if item.id == model_id), None)
+    model = next((item for item in scan(task=None) if item.id == model_id), None)
     if model is None:
         raise UserError("模型不在模型库中", "model_not_found", 404)
     if model.scope != "user":
@@ -226,4 +261,129 @@ def _user_manifest(model_id: str) -> Path:
 def remove(model_id: str) -> None:
     import shutil
 
-    shutil.rmtree(_user_manifest(model_id).parent)
+    manifest = _user_manifest(model_id)
+    if model_id in read_defaults()["defaults"].values():
+        raise UserError("该模型仍是默认模型，请先切换默认模型", "model_in_use", 409)
+    shutil.rmtree(manifest.parent)
+
+
+def describe_onnx(path: Path) -> dict:
+    """Input/output shapes and Ultralytics metadata of any ONNX model, without task checks."""
+    import ast
+
+    import onnxruntime as ort
+
+    try:
+        session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    except Exception as error:
+        raise UserError("无法读取 ONNX 模型", "invalid_model") from error
+    meta = session.get_modelmeta().custom_metadata_map
+    try:
+        names = ast.literal_eval(meta.get("names", "{}"))
+        classes = [str(names[key]) for key in sorted(names)] if isinstance(names, dict) else []
+    except (ValueError, SyntaxError):
+        classes = []
+    return {
+        "inputs": [{"name": item.name, "shape": list(item.shape)} for item in session.get_inputs()],
+        "outputs": [{"name": item.name, "shape": list(item.shape)} for item in session.get_outputs()],
+        "task": meta.get("task"),
+        "classes": classes,
+        "end2end": str(meta.get("end2end", "")).lower() == "true",
+        "metadata": dict(meta),
+    }
+
+
+def detection_output_format(description: dict, class_count: int) -> str:
+    """YOLO26 exports [1, max_det, 6] (xyxy, score, class); YOLO11 exports [1, 4 + nc, anchors]."""
+    shape = description["outputs"][0]["shape"] if description["outputs"] else []
+    if description.get("end2end") or (
+        len(shape) == 3 and shape[2] == 6 and shape[1] != 4 + class_count
+    ):
+        return "end2end_xyxy_score_class"
+    return "xywh_class_scores"
+
+
+def register(source_directory: Path, manifest: ModelManifest) -> ModelAddin:
+    """Copy a verified candidate (ONNX + manifest) into the user library as an immutable version."""
+    import hashlib
+    import shutil
+
+    weights = source_directory / manifest.file
+    if not weights.is_file():
+        raise UserError("候选模型文件缺失", "model_missing", 404)
+    with weights.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if digest != manifest.sha256:
+        raise UserError("候选模型校验值不匹配", "model_hash_mismatch", 409)
+    existing = next((item for item in scan(task=None) if item.id == manifest.id), None)
+    if existing:
+        if existing.sha256 == digest and existing.available:
+            return existing
+        raise UserError("模型库中已有同名版本", "model_exists", 409)
+    target = user_directory() / manifest.id
+    temporary = target.with_name(target.name + ".part")
+    if temporary.exists():
+        shutil.rmtree(temporary)
+    temporary.mkdir(parents=True)
+    shutil.copyfile(weights, temporary / manifest.file)
+    (temporary / MANIFEST).write_text(
+        json.dumps(manifest.model_dump(), ensure_ascii=False, indent=2) + "\n", "utf-8"
+    )
+    temporary.replace(target)
+    return next(item for item in scan(task=None) if item.id == manifest.id)
+
+
+def next_version_id(slug: str) -> str:
+    import re
+
+    base = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")[:54] or "model"
+    used = {item.id for item in scan(task=None)}
+    version = 1
+    while f"{base}-v{version}" in used or (user_directory() / f"{base}-v{version}").exists():
+        version += 1
+    return f"{base}-v{version}"
+
+
+def _defaults_path() -> Path:
+    return user_directory() / DEFAULTS
+
+
+def read_defaults() -> dict:
+    path = _defaults_path()
+    if not path.is_file():
+        return {"defaults": {}, "history": []}
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        logger.warning("Ignoring unreadable model defaults file {}", path)
+        return {"defaults": {}, "history": []}
+    return {"defaults": dict(data.get("defaults", {})), "history": list(data.get("history", []))}
+
+
+def default_model(slot: str) -> str | None:
+    """User-selected default for an algorithm or task slot; None keeps the built-in default."""
+    return read_defaults()["defaults"].get(slot)
+
+
+def set_default(slot: str, model_id: str | None, *, release_id: str | None = None,
+                reason: str = "") -> dict:
+    """Record a tracked switch of the default model; history keeps every previous choice."""
+    from .core import now
+
+    if model_id is not None:
+        resolve(model_id)
+    state = read_defaults()
+    previous = state["defaults"].get(slot)
+    if model_id is None:
+        state["defaults"].pop(slot, None)
+    else:
+        state["defaults"][slot] = model_id
+    entry = {"slot": slot, "model_id": model_id, "previous": previous, "release_id": release_id,
+             "reason": reason, "at": now()}
+    state["history"].append(entry)
+    path = _defaults_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", "utf-8")
+    temporary.replace(path)
+    return entry

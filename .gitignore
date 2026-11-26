@@ -30,3 +30,7 @@ cache/
 .DS_Store
 package-lock.json
 docs/patches/
+
+# Bundled model-workshop example weights (Git LFS)
+!resources/examples/**/*.pt
+!resources/examples/**/*.onnx

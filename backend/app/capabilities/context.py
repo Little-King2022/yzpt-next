@@ -33,6 +33,7 @@ class AgentDependencies:
     experiment_id: str | None = None
     conversation_id: str | None = None
     memory_settings: dict | None = None
+    task_id: str | None = None
 
 
 class ObservationRef(BaseModel):
@@ -56,7 +57,8 @@ class WorkspaceContext(BaseModel):
 
 
 def context_tools(*, code_workspace: bool = False, backend_maintenance: bool = False,
-                  native_files: bool = False) -> FunctionToolset[AgentDependencies]:
+                  native_files: bool = False,
+                  project_context: bool = True) -> FunctionToolset[AgentDependencies]:
     tools = FunctionToolset[AgentDependencies]()
 
     @tools.tool
@@ -81,7 +83,8 @@ def context_tools(*, code_workspace: bool = False, backend_maintenance: bool = F
                 ),
                 CapabilitySummary(
                     capability_id="backend_maintenance", effect="write", execution="metadata",
-                    requirements=["user_authorized_application_source_change", "electron_development_supervisor"],
+                    requirements=["active_user_task", "reproducible_capability_gap_or_explicit_source_change",
+                                  "electron_development_supervisor", "independent_rollback"],
                     availability="available" if backend_maintenance else "unavailable",
                 ),
             ]
@@ -90,6 +93,9 @@ def context_tools(*, code_workspace: bool = False, backend_maintenance: bool = F
         ) for entry in entries
             if (capability_id is None or entry.capability_id == capability_id)
             and (not ctx.deps.read_only or entry.effect == "read")]
+
+    if not project_context:
+        return tools
 
     @tools.tool
     def read_workspace_context(

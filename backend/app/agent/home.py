@@ -20,8 +20,8 @@ from ..core import Settings, sqlite_readonly_uri
 from ..db import Workspace
 
 HOME_NAME = "主页"
-# Set per request from the `X-Agent-Scope: home` header: global conversations stay reachable
-# while a project is open.
+# Set per request from the `X-Agent-Scope` header (`home` or `modelops`): global conversations
+# stay reachable while a project is open.
 REQUEST_SCOPE: ContextVar[str | None] = ContextVar("agent_request_scope", default=None)
 
 
@@ -98,14 +98,22 @@ def home_tools(settings: Settings) -> FunctionToolset:
 
 
 class ActiveRuntime:
-    """Delegates to the project runtime while a project is open, else to the home runtime."""
+    """Delegates to the project runtime while a project is open, else to the home runtime.
 
-    def __init__(self, project, home):
+    `X-Agent-Scope: modelops` selects the global model-workshop runtime regardless of the project.
+    """
+
+    def __init__(self, project, home, modelops=None):
         object.__setattr__(self, "_project", project)
         object.__setattr__(self, "_home", home)
+        object.__setattr__(self, "_modelops", modelops)
 
     def current(self):
-        if REQUEST_SCOPE.get() != "home" and self._project.ws.path is not None:
+        scope = REQUEST_SCOPE.get()
+        if scope == "modelops" and self._modelops is not None:
+            self._modelops.ws.ensure()
+            return self._modelops
+        if scope != "home" and self._project.ws.path is not None:
             return self._project
         self._home.ws.ensure()
         return self._home

@@ -28,6 +28,7 @@ class WorkspaceCreate(StrictModel):
 
 class PathRequest(StrictModel):
     path: str
+    mode: Literal["selected", "source"] = "selected"
 
 
 class ProjectUpdate(StrictModel):

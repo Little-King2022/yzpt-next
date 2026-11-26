@@ -1,0 +1,239 @@
+"""Hugging Face Hub search and pinned downloads (D-73).
+
+Only bounded summaries reach the model. Downloads pin a commit revision and verify the LFS
+SHA-256. The token is read from the local credential store inside the service process and is
+never written to Job parameters, logs, tool results or runner environments.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+from typing import Callable, Literal
+
+from loguru import logger
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..core import Settings, UserError
+
+TOKEN_REFERENCE = "huggingface:token"
+DEFAULT_ENDPOINT = "https://huggingface.co"
+HUB_TASKS = {
+    "object_detection": "object-detection",
+    "instance_segmentation": "image-segmentation",
+    "semantic_segmentation": "image-segmentation",
+    "image_classification": "image-classification",
+    "feature_extraction": "image-feature-extraction",
+    "mask_generation": "mask-generation",
+}
+
+
+class HubSettings(BaseModel):
+    endpoint: str = DEFAULT_ENDPOINT
+    token_configured: bool = False
+
+
+class HubSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    endpoint: str | None = Field(default=None, pattern=r"^https://[A-Za-z0-9.-]+(:\d+)?/?$")
+    token: str | None = Field(default=None, min_length=8, max_length=400)
+    clear_token: bool = False
+
+
+class HubModelSummary(BaseModel):
+    id: str
+    task: str | None = None
+    library: str | None = None
+    downloads: int | None = None
+    likes: int | None = None
+    license: str | None = None
+    gated: bool | str | None = None
+    parameters: int | None = None
+    base_models: list[str] = Field(default_factory=list)
+    updated_at: str | None = None
+    url: str
+
+
+class HubDatasetSummary(BaseModel):
+    id: str
+    downloads: int | None = None
+    likes: int | None = None
+    license: str | None = None
+    gated: bool | str | None = None
+    tasks: list[str] = Field(default_factory=list)
+    updated_at: str | None = None
+    url: str
+
+
+class HubFile(BaseModel):
+    repo_id: str
+    filename: str
+    revision: str
+    sha256: str
+    size_bytes: int
+    path: str
+
+
+def hub_settings(settings: Settings) -> HubSettings:
+    from ..agent.credentials import read_credential
+
+    stored = settings.read().get("cv_hub") or {}
+    return HubSettings(endpoint=stored.get("endpoint") or DEFAULT_ENDPOINT,
+                       token_configured=bool(read_credential(settings, TOKEN_REFERENCE)))
+
+
+def update_hub_settings(settings: Settings, body: HubSettingsUpdate) -> HubSettings:
+    from ..agent.credentials import delete_credential, write_credential
+
+    if body.endpoint is not None:
+        settings.write({"cv_hub": (settings.read().get("cv_hub") or {})
+                        | {"endpoint": body.endpoint.rstrip("/")}})
+    if body.clear_token:
+        delete_credential(settings, TOKEN_REFERENCE)
+    elif body.token:
+        write_credential(settings, TOKEN_REFERENCE, body.token.strip())
+    return hub_settings(settings)
+
+
+def _api(settings: Settings):
+    from huggingface_hub import HfApi
+
+    from ..agent.credentials import read_credential
+
+    return HfApi(endpoint=hub_settings(settings).endpoint,
+                 token=read_credential(settings, TOKEN_REFERENCE) or False)
+
+
+def _license(info) -> str | None:
+    card = getattr(info, "card_data", None) or getattr(info, "cardData", None)
+    value = None
+    if card is not None:
+        value = card.get("license") if isinstance(card, dict) else getattr(card, "license", None)
+    if value is None:
+        value = next((tag.split(":", 1)[1] for tag in (info.tags or []) if tag.startswith("license:")), None)
+    return str(value) if value else None
+
+
+def _date(value) -> str | None:
+    return value.isoformat() if hasattr(value, "isoformat") else (str(value) if value else None)
+
+
+def _hub_error(error: Exception) -> UserError:
+    logger.warning("Hugging Face request failed: {}", type(error).__name__)
+    name = type(error).__name__
+    if name in {"GatedRepoError"}:
+        return UserError("该模型需要在 Hugging Face 上获得访问授权", "hub_gated", 403)
+    if name in {"RepositoryNotFoundError", "EntryNotFoundError", "RevisionNotFoundError"}:
+        return UserError("Hugging Face 上没有找到该资源", "hub_not_found", 404)
+    return UserError("无法访问 Hugging Face，请检查网络或镜像设置", "hub_unavailable", 502)
+
+
+def search_models(settings: Settings, *, query: str | None = None, task: str | None = None,
+                  library: str | None = None, author: str | None = None,
+                  sort: Literal["downloads", "likes", "trending_score", "last_modified"] = "downloads",
+                  limit: int = 20) -> list[HubModelSummary]:
+    try:
+        results = _api(settings).list_models(
+            search=query or None, filter=[library] if library else None,
+            pipeline_tag=HUB_TASKS.get(task, task) if task else None, author=author, sort=sort,
+            limit=max(1, min(limit, 50)), expand=["downloads", "likes", "pipeline_tag", "library_name",
+                                                 "gated", "lastModified", "tags", "cardData",
+                                                 "safetensors"],
+        )
+        items = list(results)
+    except Exception as error:
+        raise _hub_error(error) from error
+    endpoint = hub_settings(settings).endpoint
+    summaries = []
+    for info in items:
+        tags = info.tags or []
+        safetensors = getattr(info, "safetensors", None)
+        summaries.append(HubModelSummary(
+            id=info.id, task=info.pipeline_tag, library=info.library_name, downloads=info.downloads,
+            likes=info.likes, license=_license(info), gated=getattr(info, "gated", None),
+            parameters=getattr(safetensors, "total", None) if safetensors else None,
+            base_models=[tag.split(":")[-1] for tag in tags if tag.startswith("base_model:")][:5],
+            updated_at=_date(getattr(info, "last_modified", None)),
+            url=f"{endpoint}/{info.id}",
+        ))
+    return summaries
+
+
+def search_datasets(settings: Settings, *, query: str | None = None, task: str | None = None,
+                    limit: int = 20) -> list[HubDatasetSummary]:
+    try:
+        items = list(_api(settings).list_datasets(
+            search=query or None, task_categories=HUB_TASKS.get(task, task) if task else None,
+            sort="downloads", limit=max(1, min(limit, 50)),
+            expand=["downloads", "likes", "gated", "lastModified", "tags", "cardData"]))
+    except Exception as error:
+        raise _hub_error(error) from error
+    endpoint = hub_settings(settings).endpoint
+    return [HubDatasetSummary(
+        id=info.id, downloads=info.downloads, likes=info.likes, license=_license(info),
+        gated=getattr(info, "gated", None),
+        tasks=[tag.split(":", 1)[1] for tag in (info.tags or []) if tag.startswith("task_categories:")],
+        updated_at=_date(getattr(info, "last_modified", None)), url=f"{endpoint}/datasets/{info.id}",
+    ) for info in items]
+
+
+def model_card(settings: Settings, repo_id: str, max_chars: int = 6000) -> dict:
+    try:
+        api = _api(settings)
+        info = api.model_info(repo_id, files_metadata=False)
+        card = ""
+        if any(item.rfilename == "README.md" for item in info.siblings or []):
+            readme = Path(api.hf_hub_download(repo_id, "README.md", revision=info.sha,
+                                              cache_dir=str(cache_directory(settings))))
+            card = readme.read_text("utf-8", errors="replace")
+            if card.startswith("---"):
+                end = card.find(chr(10) + "---", 3)
+                card = card[end + 4:].lstrip() if end > 0 else card
+    except Exception as error:
+        raise _hub_error(error) from error
+    return {
+        "id": info.id, "revision": info.sha, "task": info.pipeline_tag, "library": info.library_name,
+        "license": _license(info), "gated": getattr(info, "gated", None),
+        "files": [item.rfilename for item in (info.siblings or [])][:200],
+        "card": card[:max_chars], "card_truncated": len(card) > max_chars,
+    }
+
+
+def cache_directory(settings: Settings) -> Path:
+    return settings.directory / "cv" / "hub-cache"
+
+
+def download(settings: Settings, repo_id: str, filename: str, revision: str | None = None,
+             progress: Callable[[float, str], None] = lambda *_: None) -> HubFile:
+    """Download one file at a pinned commit and verify its LFS digest when the Hub provides it."""
+    from huggingface_hub import hf_hub_download
+
+    from ..agent.credentials import read_credential
+
+    try:
+        api = _api(settings)
+        info = api.model_info(repo_id, revision=revision, files_metadata=True)
+        pinned = info.sha
+        entry = next((item for item in info.siblings or [] if item.rfilename == filename), None)
+        if entry is None:
+            raise UserError("Hugging Face 仓库中没有该文件", "hub_not_found", 404)
+        progress(0.1, f"下载 {filename}")
+        path = Path(hf_hub_download(
+            repo_id, filename, revision=pinned, cache_dir=str(cache_directory(settings)),
+            token=read_credential(settings, TOKEN_REFERENCE) or False,
+            endpoint=hub_settings(settings).endpoint,
+        ))
+    except UserError:
+        raise
+    except Exception as error:
+        raise _hub_error(error) from error
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    lfs = getattr(entry, "lfs", None)
+    expected = (lfs.get("sha256") if isinstance(lfs, dict) else getattr(lfs, "sha256", None)) if lfs else None
+    if expected and expected != digest:
+        raise UserError("下载文件校验值不匹配", "hub_hash_mismatch", 409)
+    progress(1.0, "下载完成")
+    return HubFile(repo_id=repo_id, filename=filename, revision=pinned, sha256=digest,
+                   size_bytes=os.path.getsize(path), path=str(path))

@@ -31,13 +31,14 @@ from pydantic_ai_harness.tool_output_limits import LocalFileStore, ToolOutputLim
 
 from ..capabilities.compute import compute_tools
 from ..capabilities.context import AgentDependencies, context_tools
+from ..capabilities.cv_model_ops import CV_OPS_INSTRUCTIONS, cv_bridge_tools, cv_model_ops_tools
 from ..capabilities.files import file_tools
 from ..capabilities.importing import import_tools
 from ..capabilities.office import office_tools
 from ..capabilities.phenotyping import analysis_tools, phenotyping_tools
 from ..capabilities.proposals import proposal_tools
 from ..capabilities.science_extensions import science_extension_tools
-from ..core import Settings, UserError, now
+from ..core import Settings, UserError, explicit_source_directories, now
 from ..db import Workspace
 from ..services.observations import observation_summary
 from .backend_repair import REPAIR_GUIDE, REPAIR_UNAVAILABLE_GUIDE, repair_enabled, repair_tools
@@ -167,12 +168,15 @@ class ActiveRun:
 
 class AgentRuntimeService:
     def __init__(self, workspace: Workspace, settings: Settings, jobs=None, access=None, plots=None,
-                 *, home: bool = False, project_workspace: Workspace | None = None):
+                 *, home: bool = False, project_workspace: Workspace | None = None,
+                 profile: str = "project"):
         from .recommendations import RecommendationService
         from .repository import AgentRepository
 
         self.recommendations = RecommendationService(self)
         self.home = home
+        # "modelops" is the CV Model Ops Agent in the global model workshop (D-70).
+        self.profile = "home" if home else profile
         self.ws = workspace
         self.project_workspace = project_workspace
         self.settings, self.jobs, self.access, self.plots = settings, jobs, access, plots
@@ -234,10 +238,22 @@ class AgentRuntimeService:
                 (item["id"] for item in references if item["type"] == "experiment"), None)
             if experiment_id:
                 self.ws.get("experiment", experiment_id)
+            if body.task_id:
+                if self.profile != "modelops":
+                    raise UserError("建模任务只在模型工坊中可用", "task_scope_mismatch", 409)
+                self.ws.get("cv_task", body.task_id)
+            prompt_sources: list[str] = []
+            if self.profile == "modelops" and self.access is not None:
+                for source in explicit_source_directories(body.prompt):
+                    # This grant comes only from the user's original message. Tool arguments cannot
+                    # extend it, and source grants never authorize generic filesystem mutations.
+                    self.access.grant_source(str(source))
+                    prompt_sources.append(str(source))
             payload = body.model_dump() | {
                 "workspace_id": binding[1], "workspace_epoch": binding[2], "context": context,
                 "experiment_id": experiment_id, "observation_id": observation_id,
                 "resolved_references": references, "attachments": attached,
+                "prompt_source_paths": prompt_sources,
             }
             run = self.repository.create_run(
                 body.request_id, payload, view.config.model_dump(mode="json")
@@ -249,6 +265,10 @@ class AgentRuntimeService:
                 run = self.repository.update_run(
                     run["id"], tool_policy="read_only" if read_only else "standard",
                 )
+            if body.task_id and run["status"] == "queued":
+                from ..cv.tasks import link_conversation
+
+                link_conversation(self.ws, body.task_id, run["conversation_id"])
             if attached and run["status"] == "queued":
                 attachments.link_run([item["id"] for item in attached], run["id"], run["conversation_id"])
             if run["status"] == "queued" and run["id"] not in self.active:
@@ -285,6 +305,13 @@ class AgentRuntimeService:
             self._execute(run, binding, cancellation), name="agent-" + run["id"]
         )
         self.active[run["id"]] = ActiveRun(task, cancellation)
+
+    def _conversation_task(self, conversation_id: str) -> str | None:
+        if self.profile != "modelops":
+            return None
+        from ..cv.tasks import task_for_conversation
+
+        return task_for_conversation(self.ws, conversation_id)
 
     def _emit(self, run_id: str, kind: str, payload: dict) -> dict:
         return self.repository.append_event(run_id, kind, payload)
@@ -337,6 +364,7 @@ class AgentRuntimeService:
                 experiment_id=run.get("experiment_id") or run.get("context", {}).get("experiment_id"),
                 conversation_id=run["conversation_id"],
                 memory_settings=self.settings.read().get("agent_memory") or {},
+                task_id=run.get("task_id") or self._conversation_task(run["conversation_id"]),
             )
             from ..capabilities.observation_rasters import observation_raster_tools
             from .attachments import attachment_tools
@@ -386,12 +414,15 @@ class AgentRuntimeService:
             child = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
                 name="independent_task", description="Perform a self-contained check or analysis when useful",
-                instructions=INSTRUCTIONS + PROJECT_BACKGROUND,
-                toolsets=[enabled_tools(context_tools()), enabled_tools(clock_tools())], capabilities=[
+                instructions=(CV_OPS_INSTRUCTIONS if self.profile == "modelops"
+                              else INSTRUCTIONS + PROJECT_BACKGROUND),
+                toolsets=[enabled_tools(cv_model_ops_tools(self.settings, read_only=True))
+                          if self.profile == "modelops" else enabled_tools(context_tools()),
+                          enabled_tools(clock_tools())], capabilities=[
                     tool_error_hooks(),
                     SubrunLifecycle(self.repository, run, lambda: self._check(binding)),
                     StepPersistence(store=step_store, capture_frontier=True),
-                    Toolset(toolset=enabled_tools(proposal_tools(read_only=True)), id="plot_proposals", defer_loading=True,
+                    *([] if self.profile == "modelops" else [Toolset(toolset=enabled_tools(proposal_tools(read_only=True)), id="plot_proposals", defer_loading=True,
                             description="Read-only saved plot metadata and draft versions for independent checks; edits belong to the parent Agent"),
                     Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
                             description="Preprocessing Jobs and native code with real evidence"),
@@ -405,7 +436,7 @@ class AgentRuntimeService:
                             id="science_extensions", defer_loading=True,
                             description="Migrated trained models, point-cloud traits and grouped-validation raster regression"),
                     Toolset(toolset=available_file_tools(), id="native_files", defer_loading=True,
-                            description="Bounded native file listing, text reading and versioned task writing"),
+                            description="Bounded native file listing, text reading and versioned task writing")]),
                 ],
             )
 
@@ -435,11 +466,16 @@ class AgentRuntimeService:
             if self.home:
                 # No project: no domain data, Jobs, Proposals or sub-agents that depend on them.
                 optional_capabilities = []
-            optional_capabilities.append(Toolset(
-                toolset=available_file_tools(), id="native_files", defer_loading=True,
-                description="List, find, inspect or search files in this workspace. Includes ordinary "
-                            "file operations and delete_files, which uses the system trash by default.",
-            ))
+            elif self.profile == "modelops":
+                # The workshop has no plots or observations; the CV toolset is always loaded.
+                optional_capabilities = [item for item in optional_capabilities
+                                         if isinstance(item, SubAgents)]
+            if self.profile != "modelops":
+                optional_capabilities.append(Toolset(
+                    toolset=available_file_tools(), id="native_files", defer_loading=True,
+                    description="List, find, inspect or search files in this workspace. Includes ordinary "
+                                "file operations and delete_files, which uses the system trash by default.",
+                ))
             code_workspace = NativeCodeWorkspace(deps)
             code_changes, listen_for_code_changes = code_change_hooks(lambda data: self._agui(run_id, data))
             optional_capabilities.append(Toolset(
@@ -450,7 +486,7 @@ class AgentRuntimeService:
                             "Pass a Python draft path to register_script_tool for native validation.",
             ))
             backend_maintenance = (
-                not self.home and not deps.read_only and repair_enabled()
+                self.profile in {"project", "modelops"} and not deps.read_only and repair_enabled()
                 and not {"open_backend_source", "stage_backend_repair"}.intersection(disabled_tools)
             )
             repair_instruction = REPAIR_UNAVAILABLE_GUIDE
@@ -459,11 +495,17 @@ class AgentRuntimeService:
                 optional_capabilities.append(Toolset(
                     toolset=enabled_tools(repair_tools(self.settings, self._agui)), id="backend_maintenance",
                     defer_loading=True,
-                    description="Stage user-authorized backend Python source changes from conversation drafts. "
-                                "Show diffs, run targeted tests and restart under independent rollback supervision.",
+                    description="Repair reproducible application capability gaps from versioned conversation "
+                                "drafts. Supports backend, desktop and Agent Skill source; show diffs, run "
+                                "targeted checks and apply under independent rollback supervision.",
                 ))
-            if not self.home:
+            if self.profile == "project":
                 optional_capabilities.extend([
+                    Toolset(toolset=enabled_tools(cv_bridge_tools(self.settings, read_only=deps.read_only)),
+                            id="cv_model_ops_bridge", defer_loading=True,
+                            description="Model workshop bridge: list registered CV models, try a compatible model "
+                                        "on the current project without changing defaults, read task status, or hand "
+                                        "a missing vision capability to the CV Model Ops Agent"),
                     Toolset(toolset=enabled_tools(observation_raster_tools(read_only=deps.read_only)),
                             id="observation_rasters", defer_loading=True,
                             description="Inventory rasters by RGB/DSM/DTM role, growth stage and revision; register elevation units and datums or edit display names"),
@@ -511,15 +553,28 @@ class AgentRuntimeService:
                         " Research the question with distinct queries and read the most relevant primary pages. "
                         "Cross-check important claims and state unresolved discrepancies."
                     )
+            base_instructions = (CV_OPS_INSTRUCTIONS if self.profile == "modelops"
+                                 else INSTRUCTIONS + PROJECT_BACKGROUND)
+            if self.profile == "modelops":
+                profile_tools = [enabled_tools(cv_model_ops_tools(self.settings, read_only=deps.read_only))]
+            elif self.home:
+                profile_tools = [enabled_tools(home_tools(self.settings))]
+            else:
+                profile_tools = []
             agent = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
-                instructions=INSTRUCTIONS + PROJECT_BACKGROUND + repair_instruction + web_instruction,
-                toolsets=[*([enabled_tools(home_tools(self.settings))] if self.home else [
-                              enabled_tools(context_tools(code_workspace=True, backend_maintenance=backend_maintenance,
-                                                          native_files=True)),
-                              *([] if deps.read_only else [enabled_tools(script_tools())])]),
-                          enabled_tools(project_tools(self.settings, home=self.home, read_only=deps.read_only,
-                                         publish=self._agui, project_workspace=self.project_workspace)),
+                instructions=base_instructions + repair_instruction + web_instruction,
+                toolsets=[*profile_tools,
+                          *([enabled_tools(context_tools(
+                              code_workspace=True, backend_maintenance=backend_maintenance,
+                              native_files=self.profile == "project",
+                              project_context=self.profile == "project",
+                          ))] if self.profile in {"project", "modelops"} else []),
+                          *([enabled_tools(script_tools())]
+                            if self.profile == "project" and not deps.read_only else []),
+                          *([] if self.profile == "modelops" else [enabled_tools(project_tools(
+                              self.settings, home=self.home, read_only=deps.read_only,
+                              publish=self._agui, project_workspace=self.project_workspace))]),
                           enabled_tools(clock_tools()),
                           *([web_tools(web_enabled_now, self.config.deepseek_key, run["prompt"])] if web_enabled else []),
                           enabled_tools(attachment_tools(vision=config.supports_vision)),
@@ -543,6 +598,10 @@ class AgentRuntimeService:
 
             @agent.instructions
             def current_bindings(ctx):
+                if self.profile == "modelops":
+                    from ..cv.tasks import task_instructions
+
+                    return task_instructions(ctx.deps.workspace, ctx.deps.task_id)
                 return HOME_INSTRUCTIONS if self.home else live_bindings(ctx.deps)
 
             recalled_text = ""

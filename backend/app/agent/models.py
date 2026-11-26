@@ -134,6 +134,7 @@ class AgentRunCreate(BaseModel):
     web_mode: WebMode = "off"
     replaces_run_id: str | None = Field(default=None, max_length=100)
     model_selection: AgentModelSelection | None = None
+    task_id: str | None = Field(default=None, max_length=128)
 
 
 class AgentControl(BaseModel):

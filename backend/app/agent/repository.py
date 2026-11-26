@@ -176,6 +176,7 @@ class AgentRepository:
                 "web_mode": payload.get("web_mode", "off"),
                 "history_run_id": history_run_id,
                 "replaces_run_id": payload.get("replaces_run_id"),
+                "task_id": payload.get("task_id"),
             }
             session.add(
                 AgentRun(
