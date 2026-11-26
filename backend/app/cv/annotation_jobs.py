@@ -163,6 +163,14 @@ def submit_sam(
         described = {item.name: item for item in spec.classes}
         if set(described) != set(saved["classes"]):
             raise UserError("数据集和标注需求的类别不一致", "cv_class_mismatch")
+        if body.mode == "prelabel":
+            missing = [item.name for item in spec.classes if item.prompt is None]
+            if missing:
+                raise UserError(
+                    f"请为这些类别填写 SAM 3 英文提示：{'、'.join(missing)}",
+                    "cv_sam3_prompt_required",
+                    409,
+                )
         images = annotations.manifest(ws, record)["images"]
         by_id = {image["id"]: image for image in images}
         protected = _locked_test_hashes(ws, task["id"])

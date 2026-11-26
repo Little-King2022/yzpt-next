@@ -25,24 +25,37 @@ from app.cv import annotations, dataset, hub, runtime
 from app.cv.annotation_jobs import SAM3_FILES, SAM3_WEIGHTS
 
 SAMPLE_SEED = 20261126
+EXPLORATORY_SEED = 20261127
 SAMPLE_PER_GROUP = 10
-PROMPT = "水稻穗, rice panicle"
+PROMPTS = ["rice panicle", "panicle"]
 MODEL_REVISION = "96f3e1b404ba14f2cfac60ee6ae87c269a7b7923"
 
 
-def _sample(root: Path) -> list[dict]:
+def _sample(root: Path, *, exploratory: bool) -> list[dict]:
     groups = defaultdict(list)
     with (root / "test.csv").open(encoding="utf-8-sig", newline="") as stream:
         for row in csv.DictReader(stream):
             if row["source"] == "uploaded_tiles_20261103":
                 groups[row["group"]].append(row)
     assert len(groups) == 2 and all(len(group) >= SAMPLE_PER_GROUP for group in groups.values())
-    rng = random.Random(SAMPLE_SEED)
-    return [
-        row
-        for key in sorted(groups)
-        for row in rng.sample(sorted(groups[key], key=lambda row: row["image"]), SAMPLE_PER_GROUP)
-    ]
+    def select(seed: int, exclude: set[str]) -> list[dict]:
+        rng = random.Random(seed)
+        return [
+            row
+            for key in sorted(groups)
+            for row in rng.sample(
+                sorted((row for row in groups[key] if row["image"] not in exclude),
+                       key=lambda row: row["image"]), SAMPLE_PER_GROUP,
+            )
+        ]
+
+    original = select(SAMPLE_SEED, set())
+    if not exploratory:
+        return original
+    previous = {row["image"] for row in original}
+    selected = select(EXPLORATORY_SEED, previous)
+    assert len(selected) == 20 and previous.isdisjoint(row["image"] for row in selected)
+    return selected
 
 
 def _gpu_pids() -> set[int]:
@@ -131,7 +144,8 @@ def _measure(ws, dataset_id: str, truth: dict[str, dict], root: Path):
 @pytest.mark.skipif(
     not os.getenv("YZPT_P3_RICE_SOURCE"), reason="Opt-in real rice UAV and CUDA validation"
 )
-def test_real_rice_panicles_and_mid_job_cancel(workshop, tmp_path, monkeypatch):
+@pytest.mark.parametrize("exploratory", [False, True], ids=["mid_job_cancel", "exploratory"])
+def test_real_rice_panicles(workshop, tmp_path, monkeypatch, exploratory):
     root = Path(os.environ["YZPT_P3_RICE_SOURCE"]).resolve(strict=True)
     monkeypatch.delenv("YZPT_CV_RUNTIME")
     settings = workshop.app.state.modelops_workspace.settings
@@ -151,7 +165,7 @@ def test_real_rice_panicles_and_mid_job_cancel(workshop, tmp_path, monkeypatch):
     prepared = tmp_path / "水稻 只含原图" / "images"
     prepared.mkdir(parents=True)
     truth = {}
-    for row in _sample(root):
+    for row in _sample(root, exploratory=exploratory):
         source = root / row["image"]
         assert source.name not in truth
         truth[source.name] = row
@@ -161,7 +175,10 @@ def test_real_rice_panicles_and_mid_job_cancel(workshop, tmp_path, monkeypatch):
         workshop.put(
             f"{CV}/tasks/{task['id']}/annotation-spec",
             json={
-                "classes": [{"name": "水稻穗", "description": "rice panicle"}],
+                "classes": [{
+                    "name": "水稻穗", "description": "水稻穗",
+                    "prompt": PROMPTS[0], "alternative_prompts": PROMPTS[1:],
+                }],
                 "geometry": "mask",
             },
         )
@@ -181,12 +198,14 @@ def test_real_rice_panicles_and_mid_job_cancel(workshop, tmp_path, monkeypatch):
     request = {
         "approved": True,
         "base_revision": 1,
-        "confidence": 0.5,
+        "confidence": 0.3 if exploratory else 0.5,
         "mask_threshold": 0.5,
-        "sample": {"limit": len(truth), "seed": SAMPLE_SEED},
+        "sample": {"limit": len(truth), "seed": EXPLORATORY_SEED if exploratory else SAMPLE_SEED},
     }
-    cancellation = _cancel_during_inference(workshop, base, request, ws, annotation_dir)
-    print("P3_RICE_CANCEL", json.dumps(cancellation), flush=True)
+    cancellation = None
+    if not exploratory:
+        cancellation = _cancel_during_inference(workshop, base, request, ws, annotation_dir)
+        print("P3_RICE_CANCEL", json.dumps(cancellation), flush=True)
     started = time.monotonic()
     rerun = _ok(workshop.post(base + "/sam3", json=request))
     completed = wait_cv_job(workshop, rerun["id"], timeout=180)
@@ -201,8 +220,10 @@ def test_real_rice_panicles_and_mid_job_cancel(workshop, tmp_path, monkeypatch):
     assert summary["proposals"] == sum(row["proposals"] for row in rows)
     pixels = sum(row["width"] * row["height"] for row in rows)
     report = {
-        "prompt": PROMPT,
-        "sample_seed": SAMPLE_SEED,
+        "prompts": PROMPTS,
+        "exploratory": exploratory,
+        "sample_seed": request["sample"]["seed"],
+        "overlap_with_original_sample": 0 if exploratory else len(truth),
         "thresholds": [request["confidence"], request["mask_threshold"]],
         "job": summary,
         "job_seconds": job_seconds,

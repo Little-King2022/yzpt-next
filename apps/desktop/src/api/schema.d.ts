@@ -1848,6 +1848,212 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cv/tasks/{task_id}/annotation-spec": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Annotation Spec */
+        get: operations["annotation_spec_api_v1_cv_tasks__task_id__annotation_spec_get"];
+        /** Save Annotation Spec */
+        put: operations["save_annotation_spec_api_v1_cv_tasks__task_id__annotation_spec_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/sampling": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sample Annotations */
+        get: operations["sample_annotations_api_v1_cv_datasets__dataset_id__annotation_sampling_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Annotation History */
+        get: operations["annotation_history_api_v1_cv_datasets__dataset_id__annotation_revisions_get"];
+        put?: never;
+        /** Save Annotation */
+        post: operations["save_annotation_api_v1_cv_datasets__dataset_id__annotation_revisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/revisions/{revision}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Annotation Diff */
+        get: operations["annotation_diff_api_v1_cv_datasets__dataset_id__annotation_revisions__revision__diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/accepted-revision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Accept Annotation Revision */
+        put: operations["accept_annotation_revision_api_v1_cv_datasets__dataset_id__annotation_accepted_revision_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Annotation Queue */
+        get: operations["annotation_queue_api_v1_cv_datasets__dataset_id__annotation_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/images/{image_id}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Annotation Image Preview */
+        get: operations["annotation_image_preview_api_v1_cv_datasets__dataset_id__annotation_images__image_id__jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/images/{image_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Annotation Image */
+        get: operations["annotation_image_api_v1_cv_datasets__dataset_id__annotation_images__image_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/images/{image_id}/masks/{object_id}.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Annotation Mask Preview */
+        get: operations["annotation_mask_preview_api_v1_cv_datasets__dataset_id__annotation_images__image_id__masks__object_id__png_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Annotations */
+        post: operations["check_annotations_api_v1_cv_datasets__dataset_id__annotation_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/annotation/sam3/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Annotation Sam3 Access */
+        get: operations["annotation_sam3_access_api_v1_cv_annotation_sam3_access_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/datasets/{dataset_id}/annotation/sam3": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Annotate With Sam3 */
+        post: operations["annotate_with_sam3_api_v1_cv_datasets__dataset_id__annotation_sam3_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/backend-repairs/{repair_id}": {
         parameters: {
             query?: never;
@@ -4032,6 +4238,331 @@ export interface components {
             /** Files */
             files: string[];
         };
+        /** AnnotationChange */
+        AnnotationChange: {
+            /** Image Id */
+            image_id: string;
+            /** Object Id */
+            object_id: string;
+            /** Fields */
+            fields: string[];
+            before?: components["schemas"]["AnnotationObject"] | null;
+            after: components["schemas"]["AnnotationObject"];
+        };
+        /** AnnotationCheckRequest */
+        AnnotationCheckRequest: {
+            /** Base Revision */
+            base_revision: number;
+            /** Candidate Id */
+            candidate_id?: string | null;
+            /**
+             * Compare Candidate
+             * @default true
+             */
+            compare_candidate: boolean;
+            /**
+             * Duplicate Iou
+             * @default 0.9
+             */
+            duplicate_iou: number;
+            /**
+             * Min Area
+             * @default 9
+             */
+            min_area: number;
+            /**
+             * Model Iou
+             * @default 0.35
+             */
+            model_iou: number;
+            /**
+             * Model Confidence
+             * @default 0.5
+             */
+            model_confidence: number;
+        };
+        /** AnnotationClass */
+        AnnotationClass: {
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Prompt
+             * @description English noun phrase for SAM 3
+             */
+            prompt?: string | null;
+            /** Alternative Prompts */
+            alternative_prompts?: string[];
+            /** Examples */
+            examples?: string[];
+            /**
+             * Target Count
+             * @default 0
+             */
+            target_count: number;
+        };
+        /** AnnotationDiff */
+        AnnotationDiff: {
+            /** Revision */
+            revision: number;
+            /** Parent Revision */
+            parent_revision: number | null;
+            /** Added */
+            added: number;
+            /** Changed */
+            changed: number;
+            /** Rejected */
+            rejected: number;
+            /** Issues */
+            issues: number;
+            /** Images */
+            images: string[];
+            /** Total Images */
+            total_images: number;
+            /** Changes */
+            changes: components["schemas"]["AnnotationChange"][];
+            /** Total Changes */
+            total_changes: number;
+        };
+        /** AnnotationEdit */
+        AnnotationEdit: {
+            /** Id */
+            id?: string | null;
+            /**
+             * Review
+             * @enum {string}
+             */
+            review: "accepted" | "corrected" | "rejected";
+            /** Class Id */
+            class_id?: number | null;
+            /** Bbox */
+            bbox?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Polygon */
+            polygon?: [
+                number,
+                number
+            ][] | null;
+        };
+        /** AnnotationHistory */
+        AnnotationHistory: {
+            /** Current Revision */
+            current_revision: number;
+            /** Accepted Revision */
+            accepted_revision?: number | null;
+            /** Revisions */
+            revisions: components["schemas"]["AnnotationRevision"][];
+        };
+        /** AnnotationImage */
+        AnnotationImage: {
+            image: components["schemas"]["AnnotationSample"];
+            /** Revision */
+            revision: number;
+            /** Classes */
+            classes: string[];
+            /** Objects */
+            objects: components["schemas"]["AnnotationObject"][];
+            /** Issues */
+            issues: components["schemas"]["AnnotationIssue"][];
+            /**
+             * Reviewed Empty
+             * @default false
+             */
+            reviewed_empty: boolean;
+            /** Image Url */
+            image_url: string;
+        };
+        /** AnnotationIssue */
+        AnnotationIssue: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "out_of_bounds" | "invalid_polygon" | "invalid_box" | "tiny" | "duplicate" | "class_inconsistency" | "empty" | "model_miss" | "model_false_positive" | "needs_review";
+            /** Image Id */
+            image_id: string;
+            /** Object Ids */
+            object_ids?: string[];
+            /** Class Id */
+            class_id?: number | null;
+            /** Bbox */
+            bbox?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Score */
+            score?: number | null;
+        };
+        /** AnnotationObject */
+        AnnotationObject: {
+            /** Id */
+            id: string;
+            /** Class Id */
+            class_id: number;
+            /** Bbox */
+            bbox?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Polygon */
+            polygon?: [
+                number,
+                number
+            ][] | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "human" | "sam3" | "model" | "import";
+            /**
+             * Review
+             * @enum {string}
+             */
+            review: "unreviewed" | "accepted" | "corrected" | "rejected" | "flagged";
+            /** Score */
+            score?: number | null;
+            /**
+             * Has Mask
+             * @default false
+             */
+            has_mask: boolean;
+            /** Mask Url */
+            mask_url?: string | null;
+        };
+        /** AnnotationQueue */
+        AnnotationQueue: {
+            /** Revision */
+            revision: number;
+            /** Total */
+            total: number;
+            /** Issues */
+            issues: components["schemas"]["AnnotationIssue"][];
+        };
+        /** AnnotationRevision */
+        AnnotationRevision: {
+            /** Revision */
+            revision: number;
+            /** Parent Revision */
+            parent_revision?: number | null;
+            /** Parent Sha256 */
+            parent_sha256?: string | null;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "human" | "sam3" | "model" | "import";
+            /**
+             * Operation
+             * @default import
+             */
+            operation: string;
+            /** Object Count */
+            object_count: number;
+            /**
+             * Issue Count
+             * @default 0
+             */
+            issue_count: number;
+            /** Created At */
+            created_at: string;
+            /** Job Id */
+            job_id?: string | null;
+        };
+        /** AnnotationSample */
+        AnnotationSample: {
+            /** Id */
+            id: string;
+            /** File */
+            file: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Group */
+            group: string;
+        };
+        /** AnnotationSampleList */
+        AnnotationSampleList: {
+            /** Strategy */
+            strategy: string;
+            /** Group Key */
+            group_key: string;
+            /** Samples */
+            samples: components["schemas"]["AnnotationSample"][];
+        };
+        /** AnnotationSave */
+        AnnotationSave: {
+            /** Base Revision */
+            base_revision: number;
+            /** Image Id */
+            image_id: string;
+            /** Edits */
+            edits?: components["schemas"]["AnnotationEdit"][];
+            /**
+             * Reviewed Empty
+             * @default false
+             */
+            reviewed_empty: boolean;
+            /**
+             * Acknowledge Predictions
+             * @default false
+             */
+            acknowledge_predictions: boolean;
+        };
+        /** AnnotationSpec */
+        AnnotationSpec: {
+            /** Classes */
+            classes: components["schemas"]["AnnotationClass"][];
+            /**
+             * Geometry
+             * @enum {string}
+             */
+            geometry: "box" | "polygon" | "mask" | "class";
+            /** Tile Size */
+            tile_size?: number | null;
+            /**
+             * Gsd
+             * @description Metres per pixel
+             */
+            gsd?: number | null;
+        };
+        /** AnnotationSpecView */
+        AnnotationSpecView: {
+            /** Classes */
+            classes: components["schemas"]["AnnotationClass"][];
+            /**
+             * Geometry
+             * @enum {string}
+             */
+            geometry: "box" | "polygon" | "mask" | "class";
+            /** Tile Size */
+            tile_size?: number | null;
+            /**
+             * Gsd
+             * @description Metres per pixel
+             */
+            gsd?: number | null;
+            /** Id */
+            id: string;
+            /** Task Id */
+            task_id: string;
+            /** Updated At */
+            updated_at: string;
+        };
         /** Applicability */
         Applicability: {
             /** Crop */
@@ -4794,7 +5325,7 @@ export interface components {
              * Data Format
              * @default auto
              */
-            data_format: ("yolo" | "coco" | "mask_folder" | "image_folder" | "voc" | "labelme" | "cvat" | "label_studio") | "auto";
+            data_format: ("yolo" | "coco" | "mask_folder" | "image_folder" | "voc" | "labelme" | "cvat" | "label_studio" | "unlabeled") | "auto";
             /** Classes */
             classes?: string[] | null;
             /**
@@ -4815,6 +5346,11 @@ export interface components {
             path?: string | null;
             project?: components["schemas"]["ProjectDatasetSource"] | null;
             hub?: components["schemas"]["HubDatasetSource"] | null;
+            /**
+             * For Annotation
+             * @default false
+             */
+            for_annotation: boolean;
         };
         /** DatasetMeta */
         DatasetMeta: {
@@ -4896,7 +5432,7 @@ export interface components {
             /** Path */
             path: string;
             /** Detected Format */
-            detected_format: ("yolo" | "coco" | "mask_folder" | "image_folder" | "voc" | "labelme" | "cvat" | "label_studio") | ("plot_crop" | "orthomosaic_tiles" | "huggingface");
+            detected_format: ("yolo" | "coco" | "mask_folder" | "image_folder" | "voc" | "labelme" | "cvat" | "label_studio" | "unlabeled") | ("plot_crop" | "orthomosaic_tiles" | "huggingface");
             /** Task Type */
             task_type: string;
             /** Compatible */
@@ -7918,6 +8454,11 @@ export interface components {
              */
             purpose: "analysis" | "selection";
         };
+        /** RevisionAcceptance */
+        RevisionAcceptance: {
+            /** Revision */
+            revision: number;
+        };
         /** RuntimeDevice */
         RuntimeDevice: {
             /** Index */
@@ -7926,6 +8467,74 @@ export interface components {
             name: string;
             /** Memory Mb */
             memory_mb: number;
+        };
+        /** SamAnnotationRequest */
+        SamAnnotationRequest: {
+            /** Base Revision */
+            base_revision: number;
+            /**
+             * Mode
+             * @default prelabel
+             * @enum {string}
+             */
+            mode: "prelabel" | "refine";
+            /** Image Ids */
+            image_ids?: string[];
+            sample?: components["schemas"]["SamplingRequest"];
+            /** Exemplars */
+            exemplars?: components["schemas"]["SamExemplar"][];
+            /**
+             * Confidence
+             * @default 0.5
+             */
+            confidence: number;
+            /**
+             * Mask Threshold
+             * @default 0.5
+             */
+            mask_threshold: number;
+            /**
+             * Approved
+             * @default false
+             */
+            approved: boolean;
+        };
+        /** SamExemplar */
+        SamExemplar: {
+            /** Image Id */
+            image_id: string;
+            /** Class Id */
+            class_id: number;
+            /** Bbox */
+            bbox: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /**
+             * Positive
+             * @default true
+             */
+            positive: boolean;
+        };
+        /** SamplingRequest */
+        SamplingRequest: {
+            /**
+             * Limit
+             * @default 24
+             */
+            limit: number;
+            /**
+             * Group Key
+             * @default group
+             */
+            group_key: string;
+            /**
+             * Seed
+             * @default 0
+             */
+            seed: number;
         };
         /** ScriptToolDefinition */
         ScriptToolDefinition: {
@@ -20301,6 +20910,1263 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotation_spec_api_v1_cv_tasks__task_id__annotation_spec_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationSpecView"] | null;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    save_annotation_spec_api_v1_cv_tasks__task_id__annotation_spec_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationSpec"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationSpecView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sample_annotations_api_v1_cv_datasets__dataset_id__annotation_sampling_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                group_key?: string;
+                seed?: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationSampleList"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotation_history_api_v1_cv_datasets__dataset_id__annotation_revisions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationHistory"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    save_annotation_api_v1_cv_datasets__dataset_id__annotation_revisions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationRevision"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotation_diff_api_v1_cv_datasets__dataset_id__annotation_revisions__revision__diff_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationDiff"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    accept_annotation_revision_api_v1_cv_datasets__dataset_id__annotation_accepted_revision_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionAcceptance"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationHistory"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotation_queue_api_v1_cv_datasets__dataset_id__annotation_queue_get: {
+        parameters: {
+            query?: {
+                revision?: number | null;
+                offset?: number;
+                limit?: number;
+                include_pending?: boolean;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationQueue"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotation_image_preview_api_v1_cv_datasets__dataset_id__annotation_images__image_id__jpg_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotation_image_api_v1_cv_datasets__dataset_id__annotation_images__image_id__get: {
+        parameters: {
+            query?: {
+                revision?: number | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationImage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotation_mask_preview_api_v1_cv_datasets__dataset_id__annotation_images__image_id__masks__object_id__png_get: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+                image_id: string;
+                object_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    check_annotations_api_v1_cv_datasets__dataset_id__annotation_check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotation_sam3_access_api_v1_cv_annotation_sam3_access_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotate_with_sam3_api_v1_cv_datasets__dataset_id__annotation_sam3_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+                authorization?: string;
+            };
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SamAnnotationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
                 };
             };
             /** @description Bad Request */

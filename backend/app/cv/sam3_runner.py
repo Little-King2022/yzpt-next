@@ -231,11 +231,14 @@ def _concepts(
     left, top, right, bottom = crop
     size = _scaled_size(tile.width, tile.height)
     vision = None
-    for index, name in enumerate(request["classes"]):
+    concepts = (
+        (index, prompt)
+        for index, name in enumerate(request["classes"])
+        for prompt in (classes[name]["prompt"], *classes[name]["alternative_prompts"])
+    )
+    for index, prompt in concepts:
         if cancelled():
             raise KeyboardInterrupt
-        entry = classes[name]
-        prompt = f"{name}, {entry['description']}" if entry["description"] else name
         boxes, labels = [], []
         for exemplar in request["exemplars"]:
             if exemplar["image_id"] == image_id and exemplar["class_id"] == index:

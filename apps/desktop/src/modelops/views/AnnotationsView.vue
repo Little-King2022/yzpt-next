@@ -31,6 +31,8 @@ const datasets = computed(() =>
 const datasetId = ref('')
 const spec = ref<AnnotationSpec | null>(null)
 const specOpen = ref(false)
+const scoreThreshold = ref(0.5)
+const maskThreshold = ref(0.5)
 const samples = ref<AnnotationSample[]>([])
 const sampleCount = ref(24)
 const groupKey = ref('group')
@@ -106,6 +108,20 @@ const jobs = computed(() =>
 )
 const activeJob = computed(() =>
   jobs.value.find((job) => ['queued', 'running'].includes(job.state)),
+)
+const samReady = computed(
+  () =>
+    editable.value &&
+    !!spec.value &&
+    !dirty.value &&
+    !activeJob.value &&
+    geometry.value !== 'class' &&
+    Number.isFinite(scoreThreshold.value) &&
+    Number.isFinite(maskThreshold.value) &&
+    scoreThreshold.value > 0 &&
+    scoreThreshold.value <= 1 &&
+    maskThreshold.value > 0 &&
+    maskThreshold.value < 1,
 )
 const lastJob = computed(() => jobs.value[0])
 const currentRecord = computed(() =>
@@ -335,6 +351,11 @@ function check() {
   })
 }
 async function sam(kind: 'prelabel' | 'refine', one: boolean, useExample = false) {
+  if (!samReady.value) return
+  if (kind === 'prelabel' && spec.value?.classes.some((item) => !item.prompt)) {
+    specOpen.value = true
+    return
+  }
   const example = currentObject.value
   const bounds = example?.bbox
   try {
@@ -347,8 +368,8 @@ async function sam(kind: 'prelabel' | 'refine', one: boolean, useExample = false
       base_revision: revision.value,
       mode: kind,
       approved: true,
-      confidence: 0.5,
-      mask_threshold: 0.5,
+      confidence: scoreThreshold.value,
+      mask_threshold: maskThreshold.value,
       image_ids: one ? [imageId.value] : samples.value.slice(0, 100).map((item) => item.id),
       exemplars:
         useExample && example && bounds?.length === 4
@@ -508,9 +529,7 @@ function keyboard(event: KeyboardEvent) {
         <button
           class="button small"
           type="button"
-          :disabled="
-            !editable || !spec || !samples.length || dirty || !!activeJob || geometry === 'class'
-          "
+          :disabled="!samReady || !samples.length"
           @click="sam('prelabel', false)"
         >
           {{ mt('annotationPrelabel') }} · {{ Math.min(samples.length, 100) }}
@@ -519,14 +538,11 @@ function keyboard(event: KeyboardEvent) {
           class="button small"
           type="button"
           :disabled="
-            !editable ||
-            !spec ||
+            !samReady ||
             !image ||
             !visibleObjects.some(
               (row) => row.bbox && !row.polygon && !row.has_mask && row.review !== 'rejected',
-            ) ||
-            dirty ||
-            !!activeJob
+            )
           "
           @click="sam('refine', true)"
         >
@@ -536,7 +552,7 @@ function keyboard(event: KeyboardEvent) {
           v-if="currentObject?.bbox && currentObject.review !== 'rejected'"
           class="button small"
           type="button"
-          :disabled="!editable || !spec || dirty || !!activeJob"
+          :disabled="!samReady"
           @click="sam('prelabel', true, true)"
         >
           {{ mt('annotationExemplar') }}
@@ -559,6 +575,27 @@ function keyboard(event: KeyboardEvent) {
           {{ mt('cancel') }}
         </button>
       </div>
+      <details v-if="geometry !== 'class'" class="sampling">
+        <summary>{{ mt('annotationSamSettings') }}</summary>
+        <div class="annotation-fields">
+          <fieldset :disabled="busy || !!activeJob">
+            <label>
+              {{ mt('annotationScoreThreshold') }}
+              <input v-model.number="scoreThreshold" type="number" min="0.01" max="1" step="0.01" />
+            </label>
+            <label>
+              {{ mt('annotationMaskThreshold') }}
+              <input
+                v-model.number="maskThreshold"
+                type="number"
+                min="0.01"
+                max="0.99"
+                step="0.01"
+              />
+            </label>
+          </fieldset>
+        </div>
+      </details>
       <details class="sampling">
         <summary>{{ mt('annotationSampling') }}</summary>
         <form class="annotation-fields" @submit.prevent="refresh({ reset: true, head: isHead })">

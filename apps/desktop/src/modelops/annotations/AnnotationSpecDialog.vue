@@ -29,6 +29,12 @@ const options = () => choices[props.taskType] ?? []
 function addClass(name = '') {
   classes.value.push({ name, description: '', target_count: 0, examples: [] })
 }
+function lines(event: Event) {
+  return (event.target as HTMLTextAreaElement).value
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
 watch(open, (value) => {
   if (!value) return
   error.value = ''
@@ -45,7 +51,7 @@ async function save() {
   error.value = ''
   try {
     await annotationApi.putSpec(props.taskId, {
-      classes: classes.value,
+      classes: classes.value.map((item) => ({ ...item, prompt: item.prompt?.trim() || null })),
       geometry: geometry.value,
       tile_size: tileSize.value || null,
       gsd: gsd.value || null,
@@ -122,16 +128,26 @@ async function save() {
         <label
           >{{ mt('annotationDescription') }}<input v-model="item.description" maxlength="500"
         /></label>
+        <template v-if="geometry !== 'class'">
+          <label>
+            {{ mt('annotationEnglishPrompt') }}
+            <input v-model="item.prompt" maxlength="120" placeholder="rice panicle" />
+          </label>
+          <label>
+            {{ mt('annotationAlternativePrompts') }}
+            <textarea
+              :value="item.alternative_prompts?.join('\n')"
+              rows="2"
+              placeholder="panicle"
+              @change="item.alternative_prompts = lines($event)"
+            />
+          </label>
+        </template>
         <label
           >{{ mt('annotationExamples') }}
           <textarea
             :value="item.examples?.join('\n')"
-            @change="
-              item.examples = ($event.target as HTMLTextAreaElement).value
-                .split('\n')
-                .map((value) => value.trim())
-                .filter(Boolean)
-            "
+            @change="item.examples = lines($event)"
             rows="2"
           />
         </label>

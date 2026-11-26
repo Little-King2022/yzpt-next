@@ -48,7 +48,7 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 - **冻结**：导入时图像按内容寻址复制到工坊的 `blobs/sha256/`，并记录来源路径与哈希；快照绑定指定的标注修订，默认取已选快照版本或当前修订。训练导出目录对 blob 使用只读硬链接，源数据后续改动与已冻结快照隔离（D-38）。
 - **内部格式**：类 COCO manifest。每张图记录 sha256、宽高和分组键（来源、田块、航次、物理小区、日期、生育期、GSD）；标注类型包括 bbox、polygon、RLE、point 和 class。训练时导出为 YOLO、COCO 或图像文件夹格式。
 - **标签**：检查、SAM 3 和人工保存都产生带父版本与 SHA-256 的不可变修订。每个对象记录 `source`（human／sam3／model／import）与 `review`（unreviewed／accepted／corrected／rejected／flagged）。在保存标注需求后，可显式导入待标注图像。快照排除拒绝的对象，要求先处置待审核对象和无效几何。待标注图像只有在有有效标签或明确确认为负样本时才进入训练快照。
-- **SAM 3**：使用 transformers 的概念分割和单图框提示分割。类别名称、描述和同图正负示例框可作提示。每个提案带分数与冻结掩膜，初始为待审核。模型来源和提交按 D-78 固定，下载和 CUDA 使用经应用审批。Job 在独立运行时按图／切片使用 FP16。实例分割的 YOLO 导出使用多边形轮廓，语义分割快照保留像素标签。
+- **SAM 3**：概念分割使用各类别的英文主提示与备选名词短语。符合格式的英文描述可补全主提示，中文名称用于类别显示。各短语分别推理，重叠提案优先保留高分结果。分数与掩膜阈值可分别设置，框精修支持同图提示。每个提案带分数与冻结掩膜，初始为待审核。模型来源和提交按 D-78 固定，下载和 CUDA 使用经应用审批。Job 在独立运行时按图／切片使用 FP16。实例分割的 YOLO 导出使用多边形轮廓，语义分割快照保留像素标签。
 - **候选分歧**：检查按类别和重叠比匹配标注与候选预测，记录疑似漏检和误检，跳过已锁定的测试图像。这些记录进入审核队列。独立指标由评估 Job 产生。
 - **划分**：按田块、航次或物理小区分组；同一源图的切片不能跨集合。测试集在建立 SplitManifest 时锁定。
 
@@ -105,7 +105,7 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 | MCP 读写工具（任务、导入、快照、划分、特征、适用性、训练、评估、注册） | 已实现 | `agent/mcp.py` |
 | 注册模型在项目内试用、穗数检测、自动标注和语义覆盖度的模型选择／默认模型接入 | 已实现 | `capabilities/cv_model_ops.py`、`services/phenotyping.py`、`legacy_models/semantic.py`、`api.py` |
 | 项目小区裁剪／正射切片、固定 revision 的 HF Parquet 导入 | 已实现 | `cv/project_source.py`、`cv/hub_dataset.py`、`cv/hub.py` |
-| 标注需求、分组采样、SAM 3 预标注与框转掩膜、标注检查及候选分歧、审核修订与快照选择（P3） | 已实现。真实 GWHD 已验证预标注、框精修及审核快照训练。20 张水稻 UAV 测试切片用 `水稻穗, rice panicle` 与两个 0.5 阈值生成 0 个提案，掩膜 IoU 为 0。已验证 CUDA 推理途中取消会回收进程树，且同一请求可重跑 | `cv/annotations.py`、`cv/annotation_jobs.py`、`cv/sam3_runner.py`、`modelops/annotations/` |
+| 标注需求、分组采样、SAM 3 预标注与框转掩膜、标注检查及候选分歧、审核修订与快照选择（P3） | 已实现。真实 GWHD 已验证预标注、框精修及审核快照训练。另一批 20 张水稻 UAV 切片用纯英文 `rice panicle` 和 `panicle`、分数阈值 0.3 和掩膜阈值 0.5 探索，生成 366 个提案，逐图平均掩膜 IoU 0.530。已验证 CUDA 推理途中取消会回收进程树，且同一请求可重跑 | `cv/annotations.py`、`cv/annotation_jobs.py`、`cv/sam3_runner.py`、`modelops/annotations/` |
 | DINOv3 特征缓存、线性头、独立评估、ONNX 注册与适用性检查（P4） | 已实现 | `cv/embeddings.py`、`cv/dinov3_heads.py`、`cv/dinov3_runner.py`、`cv/applicability.py`、`modelops/views/` |
 | 漂移监测（P5） | 未实现 | — |
 

@@ -131,7 +131,7 @@ async function choose() {
 async function inspectPastedPath() {
   await inspect(path.value, true)
 }
-const remoteSource = computed<Schemas['DatasetInspectRequest'] | null>(() => {
+const remoteSource = computed<Omit<Schemas['DatasetInspectRequest'], 'for_annotation'> | null>(() => {
   const task_id = props.taskId
   if (sourceType.value === 'huggingface' && repoId.value.trim() && revision.value.trim()) {
     return {
@@ -158,7 +158,9 @@ async function inspectRemote() {
   inspecting.value = true
   inspection.value = null
   try {
-    const result = await workbench.perform(() => store.inspectDatasetSource(body))
+    const result = await workbench.perform(() =>
+      store.inspectDatasetSource({ ...body, for_annotation: false }),
+    )
     if (request !== inspectionRequest || !result) return
     inspection.value = result
     if (!name.value) name.value = body.hub?.repo_id.split('/').at(-1) ?? ''

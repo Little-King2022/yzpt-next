@@ -15,9 +15,23 @@ from test_modelops import create_task, imported, mask_dataset, wait_cv_job, yolo
 from test_modelops import workshop as workshop
 
 from app.cv import annotation_checks, annotations
-from app.cv.annotation_schemas import SamplingRequest
+from app.cv.annotation_schemas import AnnotationClass, SamplingRequest
 
 CV = "/api/v1/cv"
+
+
+def test_sam_prompt_is_independent_of_the_class_name():
+    inherited = AnnotationClass(name="水稻穗", description="  rice   panicle  ")
+    assert inherited.prompt == "rice panicle"
+    explicit = AnnotationClass(
+        name="水稻穗", description="水稻穗",
+        prompt="  rice   panicle  ", alternative_prompts=["panicle", "Panicle", "Rice panicle"],
+    )
+    assert explicit.prompt == "rice panicle"
+    assert explicit.alternative_prompts == ["panicle"]
+    assert AnnotationClass(name="水稻穗", description="水稻穗").prompt is None
+    with pytest.raises(ValueError, match="英文名词短语"):
+        AnnotationClass(name="水稻穗", prompt="水稻穗, rice panicle")
 
 
 def _ok(response):

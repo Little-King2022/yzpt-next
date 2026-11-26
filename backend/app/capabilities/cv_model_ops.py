@@ -83,6 +83,10 @@ Saved model detections are unreviewed. Report their origin when using them for t
 An ordinary import with zero effective labels fails. To intentionally start from unlabelled images,
 save an annotation spec, inspect with for_annotation=true and import as unlabeled.
 Use sample_cv_annotation_images, run_sam3_annotation and run_cv_annotation_checks for annotation work.
+For SAM 3 text input, provide each class's English noun phrase as prompt and English alternatives as
+alternative_prompts. An English phrase in the description can supply a missing main prompt. Ask for
+the exact English phrase when it cannot be inferred from the description. Keep localized class names
+separate. The request exposes independent confidence and mask_threshold values.
 SAM 3 needs explicit download and GPU approval. check_sam3_access reports Hugging Face's gate only.
 If the approved Job's download reports hub_gated, ask for authorized model access; do not retry or improvise.
 Inspect the flagged queue and revision diff. Direct the user to the annotation editor for human review;

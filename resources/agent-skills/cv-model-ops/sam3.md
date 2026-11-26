@@ -3,8 +3,11 @@
 1. Use `save_cv_annotation_spec` to record the actual classes, descriptions, examples, target counts,
    geometry, tile size and GSD. Read `sample_cv_annotation_images` for a seeded, group-stratified
    image list. `read_cv_annotation_image` supplies existing pixel boxes for visual prompts.
-2. Use `run_sam3_annotation` with the current revision. `prelabel` uses class names and descriptions as
-   concept prompts. Add a concise English synonym to the class description where useful.
+2. Use `run_sam3_annotation` with the current revision. Give each class a short English noun phrase
+   in `prompt`, with up to eight English `alternative_prompts`. An English phrase in the description
+   can supply the main prompt. Ask for the intended English phrase when it is missing.
+   Localized names remain class labels. The model evaluates the phrases separately and retains
+   the highest-scoring overlapping proposal. The request exposes `confidence` and `mask_threshold`.
    Optional positive or negative exemplar boxes are attached to the same image and
    class. `refine` uses single-image box-prompt segmentation on an existing box and preserves its
    object ID across revisions. GSD is recorded as a requirement, and image pixels retain their

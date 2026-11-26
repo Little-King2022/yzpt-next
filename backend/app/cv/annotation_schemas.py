@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, model_validator
@@ -12,6 +13,8 @@ Review = Literal["unreviewed", "accepted", "corrected", "rejected", "flagged"]
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 Point = tuple[FiniteFloat, FiniteFloat]
 Box = tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat]
+EnglishPrompt = Annotated[str, StringConstraints(min_length=1, max_length=120)]
+ENGLISH_PHRASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9' -]*")
 IssueCode = Literal[
     "out_of_bounds",
     "invalid_polygon",
@@ -33,10 +36,40 @@ class Input(BaseModel):
 class AnnotationClass(Input):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
+    prompt: EnglishPrompt | None = Field(default=None, description="English noun phrase for SAM 3")
+    alternative_prompts: list[EnglishPrompt] = Field(default_factory=list, max_length=8)
     examples: list[Annotated[str, StringConstraints(max_length=300)]] = Field(
         default_factory=list, max_length=20
     )
     target_count: int = Field(default=0, ge=0, le=10_000_000)
+
+    @model_validator(mode="after")
+    def normalize_prompts(self) -> AnnotationClass:
+        def phrase(value: str) -> str | None:
+            value = " ".join(value.split())
+            if (len(value) <= 120 and ENGLISH_PHRASE.fullmatch(value)
+                    and re.search(r"[A-Za-z]", value)):
+                return value
+            return None
+
+        if self.prompt is None:
+            self.prompt = phrase(self.description)
+        else:
+            self.prompt = phrase(self.prompt)
+            if self.prompt is None:
+                raise ValueError("SAM 3 主提示必须是英文名词短语")
+
+        seen = {self.prompt.casefold()} if self.prompt is not None else set()
+        alternatives = []
+        for value in self.alternative_prompts:
+            normalized = phrase(value)
+            if normalized is None:
+                raise ValueError("SAM 3 备选提示必须是英文名词短语")
+            if normalized.casefold() not in seen:
+                alternatives.append(normalized)
+                seen.add(normalized.casefold())
+        self.alternative_prompts = alternatives
+        return self
 
 
 class AnnotationSpec(Input):

@@ -41,7 +41,7 @@ def import_proposals(
             continue
         active = [obj for obj in objects.values() if obj["review"] != "rejected"]
         # Keep manual edits and existing imports. Reruns cannot pile near-identical proposals onto them.
-        for row in proposals:
+        for row in sorted(proposals, key=lambda proposal: proposal["score"], reverse=True):
             if cancel.is_set():
                 raise UserError("已取消", "cancelled")
             bbox = row["bbox"]

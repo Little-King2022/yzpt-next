@@ -77,6 +77,8 @@ def _import(root: Path, params: dict, progress, cancel) -> dict:
     manifest_sha = cv_dataset.write_document(stage / "manifest.json", manifest)
     revision_sha = cv_dataset.write_document(stage / "r0001.json", revision)
     summary = cv_dataset.summarize(cv_dataset.snapshot_document(manifest, revision, {}, summary=True))
+    if manifest["format"] == "unlabeled":
+        summary["group_count"] = len({image["groups"]["group"] for image in manifest["images"]})
     progress(0.95, "登记数据集")
     return {
         "op": "import_dataset",
