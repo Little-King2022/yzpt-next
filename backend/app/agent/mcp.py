@@ -869,10 +869,12 @@ def create_mcp_server(
     @_expected_errors
     def read_cv_applicability(check_id: str) -> dict:
         """Read one finished applicability verdict and its evidence."""
+        from ..cv.applicability import ApplicabilityReport
         from ..cv.registry import workshop
 
         ws, _jobs = workshop()
-        return ws.get("cv_applicability", check_id)["data"]
+        data = ws.get("cv_applicability", check_id)["data"]
+        return ApplicabilityReport.model_validate(data).model_dump(exclude_none=True)
 
     @server.tool()
     @_expected_errors

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 from PIL import Image, ImageOps
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 from .. import model_library
 from ..core import UserError, now, uid
@@ -45,7 +46,7 @@ class ApplicabilityRequest(BaseModel):
     directory_format: Literal["yolo", "coco", "mask_folder", "image_folder"] | None = None
     library_model_ids: list[str] | None = Field(default=None, max_length=30)
     backbone: FeatureSpec = Field(default_factory=FeatureSpec)
-    max_images: int = Field(default=128, ge=1, le=256)
+    max_images: int = Field(default=128, ge=1, le=256, description="Image limit per model for dataset probes.")
     minimum_labelled: int = Field(default=20, ge=8, le=256)
     target_score: float = Field(default=0.8, gt=0, le=1)
     device: Device = "auto"
@@ -64,7 +65,10 @@ class ApplicabilityRequest(BaseModel):
 class Distance(BaseModel):
     reference_images: int
     probe_images: int
-    centroid_cosine: float | None = None
+    centroid_cosine_distance: float | None = Field(
+        default=None, validation_alias=AliasChoices("centroid_cosine_distance", "centroid_cosine"),
+        description="One minus cosine similarity between the two embedding centroids.",
+    )
     mmd2: float | None = None
     mmd2_p95: float | None = None
     kernel_sigma2: float | None = None
@@ -82,6 +86,10 @@ class ModelEvidence(BaseModel):
     reference_snapshot_id: str | None = None
     reference_snapshot_sha256: str | None = None
     overlap_images: int = 0
+    independent_images_available: int | None = Field(
+        default=None, description="Unique dataset images outside locked tests and this model's training/validation.",
+    )
+    distance_overlap_images: int = Field(default=0, description="Overlapping images used only for domain distance.")
     scored_images: int = 0
     classes_present: list[str] = Field(default_factory=list)
     metrics: dict | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -109,6 +117,9 @@ class ApplicabilityReport(BaseModel):
     locked_images_excluded: int
     image_count: int
     labelled_images: int
+    independent_images_available: int | None = Field(
+        default=None, description="Unique dataset images independent of all compared models with verified lineage.",
+    )
     models: list[ModelEvidence]
     omitted_library_models: int = 0
     examples: list[ProbeExample]
@@ -206,19 +217,22 @@ def submit_check(ws: Workspace, jobs, body: ApplicabilityRequest, *, operation_k
         )
 
 
-def sample_images(images: list[dict], limit: int) -> list[dict]:
+def sample_images(images: list[dict], limit: int | None) -> list[dict]:
     # Deduplicate bytes and sample in a reproducible order independent of directories or classes.
     unique = {image["sha256"]: image for image in reversed(images)}
     return sorted(unique.values(), key=lambda item: hashlib.sha256(
         f"yzpt-dinov3-probe-v1:{item['sha256']}".encode()).hexdigest())[:limit]
 
 
-def _read_probe(root: Path, source: dict, limit: int, locked: set[str], cancel, *,
+def _read_probe(root: Path, source: dict, limit: int | None, locked: set[str], cancel, *,
                 task_type: TaskType, classes: list[str]) -> tuple[dict, int]:
     if source["type"] == "snapshot":
         document = open_ref(root, source)
     elif source["type"] == "dataset":
-        document = dataset.snapshot_document(open_ref(root, source), open_ref(root, source["revision"]), {})
+        manifest = open_ref(root, source)
+        document = dataset.snapshot_document(manifest, open_ref(root, source["revision"]), {}, summary=True)
+        if not document["images"]:
+            document = {"images": manifest["images"], "classes": [], "task_type": None}
     elif source.get("format"):
         manifest, revision = dataset.import_dataset(
             root, Path(source["directory"]), task_type=task_type, data_format=source["format"],
@@ -245,12 +259,34 @@ def _read_probe(root: Path, source: dict, limit: int, locked: set[str], cancel, 
     return document | {"images": sample_images(eligible, limit)}, len(document["images"]) - len(eligible)
 
 
+@dataclass(frozen=True)
+class TrainingReference:
+    snapshot: dict
+    split: dict
+    training: list[dict]
+    fitted_hashes: set[str]
+
+
+def _training_reference(root: Path, model: dict) -> TrainingReference | None:
+    reference = model.get("reference")
+    if not reference:
+        return None
+    try:
+        snapshot = open_ref(root, reference["snapshot"])
+        split = open_ref(root, reference["split"])
+    except (UserError, OSError):
+        return None
+    fitted_hashes = {image["sha256"] for image in image_subset(snapshot, split, ("train", "val"))}
+    training = sample_images(image_subset(snapshot, split, ("train",)), 256)
+    return TrainingReference(reference["snapshot"], reference["split"], training, fitted_hashes)
+
+
 def domain_distance(reference: np.ndarray, probe: np.ndarray) -> Distance:
     """Biased RBF MMD² calibrated by deterministic, disjoint within-reference comparisons."""
     ref_center, probe_center = reference.mean(axis=0), probe.mean(axis=0)
     norm = float(np.linalg.norm(ref_center) * np.linalg.norm(probe_center))
     centroid = 1 - float(np.clip(ref_center @ probe_center / norm, -1, 1)) if norm > 1e-12 else None
-    result = Distance(reference_images=len(reference), probe_images=len(probe), centroid_cosine=centroid)
+    result = Distance(reference_images=len(reference), probe_images=len(probe), centroid_cosine_distance=centroid)
     count = min(len(probe), len(reference) // 2, 64)
     if count < 4:
         return result
@@ -284,7 +320,9 @@ def verdict_for(models: list[ModelEvidence], metric: str, target: float,
                   and item.metrics.get(metric) is not None and item.scored_images >= minimum
                   and set(classes) <= set(item.classes_present)]
     if not sufficient:
-        if any(item.metrics is not None for item in models):
+        if any(item.metrics is not None
+               or (item.independent_images_available is not None and item.independent_images_available < minimum)
+               for item in models):
             return "needs_annotation", "insufficient_independent_labels", None
         return "train_new", "no_comparable_model", None
     sufficient.sort(key=lambda value: value[1], reverse=True)
@@ -345,6 +383,45 @@ def _examples(root: Path, images: list[dict], stage: Path, target: str) -> tuple
     return samples, staged
 
 
+def _model_evidence(model: dict, task_type: str) -> ModelEvidence:
+    evidence = ModelEvidence(id=model["id"], name=model["name"], source=model["source"], sha256=model.get("sha256"))
+    if model["source"] == "huggingface":
+        evidence.limitations.append("hub_reference_only")
+    elif not model.get("path") or not Path(model["path"]).is_file():
+        evidence.limitations.append("artifact_unavailable")
+    elif not model_library.task_compatible(model["task"], task_type):
+        evidence.limitations.append("task_mismatch")
+    return evidence
+
+
+def _select_model_probe(pool: list[dict], limit: int, reference: TrainingReference | None,
+                        evidence: ModelEvidence, *, dataset_probe: bool) -> tuple[list[dict], list[dict]]:
+    if reference is None:
+        evidence.limitations.append("training_reference_missing")
+        return pool[:limit], []
+    independent = [image for image in pool if image["sha256"] not in reference.fitted_hashes]
+    scoring = independent[:limit]
+    evidence.overlap_images = len(pool) - len(independent)
+    evidence.independent_images_available = len(independent) if dataset_probe else None
+    evidence.reference_split_id = reference.split["id"]
+    evidence.reference_snapshot_id = reference.snapshot["id"]
+    evidence.reference_snapshot_sha256 = reference.snapshot["sha256"]
+    if not scoring:
+        evidence.limitations.append("no_independent_probe")
+    if not reference.training:
+        evidence.limitations.append("reference_sample_small")
+        return scoring, []
+
+    # Only use overlapping images to reach the minimum for MMD or a centroid.
+    minimum = min(limit, 4 if len(reference.training) >= 8 else 1)
+    fallback_count = max(0, minimum - len(scoring))
+    if not fallback_count:
+        return scoring, scoring
+    fallback = [image for image in pool if image["sha256"] in reference.fitted_hashes][:fallback_count]
+    evidence.distance_overlap_images = len(fallback)
+    return scoring, scoring + fallback
+
+
 def run_check(root: Path, params: dict, progress, cancel) -> dict:
     from loguru import logger
 
@@ -355,13 +432,40 @@ def run_check(root: Path, params: dict, progress, cancel) -> dict:
     for refs in params["locked_splits"]:
         locked.update(image["sha256"] for image in image_subset(
             open_ref(root, refs["snapshot"]), open_ref(root, refs["split"]), ("test",)))
-    document, excluded = _read_probe(root, source, body.max_images, locked, cancel,
+    dataset_probe = source["type"] == "dataset"
+    document, excluded = _read_probe(root, source, None if dataset_probe else body.max_images, locked, cancel,
                                      task_type=task_type, classes=params["classes"])
-    images = document["images"]
-    if not images:
+    pool = document["images"]
+    if not pool:
         raise UserError("排除锁定测试集后没有可用探针图像", "cv_empty_probe")
     classes = params["classes"] or document["classes"]
     has_labels = document["task_type"] == task_type and set(classes) <= set(document["classes"])
+    models = params["models"]
+    results = [_model_evidence(model, task_type) for model in models]
+    references = []
+    for model, evidence in zip(models, results, strict=True):
+        if cancel is not None and cancel.is_set():
+            raise UserError("已取消", "cancelled")
+        references.append(None if evidence.limitations else _training_reference(root, model))
+    common_count = None
+    if dataset_probe and any(reference is not None for reference in references):
+        fitted = set().union(*(reference.fitted_hashes for reference in references if reference is not None))
+        common = [image for image in pool if image["sha256"] not in fitted]
+        common_count = len(common)
+        pool = common + [image for image in pool if image["sha256"] in fitted]
+
+    comparisons = []
+    selected: set[str] = set()
+    for index, (model, evidence, reference) in enumerate(zip(models, results, references, strict=True)):
+        if evidence.limitations:
+            continue
+        scoring, distance_images = _select_model_probe(
+            pool, body.max_images, reference, evidence, dataset_probe=dataset_probe,
+        )
+        selected.update(image["id"] for image in scoring + distance_images)
+        comparisons.append((index, model, evidence, reference, scoring, distance_images))
+    images = [image for image in pool if image["id"] in selected] if selected else pool[:body.max_images]
+
     progress(0.03, "检查 DINOv3 底座授权")
     resolved = resolve_base(body.backbone, cancel=cancel)
     logs = root / "results" / "cv-applicability-logs" / identifier
@@ -369,72 +473,39 @@ def run_check(root: Path, params: dict, progress, cancel) -> dict:
         root, images, body.backbone, logs / "probe", resolved=resolved, device=params["runner_device"],
         patches=False, progress=lambda value, label: progress(0.05 + 0.2 * value, label), cancel=cancel,
     )
-    results = []
-    for index, model in enumerate(params["models"]):
+    for index, model, evidence, reference, scoring, distance_images in comparisons:
         if cancel is not None and cancel.is_set():
             raise UserError("已取消", "cancelled")
-        evidence = ModelEvidence(id=model["id"], name=model["name"], source=model["source"], sha256=model.get("sha256"))
-        results.append(evidence)
-        if model["source"] == "huggingface":
-            evidence.limitations.append("hub_reference_only")
-            continue
-        if not model.get("path") or not Path(model["path"]).is_file():
-            evidence.limitations.append("artifact_unavailable")
-            continue
-        if not model_library.task_compatible(model["task"], task_type):
-            evidence.limitations.append("task_mismatch")
-            continue
         model_dir = logs / f"model-{index}"
-        reference = model.get("reference")
-        eligible = images
-        if reference:
+        if reference is not None and distance_images:
+            _, reference_entries, _ = embed_items(
+                root, reference.training, body.backbone, model_dir / "reference", resolved=resolved,
+                device=params["runner_device"], patches=False, progress=lambda *_: None, cancel=cancel,
+            )
+            evidence.distance = domain_distance(
+                cls_matrix([reference_entries[image["id"]] for image in reference.training]),
+                cls_matrix([probe_entries[image["id"]] for image in distance_images]),
+            )
+            if evidence.distance.shifted is None:
+                evidence.limitations.append("reference_sample_small")
+        if has_labels and scoring:
             try:
-                snapshot = open_ref(root, reference["snapshot"])
-                split = open_ref(root, reference["split"])
-            except (UserError, OSError):
-                reference = None
-        if reference:
-            training = image_subset(snapshot, split, ("train",))
-            hashes = {image["sha256"] for image in training}
-            eligible = [image for image in images if image["sha256"] not in hashes]
-            evidence.overlap_images = len(images) - len(eligible)
-            evidence.reference_split_id = reference["split"]["id"]
-            evidence.reference_snapshot_id = reference["snapshot"]["id"]
-            evidence.reference_snapshot_sha256 = reference["snapshot"]["sha256"]
-            training = sample_images(training, 256)
-            if eligible and training:
-                _, reference_entries, _ = embed_items(
-                    root, training, body.backbone, model_dir / "reference", resolved=resolved,
-                    device=params["runner_device"], patches=False, progress=lambda *_: None, cancel=cancel,
-                )
-                evidence.distance = domain_distance(
-                    cls_matrix([reference_entries[i["id"]] for i in training]),
-                    cls_matrix([probe_entries[i["id"]] for i in eligible]),
-                )
-                if evidence.distance.shifted is None:
-                    evidence.limitations.append("reference_sample_small")
-            else:
-                evidence.limitations.append("no_independent_probe")
-        else:
-            evidence.limitations.append("training_reference_missing")
-        if has_labels and eligible:
-            try:
-                evaluated = _score_model(root, model, eligible, document, task_type, model_dir / "score", cancel)
+                evaluated = _score_model(root, model, scoring, document, task_type, model_dir / "score", cancel)
                 evidence.metrics = evaluated.get("metrics")
                 evidence.classes_present = evaluated.get("classes_present", [])
                 evidence.limitations.extend(evaluated.get("limitations", []))
                 if evidence.metrics is not None:
-                    evidence.scored_images = len(eligible)
+                    evidence.scored_images = len(scoring)
             except Exception as error:
                 if isinstance(error, UserError) and error.code == "cancelled":
                     raise
                 logger.warning("Applicability inference failed for {}: {}", model["id"], type(error).__name__)
                 evidence.limitations.append("inference_failed")
-        progress(0.25 + 0.65 * (index + 1) / len(params["models"]), "比较模型证据")
+        progress(0.25 + 0.65 * (index + 1) / len(models), "比较模型证据")
     primary = PRIMARY_METRIC[task_type]
     labelled = len(images) if has_labels else 0
     verdict, reason, recommended = verdict_for(results, primary, body.target_score, body.minimum_labelled,
-                                              classes, labelled)
+                                              classes, min(len(pool), body.max_images) if has_labels else 0)
     check_id = uid()
     target, stage = f"results/cv-applicability/{check_id}", root / "cache" / identifier / "applicability"
     examples, staged = _examples(root, images, stage, target)
@@ -447,6 +518,7 @@ def run_check(root: Path, params: dict, progress, cancel) -> dict:
         target_score=body.target_score, minimum_labelled=body.minimum_labelled,
         source_type=source["type"], source_id=source.get("id"), source_sha256=source_sha256,
         locked_images_excluded=excluded, image_count=len(images), labelled_images=labelled, models=results,
+        independent_images_available=common_count,
         omitted_library_models=params["omitted_library_models"], examples=examples, base=base, created_at=now(),
     ).model_dump(exclude_none=True)
     report_path = stage / "report.json"

@@ -32222,6 +32222,18 @@
             "type": "integer",
             "title": "Labelled Images"
           },
+          "independent_images_available": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Independent Images Available",
+            "description": "Unique dataset images independent of all compared models with verified lineage."
+          },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ModelEvidence"
@@ -32357,6 +32369,7 @@
             "maximum": 256.0,
             "minimum": 1.0,
             "title": "Max Images",
+            "description": "Image limit per model for dataset probes.",
             "default": 128
           },
           "minimum_labelled": {
@@ -35007,7 +35020,7 @@
             "type": "integer",
             "title": "Probe Images"
           },
-          "centroid_cosine": {
+          "centroid_cosine_distance": {
             "anyOf": [
               {
                 "type": "number"
@@ -35016,7 +35029,8 @@
                 "type": "null"
               }
             ],
-            "title": "Centroid Cosine"
+            "title": "Centroid Cosine Distance",
+            "description": "One minus cosine similarity between the two embedding centroids."
           },
           "mmd2": {
             "anyOf": [
@@ -38985,6 +38999,24 @@
           "overlap_images": {
             "type": "integer",
             "title": "Overlap Images",
+            "default": 0
+          },
+          "independent_images_available": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Independent Images Available",
+            "description": "Unique dataset images outside locked tests and this model's training/validation."
+          },
+          "distance_overlap_images": {
+            "type": "integer",
+            "title": "Distance Overlap Images",
+            "description": "Overlapping images used only for domain distance.",
             "default": 0
           },
           "scored_images": {

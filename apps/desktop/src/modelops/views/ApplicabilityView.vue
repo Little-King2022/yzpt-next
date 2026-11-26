@@ -183,6 +183,10 @@ async function check() {
           <dt>{{ mt('lockedImagesExcluded') }}</dt>
           <dd>{{ report.locked_images_excluded }}</dd>
         </div>
+        <div v-if="report.independent_images_available != null">
+          <dt>{{ mt('commonIndependentImages') }}</dt>
+          <dd>{{ report.independent_images_available }}</dd>
+        </div>
         <div v-if="report.labelled_images">
           <dt>{{ mt('targetScore') }} · {{ mtOr(report.primary_metric) }}</dt>
           <dd>{{ formatNumber(report.target_score) }}</dd>
@@ -197,7 +201,7 @@ async function check() {
           <thead>
             <tr>
               <th>{{ mt('modelName') }}</th>
-              <th>{{ mt('centroidCosine') }}</th>
+              <th>{{ mt('centroidCosineDistance') }}</th>
               <th>{{ mt('mmd2') }} / {{ mt('mmdThreshold') }}</th>
               <th v-if="report.labelled_images">{{ mtOr(report.primary_metric) }}</th>
             </tr>
@@ -218,19 +222,28 @@ async function check() {
                 >
                 <small v-for="issue in item.limitations" :key="issue">{{ mtOr(issue) }}</small>
               </td>
-              <td class="num">{{ formatNumber(item.distance?.centroid_cosine, 6) }}</td>
+              <td class="num">{{ formatNumber(item.distance?.centroid_cosine_distance, 6) }}</td>
               <td class="num">
                 {{ formatNumber(item.distance?.mmd2, 6) }} /
                 {{ formatNumber(item.distance?.mmd2_p95, 6) }}
                 <small v-if="item.distance?.shifted != null">
                   {{ mt(item.distance.shifted ? 'shiftDetected' : 'shiftNotDetected') }}
                 </small>
+                <small v-if="item.distance_overlap_images">
+                  {{ mt('distanceOverlapImages') }} · {{ item.distance_overlap_images }}
+                </small>
+                <small v-if="!report.labelled_images && item.independent_images_available != null">
+                  {{ mt('independentImagesAvailable') }} · {{ item.independent_images_available }}
+                </small>
               </td>
               <td v-if="report.labelled_images" class="num">
                 {{ formatNumber(item.metrics?.[report.primary_metric] as number | undefined) }}
-                <small v-if="item.scored_images"
-                  >{{ mt('scoredImages') }} · {{ item.scored_images }}</small
-                >
+                <small v-if="item.metrics || item.independent_images_available != null">
+                  {{ mt('scoredImages') }} · {{ item.scored_images }}
+                </small>
+                <small v-if="item.independent_images_available != null">
+                  {{ mt('independentImagesAvailable') }} · {{ item.independent_images_available }}
+                </small>
               </td>
             </tr>
           </tbody>
