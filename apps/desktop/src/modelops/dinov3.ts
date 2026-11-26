@@ -13,3 +13,21 @@ export type DinoSelection = {
   revision?: string
   source?: components['schemas']['DinoBase']['source']
 }
+
+export async function checkDinoCacheFirst<T>(
+  submit: (cachedOnly: boolean) => Promise<T>,
+  confirmDownload: () => Promise<unknown>,
+): Promise<T | undefined> {
+  try {
+    return await submit(true)
+  } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'hub_download_required')
+      throw error
+  }
+  try {
+    await confirmDownload()
+  } catch {
+    return undefined
+  }
+  return submit(false)
+}

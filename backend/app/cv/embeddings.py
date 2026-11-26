@@ -16,6 +16,7 @@ from . import dataset, hub, runtime
 from .dinov3_io import cached_array
 
 DEFAULT_REPO = "facebook/dinov3-vits16-pretrain-lvd1689m"
+DINO_FILES = ("model.safetensors", "config.json", "preprocessor_config.json")
 DINOV3_REPOS = frozenset({
     DEFAULT_REPO, "facebook/dinov3-vitb16-pretrain-lvd1689m",
     "facebook/dinov3-vitl16-pretrain-lvd1689m", "facebook/dinov3-vitl16-pretrain-sat493m",
@@ -86,14 +87,36 @@ def validate_repo(repo: str) -> None:
 
 
 def resolve_base(spec: FeatureSpec, expected: dict | None = None, *,
-                 cancel: hub.CancelSignal | None = None) -> tuple[dict, Path]:
+                 cancel: hub.CancelSignal | None = None, settings: Settings | None = None,
+                 cached_only: bool = False) -> tuple[dict, Path]:
     validate_repo(spec.repo_id)
-    settings = Settings()
-    weights = hub.download(settings, spec.repo_id, "model.safetensors", spec.revision,
-                           source=spec.source, cancel=cancel)
-    companions = {"source": weights.source, "cancel": cancel}
-    config = hub.download(settings, spec.repo_id, "config.json", weights.revision, **companions)
-    processor = hub.download(settings, spec.repo_id, "preprocessor_config.json", weights.revision, **companions)
+    settings = settings or Settings()
+    if not cached_only:
+        return _load_base(spec, expected, settings, cancel)
+
+    failure = None
+    for source, revision in hub.cached_model_revisions(settings, spec.repo_id, DINO_FILES, spec.revision, spec.source):
+        pinned = spec.model_copy(update={"source": source, "revision": revision})
+        try:
+            return _load_base(pinned, expected, settings, cancel, cached_only=True)
+        except UserError as error:
+            if error.code not in {"hub_download_required", "hub_gated", "hub_unavailable", "hub_not_found"}:
+                raise
+            if failure is None or failure.code == "hub_download_required":
+                failure = error
+    raise failure or hub.download_required()
+
+
+def _load_base(spec: FeatureSpec, expected: dict | None, settings: Settings,
+               cancel: hub.CancelSignal | None, *, cached_only: bool = False) -> tuple[dict, Path]:
+    cache_only = {"cached_only": True} if cached_only else {}
+    weights = hub.download(settings, spec.repo_id, DINO_FILES[0], spec.revision,
+                           source=spec.source, cancel=cancel, **cache_only)
+    config, processor = (
+        hub.download(settings, spec.repo_id, filename, weights.revision, source=weights.source,
+                     cancel=cancel, **cache_only)
+        for filename in DINO_FILES[1:]
+    )
     folder = Path(weights.path).parent
     if any((item.revision, item.source, Path(item.path).parent) != (weights.revision, weights.source, folder)
            for item in (processor, config)):

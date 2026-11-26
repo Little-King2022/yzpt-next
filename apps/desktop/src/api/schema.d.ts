@@ -4620,7 +4620,10 @@ export interface components {
             locked_images_excluded: number;
             /** Image Count */
             image_count: number;
-            /** Labelled Images */
+            /**
+             * Labelled Images
+             * @description Distinct labelled images selected for metric scoring.
+             */
             labelled_images: number;
             /**
              * Independent Images Available
@@ -4656,8 +4659,13 @@ export interface components {
             library_model_ids?: string[] | null;
             backbone?: components["schemas"]["FeatureSpec"];
             /**
+             * Cached Only
+             * @default false
+             */
+            cached_only: boolean;
+            /**
              * Max Images
-             * @description Image limit per model for dataset probes.
+             * @description Per-model image limit for distance and scoring.
              * @default 128
              */
             max_images: number;

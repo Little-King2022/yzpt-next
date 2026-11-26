@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import onnx
@@ -11,7 +12,7 @@ import pytest
 from onnx import TensorProto, helper
 from PIL import Image
 
-from app.core import Settings
+from app.core import Settings, UserError
 from app.cv import applicability, dataset, embeddings, hub, service
 from app.cv.applicability import (
     ApplicabilityRequest,
@@ -101,9 +102,9 @@ def test_unlabelled_directory_excludes_locked_images_by_digest(tmp_path):
         Image.new("RGB", (64, 64), color).save(source / name)
     locked = {dataset.file_digest(source / "锁定.png")}
     root = tmp_path / "本地 工坊"
-    document, excluded = _read_probe(root, {"type": "directory", "directory": str(source)},
-                                     10, locked, None, task_type="image_classification", classes=[])
-    assert excluded == 1 and document["task_type"] is None
+    document, labelled, excluded = _read_probe(root, {"type": "directory", "directory": str(source)},
+                                               10, locked, None, task_type="image_classification", classes=[])
+    assert excluded == 1 and document["task_type"] is None and not labelled
     assert [item["file"] for item in document["images"]] == ["候选.png"]
     assert dataset.file_digest(root / document["images"][0]["blob"]) == document["images"][0]["sha256"]
 
@@ -114,13 +115,14 @@ def test_labelled_directory_uses_explicit_format(tmp_path):
         folder = source / name
         folder.mkdir(parents=True)
         Image.new("RGB", (64, 64), color).save(folder / "样本.png")
-    document, excluded = _read_probe(
+    document, labelled, excluded = _read_probe(
         tmp_path / "工坊", {"type": "directory", "directory": str(source), "format": "image_folder"},
         10, set(), None, task_type="image_classification", classes=["甲", "乙"],
     )
     assert excluded == 0
     assert document["classes"] == ["甲", "乙"]
     assert sorted(item["label"] for item in document["images"]) == [0, 1]
+    assert labelled == {item["id"] for item in document["images"]}
 
 
 def test_valid_feature_cache_skips_runtime_start(tmp_path, monkeypatch):
@@ -160,6 +162,33 @@ def test_publication_keeps_job_and_p4_result_as_distinct_entities(tmp_path):
                                    {"op": operation, key: record})
             assert ws.get(kind, record["id"])["data"]["job_id"] == job["id"]
             assert ws.get("job", job["id"])["name"] == operation
+    finally:
+        ws.close()
+
+
+def test_cached_probe_rejects_a_cache_miss_before_queueing(tmp_path, monkeypatch):
+    ws = ModelOpsWorkspace(Settings(tmp_path / "探针 工坊")).ensure()
+    try:
+        task = ws.add("cv_task", {"name": "探针", "task_type": "image_classification"})
+        request = ApplicabilityRequest(task_id=task["id"], directory=str(tmp_path), cached_only=True)
+        jobs = SimpleNamespace(submit=lambda _kind, _title, params, **_: params)
+        monkeypatch.setattr(service, "_devices", lambda _: ("cpu", "cpu"))
+        monkeypatch.setattr(applicability, "_models", lambda *_: ([], 0))
+        with pytest.raises(UserError) as error:
+            applicability.submit_check(ws, jobs, request)
+        assert error.value.code == "hub_download_required"
+
+        base = {"revision": "a" * 40, "source": "modelscope"}
+
+        def resolve(spec, *, settings, cached_only):
+            assert cached_only and settings is ws.settings and spec.repo_id == embeddings.DEFAULT_REPO
+            return base, tmp_path
+
+        monkeypatch.setattr(applicability, "resolve_base", resolve)
+        queued = applicability.submit_check(ws, jobs, request)
+        assert queued["_cached_base"] == {"base": base, "folder": str(tmp_path)}
+        approved = applicability.submit_check(ws, jobs, request.model_copy(update={"cached_only": False}))
+        assert approved["_cached_base"] is None
     finally:
         ws.close()
 
@@ -239,9 +268,14 @@ def dataset_probe(tmp_path, monkeypatch):
                                    **{image["id"]: "test" for image in locked},
                                }}),
                            }})
+        probe_source = source
+        if labels is not True:
+            probe_source = source | {"revision": ref("partial-labels", {"classes": ["穗"], "items": [
+                {"image_id": image["id"], "label": 0} for image in pool if labels and image["id"] in labels
+            ]})}
         payload = applicability.run_check(tmp_path, {
             "_job_id": "probe", "request": {"task_id": "task", "dataset_id": "dataset", "max_images": limit},
-            "source": source if labels else source | {"revision": ref("unlabelled", {"classes": [], "items": []})},
+            "source": probe_source,
             "models": models, "locked_splits": [lock], "task_type": "image_classification",
             "classes": ["穗"], "runner_device": "cpu", "omitted_library_models": 0,
         }, lambda *_: None, None)
@@ -276,6 +310,7 @@ def test_dataset_keeps_insufficient_independence_and_distance_fallback_out_of_sc
     assert evidence["distance_overlap_images"] == max(0, 4 - available)
     assert evidence["distance"]["probe_images"] == max(4, available)
     assert scores.get("library", set()) == independent
+    assert report["labelled_images"] == available
     assert (report["verdict"], report["reason"]) == ("needs_annotation", "insufficient_independent_labels")
 
 
@@ -300,6 +335,27 @@ def test_unlabelled_dataset_reports_independence_and_distance_without_scores(dat
     assert evidence["independent_images_available"] == 25 and evidence["distance"]["probe_images"] == 25
     assert not scores and "metrics" not in evidence and report["labelled_images"] == 0
     assert report["verdict"] == "needs_annotation"
+
+
+def test_mostly_unlabelled_dataset_retains_distance_and_scores_only_usable_labels(dataset_probe):
+    ordered, scores, run = dataset_probe
+    independent = {image["id"] for image in ordered[:90]}
+    labelled_independent = ordered[89]["id"]
+    labelled = {labelled_independent, ordered[-1]["id"], "tile-160"}
+    report = run({"library": independent}, labels=labelled)
+    evidence = report["models"][0]
+    distance = evidence["distance"]
+    assert report["image_count"] == distance["probe_images"] == 90
+    assert distance["comparison_images"] >= 4 and "mmd2" in distance and "mmd2_p95" in distance
+    assert distance["shifted"] is False
+    assert report["labelled_images"] == evidence["scored_images"] == 1
+    assert scores["library"] == {labelled_independent}
+    assert evidence["metrics"]["top1"] == 0.9
+    assert (report["verdict"], report["reason"]) == ("needs_annotation", "insufficient_labels")
+
+    capped = run({"library": independent}, limit=8, labels=labelled)
+    assert capped["models"][0]["distance"]["probe_images"] == 8
+    assert capped["labelled_images"] == 1 and scores["library"] == {labelled_independent}
 
 
 @pytest.mark.parametrize(

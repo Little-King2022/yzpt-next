@@ -91,6 +91,23 @@ def test_modelscope_resolves_snapshot_and_reuses_verified_cache(settings, mirror
     assert [route for route, _, _ in calls].count("/repo") == 2
 
 
+def test_cached_only_requires_complete_verified_files_and_never_transfers_weights(settings, mirror):
+    calls, _ = mirror
+    names = tuple(FILES)
+    assert not list(hub.cached_model_revisions(settings, REPO, names, None, None))
+    models = [hub.download(settings, REPO, name, COMMIT, source="modelscope") for name in names]
+    assert list(hub.cached_model_revisions(settings, REPO, names, None, None)) == [("modelscope", COMMIT)]
+    assert not list(hub.cached_model_revisions(settings, REPO, names, COMMIT, "huggingface"))
+    calls.clear()
+    for model in models:
+        assert hub.download(settings, REPO, model.filename, COMMIT, source="modelscope", cached_only=True) == model
+    Path(models[1].path).write_bytes(b"x" * models[1].size_bytes)
+    with pytest.raises(UserError) as error:
+        hub.download(settings, REPO, models[1].filename, COMMIT, source="modelscope", cached_only=True)
+    assert error.value.code == "hub_download_required"
+    assert all(route == "/repo/files" for route, _, _ in calls)
+
+
 @pytest.mark.parametrize("range_status", [200, 206, None])
 def test_modelscope_cancel_then_resume(settings, mirror, monkeypatch, range_status):
     calls, transport = mirror

@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 from filelock import FileLock, Timeout
 
 from ..core import UserError
-from .hub import CancelSignal, HubFile, check_cancel, file_sha256
+from .hub import CancelSignal, HubFile, check_cancel, download_required, file_sha256
 
 ENDPOINT = "https://modelscope.cn/api/v1/models"
 COMMIT = re.compile(r"[0-9a-f]{40}", re.IGNORECASE | re.ASCII)
@@ -143,8 +143,13 @@ def _stream(url: str, part: Path, size: int, offset: int, filename: str,
             raise _unavailable()
 
 
+def snapshot_directory(cache: Path, repo_id: str) -> Path:
+    return cache / "modelscope" / repo_id / "snapshots"
+
+
 def download(cache: Path, repo_id: str, filename: str, revision: str | None,
-             progress: Callable[[float, str], None], cancel: CancelSignal | None) -> HubFile:
+             progress: Callable[[float, str], None], cancel: CancelSignal | None, *,
+             cached_only: bool = False) -> HubFile:
     parts = filename.split("/")
     if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo_id)
             or any(part in {"", ".", ".."} or part.endswith((".", " "))
@@ -158,16 +163,28 @@ def download(cache: Path, repo_id: str, filename: str, revision: str | None,
     pinned = _resolve_commit(base, revision)
     check_cancel(cancel)
     size, expected = _file_metadata(base, pinned, filename)
-    repo_cache = cache / "modelscope" / repo_id
-    target = repo_cache / "snapshots" / pinned / Path(*parts)
-    staging = repo_cache / "partial" / pinned
+    snapshots = snapshot_directory(cache, repo_id)
+    target = snapshots / pinned / Path(*parts)
+    result = HubFile(repo_id=repo_id, filename=filename, revision=pinned, sha256=expected,
+                     size_bytes=size, path=str(target), source="modelscope")
+
+    def verified() -> bool:
+        return target.is_file() and target.stat().st_size == size and file_sha256(target, cancel) == expected
+
+    if cached_only:
+        if not verified():
+            raise download_required()
+        check_cancel(cancel)
+        return result
+
+    staging = snapshots.parent / "partial" / pinned
     key = hashlib.sha256(filename.casefold().encode("utf-8")).hexdigest()
     part = staging / f"{key}.part"
     query = urlencode({"Revision": pinned, "FilePath": filename})
     try:
         staging.mkdir(parents=True, exist_ok=True)
         with _cache_lock(staging / f"{key}.lock", cancel):
-            if not (target.is_file() and target.stat().st_size == size and file_sha256(target, cancel) == expected):
+            if not verified():
                 offset = part.stat().st_size if part.is_file() else None
                 if offset != size:
                     try:
@@ -188,5 +205,4 @@ def download(cache: Path, repo_id: str, filename: str, revision: str | None,
         raise UserError("无法读写模型缓存，请检查磁盘空间和目录权限", "hub_cache_unavailable", 500) from None
     check_cancel(cancel)
     progress(1.0, "下载完成")
-    return HubFile(repo_id=repo_id, filename=filename, revision=pinned, sha256=expected,
-                   size_bytes=size, path=str(target), source="modelscope")
+    return result

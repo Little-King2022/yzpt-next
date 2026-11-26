@@ -1,6 +1,10 @@
 import type { Coordinate } from 'ol/coordinate'
 import { boundingExtent, intersects } from 'ol/extent'
+import LineString from 'ol/geom/LineString'
+import PointGeometry from 'ol/geom/Point'
 import RBush from 'ol/structs/RBush'
+import { createEditingStyle, type StyleFunction } from 'ol/style/Style'
+import type Style from 'ol/style/Style'
 import type { AnnotationObject, Geometry, GeometryEdit } from './api'
 
 export const PALETTE = [
@@ -26,6 +30,27 @@ export function reviewClasses(saved: string[], requested?: string[], editable = 
 
 export function clampMapPoint([x, y]: Coordinate, width: number, height: number): [number, number] {
   return [Math.max(0, Math.min(width, x!)), Math.max(-height, Math.min(0, y!))]
+}
+
+export function boundedSketchStyle(width: number, height: number): StyleFunction {
+  const styles: Record<string, Style[]> = createEditingStyle()
+  const clamp = (point: Coordinate) => clampMapPoint(point, width, height)
+  // Draw renders separate cursor and guide features alongside the polygon or box.
+  for (const type of ['Point', 'LineString']) {
+    styles[type] = styles[type]!.map((style) => {
+      const sketch = style.clone()
+      sketch.setGeometry((feature) => {
+        const geometry = feature.getGeometry()
+        if (geometry instanceof PointGeometry)
+          return new PointGeometry(clamp(geometry.getCoordinates()))
+        if (geometry instanceof LineString)
+          return new LineString(geometry.getCoordinates().map(clamp))
+        return geometry
+      })
+      return sketch
+    })
+  }
+  return (feature) => styles[feature.getGeometry()?.getType() ?? '']
 }
 
 export function mapRing(object: Pick<AnnotationObject, 'bbox' | 'polygon'>): Coordinate[] {
