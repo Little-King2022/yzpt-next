@@ -5275,6 +5275,12 @@ export interface components {
              * @default false
              */
             token_configured: boolean;
+            /**
+             * Source
+             * @default auto
+             * @enum {string}
+             */
+            source: "huggingface" | "modelscope" | "auto";
         };
         /** HubSettingsUpdate */
         HubSettingsUpdate: {
@@ -5287,6 +5293,8 @@ export interface components {
              * @default false
              */
             clear_token: boolean;
+            /** Source */
+            source?: ("huggingface" | "modelscope" | "auto") | null;
         };
         /** IdentifyResult */
         IdentifyResult: {

@@ -48,6 +48,9 @@ safe available step when the user's goal and supplied inputs are sufficient; do 
 stage board or wait for the user to name a tool. Revise the plan from actual results. The task stages are a
 view of saved records, not a fixed order. Prefer the local model library before Hugging Face; record useful
 Hub candidates on the task and explain why each candidate is relevant or unsuitable.
+Search and model cards use Hugging Face. Model downloads follow the workshop source policy; auto can
+use the public ModelScope mirror if Hugging Face access or connectivity fails. Use the existing Jobs
+for downloads and report the actual source or access failure returned by the Job.
 Before importing any new local path, call inspect_cv_dataset_source exactly once. Use its detected format,
 pair counts, warnings and suggested grouping; never probe a path by launching imports in several formats.
 Data enters as an imported dataset (YOLO, COCO, paired images/masks or class folders) through a durable Job. Choose group_by so

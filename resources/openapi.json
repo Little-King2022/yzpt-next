@@ -32297,6 +32297,16 @@
             "type": "boolean",
             "title": "Token Configured",
             "default": false
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "huggingface",
+              "modelscope",
+              "auto"
+            ],
+            "title": "Source",
+            "default": "auto"
           }
         },
         "type": "object",
@@ -32333,6 +32343,22 @@
             "type": "boolean",
             "title": "Clear Token",
             "default": false
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "huggingface",
+                  "modelscope",
+                  "auto"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           }
         },
         "additionalProperties": false,
