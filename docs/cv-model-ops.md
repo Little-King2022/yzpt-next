@@ -96,13 +96,15 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 |---|---|---|
 | 工坊工作区、`modelops` 作用域、共享 GPU/CPU 槽、独立事件流 | 已实现 | `backend/app/cv/workspace.py`、`agent/home.py`、`jobs.py`、`cv_api.py` |
 | CV Agent 配置、就绪度／阻塞项推导、主动续推、子 Agent 只读工具、主 Agent 试用／移交 | 已实现 | `capabilities/cv_model_ops.py`、`cv/views.py`、`agent/runtime.py`、`resources/agent-skills/cv-model-ops/` |
+| Job 完成后自动继续、模型请求重试状态 | 已实现 | [Agent 运行时](agent-runtime.md) |
+| 导入后代表性样本概览 | 已实现 | `read_cv_dataset_overview` 按来源划分和分组交错选样，最多 12 张，返回标注计数与预览入口。分页工具用于定点复核 |
 | cv-train 运行时安装、`cv` Job、runner JSONL 协议、取消 | 已实现 | `cv/runtime.py`、`cv/runner.py`、`cv/jobs.py`、`resources/runtimes/cv-train/` |
 | 本地标注预检和导入、空标注门禁、快照、分组划分、YOLO 导出 | 已实现 | `cv/dataset.py`、`cv/local_annotations.py`、`cv/service.py` |
 | SegFormer 语义分割训练、续训、独立评估（mIoU、前景 IoU／Dice、覆盖度误差、分组与失败样例）、ONNX 与应用解码逐像素对拍、注册 | 已实现 | `cv/runner.py`、`cv/jobs.py`、`cv/dataset.py`、`legacy_models/inference.py` |
 | HF 模型／数据集检索、模型卡、HF／ModelScope 固定版本模型下载、来源与凭据设置 | 已实现 | `cv/hub.py`、`cv/modelscope.py`、`modelops/dialogs/HubSettingsDialog.vue` |
 | YOLO26 训练、续训、独立评估、ONNX 与应用解码对拍、注册、默认模型切换与历史 | 已实现 | `cv/jobs.py`、`model_library.py`、`legacy_models/inference.py` |
 | Agentic 模型工坊任务总览、HF 检索／候选、数据／训练／评估／模型信息、CV Agent 对话栏、Classic 文档与 OpenUI 任务／候选卡片 | 已实现 | `apps/desktop/src/modelops/` |
-| MCP 读写工具（任务、导入、快照、划分、特征、适用性、训练、评估、注册） | 已实现 | `agent/mcp.py` |
+| MCP 读写工具（任务、导入、样本概览、快照、划分、特征、适用性、训练、评估、注册） | 已实现 | `agent/mcp.py` |
 | 注册模型在项目内试用、穗数检测、自动标注和语义覆盖度的模型选择／默认模型接入 | 已实现 | `capabilities/cv_model_ops.py`、`services/phenotyping.py`、`legacy_models/semantic.py`、`api.py` |
 | 项目小区裁剪／正射切片、固定 revision 的 HF Parquet 导入 | 已实现 | `cv/project_source.py`、`cv/hub_dataset.py`、`cv/hub.py` |
 | 标注需求、分组采样、SAM 3 预标注与框转掩膜、标注检查及候选分歧、审核修订与快照选择（P3） | 已实现。真实 GWHD 已验证预标注、框精修及审核快照训练。另一批 20 张水稻 UAV 切片用纯英文 `rice panicle` 和 `panicle`、分数阈值 0.3 和掩膜阈值 0.5 探索，生成 366 个提案，逐图平均掩膜 IoU 0.530。已验证 CUDA 推理途中取消会回收进程树，且同一请求可重跑 | `cv/annotations.py`、`cv/annotation_jobs.py`、`cv/sam3_runner.py`、`modelops/annotations/` |

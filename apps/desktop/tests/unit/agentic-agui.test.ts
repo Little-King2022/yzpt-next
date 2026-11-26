@@ -32,6 +32,28 @@ function stream(text: string, chunk = 97) {
 }
 
 describe('AG-UI client', () => {
+  it('keeps a model retry as a replayable status in a successful run', () => {
+    const transcript = emptyTranscript('run')
+    applyEvent(transcript, { type: 'RUN_STARTED', threadId: 't', runId: 'run' })
+    const snapshot = {
+      type: 'ACTIVITY_SNAPSHOT', activityType: 'yzpt.model_retry', messageId: 'retry-1',
+      content: { reason: 'timeout', retry: 1, max_retries: 3, delay_seconds: 0.5 },
+    }
+    const parsed = parseEvent(JSON.stringify(snapshot))
+    expect(parsed).toMatchObject(snapshot)
+    applyEvent(transcript, snapshot)
+    applyEvent(transcript, snapshot)
+    expect(transcript.status).toBe('running')
+    applyEvent(transcript, { type: 'RUN_FINISHED', threadId: 't', runId: 'run' })
+    expect(transcript.status).toBe('finished')
+    expect(transcript.error).toBeUndefined()
+    expect(transcript.blocks).toEqual([{
+      kind: 'activity', id: 'retry-1', activityType: snapshot.activityType, content: snapshot.content,
+    }])
+    expect(toolLabel('read_cv_dataset_overview')).toBe('查看数据集样本概览')
+    expect(toolLabel('await_jobs')).toBe('等待作业')
+  })
+
   it('marks tool calls of an interrupt outcome as awaiting the user', () => {
     const transcript = emptyTranscript('run')
     for (const [id, name] of [['remove', 'delete_files'], ['list', 'list_files']]) {

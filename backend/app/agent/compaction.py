@@ -26,6 +26,7 @@ from pydantic_ai_harness.compaction import (
 )
 
 from ..capabilities.context import AgentDependencies
+from .language import SUMMARY_LANGUAGE
 from .models import AgentModelConfig
 from .repository import AgentRepository
 
@@ -50,13 +51,15 @@ class ManagedCompaction(AbstractCapability[AgentDependencies]):
         self.retry_messages: list[ModelMessage] | None = None
         self.compactions = 0
         self.fallback = SlidingWindowCompaction(max_messages=1, keep_messages=8, receipts=True)
+        summarizer = SummarizingCompaction(
+            max_messages=1, keep_messages=8, keep_user_messages=True,
+            keep_user_messages_max_chars=8000, receipts=True,
+            model_settings={"max_tokens": 4096, "timeout": min(config.request_timeout, 45)},
+            retries=0,
+        )
+        summarizer.instructions += "\n\n" + SUMMARY_LANGUAGE
         self.strategy = FallbackCompaction(
-            fallback_chain=[SummarizingCompaction(
-                max_messages=1, keep_messages=8, keep_user_messages=True,
-                keep_user_messages_max_chars=8000, receipts=True,
-                model_settings={"max_tokens": 4096, "timeout": min(config.request_timeout, 45)},
-                retries=0,
-            ), self.fallback],
+            fallback_chain=[summarizer, self.fallback],
             fallback_on=(ModelAPIError, UsageLimitExceeded, UnexpectedModelBehavior, TimeoutError, TimeoutException),
         )
 

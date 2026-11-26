@@ -138,7 +138,8 @@ def portable_history(messages):
 
 
 def reconcile_history(messages, jobs: list[dict], predecessor_ids: set[str], *,
-                      awaiting: set[str] = frozenset(), declined: set[str] = frozenset()):
+                      awaiting: set[str] = frozenset(), declined: set[str] = frozenset(),
+                      superseded: set[str] = frozenset()):
     """Resolve orphan tool calls from accepted Jobs; never replay an unknown side effect.
 
     `awaiting` calls are answered by this run's approval decisions. `declined` calls waited for an
@@ -159,6 +160,8 @@ def reconcile_history(messages, jobs: list[dict], predecessor_ids: set[str], *,
             )), None)
             if part.tool_call_id in declined:
                 content = {"status": "not_approved", "replay_allowed": False}
+            elif part.tool_call_id in superseded:
+                content = {"status": "job_watch_ended", "replay_allowed": False}
             elif job:
                 content = {"status": "accepted", "job_id": job["id"], "state": job["state"]}
             else:

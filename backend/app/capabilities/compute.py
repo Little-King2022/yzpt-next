@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 from typing import Literal
@@ -118,7 +117,7 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
     ) -> JobView:
         """Submit an implemented preprocessing operation through the same service as Classic.
 
-        Returns a persistent Job reference. Poll read_job or wait_for_job for actual output.
+        Returns a persistent Job reference. Call await_jobs to continue when the Job finishes.
         Does not implement radiometric/geometric correction, registration or phenotype measurements.
         """
         deps = ctx.deps
@@ -193,22 +192,6 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
             return agent_job_view(ctx.deps.workspace.get("job", job_id)["data"])
         except UserError as error:
             raise ModelRetry("请传入已受理作业的 Job ID：" + error.title) from error
-
-    @tools.tool
-    async def wait_for_job(
-        ctx: RunContext[AgentDependencies], job_id: str,
-        seconds: float = Field(default=10, ge=0, le=30),
-    ) -> JobView:
-        """Wait briefly for an accepted Job, without starting or repeating computation."""
-        deadline = asyncio.get_running_loop().time() + seconds
-        while True:
-            ctx.deps.check_binding()
-            job = ctx.deps.workspace.get("job", job_id)["data"]
-            if job["state"] in {"succeeded", "failed", "cancelled"} or (
-                asyncio.get_running_loop().time() >= deadline
-            ):
-                return agent_job_view(job)
-            await asyncio.sleep(0.1)
 
     @tools.tool
     async def execute_native(

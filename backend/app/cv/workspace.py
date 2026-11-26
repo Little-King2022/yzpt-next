@@ -21,11 +21,14 @@ class ModelOpsWorkspace(Workspace):
         with self.lock:
             if self.path is not None:
                 return self
+            existing = (self.workshop_path / "yzpt.db").is_file()
             self.workshop_path.mkdir(parents=True, exist_ok=True)
             self.connect(self.workshop_path)
-            self.migrate(existing=(self.workshop_path / "yzpt.db").is_file())
+            self.migrate(existing=existing)
             if not self.list("project"):
                 self.add("project", {"name": WORKSHOP_NAME, "code": "MODELOPS", "modelops": True})
             for name in DIRECTORIES:
                 (self.workshop_path / name).mkdir(exist_ok=True)
+            if existing:
+                self.reconcile_interrupted()
             return self

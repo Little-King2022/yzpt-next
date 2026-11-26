@@ -72,6 +72,7 @@ def test_real_mcp_sdk_discovers_reads_and_submits_job(client, observation, mcp_h
                 "cv_runtime_status",
                 "create_modelling_task",
                 "inspect_cv_dataset_source",
+                "read_cv_dataset_overview",
                 "create_cv_snapshot",
                 "create_cv_split",
                 "submit_cv_training",

@@ -8,6 +8,7 @@ import shutil
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -192,6 +193,7 @@ class Jobs:
         self.slots = share.slots if share else threading.Semaphore(self.cpu_slots)
         self.gpu_slot = share.gpu_slot if share else threading.Semaphore(1)
         self.accepting = True
+        self.on_terminal: Callable[[dict], None] | None = None
 
     def list(self) -> list[dict]:
         return [item["data"] for item in self.ws.list("job")]
@@ -319,6 +321,8 @@ class Jobs:
                             "result": data.get("result"),
                         }
             self.events.emit(event_type, data, persist=False)
+        if terminal and self.on_terminal:
+            self.on_terminal(data)
         return data
 
     @staticmethod
@@ -841,7 +845,8 @@ class Jobs:
                         "finished_at": now(),
                         "progress": 1,
                     }
-                    self._persistent_event(session, "job.finished", job_row.data)
+                    published_job = job_row.data
+                    self._persistent_event(session, "job.finished", published_job)
                     effect = (
                         session.get(ToolEffect, job_row.data.get("operation_key"))
                         if job_row.data.get("operation_key")
@@ -853,6 +858,8 @@ class Jobs:
                             "result": payload,
                         }
                 control["published"] = True
+                if self.on_terminal:
+                    self.on_terminal(published_job)
                 journal["phase"] = "published"
                 write_journal(journal_path, journal)
             except Exception:

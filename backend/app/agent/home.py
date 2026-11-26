@@ -2,7 +2,7 @@
 
 The home workspace is a private SQLite workspace in the user configuration directory. It holds
 home conversations, events and attachments with the same schema as a project, but it is never
-added to the recent-project list and has no experiments, Jobs or plot data. API requests under
+added to the recent-project list and has no experiments or plot data. API requests under
 /api/v1/agent are routed to the project runtime when a project is open, otherwise to the home
 runtime.
 """
@@ -34,13 +34,16 @@ class HomeWorkspace(Workspace):
         with self.lock:
             if self.path is not None:
                 return self
+            existing = (self.home_path / "yzpt.db").is_file()
             self.home_path.mkdir(parents=True, exist_ok=True)
             self.connect(self.home_path)
-            self.migrate(existing=(self.home_path / "yzpt.db").is_file())
+            self.migrate(existing=existing)
             if not self.list("project"):
                 self.add("project", {"name": HOME_NAME, "code": "HOME", "home": True})
             for name in ("attachments", "results"):
                 (self.home_path / name).mkdir(exist_ok=True)
+            if existing:
+                self.reconcile_interrupted()
             return self
 
 

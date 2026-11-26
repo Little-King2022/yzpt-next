@@ -26,13 +26,15 @@ def configure(client, **options):
 TIMEOUT_SCALE = 3 if os.environ.get("CI") else 1
 
 
-def wait_run(client, run_id, timeout=8):
+def wait_run(client, run_id, timeout=8, *, follow_jobs=False):
     deadline = time.monotonic() + timeout * TIMEOUT_SCALE
     while time.monotonic() < deadline:
         response = client.get("/api/v1/agent/runs/" + run_id)
         assert response.status_code == 200, response.text
         run = response.json()
-        if run["status"] not in {"queued", "running"}:
+        if follow_jobs and run.get("continuation_run_id"):
+            run_id = run["continuation_run_id"]
+        elif run["status"] not in {"queued", "running"} and not (follow_jobs and run["status"] == "waiting_job"):
             return run
         time.sleep(0.02)
     raise AssertionError("controlled Agent run did not settle")

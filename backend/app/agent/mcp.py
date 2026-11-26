@@ -32,6 +32,7 @@ from ..cv.annotation_schemas import (
 )
 from ..cv.applicability import ApplicabilityRequest
 from ..cv.embeddings import FeatureRequest
+from ..cv.preview import MAX_OVERVIEW_SAMPLES, DatasetOverview, dataset_overview
 from ..cv.tasks import CvTaskCreate, CvTaskView
 from ..db import Workspace
 from ..jobs import Jobs
@@ -665,6 +666,17 @@ def create_mcp_server(
 
         ws, _jobs = workshop()
         return task_detail(ws, task_id).model_dump()
+
+    @server.tool()
+    @_expected_errors
+    def read_cv_dataset_overview(
+        dataset_id: str, limit: int = Field(default=MAX_OVERVIEW_SAMPLES, ge=1, le=MAX_OVERVIEW_SAMPLES),
+    ) -> DatasetOverview:
+        """Inspect bounded sample metadata across a workshop dataset's source splits and groups."""
+        from ..cv.registry import workshop
+
+        ws, _jobs = workshop()
+        return dataset_overview(ws, dataset_id, limit)
 
     @server.tool()
     @_expected_errors

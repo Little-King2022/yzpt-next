@@ -127,12 +127,13 @@ export async function eventStream(
   signal: AbortSignal,
   initialSequence = '0',
   path = '/api/v1/events',
+  scope?: AgentScope,
 ) {
   let sequence = initialSequence
   while (!signal.aborted) {
     try {
       const response = await authorizedFetch(path, {
-        headers: { 'Last-Event-ID': sequence },
+        headers: { 'Last-Event-ID': sequence, ...(scope ? { [SCOPE_HEADER]: scope } : {}) },
         signal,
       })
       if (!response.ok || !response.body) throw new Error('SSE disconnected')

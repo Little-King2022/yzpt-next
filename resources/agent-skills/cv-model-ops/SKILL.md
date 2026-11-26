@@ -7,6 +7,8 @@ description: Build, evaluate, register and maintain reusable computer-vision mod
 
 Work in the bound modelling task. Read it with `read_modelling_task`; the stage list only reflects
 saved records. Decide the next step from facts, and go back when evidence demands it.
+Write visible progress, plan items and conclusions in the user's language (Chinese by default).
+Keep tool names, arguments and identifiers unchanged.
 
 ## Active operating loop
 
@@ -92,9 +94,11 @@ actually be scored against. See [dinov3.md](dinov3.md).
 - Inspect the import result (images, objects, class counts, groups, source splits). Missing or
   unexpected classes or tiny group counts are findings to report. Standard detection and
   segmentation imports with zero labels fail. For an intentional annotation intake, save
-  an annotation spec, inspect with `for_annotation=true` and import as `unlabeled`.
-- After a successful import, call `read_cv_dataset_samples` on a bounded representative page and
-  report visible label coverage before freezing the snapshot. Detection previews draw boxes,
+  an annotation spec, inspect with `for_annotation=true` and import as `unlabeled`. Detection and
+  segmentation snapshots require effective annotations.
+- After a successful import, call `read_cv_dataset_overview` once for sample metadata across source
+  splits and groups. Report observed label coverage before freezing the snapshot. Use
+  `read_cv_dataset_samples` for targeted follow-up. Detection previews draw boxes,
   instance/semantic segmentation previews draw polygons, and classification previews show labels.
 - Facts about the current source must come from a successful current source inspection or import.
   Deleted datasets, failed Jobs, zero-label manifests and memory derived from them are historical
@@ -124,10 +128,10 @@ actually be scored against. See [dinov3.md](dinov3.md).
   weights pinned to a repository commit. DINOv3 trains a linear head on frozen CLS or patch features.
   Jobs record the download source, revision and hash. Start small on modest GPUs. See [yolo.md](yolo.md),
   [segformer.md](segformer.md) and [dinov3.md](dinov3.md).
-- Training is a Job: poll `read_cv_job`, read `read_training_metrics` (validation only), end the
-  turn with honest progress when it runs long. Wait at most twice for the same non-terminal Job in
-  one turn unless it is about to finish. A cancelled or failed run with a checkpoint can be
-  continued with `resume_cv_training`; do not restart from scratch silently.
+- Training is a Job. Report progress and call `await_jobs` to end the turn. The UI shows Job
+  progress and the Agent resumes automatically on completion. Use `read_cv_job` for a single
+  status check and `read_training_metrics` for per-epoch validation results when needed. Never
+  loop on status reads. Use `resume_cv_training` for a cancelled or failed run with a checkpoint.
 - Treat a successful Job as a candidate artifact, not as proof of model quality. Inspect the saved
   candidate and proceed to independent evaluation when the locked test set exists.
 

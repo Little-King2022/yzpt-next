@@ -18,9 +18,9 @@ description: 当用户要求从本地目录批量导入 RGB、DSM、plot_mask，
 ## 执行与恢复
 
 - 用 `submit_data_import` 提交 RGB/DSM/栅格 mask；使用明确的 data_role 和稳定的 source_group。保留原文件，不把 GB 像元放进对话。
-- 矢量用 `submit_plot_mask_import`。加载 `domain_compute`，使用 `read_job/wait_for_job` 等待终态；成功后必须再 `save_imported_plot_mask` 才成为数字小区。只登记 vector 数据集不算已保存小区。
+- 矢量用 `submit_plot_mask_import`。提交后调用 `await_jobs` 结束本轮，作业完成后自动继续；成功后再调用 `save_imported_plot_mask` 保存数字小区。单次核对状态可用 `read_job`，禁止循环查询。
 - 栅格 mask 不能直接当多边形保存；现有工具没有通用栅格转小区能力，先确认标签语义和转换方案，再用受管代码/Job 生成可核验矢量；不能声称已完成。
-- 不逐个紧密轮询，不把短调用超时当失败重提。大数据始终通过持久 Job；受理后记录 job_id。续跑先读取 Job 和现有数据，只补缺项；源签名相同会复用作业，参数/文件变化先核对。
+- 大数据始终通过持久 Job；受理后记录 job_id。继续时核对回调结果和现有数据，只补缺项；源签名相同会复用作业，参数或文件变化时先核对。
 - 数字小区只保存到空观测；保留源属性和 source_feature_id，不覆盖已有小区或人工草稿。已有小区应核验或通过领域工具沿用，不能直接写 SQLite。
 - 标准 plot_code 由领域服务分配。相同数量或相同编码不能证明同一物理小区；复用掩膜必须检查 CRS、空间覆盖和源 ID 对应。跨期对应不清楚时保留为未核验，不靠要素顺序猜测。
 

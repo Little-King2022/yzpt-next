@@ -30453,6 +30453,13 @@
             },
             "type": "array",
             "title": "Pending Approvals"
+          },
+          "watched_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/WatchedJob"
+            },
+            "type": "array",
+            "title": "Watched Jobs"
           }
         },
         "type": "object",
@@ -44612,6 +44619,24 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ViewState"
+      },
+      "WatchedJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "WatchedJob"
       },
       "WorkspaceCreate": {
         "properties": {

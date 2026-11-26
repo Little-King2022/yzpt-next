@@ -81,6 +81,7 @@
 | D-76 | Agent Run 不设执行预算：没有模型请求、工具调用、累计 token 或总时长上限，由用户暂停或取消停止。上下文窗口压缩、单次请求超时、Job 期限和工具重试次数不受影响；历史上的“预算耗尽”状态只用于旧记录与续跑。 |
 | D-77 | 语义分割使用 SegFormer（ImageNet 预训练 MiT-B0–B5，配置和权重固定在同一仓库提交），在已锁定的 cv-train 运行时中用 transformers 训练，不改变依赖锁；导出 ONNX 在主程序推理。成对掩膜导入时同时冻结逐像素类别标签图，训练和评估使用原始像素，多边形只用于预览与计数。补充 D-72 的底座分工。 |
 | D-78 | 模型文件可从 Hugging Face 或公开的 ModelScope 镜像取得。下载策略为 Hugging Face、ModelScope 或自动，默认自动，优先 Hugging Face，遇到访问受限或连接失败时尝试 ModelScope 上同一仓库。Hugging Face 继续提供模型与数据集检索、模型卡以及数据集来源。各来源独立固定仓库提交并校验文件 SHA-256，记录实际来源与提交。HF Token 仅用于 Hugging Face。 |
+| D-79 | Agent 等待 Job 使用持久化完成回调。`await_jobs` 保存检查点并进入 `waiting_job`，释放本轮执行。项目、主页和模型工坊的 Job 终态或启动对账，按 `all`／`any` 通过同一会话唯一后继继续。暂停、取消与新消息解除观察；界面通过 Job 事件显示进度。模型传输超时及可重试错误的处理见 [Agent 运行时](agent-runtime.md)。 |
 
 ## 后续已明确的约束
 

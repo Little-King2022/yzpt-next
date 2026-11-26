@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections import Counter
+from collections import Counter, deque
 from functools import lru_cache
 from pathlib import Path
 
@@ -20,6 +20,8 @@ PALETTE = (
     (17, 112, 95), (215, 91, 71), (65, 105, 225), (218, 155, 42),
     (130, 81, 185), (31, 146, 168), (197, 65, 130), (83, 132, 55),
 )
+MAX_OVERVIEW_SAMPLES = 12
+MAX_SAMPLE_CLASSES = 12
 
 
 class DatasetSample(BaseModel):
@@ -41,6 +43,20 @@ class DatasetSamplePage(BaseModel):
     offset: int
     limit: int
     samples: list[DatasetSample]
+
+
+class DatasetOverviewSample(DatasetSample):
+    source_split: str | None
+    class_counts_truncated: bool
+
+
+class DatasetOverview(BaseModel):
+    dataset_id: str
+    task_type: str
+    total: int
+    group_count: int
+    source_split_counts: dict[str, int]
+    samples: list[DatasetOverviewSample]
 
 
 @lru_cache(maxsize=16)
@@ -81,6 +97,17 @@ def _class_counts(item: dict, classes: list[str], task_type: str) -> dict[str, i
     return {classes[index]: count for index, count in sorted(counts.items()) if 0 <= index < len(classes)}
 
 
+def _sample(dataset_id: str, image: dict, class_counts: dict[str, int]) -> dict:
+    identifier = str(image["id"])
+    return {
+        "id": identifier, "file": str(image.get("file", identifier)),
+        "width": int(image.get("width", 0)), "height": int(image.get("height", 0)),
+        "group": str((image.get("groups") or {}).get("group", "")),
+        "object_count": sum(class_counts.values()), "class_counts": class_counts,
+        "preview_url": f"/api/v1/cv/datasets/{dataset_id}/samples/{identifier}.jpg",
+    }
+
+
 def dataset_samples(ws: Workspace, dataset_id: str, offset: int = 0, limit: int = 12) -> DatasetSamplePage:
     _dataset, manifest, annotations, _revision_sha = _documents(ws, dataset_id)
     images = manifest.get("images", [])
@@ -94,18 +121,57 @@ def dataset_samples(ws: Workspace, dataset_id: str, offset: int = 0, limit: int 
         identifier = str(image["id"])
         item = by_image.get(identifier, {})
         class_counts = _class_counts(item, classes, task_type)
-        samples.append(DatasetSample(
-            id=identifier,
-            file=str(image.get("file", identifier)),
-            width=int(image.get("width", 0)),
-            height=int(image.get("height", 0)),
-            group=str((image.get("groups") or {}).get("group", "")),
-            object_count=sum(class_counts.values()),
-            class_counts=class_counts,
-            preview_url=f"/api/v1/cv/datasets/{dataset_id}/samples/{identifier}.jpg",
-        ))
+        samples.append(DatasetSample.model_validate(_sample(dataset_id, image, class_counts)))
     return DatasetSamplePage(dataset_id=dataset_id, task_type=task_type, classes=classes,
                              total=len(images), offset=offset, limit=limit, samples=samples)
+
+
+def dataset_overview(ws: Workspace, dataset_id: str, limit: int = MAX_OVERVIEW_SAMPLES) -> DatasetOverview:
+    """Interleave source splits, then groups, before taking a second sample from a group."""
+    _dataset, manifest, annotations, _revision_sha = _documents(ws, dataset_id)
+    images = manifest.get("images", [])
+    task_type = str(manifest.get("task_type", ""))
+    classes = [str(item) for item in manifest.get("classes", [])]
+    limit = max(1, min(limit, MAX_OVERVIEW_SAMPLES))
+    group_names: set[str] = set()
+    split_counts: Counter[str] = Counter()
+    strata: dict[str, dict[str, list[dict]]] = {}
+    for image in images:
+        groups = image.get("groups") or {}
+        split = groups.get("source_split")
+        split = split if split in ("train", "val", "test") else "unassigned"
+        group = str(groups.get("group", ""))
+        if group:
+            group_names.add(group)
+        split_counts[split] += 1
+        samples = strata.setdefault(split, {}).setdefault(group, [])
+        if len(samples) < limit:
+            samples.append(image)
+
+    by_image = _annotation_items(annotations)
+    overview = []
+    for rank in range(limit):
+        splits = deque((split, deque(samples[rank] for samples in groups.values() if len(samples) > rank))
+                       for split, groups in strata.items())
+        splits = deque((split, group_samples) for split, group_samples in splits if group_samples)
+        if not splits:
+            break
+        while splits and len(overview) < limit:
+            split, group_samples = splits.popleft()
+            image = group_samples.popleft()
+            if group_samples:
+                splits.append((split, group_samples))
+            class_counts = _class_counts(by_image.get(str(image["id"]), {}), classes, task_type)
+            item = _sample(dataset_id, image, class_counts)
+            item["class_counts"] = dict(Counter(class_counts).most_common(MAX_SAMPLE_CLASSES))
+            overview.append(DatasetOverviewSample.model_validate(item | {
+                "source_split": None if split == "unassigned" else split,
+                "class_counts_truncated": len(class_counts) > MAX_SAMPLE_CLASSES,
+            }))
+        if len(overview) == limit:
+            break
+    return DatasetOverview(dataset_id=dataset_id, task_type=task_type, total=len(images),
+                           group_count=len(group_names), source_split_counts=dict(split_counts), samples=overview)
 
 
 def _polygon(points: object, sx: float, sy: float) -> list[tuple[float, float]]:

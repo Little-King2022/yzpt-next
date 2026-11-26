@@ -204,6 +204,11 @@ class AgentSessionUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
 
 
+class WatchedJob(BaseModel):
+    id: str
+    title: str
+
+
 class AgentRunView(BaseModel):
     id: str
     conversation_id: str
@@ -240,6 +245,7 @@ class AgentRunView(BaseModel):
     model_selection: AgentModelSelection | None = None
     ui_surfaces: dict[str, Any] = Field(default_factory=dict)
     pending_approvals: list[AgentPendingApproval] = Field(default_factory=list)
+    watched_jobs: list[WatchedJob] = Field(default_factory=list)
 
 
 class AgentEventView(BaseModel):

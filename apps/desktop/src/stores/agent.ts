@@ -266,7 +266,7 @@ export const useAgent = defineStore('agent', () => {
     () => {
       for (const run of turns.value) {
         const value = transcripts.get(run.id)
-        if (!value || (ACTIVE.includes(run.status) && !following.has(run.id))) follow(run.id)
+        if (!value || (['queued', 'running'].includes(run.status) && !following.has(run.id))) follow(run.id)
         else if (value.status === 'running' && !following.has(run.id)) follow(run.id)
       }
       const newest = turns.value.at(-1)

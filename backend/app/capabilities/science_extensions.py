@@ -112,7 +112,7 @@ def science_extension_tools(*, read_only: bool = False) -> FunctionToolset[Agent
         For semantic_coverage, supply a registered semantic model or use task:semantic_segmentation's
         approved default. Select saved plots or whole_raster and optionally publish class_raster.
         Never call disease/insect detections severity grades, or growth-stage classes numeric leaf age.
-        Poll the Job and read actual measurement value_text/probabilities, QC and evidence.
+        Call await_jobs for the result, then read actual measurement value_text/probabilities, QC and evidence.
         """
         from ..services.legacy_models import submit
 

@@ -15,6 +15,7 @@ import { argumentHint, formatJson, toolIcon, toolLabel } from './toolNames'
 import { formatDuration, parseTime, useNow } from './time'
 import { useAgent } from '../stores/agent'
 import { useWorkbench } from '../stores/workbench'
+import { useModelops } from '../stores/modelops'
 import { useAgentic } from './workspace'
 import DevTurnMeta from './DevTurnMeta.vue'
 import { useDeveloper } from '../stores/developer'
@@ -32,6 +33,16 @@ const panel = useAgentic(),
   workbench = useWorkbench()
 const clock = useNow()
 const runs = useRuns()
+const modelops = useModelops()
+const watchedJobs = computed(() => {
+  const jobs = runs.modelopsSessionIds.includes(props.run.conversation_id)
+    ? modelops.jobs
+    : runs.homeSessionIds.includes(props.run.conversation_id) && workbench.workspace.path
+      ? runs.homeJobs : workbench.jobs
+  return (props.run.watched_jobs ?? []).map((item) => ({
+    ...item, job: jobs.find((job) => job.id === item.id),
+  }))
+})
 const officeArtifacts = computed(() => runs.artifacts.filter((item) =>
   item.run_id === props.run.id && /\.(docx|xlsx|pdf)$/i.test(String(item.path_rel || item.name || '')),
 ))
@@ -43,7 +54,8 @@ const segments = computed<Segment[]>(() => {
   for (const block of props.transcript.blocks) {
     if (block.kind === 'text' && !block.text) continue
     if (block.kind === 'surface-draft' && !['queued', 'running', 'waiting_job'].includes(props.run.status)) continue
-    const step = block.kind === 'tool' || block.kind === 'reasoning' || block.kind === 'subagent' || block.kind === 'activity'
+    const step = block.kind === 'tool' || block.kind === 'reasoning' || block.kind === 'subagent' ||
+      (block.kind === 'activity' && block.activityType !== 'yzpt.model_retry')
     const last = result.at(-1)
     if (step && last?.kind === 'steps') last.blocks.push(block)
     else if (step) result.push({ kind: 'steps', id: block.id, blocks: [block] })
@@ -322,11 +334,24 @@ const action = computed(() => {
           :text="segment.block.text" :copyable="false"
           :streaming="live && segment.block.streaming" :reveal-on-mount="observedLive"
           :sources="sources" @citation="openSources" :class="{ streaming: live && segment.block.streaming }" />
+        <div v-else-if="segment.block.kind === 'activity' && segment.block.activityType === 'yzpt.model_retry'"
+          class="thinking-pulse" role="status">
+          <Icon name="arrow_clockwise" :size="15" />
+          <span class="thinking-label">{{ format('activityModelRetry', `${segment.block.content.retry}/${segment.block.content.max_retries}`) }}</span>
+        </div>
         <OpenUiSurface v-else-if="segment.block.kind === 'surface' || segment.block.kind === 'surface-draft'"
           :surface="segment.block.content" :draft="segment.block.kind === 'surface-draft'" />
       </template>
       <ApprovalCard v-if="awaitingApproval" :run="run" />
-      <div v-if="waitingForOutput" class="thinking-pulse" role="status">
+      <div v-if="run.status === 'waiting_job'" class="watched-jobs" role="status">
+        <span>{{ t('waiting_job') }}</span>
+        <div v-for="item in watchedJobs" :key="item.id" class="watched-job">
+          <span>{{ item.title }}</span>
+          <progress v-if="item.job" :value="item.job.progress" max="1" :aria-label="item.title" />
+          <span v-if="item.job" class="thinking-label">{{ item.job.message }}</span>
+        </div>
+      </div>
+      <div v-else-if="waitingForOutput" class="thinking-pulse" role="status">
         <Icon name="thinking_orbit" :size="15" />
         <span class="thinking-label">{{ t('agentWorking') }}</span>
       </div>
@@ -366,3 +391,21 @@ const action = computed(() => {
     </div>
   </article>
 </template>
+
+<style scoped>
+.watched-jobs {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.watched-job {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.watched-job progress {
+  width: 96px;
+  height: 8px;
+}
+</style>

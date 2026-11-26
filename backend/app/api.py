@@ -53,9 +53,11 @@ def create_app(
     from .agent.home import ActiveRuntime, HomeWorkspace
 
     home_workspace = HomeWorkspace(settings)
+    home_events = Events()
+    home_jobs = Jobs(home_workspace, home_events, share=jobs)
     events.home = home_workspace
     home_runtime = AgentRuntimeService(
-        home_workspace, settings, None, access, None, home=True, project_workspace=ws,
+        home_workspace, settings, home_jobs, access, None, home=True, project_workspace=ws,
     )
     from .cv import registry as cv_registry
     from .cv.workspace import ModelOpsWorkspace
@@ -81,6 +83,15 @@ def create_app(
                 ws.open(Path(last))
             except Exception:
                 logger.exception("Unable to restore the previous workspace")
+        for runtime, path in ((home_runtime, home_workspace.home_path),
+                              (modelops_runtime, modelops_workspace.workshop_path)):
+            if (path / "yzpt.db").is_file():
+                try:
+                    runtime.ws.ensure()
+                except Exception:
+                    logger.exception("Unable to restore {} Agent workspace", runtime.profile)
+            runtime.job_watches.start()
+        agent_runtime.job_watches.start()
         async with mcp_app.router.lifespan_context(mcp_app):
             try:
                 yield
@@ -89,6 +100,7 @@ def create_app(
                 await home_runtime.shutdown()
                 await modelops_runtime.shutdown()
                 await asyncio.to_thread(jobs.shutdown)
+                await asyncio.to_thread(home_jobs.shutdown)
                 await asyncio.to_thread(modelops_jobs.shutdown)
                 ws.close()
                 home_workspace.close()
@@ -165,6 +177,7 @@ def create_app(
             home_runtime.require_idle()
             modelops_runtime.require_idle()
             jobs.require_idle()
+            home_jobs.require_idle()
             modelops_jobs.require_idle()
             if agent_runtime.repository.get_run(record["run_id"])["status"] != "completed":
                 raise UserError("发起修订的任务没有成功完成", "repair_origin_incomplete", 422)
@@ -291,8 +304,10 @@ def create_app(
     @api.post("/shutdown")
     async def shutdown() -> dict:
         await agent_runtime.shutdown()
+        await home_runtime.shutdown()
         await modelops_runtime.shutdown()
         await asyncio.to_thread(jobs.shutdown)
+        await asyncio.to_thread(home_jobs.shutdown)
         await asyncio.to_thread(modelops_jobs.shutdown)
         if hasattr(api.state, "server"):
             api.state.server.should_exit = True
@@ -334,11 +349,16 @@ def create_app(
             return ws.create(access.selected(body.path), body.model_dump(exclude={"path"}))
 
     @api.post(PREFIX + "/workspace/open", response_model=s.WorkspaceView)
-    def open_workspace(body: s.PathRequest) -> dict:
-        with ws.lock:
-            agent_runtime.require_idle()
-            jobs.require_idle()
-            return ws.open(access.selected(body.path))
+    async def open_workspace(body: s.PathRequest) -> dict:
+        def open_selected() -> dict:
+            with ws.lock:
+                agent_runtime.require_idle()
+                jobs.require_idle()
+                return ws.open(access.selected(body.path))
+
+        result = await asyncio.to_thread(open_selected)
+        agent_runtime.job_watches.reconcile()
+        return result
 
     @api.post(PREFIX + "/workspace/close")
     def close_workspace() -> dict:
@@ -773,15 +793,24 @@ def create_app(
 
     @api.get(PREFIX + "/events")
     async def stream_events(request: Request, last_event_id: str = Header(default="0")):
-        initial_epoch = ws.epoch
+        request_scope = request.headers.get("X-Agent-Scope")
+        selected_events = events
+        if request_scope == "home":
+            home_workspace.ensure()
+            selected_events = home_events
+        elif request_scope == "modelops":
+            modelops_workspace.ensure()
+            selected_events = modelops_events
+        source_workspace = selected_events.workspace or ws
+        initial_epoch = source_workspace.epoch
 
         async def stream():
             sequence = int(last_event_id) if last_event_id.isdigit() else 0
             while not await request.is_disconnected():
-                if ws.epoch != initial_epoch:
+                if source_workspace.epoch != initial_epoch:
                     yield 'event: workspace.changed\ndata: {"resnapshot":true}\n\n'
                     return
-                for item in events.after(sequence):
+                for item in selected_events.after(sequence):
                     sequence = item["id"]
                     if item["event"] in ("ui.chunk", "agui", "text.delta"):
                         # Per-run stream payloads are served by the run stream endpoints.
@@ -792,7 +821,7 @@ def create_app(
                     if item["event"].startswith(("agent.", "tool.", "plan.", "text.", "subrun.", "control.", "budget.")):
                         from .db import RunEvent
 
-                        source = events.source()
+                        source = selected_events.source()
                         if source is None:
                             continue
                         with source.session() as session:

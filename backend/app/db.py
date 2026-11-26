@@ -242,92 +242,7 @@ class Workspace:
                 else:
                     self.close()
                 raise
-            from .agent.publication import recover_publications
-
-            recover_publications(self)
-            with self.session() as session:
-                workspace_id = self.list("project")[0]["id"]
-
-                def recovery_event(event_type: str, payload: dict, run_id: str | None = None):
-                    session.add(
-                        RunEvent(
-                            run_id=run_id,
-                            data={
-                                "schema_version": 1,
-                                "at": now(),
-                                "workspace_id": workspace_id,
-                                "run_id": run_id,
-                                "type": event_type,
-                                "payload": payload,
-                            },
-                        )
-                    )
-
-                for row in session.scalars(select(Entity).where(Entity.kind == "job")):
-                    if row.data["state"] in ("queued", "running"):
-                        row.data = row.data | {
-                            "state": "failed",
-                            "error_code": "interrupted",
-                            "message": "任务因应用退出而中断",
-                            "finished_at": now(),
-                        }
-                        if row.data.get("operation_key"):
-                            effect = session.get(ToolEffect, row.data["operation_key"])
-                            if effect:
-                                effect.data = effect.data | {
-                                    "state": "failed",
-                                    "error_code": "interrupted",
-                                }
-                        if row.data.get("type") == "native_exec":
-                            from .agent.publication import write_journal
-
-                            run_directory = inside(
-                                path, "results/agent/" + row.data["params"]["run_id"]
-                            )
-                            for execution_path in run_directory.glob("*/execution.json"):
-                                execution = json.loads(execution_path.read_text("utf-8"))
-                                if (
-                                    execution.get("job_id") == row.id
-                                    and execution.get("state") == "running"
-                                ):
-                                    execution.update(
-                                        state="interrupted",
-                                        finished_at=now(),
-                                        error="应用退出导致执行中断",
-                                    )
-                                    write_journal(execution_path, execution)
-                        recovery_event("job.finished", row.data, row.data.get("owner_run_id"))
-                for run in session.scalars(select(AgentRun)):
-                    if run.data["status"] in {"queued", "running", "waiting_job"}:
-                        run.data = run.data | {
-                            "status": "interrupted",
-                            "error_code": "interrupted",
-                            "message": "运行因应用退出而中断",
-                            "finished_at": now(),
-                        }
-                        recovery_event("agent.state_changed", {"status": "interrupted"}, run.id)
-                for control in session.scalars(select(ControlRequest)):
-                    if control.data["status"] != "pending":
-                        continue
-                    run = session.get(AgentRun, control.run_id)
-                    outcome = "rejected"
-                    successor = run.data.get("continuation_run_id") if run else None
-                    if run and control.data["action"] == "cancel":
-                        if run.data["status"] not in {"completed", "cancelled", "failed"}:
-                            run.data = run.data | {"status": "cancelled", "finished_at": now()}
-                            outcome = "applied"
-                            recovery_event("agent.state_changed", {"status": "cancelled"}, run.id)
-                        else:
-                            outcome = "noop"
-                    elif successor and control.data["action"] == "continue":
-                        outcome = "applied"
-                    control.data = control.data | {
-                        "status": "acknowledged",
-                        "outcome": outcome,
-                        "acknowledged_at": now(),
-                        "successor_run_id": successor,
-                    }
-                    recovery_event("control.acknowledged", control.data, control.run_id)
+            self.reconcile_interrupted()
             from .agent.script_tools import ScriptToolRegistry
             ScriptToolRegistry(self).migrate_filenames()
             self.remember()
@@ -339,6 +254,105 @@ class Workspace:
                 self.engine.dispose()
             self.path, self.engine = None, None
             self.epoch = uid()
+
+    def reconcile_interrupted(self) -> None:
+        """Settle durable work left by a previous application process."""
+        path = self.require()
+        from .agent.publication import recover_publications
+
+        recover_publications(self)
+        with self.session() as session:
+            workspace_id = self.list("project")[0]["id"]
+
+            def recovery_event(event_type: str, payload: dict, run_id: str | None = None):
+                session.add(
+                    RunEvent(
+                        run_id=run_id,
+                        data={
+                            "schema_version": 1,
+                            "at": now(),
+                            "workspace_id": workspace_id,
+                            "run_id": run_id,
+                            "type": event_type,
+                            "payload": payload,
+                        },
+                    )
+                )
+
+            for row in session.scalars(select(Entity).where(Entity.kind == "job")):
+                if row.data["state"] in ("queued", "running"):
+                    row.data = row.data | {
+                        "state": "failed",
+                        "error_code": "interrupted",
+                        "message": "任务因应用退出而中断",
+                        "finished_at": now(),
+                    }
+                    if row.data.get("operation_key"):
+                        effect = session.get(ToolEffect, row.data["operation_key"])
+                        if effect:
+                            effect.data = effect.data | {
+                                "state": "failed",
+                                "error_code": "interrupted",
+                            }
+                    if row.data.get("type") == "native_exec":
+                        from .agent.publication import write_journal
+
+                        run_directory = inside(
+                            path, "results/agent/" + row.data["params"]["run_id"]
+                        )
+                        for execution_path in run_directory.glob("*/execution.json"):
+                            execution = json.loads(execution_path.read_text("utf-8"))
+                            if (
+                                execution.get("job_id") == row.id
+                                and execution.get("state") == "running"
+                            ):
+                                execution.update(
+                                    state="interrupted",
+                                    finished_at=now(),
+                                    error="应用退出导致执行中断",
+                                )
+                                write_journal(execution_path, execution)
+                    recovery_event("job.finished", row.data, row.data.get("owner_run_id"))
+            for run in session.scalars(select(AgentRun)):
+                if run.data["status"] == "queued" and run.data.get("job_completion"):
+                    run.data = run.data | {"workspace_epoch": self.epoch}
+                elif run.data["status"] in {"queued", "running"}:
+                    run.data = run.data | {
+                        "status": "interrupted",
+                        "error_code": "interrupted",
+                        "message": "运行因应用退出而中断",
+                        "finished_at": now(),
+                    }
+                    recovery_event("agent.state_changed", {"status": "interrupted"}, run.id)
+            for control in session.scalars(select(ControlRequest)):
+                if control.data["status"] != "pending":
+                    continue
+                run = session.get(AgentRun, control.run_id)
+                if (run and run.data["status"] == "waiting_job" and control.data["action"] == "continue"
+                        and control.data.get("payload", {}).get("job_ids")):
+                    continue  # The completion callback will retry this durable request.
+                outcome = "rejected"
+                successor = run.data.get("continuation_run_id") if run else None
+                if run and control.data["action"] == "cancel":
+                    if run.data["status"] not in {"completed", "cancelled", "failed"}:
+                        run.data = run.data | {"status": "cancelled", "watched_jobs": [], "finished_at": now()}
+                        outcome = "applied"
+                        recovery_event("agent.state_changed", {"status": "cancelled"}, run.id)
+                    else:
+                        outcome = "noop"
+                elif run and run.data["status"] == "waiting_job" and control.data["action"] == "pause":
+                    run.data = run.data | {"status": "paused", "watched_jobs": [], "finished_at": now()}
+                    outcome = "applied"
+                    recovery_event("agent.state_changed", {"status": "paused"}, run.id)
+                elif successor and control.data["action"] == "continue":
+                    outcome = "applied"
+                control.data = control.data | {
+                    "status": "acknowledged",
+                    "outcome": outcome,
+                    "acknowledged_at": now(),
+                    "successor_run_id": successor,
+                }
+                recovery_event("control.acknowledged", control.data, control.run_id)
 
     def remember(self) -> None:
         from .demo import is_demo_session_path

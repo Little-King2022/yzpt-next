@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 from typing import Literal
@@ -28,6 +27,7 @@ from ..cv.annotation_schemas import (
 )
 from ..cv.applicability import ApplicabilityReport, ApplicabilityRequest, submit_check
 from ..cv.embeddings import DEFAULT_REPO, FeatureRequest, submit_features, validate_repo
+from ..cv.preview import MAX_OVERVIEW_SAMPLES, DatasetOverview, dataset_overview
 from ..cv.schemas import (
     DatasetImportRequest,
     DatasetInspectRequest,
@@ -56,7 +56,7 @@ from .compute import agent_job_view, operation_key
 from .context import AgentDependencies
 
 CV_OPS_INSTRUCTIONS = """You are the CV Model Ops Agent of the breeding phenotype platform, working in the
-global model workshop. Answer in Chinese. Your job: when no suitable computer-vision model exists, build a
+global model workshop. Your job: when no suitable computer-vision model exists, build a
 reusable, traceable one from real labelled data, and keep it monitored. Load the cv-model-ops Skill first.
 At the start of each substantive turn, read the bound task and inspect_modelling_readiness. Act on the next
 safe available step when the user's goal and supplied inputs are sufficient; do not merely restate the
@@ -79,6 +79,8 @@ freeze the exact per-pixel label map. Do not generate a conversion script or ask
 Project imports may stage unlabelled images for later annotation. A snapshot requires effective labels.
 Project crops provide plot, field and flight grouping keys. All tiles of one raster share a default group.
 Saved model detections are unreviewed. Report their origin when using them for training or evaluation.
+For import quality checks, call read_cv_dataset_overview once to inspect samples across source splits and
+groups. Use read_cv_dataset_samples only to investigate a specific page when a finding requires it.
 
 An ordinary import with zero effective labels fails. To intentionally start from unlabelled images,
 save an annotation spec, inspect with for_annotation=true and import as unlabeled.
@@ -91,6 +93,7 @@ SAM 3 needs explicit download and GPU approval. check_sam3_access reports Huggin
 If the approved Job's download reports hub_gated, ask for authorized model access; do not retry or improvise.
 Inspect the flagged queue and revision diff. Direct the user to the annotation editor for human review;
 use accept_cv_annotation_revision and freeze the chosen revision after review.
+
 Training families: YOLO26 for detection, instance segmentation and classification; SegFormer (MiT-B0…B5)
 for semantic segmentation, evaluated by mIoU, foreground IoU/Dice and per-image coverage error.
 DINOv3 provides frozen linear classification and semantic segmentation heads. Read dinov3.md for
@@ -102,9 +105,9 @@ evaluation with passed ONNX parity; switching a default model is a separate appr
 For a SegFormer release, record training_gsd_cm only when the training images share a known fixed GSD.
 The registered model can then run in a project via try_cv_model or Classic 表型分析 → 模型解析 → 语义覆盖度.
 The separate approved project default slot is task:semantic_segmentation.
-Long work always runs as Jobs: poll read_cv_job / wait_for_cv_job and report real states, metrics and
-failures. Wait at most twice for the same non-terminal Job in one turn unless completion is imminent;
-otherwise report its current progress and let event-driven UI updates continue. Never invent metrics,
+Long work always runs as Jobs. Submit, give a brief progress update and call await_jobs to end the turn.
+The system resumes the task when the watched Job finishes; use the saved terminal result to continue.
+Use read_cv_job for a single status read when needed. Never loop on status reads or invent metrics,
 datasets or progress. Installing the training runtime and changing default
 models require the user's approval. Keep IDs, hashes and paths out of the answer unless asked; use names.
 Do not save path authorization errors, failed or deleted import counts, source file counts, Job progress
@@ -207,12 +210,25 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
         return ApplicabilityReport.model_validate(report["data"]).model_dump(exclude_none=True)
 
     @tools.tool
+    def read_cv_dataset_overview(
+        ctx: RunContext[AgentDependencies], dataset_id: str,
+        limit: int = Field(default=MAX_OVERVIEW_SAMPLES, ge=1, le=MAX_OVERVIEW_SAMPLES),
+    ) -> DatasetOverview:
+        """Inspect a bounded set of samples across source splits and groups in one import quality check.
+        Returns image dimensions, class counts, group and preview links without reading image pixels."""
+        ctx.deps.check_binding()
+        try:
+            return dataset_overview(ctx.deps.workspace, dataset_id, limit)
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool
     def read_cv_dataset_samples(
         ctx: RunContext[AgentDependencies], dataset_id: str,
         offset: int = Field(default=0, ge=0), limit: int = Field(default=12, ge=1, le=24),
     ) -> dict:
         """Read one bounded page of imported dataset samples, including image size, group, class
-        counts and authenticated preview URLs. Use it after import to verify representative labels."""
+        counts and authenticated preview URLs. Use the dataset overview first; page only to investigate details."""
         from ..cv.preview import dataset_samples
 
         ctx.deps.check_binding()
@@ -326,20 +342,6 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
             return agent_job_view(ctx.deps.workspace.get("job", job_id)["data"])
         except UserError as error:
             raise _retry(error) from error
-
-    @tools.tool
-    async def wait_for_cv_job(ctx: RunContext[AgentDependencies], job_id: str,
-                              seconds: float = Field(default=20, ge=0, le=30)) -> JobView:
-        """Wait briefly for a workshop Job without repeating it. Training can take hours: report
-        progress and end the turn instead of waiting indefinitely."""
-        deadline = asyncio.get_running_loop().time() + seconds
-        while True:
-            ctx.deps.check_binding()
-            job = ctx.deps.workspace.get("job", job_id)["data"]
-            if job["state"] in {"succeeded", "failed", "cancelled"} or (
-                    asyncio.get_running_loop().time() >= deadline):
-                return agent_job_view(job)
-            await asyncio.sleep(0.2)
 
     @tools.tool
     def read_training_metrics(ctx: RunContext[AgentDependencies], training_run_id: str,

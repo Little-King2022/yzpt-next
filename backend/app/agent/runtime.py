@@ -47,6 +47,9 @@ from .clock import clock_instruction, clock_tools
 from .code_workspace import NativeCodeWorkspace, code_change_hooks, code_toolset
 from .compaction import ManagedCompaction, context_overflow
 from .config import ModelConfiguration
+from .job_watches import JOB_WAIT_GUIDE, JobWatches
+from .language import VISIBLE_LANGUAGE
+from .model_retries import ModelRequestRetries, retry_reason
 from .models import AgentConfigView, AgentModelConfig, AgentModelSelection, AgentRunCreate
 from .persistence import ApplicationStepStore, portable_history, public_history, reconcile_history
 from .projects import project_tools
@@ -64,7 +67,7 @@ TERMINAL = {
     "waiting_approval",
 }
 
-INSTRUCTIONS = """You are the breeding phenotype workbench agent. Answer in Chinese.
+INSTRUCTIONS = """You are the breeding phenotype workbench agent.
 Choose tools and revise your own plan from actual observations. Use fenced mermaid code for diagrams
 when it makes a workflow or relationship clearer. In Mermaid flowcharts put each edge on its own line
 and quote labels containing Chinese or punctuation, e.g. A["输入"] -->|"符合"| B["计算"].
@@ -184,6 +187,9 @@ class AgentRuntimeService:
         self.active: dict[str, ActiveRun] = {}
         self.library_busy = False
         self.model_factory: Callable[[AgentModelConfig], Model] = self.config.model
+        self.job_watches = JobWatches(self)
+        if self.jobs:
+            self.jobs.on_terminal = self.job_watches.notify
 
     def require_idle(self) -> None:
         if self.active or self.library_busy:
@@ -278,6 +284,13 @@ class AgentRuntimeService:
         from .agui import EVENT_TYPE
 
         self._emit(run_id, EVENT_TYPE, payload)
+
+    def _model_retry(self, run_id: str, payload: dict) -> None:
+        event = self._emit(run_id, "model.retrying", payload)
+        self._agui(run_id, {
+            "type": "ACTIVITY_SNAPSHOT", "activityType": "yzpt.model_retry",
+            "messageId": f"model-retry-{event['event_id']}", "content": payload,
+        })
 
     @property
     def memory(self):
@@ -397,6 +410,9 @@ class AgentRuntimeService:
             connections = [] if deps.read_only else [MCPConnection.model_validate(item) for item in
                            self.settings.read().get("agent_mcp_connections", [])]
             hooks = Hooks()
+            retries = ModelRequestRetries(self._model_retry, config.request_timeout)
+            base_instructions = (CV_OPS_INSTRUCTIONS if self.profile == "modelops"
+                                 else INSTRUCTIONS + PROJECT_BACKGROUND)
 
             @hooks.on.before_model_request
             async def receive_inputs(ctx, request_context):
@@ -413,11 +429,12 @@ class AgentRuntimeService:
             child = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
                 name="independent_task", description="Perform a self-contained check or analysis when useful",
-                instructions=(CV_OPS_INSTRUCTIONS if self.profile == "modelops"
-                              else INSTRUCTIONS + PROJECT_BACKGROUND),
+                instructions=base_instructions + "\nReturn accepted Job references so the parent can wait for them.\n"
+                + VISIBLE_LANGUAGE,
                 toolsets=[enabled_tools(cv_model_ops_tools(self.settings, read_only=True))
                           if self.profile == "modelops" else enabled_tools(context_tools()),
                           enabled_tools(clock_tools())], capabilities=[
+                    retries,
                     tool_error_hooks(),
                     SubrunLifecycle(self.repository, run, lambda: self._check(binding)),
                     StepPersistence(store=step_store, capture_frontier=True),
@@ -552,8 +569,6 @@ class AgentRuntimeService:
                         " Research the question with distinct queries and read the most relevant primary pages. "
                         "Cross-check important claims and state unresolved discrepancies."
                     )
-            base_instructions = (CV_OPS_INSTRUCTIONS if self.profile == "modelops"
-                                 else INSTRUCTIONS + PROJECT_BACKGROUND)
             if self.profile == "modelops":
                 profile_tools = [enabled_tools(cv_model_ops_tools(self.settings, read_only=deps.read_only))]
             elif self.home:
@@ -562,8 +577,11 @@ class AgentRuntimeService:
                 profile_tools = []
             agent = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
-                instructions=base_instructions + repair_instruction + web_instruction,
+                instructions=(base_instructions + repair_instruction + web_instruction + "\n\n"
+                              + JOB_WAIT_GUIDE + "\n\n" + VISIBLE_LANGUAGE),
                 toolsets=[*profile_tools,
+                          *([enabled_tools(self.job_watches.tools(run["prompt"], run.get("references") or []))]
+                            if self.jobs else []),
                           *([enabled_tools(context_tools(
                               code_workspace=True, backend_maintenance=backend_maintenance,
                               native_files=self.profile == "project",
@@ -582,6 +600,7 @@ class AgentRuntimeService:
                             if memory_settings.enabled else []),
                           *mcp_client_toolsets(connections)], capabilities=[
                     hooks,
+                    retries,
                     tool_error_hooks(),
                     *([Planning(tools=planning_tools)] if planning_tools else []),
                     ToolOutputLimits(store=LocalFileStore(base_dir=root / "tool-output")),
@@ -624,11 +643,17 @@ class AgentRuntimeService:
 
             @agent.instructions
             def interface_context(ctx):
+                system_continuation = (
+                    "\nThis turn was triggered by the application. Use the underlying user's language."
+                    if run.get("system_continuation") or run.get("job_completion")
+                    or run.get("approval_decisions") is not None else ""
+                )
                 return ("You operate the application on the user's behalf in an Agentic workspace. "
                         "Explicit <references> carry stable entity IDs; prefer them over names and "
                         "ask when a request is ambiguous instead of guessing an entity. Attachments "
                         "are references only; inspect them with attachment tools when needed. "
-                        "Keep detailed logs out of the answer.\n" + RESULT_UI_GUIDE + "\n" + NAVIGATION_GUIDE)
+                        "Keep detailed logs out of the answer.\n" + RESULT_UI_GUIDE + "\n" + NAVIGATION_GUIDE
+                        + system_continuation)
             plan_items = {}
             plan_version = 0
 
@@ -649,10 +674,14 @@ class AgentRuntimeService:
                 agent.on_event(event_type)(plan_changed)
             # An approval decision resumes the predecessor's pending tool calls without a new prompt.
             decisions: dict[str, bool] | None = run.get("approval_decisions")
+            job_completion = run.get("job_completion")
+            deferred_results = (DeferredToolResults(approvals=decisions) if decisions is not None else
+                                DeferredToolResults(calls={job_completion["call_id"]: job_completion})
+                                if job_completion else None)
             adapter = VercelAIAdapter(
                 agent=agent, sdk_version=7, server_message_id="assistant-" + run_id,
                 run_input=SubmitMessage(
-                    id=run["conversation_id"], messages=[] if decisions is not None else [UIMessage(
+                    id=run["conversation_id"], messages=[] if deferred_results is not None else [UIMessage(
                         id="user-" + run_id, role="user", parts=[TextUIPart(
                         text=run["prompt"] + reference_block(run.get("references") or [],
                                                              run.get("attachments") or []),
@@ -681,10 +710,12 @@ class AgentRuntimeService:
                         history = portable_history(ModelMessagesTypeAdapter.validate_python(saved))
                     jobs = getattr(self, "jobs", None)
                     pending = {item["tool_call_id"] for item in prior.get("pending_approvals") or []}
+                    job_calls = {prior["job_watch_call_id"]} if prior.get("job_watch_call_id") else set()
                     history = reconcile_history(
                         history, jobs.list() if jobs else [], set(predecessors) | {predecessor},
-                        awaiting=pending if decisions is not None else set(),
+                        awaiting=(pending if decisions is not None else set()) | (job_calls if job_completion else set()),
                         declined=pending if decisions is None else set(),
+                        superseded=job_calls if not job_completion else set(),
                     )
                     if decisions is None and prior["status"] == "waiting_approval":
                         self.repository.update_run(predecessor, status="completed")
@@ -696,7 +727,7 @@ class AgentRuntimeService:
                     while parent:
                         history_ids.add(parent)
                         parent = self.repository.get_run(parent).get("predecessor_run_id")
-                    for input_run, item in ([] if decisions is not None else self._input_records(history_ids)):
+                    for input_run, item in ([] if deferred_results is not None else self._input_records(history_ids)):
                         marker = f"[input:{item['request_id']}]"
                         if marker not in transcript:
                             history.append(ModelRequest(parts=[UserPromptPart(
@@ -706,7 +737,7 @@ class AgentRuntimeService:
                             self.repository.acknowledge_control(input_run, item["request_id"], "applied")
 
 
-            model_settings: dict[str, Any] = {"timeout": config.request_timeout}
+            model_settings: dict[str, Any] = {}
             effort = run.get("reasoning_effort") or config.reasoning_effort
             if web_enabled and web_mode == "deep_search" and effort in (None, "default", "off"):
                 effort = "high"
@@ -719,9 +750,7 @@ class AgentRuntimeService:
                         deps=deps, run_id=run_id, conversation_id=run["conversation_id"],
                         workspace=code_workspace, output_type=[str, DeferredToolRequests],
                         message_history=history, cancellation_token=cancellation,
-                        deferred_tool_results=(
-                            DeferredToolResults(approvals=decisions) if decisions is not None else None
-                        ),
+                        deferred_tool_results=deferred_results,
                         model_settings=model_settings,
                         # Runs have no request, tool, token or wall-clock budget; the user stops
                         # them with pause or cancel. Without explicit limits the SDK caps requests at 50.
@@ -822,6 +851,9 @@ class AgentRuntimeService:
             current = self.repository.get_run(run_id)
             self._emit(run_id, "agent.finished", {"status": current["status"]})
             self.active.pop(run_id, None)
+            if current["status"] == "waiting_job":
+                # The Job may already have finished before the checkpoint committed.
+                self.job_watches.reconcile(run_id=run_id)
             if current["status"] == "completed" and not current.get("parent_run_id"):
                 result = result_holder.get("result")
                 answer = result.output if result is not None and isinstance(result.output, str) else None
@@ -830,10 +862,21 @@ class AgentRuntimeService:
                 self.titles.schedule(current, answer)
 
     def _save_result(self, run_id: str, result: Any) -> None:
-        self._persist_history(run_id, result.all_messages())
         usage = asdict(result.usage)
         # Decimal costs are optional; only persist JSON-safe usage figures.
         usage = json.loads(json.dumps(usage, default=str))
+        if isinstance(result.output, DeferredToolRequests) and result.output.calls:
+            call = result.output.calls[0]
+            watch = result.output.metadata.get(call.tool_call_id) or {}
+            if call.tool_name == "await_jobs" and watch.get("jobs"):
+                self._persist_history(run_id, result.all_messages(), run_fields={
+                    "status": "waiting_job", "watched_jobs": watch["jobs"], "job_watch_mode": watch["mode"],
+                    "job_watch_job_ids": [job["id"] for job in watch["jobs"]],
+                    "job_watch_call_id": call.tool_call_id, "usage": usage, "finished_at": now(),
+                })
+                self._emit(run_id, "budget.updated", usage)
+                return
+        self._persist_history(run_id, result.all_messages())
         if isinstance(result.output, DeferredToolRequests) and result.output.approvals:
             approvals = [{
                 "tool_call_id": call.tool_call_id, "tool_name": call.tool_name,
@@ -851,18 +894,18 @@ class AgentRuntimeService:
         )
         self._emit(run_id, "budget.updated", usage)
 
-    def _persist_history(self, run_id: str, messages) -> None:
+    def _persist_history(self, run_id: str, messages, *, run_fields: dict | None = None) -> None:
         public = public_history(messages)
         protected = save_protocol_context(
             self.ws.require(), run_id, messages, public,
             self.repository.get_run(run_id)["model_snapshot"], settings=self.settings,
         )
         if protected:
-            self.repository.update_run(run_id, provider_context_required=True)
+            run_fields = (run_fields or {}) | {"provider_context_required": True}
         self.repository.save_messages(
             run_id, "pydantic-ai/2.68.0", json.loads(ModelMessagesTypeAdapter.dump_json(
                 public,
-            )),
+            )), run_fields=run_fields,
         )
 
     def _activity(self, run_id: str, chunk: dict) -> None:
@@ -896,6 +939,13 @@ class AgentRuntimeService:
             return record
         run = self.repository.get_run(run_id)
         active = self.active.get(run_id)
+        if run["status"] == "waiting_job":
+            result = self.repository.acknowledge_control(run_id, request_id, "applied", state_changes={
+                "status": "paused" if action == "pause" else "cancelled", "watched_jobs": [], "finished_at": now(),
+            })
+            if action == "cancel":
+                self._cancel_owned_jobs(run_id)
+            return result
         if run["status"] in TERMINAL:
             if action == "cancel":
                 count = self._cancel_owned_jobs(run_id)
@@ -985,7 +1035,8 @@ class AgentRuntimeService:
                             "仅续写回答，先核对已有作业，不要重复已受理操作。"
                             if answer else "继续原任务。先核对已有作业，不要重复已受理操作。")
             successor = self.repository.create_successor(
-                run_id, request_id, {"prompt": prompt or continuation, "answer_continuation": answer},
+                run_id, request_id, {"prompt": prompt or continuation, "answer_continuation": answer,
+                                     "system_continuation": not prompt},
                 model_snapshot=model_snapshot,
             )
             if new_intent and successor["status"] == "queued":
@@ -1009,7 +1060,18 @@ class AgentRuntimeService:
 
     def add_input(self, run_id: str, request_id: str, prompt: str, new_intent: bool = False) -> dict:
         run = self.repository.get_run(run_id)
-        if run["status"] in {"queued", "running", "waiting_job"}:
+        if run.get("job_watch_call_id") and run.get("continuation_run_id"):
+            return self.add_input(run["continuation_run_id"], request_id, prompt, new_intent)
+        if run["status"] == "waiting_job" or (run["status"] == "completed" and (
+            run.get("job_watch_call_id") or run.get("job_completion")
+        )):
+            return self.create(AgentRunCreate(
+                request_id=request_id, prompt=prompt, conversation_id=run["conversation_id"],
+                observation_id=run.get("observation_id"), experiment_id=run.get("experiment_id"),
+                task_id=run.get("task_id"), web_mode=run.get("web_mode", "off"),
+                reasoning_effort=run.get("reasoning_effort"),
+            ))
+        if run["status"] in {"queued", "running"}:
             control = self.repository.queue_input(run_id, request_id, prompt)
             active = self.active.get(run_id)
             if active and active.context and control["status"] == "pending":
@@ -1089,7 +1151,7 @@ class AgentRuntimeService:
                     for public_event in text_filter.process(event["payload"]):
                         if event["event_id"] > after:
                             yield "data: " + json.dumps(public_event, ensure_ascii=False) + "\n\n"
-            if self.repository.get_run(run_id)["status"] in TERMINAL:
+            if self.repository.get_run(run_id)["status"] in TERMINAL | {"waiting_job"}:
                 if self.repository.list_events(run_id, after=cursor, limit=1):
                     continue
                 yield "data: [DONE]\n\n"
@@ -1097,6 +1159,7 @@ class AgentRuntimeService:
             await asyncio.sleep(0.05)
 
     async def shutdown(self) -> None:
+        self.job_watches.stop()
         active = list(self.active.values())
         for run in active:
             if run.action is None:
@@ -1107,8 +1170,6 @@ class AgentRuntimeService:
 
 
 def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
-    import httpx
-
     if isinstance(error, UsageLimitExceeded):
         return "budget_exhausted", "budget_exhausted", "本轮执行已停止，可继续运行"
     if isinstance(error, RunTimedOut):
@@ -1120,11 +1181,14 @@ def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
             return "model_credential_rejected", "failed", "模型凭据或访问权限无效"
         if error.status_code == 429:
             return "model_rate_limited", "failed", "模型服务限流，请稍后继续"
-        return "model_service_error", "failed", "模型服务请求失败"
-    if isinstance(error, (httpx.TimeoutException, TimeoutError)):
-        return "model_timeout", "failed", "模型请求已超时"
-    if isinstance(error, (httpx.ConnectError, ConnectionError)):
-        return "model_connection_failed", "failed", "无法连接模型服务"
+        return "model_service_error", "failed", "模型服务请求失败，可稍后继续运行"
+    reason = retry_reason(error) if error is not None else None
+    if reason == "timeout":
+        return "model_timeout", "failed", "模型请求已超时，可稍后继续运行"
+    if reason == "connection":
+        return "model_connection_failed", "failed", "模型服务连接失败，可稍后继续运行"
+    if reason == "incomplete_stream":
+        return "model_service_error", "failed", "模型响应中断，可稍后继续运行"
     if isinstance(error, UserError):
         return error.code, "failed", error.title
     from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior

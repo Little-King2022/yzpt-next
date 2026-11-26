@@ -157,7 +157,7 @@ def legacy_events(run: dict, chunks: list[dict]) -> list[dict]:
 
 TERMINAL = {
     "completed", "failed", "cancelled", "interrupted", "budget_exhausted", "paused", "waiting_input",
-    "waiting_approval",
+    "waiting_approval", "waiting_job",
 }
 
 

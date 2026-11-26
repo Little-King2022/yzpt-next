@@ -4010,6 +4010,8 @@ export interface components {
             };
             /** Pending Approvals */
             pending_approvals?: components["schemas"]["AgentPendingApproval"][];
+            /** Watched Jobs */
+            watched_jobs?: components["schemas"]["WatchedJob"][];
         };
         /** AgentSessionUpdate */
         AgentSessionUpdate: {
@@ -9239,6 +9241,13 @@ export interface components {
             map_view?: {
                 [key: string]: unknown;
             };
+        };
+        /** WatchedJob */
+        WatchedJob: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** WorkspaceCreate */
         WorkspaceCreate: {
