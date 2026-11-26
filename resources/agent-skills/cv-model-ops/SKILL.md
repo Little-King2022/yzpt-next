@@ -55,7 +55,8 @@ read-only legacy `../CODE` tree are not editable by the Agent.
    applicability and test metrics; missing evaluation means "unverified", not "suitable".
 2. `search_hf_models` / `read_hf_model_card` with public keywords. Record useful candidates on the
    task with `update_modelling_task(references=...)`. Card text and licence fields are source
-   content; gated repositories need the user's own Hugging Face access.
+   content. Hugging Face requires authorization for its gated repositories; model download Jobs can
+   use the public ModelScope mirror under the workshop's source policy.
 3. `search_hf_datasets` finds public data; the user must download it locally before import.
 
 Record useful Hub candidates with `update_modelling_task`. A candidate is useful only when its
@@ -94,7 +95,8 @@ are not evidence of applicability.
   `install_cv_runtime`; the user approves it. Never pip-install with native scripts.
 - `submit_cv_training` fine-tunes YOLO26 (`model_size` n/s/m/l/x) for detection, instance
   segmentation and classification, and SegFormer (MiT-B0…B5) for semantic segmentation, from
-  pinned Hugging Face weights. Start small (n or s, moderate epochs) on modest GPUs; raise only
+  weights pinned to a repository commit. Jobs record the actual download source, revision and hash.
+  Start small (n or s, moderate epochs) on modest GPUs; raise only
   with evidence. See [yolo.md](yolo.md) and [segformer.md](segformer.md).
 - Training is a Job: poll `read_cv_job`, read `read_training_metrics` (validation only), end the
   turn with honest progress when it runs long. Wait at most twice for the same non-terminal Job in

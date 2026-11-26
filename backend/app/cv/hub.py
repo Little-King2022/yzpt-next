@@ -1,4 +1,4 @@
-"""Hugging Face Hub search and pinned downloads (D-73).
+"""Hugging Face catalogue and pinned model downloads (D-73/D-78).
 
 Only bounded summaries reach the model. Downloads pin a commit revision and verify the LFS
 SHA-256. The token is read from the local credential store inside the service process and is
@@ -8,9 +8,8 @@ never written to Job parameters, logs, tool results or runner environments.
 from __future__ import annotations
 
 import hashlib
-import os
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Callable, Literal, Protocol
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,6 +18,8 @@ from ..core import Settings, UserError
 
 TOKEN_REFERENCE = "huggingface:token"
 DEFAULT_ENDPOINT = "https://huggingface.co"
+HubSource = Literal["huggingface", "modelscope"]
+HubSourcePolicy = Literal["huggingface", "modelscope", "auto"]
 HUB_TASKS = {
     "object_detection": "object-detection",
     "instance_segmentation": "image-segmentation",
@@ -32,6 +33,7 @@ HUB_TASKS = {
 class HubSettings(BaseModel):
     endpoint: str = DEFAULT_ENDPOINT
     token_configured: bool = False
+    source: HubSourcePolicy = "auto"
 
 
 class HubSettingsUpdate(BaseModel):
@@ -39,6 +41,7 @@ class HubSettingsUpdate(BaseModel):
     endpoint: str | None = Field(default=None, pattern=r"^https://[A-Za-z0-9.-]+(:\d+)?/?$")
     token: str | None = Field(default=None, min_length=8, max_length=400)
     clear_token: bool = False
+    source: HubSourcePolicy | None = None
 
 
 class HubModelSummary(BaseModel):
@@ -73,6 +76,28 @@ class HubFile(BaseModel):
     sha256: str
     size_bytes: int
     path: str
+    source: HubSource = "huggingface"
+
+
+class CancelSignal(Protocol):
+    def is_set(self) -> bool: ...
+
+
+def check_cancel(cancel: CancelSignal | None) -> None:
+    if cancel is not None and cancel.is_set():
+        raise UserError("已取消", "cancelled")
+
+
+def file_sha256(path: Path, cancel: CancelSignal | None) -> str:
+    if cancel is None:
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            check_cancel(cancel)
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def hub_settings(settings: Settings) -> HubSettings:
@@ -80,15 +105,19 @@ def hub_settings(settings: Settings) -> HubSettings:
 
     stored = settings.read().get("cv_hub") or {}
     return HubSettings(endpoint=stored.get("endpoint") or DEFAULT_ENDPOINT,
+                       source=stored.get("source", "auto"),
                        token_configured=bool(read_credential(settings, TOKEN_REFERENCE)))
 
 
 def update_hub_settings(settings: Settings, body: HubSettingsUpdate) -> HubSettings:
     from ..agent.credentials import delete_credential, write_credential
 
+    updates = body.model_dump(include={"endpoint", "source"}, exclude_none=True)
     if body.endpoint is not None:
-        settings.write({"cv_hub": (settings.read().get("cv_hub") or {})
-                        | {"endpoint": body.endpoint.rstrip("/")}})
+        updates["endpoint"] = body.endpoint.rstrip("/")
+    if updates:
+        with settings.lock:
+            settings.write({"cv_hub": (settings.read().get("cv_hub") or {}) | updates})
     if body.clear_token:
         delete_credential(settings, TOKEN_REFERENCE)
     elif body.token:
@@ -122,9 +151,10 @@ def _date(value) -> str | None:
 def _hub_error(error: Exception) -> UserError:
     logger.warning("Hugging Face request failed: {}", type(error).__name__)
     name = type(error).__name__
-    if name in {"GatedRepoError"}:
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    if name == "GatedRepoError" or status in {401, 403}:
         return UserError("该模型需要在 Hugging Face 上获得访问授权", "hub_gated", 403)
-    if name in {"RepositoryNotFoundError", "EntryNotFoundError", "RevisionNotFoundError"}:
+    if status == 404 or name in {"RepositoryNotFoundError", "EntryNotFoundError", "RevisionNotFoundError"}:
         return UserError("Hugging Face 上没有找到该资源", "hub_not_found", 404)
     return UserError("无法访问 Hugging Face，请检查网络或镜像设置", "hub_unavailable", 502)
 
@@ -205,35 +235,74 @@ def cache_directory(settings: Settings) -> Path:
 
 
 def download(settings: Settings, repo_id: str, filename: str, revision: str | None = None,
-             progress: Callable[[float, str], None] = lambda *_: None) -> HubFile:
-    """Download one file at a pinned commit and verify its LFS digest when the Hub provides it."""
+             progress: Callable[[float, str], None] = lambda *_: None, *,
+             cancel: CancelSignal | None = None, source: HubSource | None = None) -> HubFile:
+    """Download a pinned file. Pass the returned source with its commit for companion files."""
+    from . import modelscope
+
+    check_cancel(cancel)
+    policy = source or hub_settings(settings).source
+    hf_failure = None
+    if policy != "modelscope":
+        try:
+            return _download_hf(settings, repo_id, filename, revision, progress, cancel)
+        except UserError:
+            raise
+        except Exception as error:
+            hf_failure = _hub_error(error)
+            if policy == "huggingface" or not _can_fallback(error):
+                raise hf_failure from None
+
+    try:
+        return modelscope.download(cache_directory(settings), repo_id, filename, revision, progress, cancel)
+    except UserError as error:
+        if hf_failure is not None and error.code == "hub_not_found":
+            raise UserError(f"{hf_failure}，ModelScope 上也没有找到该模型文件或版本",
+                            "hub_not_found", 404) from None
+        raise
+
+
+def _can_fallback(error: Exception) -> bool:
+    import httpx
+    from huggingface_hub.errors import GatedRepoError
+
+    for failure in (error, error.__cause__):
+        status = getattr(getattr(failure, "response", None), "status_code", None)
+        if status in {401, 403} or (status is not None and status >= 500):
+            return True
+        if isinstance(failure, (GatedRepoError, httpx.TransportError, ConnectionError, TimeoutError)):
+            return True
+    return False
+
+
+def _download_hf(settings: Settings, repo_id: str, filename: str, revision: str | None,
+                 progress: Callable[[float, str], None], cancel: CancelSignal | None) -> HubFile:
     from huggingface_hub import hf_hub_download
 
     from ..agent.credentials import read_credential
 
-    try:
-        api = _api(settings)
-        info = api.model_info(repo_id, revision=revision, files_metadata=True)
-        pinned = info.sha
-        entry = next((item for item in info.siblings or [] if item.rfilename == filename), None)
-        if entry is None:
-            raise UserError("Hugging Face 仓库中没有该文件", "hub_not_found", 404)
-        progress(0.1, f"下载 {filename}")
-        path = Path(hf_hub_download(
-            repo_id, filename, revision=pinned, cache_dir=str(cache_directory(settings)),
-            token=read_credential(settings, TOKEN_REFERENCE) or False,
-            endpoint=hub_settings(settings).endpoint,
-        ))
-    except UserError:
-        raise
-    except Exception as error:
-        raise _hub_error(error) from error
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    api = _api(settings)
+    info = api.model_info(repo_id, revision=revision, files_metadata=True)
+    pinned = info.sha
+    if not pinned:
+        raise UserError("Hugging Face 未提供模型的固定版本", "hub_metadata_invalid", 502)
+    entry = next((item for item in info.siblings or [] if item.rfilename == filename), None)
+    if entry is None:
+        raise UserError("Hugging Face 仓库中没有该文件", "hub_not_found", 404)
+    check_cancel(cancel)
+    progress(0.1, f"下载 {filename}")
+    path = Path(hf_hub_download(
+        repo_id, filename, revision=pinned, cache_dir=str(cache_directory(settings)),
+        token=read_credential(settings, TOKEN_REFERENCE) or False,
+        endpoint=hub_settings(settings).endpoint,
+    ))
+    check_cancel(cancel)
+    digest = file_sha256(path, cancel)
     lfs = getattr(entry, "lfs", None)
     expected = (lfs.get("sha256") if isinstance(lfs, dict) else getattr(lfs, "sha256", None)) if lfs else None
     if expected and expected != digest:
         raise UserError("下载文件校验值不匹配", "hub_hash_mismatch", 409)
+    check_cancel(cancel)
     progress(1.0, "下载完成")
     return HubFile(repo_id=repo_id, filename=filename, revision=pinned, sha256=digest,
-                   size_bytes=os.path.getsize(path), path=str(path))
+                   size_bytes=path.stat().st_size, path=str(path), source="huggingface")

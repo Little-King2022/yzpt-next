@@ -85,13 +85,16 @@ SEMANTIC_MEAN = [0.485, 0.456, 0.406]
 SEMANTIC_STD = [0.229, 0.224, 0.225]
 
 
-def _segformer_base(params: dict, recipe: dict, run_dir: Path, progress) -> tuple[dict, Path]:
+def _segformer_base(params: dict, recipe: dict, run_dir: Path, progress, cancel=None) -> tuple[dict, Path]:
     """Pinned config and weights from one Hub commit, placed together as a local model folder."""
     from .hub import download
 
     progress(0.01, "下载底座权重")
-    config = download(Settings(), recipe["base_repo"], "config.json", recipe.get("base_revision"))
-    weights = download(Settings(), recipe["base_repo"], params["base_file"], config.revision)
+    settings = Settings()
+    weights = download(settings, recipe["base_repo"], params["base_file"], recipe.get("base_revision"),
+                       lambda value, message: progress(0.01 + 0.017 * value, message), cancel=cancel)
+    config = download(settings, recipe["base_repo"], "config.json", weights.revision,
+                      cancel=cancel, source=weights.source)
     folder = run_dir / "base"
     folder.mkdir(parents=True, exist_ok=True)
     for item in (config, weights):
@@ -119,7 +122,7 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
             raise UserError("没有可续训的检查点", "cv_checkpoint_missing", 409)
         request = {"resume": str(last), "device": params["runner_device"], "workers": recipe["workers"]}
     elif semantic:
-        base, base_dir = _segformer_base(params, recipe, run_dir, progress)
+        base, base_dir = _segformer_base(params, recipe, run_dir, progress, cancel)
         snapshot, split = _documents(root, params)
         progress(0.03, "导出训练数据")
         data_dir = run_dir / "data"
@@ -145,7 +148,8 @@ def _train(root: Path, params: dict, progress, cancel) -> dict:
         from .hub import download
 
         progress(0.01, "下载底座权重")
-        weights = download(Settings(), recipe["base_repo"], params["base_file"], recipe.get("base_revision"))
+        weights = download(Settings(), recipe["base_repo"], params["base_file"], recipe.get("base_revision"),
+                           lambda value, message: progress(0.01 + 0.019 * value, message), cancel=cancel)
         base = weights.model_dump()
         snapshot, split = _documents(root, params)
         progress(0.03, "导出训练数据")

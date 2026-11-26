@@ -29,7 +29,7 @@
 | SegFormer（MiT-B0–B5，D-77） | 语义分割（逐像素类别，如穗、叶、病斑覆盖） | 全量微调：AdamW、warmup＋多项式衰减、交叉熵＋Dice，完整检查点可续训 | 导出返回输入尺寸 logits 的 ONNX，主程序用同一解码规则推理 |
 | DINOv3（web 与 sat 两种预训练权重） | 分类头、线性分割头、kNN；采样、域距离和漂移所用的嵌入 | 冻结骨干，按快照缓存特征，只训练头 | 骨干和头一起导出 ONNX，在主程序推理 |
 
-SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获得访问授权。第二期再做 SAM 3 LoRA／官方微调、时序跟踪和 DINOv3 骨干微调。
+SAM 3 和 DINOv3 在 Hugging Face 上需要访问授权，模型文件可选用公开的 ModelScope 镜像。第二期再做 SAM 3 LoRA／官方微调、时序跟踪和 DINOv3 骨干微调。
 
 ## 工作区与 Agent
 
@@ -53,6 +53,8 @@ SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获
 - **安装**：cv-train 是独立运行时，依赖由 `resources/runtimes/cv-train` 中的 uv 锁定，按需安装到 `%LOCALAPPDATA%/YZPT/runtime/cv-train`。主环境只新增 `huggingface_hub`，不变更 GDAL、ONNX Runtime 或 CUDA。
 - **执行**：Job kind 为 `cv`，涉及 torch 的操作由它以普通子进程运行 cv-train 解释器（`-I -X utf8`：隔离模式会忽略 `PYTHONUTF8`，所以 UTF-8 由命令行指定），因此可以使用 DataLoader 多进程。进程树、环境变量白名单和取消文件都复用原生 executor 的机制。runner 在 stdout 输出 ASCII 转义的 JSONL 消息（progress／metric／checkpoint／result／error），中文路径不受控制台代码页影响，指标写入 `metrics.jsonl`。
 - **凭据**：HF Token 按 D-51 存放，只在下载服务中注入，不进入脚本环境、上下文或工作区。端点可以配置为镜像。
+- **模型下载来源**（D-78 提案）：在模型来源设置中选择 Hugging Face、ModelScope 或自动。自动优先 Hugging Face，遇到访问受限、网络失败或服务端故障时，尝试 ModelScope 上的同一仓库。显式版本在切换来源时原样保留，各站的提交号可能不同。Hugging Face 继续提供检索和模型卡。
+- **固定版本与缓存**：ModelScope 先将分支或标签解析为仓库提交，再用该提交列出并下载文件。校验 API 提供的 SHA-256 后登记实际来源、提交和摘要。相同来源、仓库和提交的文件共用一个目录，调用方可传回已下载文件的 `source` 与 `revision` 来固定配套文件。中断的文件保留为 `.part`，再次请求时通过 HTTP Range 续传。
 
 ## 模型库
 
@@ -75,7 +77,7 @@ SAM 3 和 DINOv3 都是 gated 模型，需要用户在 Hugging Face 上自行获
 | cv-train 运行时安装、`cv` Job、runner JSONL 协议、取消 | 已实现 | `cv/runtime.py`、`cv/runner.py`、`cv/jobs.py`、`resources/runtimes/cv-train/` |
 | YOLO／COCO／成对掩膜／类别目录预检与导入、空标注门禁、快照、分组划分、YOLO 导出 | 已实现 | `cv/dataset.py`、`cv/service.py` |
 | SegFormer 语义分割训练、续训、独立评估（mIoU、前景 IoU／Dice、覆盖度误差、分组与失败样例）、ONNX 与应用解码逐像素对拍、注册 | 已实现 | `cv/runner.py`、`cv/jobs.py`、`cv/dataset.py`、`legacy_models/inference.py` |
-| HF 模型／数据集检索、模型卡、固定 revision 下载、令牌与端点设置 | 已实现 | `cv/hub.py`、`modelops/dialogs/HubSettingsDialog.vue` |
+| HF 模型／数据集检索、模型卡、HF／ModelScope 固定版本模型下载、来源与凭据设置 | 已实现 | `cv/hub.py`、`cv/modelscope.py`、`modelops/dialogs/HubSettingsDialog.vue` |
 | YOLO26 训练、续训、独立评估、ONNX 与应用解码对拍、注册、默认模型切换与历史 | 已实现 | `cv/jobs.py`、`model_library.py`、`legacy_models/inference.py` |
 | Agentic 模型工坊任务总览、HF 检索／候选、数据／训练／评估／模型信息、CV Agent 对话栏、Classic 文档与 OpenUI 任务／候选卡片 | 已实现 | `apps/desktop/src/modelops/` |
 | MCP 读写工具（任务、导入、快照、划分、训练、评估、注册） | 已实现 | `agent/mcp.py` |
