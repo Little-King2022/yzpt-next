@@ -5,6 +5,7 @@ import { useCommands } from '../app/commands'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import YSegmented from '../ui/YSegmented.vue'
+import DisplayScaleSettings from './DisplayScaleSettings.vue'
 import {
   cachedAppearance,
   fonts,
@@ -72,6 +73,10 @@ function setTheme(theme: 'light' | 'dark') {
         :aria-label="t('themeMode')"
         @change="(value) => setTheme(value as 'light' | 'dark')"
       />
+    </section>
+    <section>
+      <h3>{{ t('displayScale') }}</h3>
+      <DisplayScaleSettings />
     </section>
     <section>
       <h3>{{ t('interfaceFont') }}</h3>

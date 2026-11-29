@@ -51,6 +51,7 @@ declare global {
         platform: string
         theme(theme: string): Promise<void>
         chrome(colors: { overlay: string; symbol: string; background: string }): Promise<void>
+        zoom?(factor: number): Promise<void>
         onBackendChange(listener: (ready: boolean) => void): () => void
       }
     }

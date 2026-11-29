@@ -1013,6 +1013,9 @@ export const zh = {
   fontKindSerif: '衬线',
   fontKindScript: '楷体',
   fontSample: '表型筛选 0.82',
+  displayScale: '显示',
+  contrast: '对比度',
+  interfaceZoom: '缩放',
   all: '全部',
   // Formats with {n}
   savedPlots: '已保存 {n} 个小区',

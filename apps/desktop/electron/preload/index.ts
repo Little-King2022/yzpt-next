@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('yzpt', {
     theme: (theme: string) => ipcRenderer.invoke('app:theme', theme),
     chrome: (colors: { overlay: string; symbol: string; background: string }) =>
       ipcRenderer.invoke('app:chrome', colors),
+    zoom: (factor: number) => ipcRenderer.invoke('app:zoom', factor),
     onBackendChange: (listener: (ready: boolean) => void) => {
       const callback = (_event: unknown, ready: boolean) => listener(ready)
       ipcRenderer.on('backend:changed', callback)

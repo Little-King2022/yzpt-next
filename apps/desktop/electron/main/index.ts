@@ -397,6 +397,16 @@ else {
           window?.setTitleBarOverlay({ color: overlay as string, symbolColor: symbol as string })
         window?.setBackgroundColor(background as string)
       })
+      // Whole-window zoom; the overlay grows with the in-page title bar so window controls line up.
+      ipcMain.handle('app:zoom', (event, factor: unknown) => {
+        if (typeof factor !== 'number' || !Number.isFinite(factor)) return
+        const zoom = Math.min(2, Math.max(0.5, factor))
+        event.sender.setZoomFactor(zoom)
+        if (event.sender !== window?.webContents) return
+        if (process.platform === 'darwin')
+          window?.setWindowButtonPosition({ x: 12, y: Math.round(10 + (36 * zoom - 36) / 2) })
+        else window?.setTitleBarOverlay({ height: Math.round(36 * zoom) })
+      })
       if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)
       else await window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
     } catch (error) {
