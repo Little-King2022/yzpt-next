@@ -1,4 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  shell,
+  Menu,
+  type BrowserWindowConstructorOptions,
+} from 'electron'
 import { dirname, join } from 'node:path'
 import { readFile, copyFile, realpath, stat, writeFile } from 'node:fs/promises'
 import log from 'electron-log/main'
@@ -13,7 +21,8 @@ let window: BrowserWindow | undefined
 let exiting = false
 let developer = false
 log.initialize()
-app.setAppUserModelId('org.yzpt.desktop')
+const appId = app.isPackaged ? 'org.yzpt.desktop' : 'org.yzpt.desktop.dev'
+app.setAppUserModelId(appId)
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => {
@@ -22,9 +31,29 @@ else {
   })
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
+    const windowIcon =
+      process.platform === 'win32'
+        ? join(
+            app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'),
+            'app-icon.ico',
+          )
+        : undefined
+    const devTaskbarIcon = app.isPackaged ? undefined : windowIcon
+    const createWindow = (options: BrowserWindowConstructorOptions) => {
+      const target = new BrowserWindow({
+        ...options,
+        icon: windowIcon,
+        ...(devTaskbarIcon && { show: false }),
+      })
+      if (devTaskbarIcon) {
+        target.setAppDetails({ appId, appIconPath: devTaskbarIcon })
+        if (options.show !== false) target.show()
+      }
+      return target
+    }
     try {
       await backend.start()
-      window = new BrowserWindow({
+      window = createWindow({
         width: 1440,
         height: 940,
         minWidth: 1050,
@@ -77,7 +106,7 @@ else {
           devWindow.webContents.send('developer:select', devSelection)
           return
         }
-        const target = new BrowserWindow({
+        const target = createWindow({
           width: 1280,
           height: 820,
           minWidth: 720,

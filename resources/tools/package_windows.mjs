@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 
 const root = resolve(import.meta.dirname, '../..')
 const desktop = join(root, 'apps/desktop')
+const appIcon = join(desktop, 'resources/app-icon.ico')
 if (process.platform !== 'win32' || process.arch !== 'x64') {
   throw new Error('Windows x64 is required to create the installer')
 }
@@ -92,6 +93,7 @@ const config = {
   directories: { output },
   files: ['out/**/*', 'package.json'],
   extraResources: [
+    { from: appIcon, to: 'app-icon.ico' },
     { from: pythonDir, to: 'python' },
     { from: join(root, 'backend/app'), to: 'backend/app', filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc'] },
     { from: join(root, 'backend/algorithms'), to: 'backend/algorithms', filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc'] },
@@ -106,8 +108,20 @@ const config = {
       ? [{ from: demoData, to: 'resources/demo/yancheng-v1', filter: ['**/*', '!**/cache/**', '!**/job-publication/**', '!**/*.db-wal', '!**/*.db-shm'] }]
       : []),
   ],
-  win: { target: [{ target: 'nsis', arch: ['x64'] }], signAndEditExecutable: false },
-  nsis: { oneClick: false, perMachine: false, allowElevation: true, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false },
+  win: {
+    target: [{ target: 'nsis', arch: ['x64'] }],
+    icon: appIcon,
+    signExts: ['!.exe'],
+  },
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowElevation: true,
+    allowToChangeInstallationDirectory: true,
+    deleteAppDataOnUninstall: false,
+    installerIcon: appIcon,
+    uninstallerIcon: appIcon,
+  },
 }
 const configPath = join(stage, 'builder.json')
 await writeFile(configPath, JSON.stringify(config, null, 2))

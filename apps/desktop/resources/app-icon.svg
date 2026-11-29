@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">育种表型信息筛选平台</title>
+  <defs>
+    <linearGradient id="tileFace" x1="0%" y1="0%" x2="92%" y2="100%">
+      <stop stop-color="#16624E"/>
+      <stop offset=".44" stop-color="#0A443A"/>
+      <stop offset="1" stop-color="#082B2D"/>
+    </linearGradient>
+    <linearGradient id="tileSide" x1="0%" y1="0%" x2="20%" y2="100%">
+      <stop stop-color="#185544"/>
+      <stop offset="1" stop-color="#031C20"/>
+    </linearGradient>
+    <linearGradient id="tileEdge" x1="0%" y1="0%" x2="95%" y2="100%">
+      <stop stop-color="#80C8A6" stop-opacity=".72"/>
+      <stop offset=".46" stop-color="#76C0A3" stop-opacity=".19"/>
+      <stop offset="1" stop-color="#5FACA0" stop-opacity=".11"/>
+    </linearGradient>
+    <radialGradient id="tileLight" cx="0%" cy="0%" r="92%">
+      <stop stop-color="#86CFA0" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#86CFA0" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="jadeFace" x1="12%" y1="0%" x2="86%" y2="100%">
+      <stop stop-color="#8AD3A1"/>
+      <stop offset=".53" stop-color="#64B687"/>
+      <stop offset="1" stop-color="#50A279"/>
+    </linearGradient>
+    <linearGradient id="sageFace" x1="12%" y1="0%" x2="86%" y2="100%">
+      <stop stop-color="#ADD49B"/>
+      <stop offset=".53" stop-color="#8EBF88"/>
+      <stop offset="1" stop-color="#73AA76"/>
+    </linearGradient>
+    <linearGradient id="mintFace" x1="12%" y1="0%" x2="86%" y2="100%">
+      <stop stop-color="#81CAA1"/>
+      <stop offset=".53" stop-color="#5CAD85"/>
+      <stop offset="1" stop-color="#459674"/>
+    </linearGradient>
+    <linearGradient id="limeFace" x1="12%" y1="0%" x2="86%" y2="100%">
+      <stop stop-color="#E2FC91"/>
+      <stop offset=".5" stop-color="#BDF363"/>
+      <stop offset="1" stop-color="#9DDF44"/>
+    </linearGradient>
+    <linearGradient id="plotEdge" x1="12%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#F0FFD8" stop-opacity=".73"/>
+      <stop offset=".48" stop-color="#EEFFDA" stop-opacity=".23"/>
+      <stop offset="1" stop-color="#F0FFD8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="jadeSide" x1="0%" x2="100%" y1="34%" y2="82%">
+      <stop stop-color="#367E5A"/>
+      <stop offset="1" stop-color="#215E4D"/>
+    </linearGradient>
+    <linearGradient id="sageSide" x1="0%" x2="100%" y1="34%" y2="82%">
+      <stop stop-color="#567F50"/>
+      <stop offset="1" stop-color="#376447"/>
+    </linearGradient>
+    <linearGradient id="limeSide" x1="0%" x2="100%" y1="34%" y2="82%">
+      <stop stop-color="#8FC53E"/>
+      <stop offset="1" stop-color="#558C22"/>
+    </linearGradient>
+
+    <rect id="tile" x="20" y="19" width="216" height="211" rx="46"/>
+    <path id="plot" d="M28 0h45c6 0 9 4 7 10L65 50c-2 6-7 10-13 10H10c-7 0-11-5-9-11L15 11C17 4 22 0 28 0Z"/>
+    <g id="plotShadow" fill="#021C19">
+      <use xlink:href="#plot" transform="translate(1 8)" opacity=".34"/>
+      <use xlink:href="#plot" transform="translate(2 10)" opacity=".14"/>
+    </g>
+  </defs>
+
+  <use xlink:href="#tile" transform="translate(0 14)" fill="#021719" opacity=".16"/>
+  <use xlink:href="#tile" transform="translate(0 11)" fill="#021719" opacity=".25"/>
+  <use xlink:href="#tile" transform="translate(0 8)" fill="url(#tileSide)"/>
+  <use xlink:href="#tile" fill="url(#tileFace)"/>
+  <use xlink:href="#tile" fill="url(#tileLight)" stroke="url(#tileEdge)" stroke-width="1.6"/>
+  <rect x="24" y="23" width="208" height="203" rx="42" fill="none"
+        stroke="#071F20" stroke-opacity=".22"/>
+
+  <g transform="translate(56 59)">
+    <use xlink:href="#plotShadow"/>
+    <use xlink:href="#plot" transform="translate(0 6)" fill="url(#jadeSide)"/>
+    <use xlink:href="#plot" fill="url(#jadeFace)" stroke="url(#plotEdge)" stroke-width="1.35"/>
+  </g>
+  <g transform="translate(136 59)">
+    <use xlink:href="#plotShadow"/>
+    <use xlink:href="#plot" transform="translate(0 6)" fill="url(#limeSide)"/>
+    <use xlink:href="#plot" fill="url(#limeFace)" stroke="url(#plotEdge)" stroke-width="1.55"/>
+  </g>
+  <g transform="translate(42 132)">
+    <use xlink:href="#plotShadow"/>
+    <use xlink:href="#plot" transform="translate(0 6)" fill="url(#sageSide)"/>
+    <use xlink:href="#plot" fill="url(#sageFace)" stroke="url(#plotEdge)" stroke-width="1.35"/>
+  </g>
+  <g transform="translate(122 132)">
+    <use xlink:href="#plotShadow"/>
+    <use xlink:href="#plot" transform="translate(0 6)" fill="url(#jadeSide)"/>
+    <use xlink:href="#plot" fill="url(#mintFace)" stroke="url(#plotEdge)" stroke-width="1.35"/>
+  </g>
+</svg>
