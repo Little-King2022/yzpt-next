@@ -1,5 +1,12 @@
 import type { TextKey } from './i18n'
 import { contrastOverrides, contrastTokens } from './contrast'
+import {
+  appearanceCacheKey,
+  defaultMotionPreference,
+  normalizeMotion,
+  setMotionPreference,
+  type MotionPreference,
+} from './motion'
 
 /** Visual style: an independent token set layered under the light/dark theme. */
 export type StyleId = 'mineral' | 'ink' | 'graphite'
@@ -10,6 +17,7 @@ export interface Appearance {
   style: StyleId
   uiFont: FontId
   chatFont: ChatFontId
+  motion: MotionPreference
   /** Percent; scales neutral token contrast against their surface. */
   contrast: number
   /** Percent; whole-window zoom like a browser's Ctrl +/-. */
@@ -24,6 +32,7 @@ export const defaultAppearance: Appearance = {
   style: 'mineral',
   uiFont: 'system',
   chatFont: 'inherit',
+  motion: defaultMotionPreference,
   contrast: 120,
   zoom: 100,
 }
@@ -160,6 +169,7 @@ export function normalizeAppearance(value: unknown): Appearance {
     style,
     uiFont,
     chatFont,
+    motion: normalizeMotion(source.motion),
     contrast: normalizeContrast(source.contrast),
     zoom: normalizeZoom(source.zoom),
   }
@@ -174,10 +184,9 @@ export function applyContrast(percent: number) {
   for (const [token, value] of Object.entries(overrides)) root.style.setProperty(token, value)
 }
 
-const cacheKey = 'yzpt.appearance'
 export function cachedAppearance(): Appearance {
   try {
-    return normalizeAppearance(JSON.parse(localStorage.getItem(cacheKey) || 'null'))
+    return normalizeAppearance(JSON.parse(localStorage.getItem(appearanceCacheKey) || 'null'))
   } catch {
     return defaultAppearance
   }
@@ -185,6 +194,7 @@ export function cachedAppearance(): Appearance {
 
 /** Applies style, fonts, contrast and zoom to the document root; the caller syncs native chrome afterwards. */
 export async function applyAppearance(appearance: Appearance) {
+  setMotionPreference(appearance.motion)
   const root = document.documentElement
   root.dataset.style = appearance.style
   const ui = fonts.find((font) => font.id === appearance.uiFont) ?? fonts[0]
@@ -200,7 +210,7 @@ export async function applyAppearance(appearance: Appearance) {
   root.style.setProperty('--yz-zoom', String(appearance.zoom / 100))
   void window.yzpt?.app.zoom?.(appearance.zoom / 100)
   try {
-    localStorage.setItem(cacheKey, JSON.stringify(appearance))
+    localStorage.setItem(appearanceCacheKey, JSON.stringify(appearance))
   } catch {
     /* per-viewer cache only */
   }

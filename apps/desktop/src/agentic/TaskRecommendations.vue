@@ -292,14 +292,12 @@ watch(
   gap: 6px;
   margin-block: 12px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .recommendation-entry {
-    animation: none;
-  }
-  .recommendation:has(:enabled:hover),
-  .recommendation:focus-within,
-  .suggestion:is(:hover, :focus-visible):enabled .suggestion-arrow {
-    transform: none;
-  }
+:root[data-motion='reduced'] .recommendation-entry {
+  animation: none;
+}
+:root[data-motion='reduced'] .recommendation:has(:enabled:hover),
+:root[data-motion='reduced'] .recommendation:focus-within,
+:root[data-motion='reduced'] .suggestion:is(:hover, :focus-visible):enabled .suggestion-arrow {
+  transform: none;
 }
 </style>

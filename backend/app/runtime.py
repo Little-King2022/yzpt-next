@@ -7,9 +7,11 @@ import subprocess
 import sys
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 _dll_directories: list = []
 _libraries: list = []
+_gpu_probe_lock = Lock()
 
 
 @lru_cache(maxsize=1)
@@ -88,9 +90,14 @@ def _probe_gpu_info() -> dict:
     return info
 
 
-@lru_cache(maxsize=1)
 def gpu_info() -> dict:
     """Probe in a short-lived process so API health does not retain CUDA libraries."""
+    with _gpu_probe_lock:
+        return _cached_gpu_info()
+
+
+@lru_cache(maxsize=1)
+def _cached_gpu_info() -> dict:
     try:
         result = subprocess.run(
             [sys.executable, "-m", "app.runtime"],

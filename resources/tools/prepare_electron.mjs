@@ -3,7 +3,7 @@ import ts from '../../apps/desktop/node_modules/typescript/lib/typescript.js'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '../../apps/desktop')
-for (const file of ['main/index', 'main/backend', 'preload/index']) {
+for (const file of ['main/index', 'main/backend', 'preload/index', 'preload/launch']) {
   const main = file.startsWith('main')
   const source = readFileSync(`${root}/electron/${file}.ts`, 'utf8').replace(
     "from './backend'",

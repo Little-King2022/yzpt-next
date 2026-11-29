@@ -2266,15 +2266,6 @@
     width: auto;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .agentic-workspace *,
-  .agentic-workspace *::before,
-  .agentic-workspace *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-
 .archived-attachments { display: grid; gap: 4px; margin: 6px 0; padding: 0; list-style: none; }
 .archived-attachments li { display: flex; align-items: center; gap: 6px; }
 .web-source-trigger {

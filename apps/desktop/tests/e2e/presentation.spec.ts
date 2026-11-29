@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -26,7 +27,7 @@ test('timeline cards, RGB previews and selectable saved plots with compound CRS'
       YZPT_USER_DATA: fixture.settings,
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   const loadedThumbnails: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))

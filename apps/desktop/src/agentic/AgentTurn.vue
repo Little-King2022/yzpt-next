@@ -23,12 +23,13 @@ import { confirmAction } from '../app/confirm'
 import { spokenText, useReadAloud } from './readAloud'
 import WebSiteIcon from './WebSiteIcon.vue'
 import CodeChange from './CodeChange.vue'
+import RepairProgress from './RepairProgress.vue'
 import ApprovalCard from './ApprovalCard.vue'
 import { webSources } from './webSources'
 import CvTurnMonitor from '../modelops/CvTurnMonitor.vue'
 import { extractTurnJobIds, isSoloAwaitJobsSegment } from '../modelops/turnMonitor'
 
-const props = defineProps<{ run: AgentRun; transcript: Transcript }>()
+const props = defineProps<{ run: AgentRun; transcript: Transcript; observedLive: boolean }>()
 const developer = useDeveloper()
 const panel = useAgentic(),
   agent = useAgent(),
@@ -98,6 +99,13 @@ const segments = computed<Segment[]>(() => {
     (segment) => !(hasInlineJobCard.value && segment.kind === 'steps' && isSoloAwaitJobsSegment(segment.blocks)),
   )
 })
+/** One progress card per staged repair, after the last file it changes. */
+const repairTails = computed(() => {
+  const last = new Map<string, string>()
+  for (const block of props.transcript.blocks)
+    if (block.kind === 'code-change' && block.content.repairId) last.set(block.content.repairId, block.id)
+  return new Map([...last].map(([repairId, blockId]) => [blockId, repairId]))
+})
 function segmentKey(segment: Segment) {
   if (segment.kind === 'steps') return 'steps:' + segment.id
   const { block } = segment
@@ -108,12 +116,8 @@ function segmentKey(segment: Segment) {
 const runActive = computed(() => ['queued', 'running', 'waiting_job'].includes(props.run.status))
 // AG-UI can replay a finished run through RUN_STARTED and RUN_FINISHED in separate reads.
 // Keep the live presentation for runs observed in progress, even when a reply ends in one read.
-const observedLive = ref(runActive.value)
-watch(runActive, (active) => {
-  if (active) observedLive.value = true
-})
 const live = computed(
-  () => observedLive.value &&
+  () => props.observedLive &&
     (props.transcript.status === 'running' || (runActive.value && props.transcript.status === 'idle')),
 )
 const waitingForOutput = computed(
@@ -364,7 +368,10 @@ const action = computed(() => {
             </div>
           </div>
         </section>
-        <CodeChange v-else-if="segment.block.kind === 'code-change'" :change="segment.block.content" :conversation-id="run.conversation_id" />
+        <template v-else-if="segment.block.kind === 'code-change'">
+          <CodeChange :change="segment.block.content" :conversation-id="run.conversation_id" />
+          <RepairProgress v-if="repairTails.get(segment.block.id)" :repair-id="repairTails.get(segment.block.id)!" />
+        </template>
         <AgentMarkdown v-else-if="segment.block.kind === 'text'"
           :text="segment.block.text" :copyable="false"
           :streaming="live && segment.block.streaming" :reveal-on-mount="observedLive"

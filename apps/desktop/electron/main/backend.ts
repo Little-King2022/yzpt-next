@@ -10,7 +10,48 @@ import log from 'electron-log/main'
 const executeFile = promisify(execFile)
 const repairIdPattern = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/
 const repairMarker = 'YZPT_MAINTENANCE_REQUEST='
+const checksMarker = 'YZPT_REPAIR_CHECKS='
+/** Other work may hold the maintenance window this long after the staging turn has finished. */
 const drainTimeout = 180_000
+/** The staging turn itself may still write its answer, recommendations and memory. */
+const originTimeout = 30 * 60_000
+const verifyTimeout = 300_000
+
+export type RepairPhase =
+  | 'waiting' | 'applying' | 'verifying' | 'restarting'
+  | 'applied' | 'rolled_back' | 'rejected' | 'rollback_failed'
+
+export interface RepairProgress {
+  id: string
+  phase: RepairPhase
+  /** Problem code of the work that holds the maintenance window while waiting. */
+  waitingFor?: string
+  checks?: string[]
+  message?: string
+  startedAt: number
+  updatedAt: number
+}
+
+export type BackendRestartState = 'down' | 'up' | 'failed'
+
+/** A planned backend restart while a repair is applied; the renderer waits instead of failing. */
+export interface BackendRestart {
+  id: string
+  state: BackendRestartState
+  /** Result of the repair once the backend answers again. */
+  outcome?: 'applied' | 'rolled_back' | 'rejected'
+  message?: string
+  startedAt: number
+  updatedAt: number
+}
+
+class RepairCancelled extends Error {}
+
+function failureText(error: unknown): string {
+  const stderr = (error as { stderr?: unknown })?.stderr
+  const text = typeof stderr === 'string' && stderr.trim() ? stderr.trim() : error instanceof Error ? error.message : String(error)
+  return text.slice(-4000)
+}
 
 interface BackendConnection {
   child: ChildProcess
@@ -50,11 +91,34 @@ export class Backend {
   private connection?: BackendConnection
   private stopping = false
   private restarts = 0
+  private startupTask?: Promise<void>
   private restartTask?: Promise<void>
   private repairTask?: Promise<void>
   private repairs = new Set<string>()
+  private progress = new Map<string, RepairProgress>()
+  private cancelled = new Set<string>()
   private expectedExits = new WeakSet<ChildProcess>()
+  private restartWindow?: BackendRestart
   onChange?: (ready: boolean) => void
+  onRepair?: (progress: RepairProgress) => void
+  onRestart?: (restart: BackendRestart) => void
+
+  /** The latest planned restart; a renderer reloaded while the backend is down reads it again. */
+  get restart(): BackendRestart | undefined {
+    return this.restartWindow
+  }
+
+  /** Progress of repairs this process supervised; the renderer reads it again after a reload. */
+  get repairProgress(): RepairProgress[] {
+    return [...this.progress.values()]
+  }
+
+  /** Cancel a repair that is still waiting for its maintenance window. */
+  cancelRepair(id: string): boolean {
+    if (this.progress.get(id)?.phase !== 'waiting') return false
+    this.cancelled.add(id)
+    return true
+  }
 
   get child() {
     return this.connection?.child
@@ -95,22 +159,96 @@ export class Backend {
     }
   }
 
-  private async supervisor(command: SupervisorCommand, id?: string): Promise<string> {
-    const { stdout } = await executeFile(this.python, [this.supervisorScript, command, ...(id ? [id] : [])], {
-      cwd: this.root,
-      windowsHide: true,
-      encoding: 'utf8',
-      timeout: command === 'verify' ? 135_000 : 20_000,
-      maxBuffer: 64 * 1024,
-      env: this.environment(),
+  private supervisor(
+    command: SupervisorCommand,
+    id?: string,
+    extra: string[] = [],
+    onLine?: (line: string) => void,
+  ): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const child = spawn(this.python, [this.supervisorScript, command, ...(id ? [id] : []), ...extra], {
+        cwd: this.root,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: this.environment(),
+      })
+      let stdout = ''
+      let stderr = ''
+      let partial = ''
+      const fail = (message: string) => Object.assign(new Error(message), { stderr })
+      const timer = setTimeout(() => {
+        void this.killTree(child).catch(() => undefined)
+        reject(fail(stderr.trim() || `自进化监督器超时：${command}`))
+      }, command === 'verify' ? verifyTimeout : 20_000)
+      child.stdout?.setEncoding('utf8').on('data', (data: string) => {
+        stdout = (stdout + data).slice(-64 * 1024)
+        const lines = (partial + data).split('\n')
+        partial = (lines.pop() ?? '').slice(-4096)
+        for (const line of lines) onLine?.(line.trimEnd())
+      })
+      child.stderr?.setEncoding('utf8').on('data', (data: string) => {
+        stderr = (stderr + data).slice(-16 * 1024)
+      })
+      child.once('error', (error) => {
+        clearTimeout(timer)
+        reject(error)
+      })
+      child.once('close', (code) => {
+        clearTimeout(timer)
+        if (code === 0) resolve(stdout)
+        else reject(fail(stderr.trim() || `自进化监督器失败：${command} (${code})`))
+      })
     })
-    return stdout
   }
 
-  async start(): Promise<void> {
+  private report(id: string, phase: RepairPhase, details: Omit<Partial<RepairProgress>, 'id' | 'phase'> = {}) {
+    const previous = this.progress.get(id)
+    const checks = details.checks ?? (previous?.phase === phase ? previous.checks : undefined)
+    if (previous && previous.phase === phase && previous.waitingFor === details.waitingFor &&
+      previous.message === details.message && previous.checks === checks) return
+    const now = Date.now()
+    const next: RepairProgress = {
+      id, phase, checks, waitingFor: details.waitingFor, message: details.message,
+      startedAt: previous?.startedAt ?? now, updatedAt: now,
+    }
+    this.progress.delete(id)
+    this.progress.set(id, next)
+    while (this.progress.size > 20) this.progress.delete(this.progress.keys().next().value!)
+    try {
+      this.onRepair?.(next)
+    } catch (error) {
+      log.warn('无法通知工作台自进化进度', String(error))
+    }
+  }
+
+  /** Only the repair that took the backend down can end its restart window. */
+  private signalRestart(
+    id: string,
+    state: BackendRestartState,
+    details: Pick<BackendRestart, 'outcome' | 'message'> = {},
+  ) {
+    const previous = this.restartWindow?.id === id ? this.restartWindow : undefined
+    if (state === 'down' ? previous?.state === 'down' : previous?.state !== 'down') return
+    const now = Date.now()
+    const next: BackendRestart = {
+      id, state, ...details, startedAt: state === 'down' ? now : previous!.startedAt, updatedAt: now,
+    }
+    this.restartWindow = next
+    try {
+      this.onRestart?.(next)
+    } catch (error) {
+      log.warn('无法通知工作台后端重启', String(error))
+    }
+  }
+
+  start(): Promise<void> {
+    return (this.startupTask ??= this.startInitial())
+  }
+
+  private async startInitial(): Promise<void> {
     if (!existsSync(this.python)) throw new Error('Python 3.11 环境未安装：uv sync --directory backend')
     if (this.managed) await this.supervisor('recover')
-    this.adopt(await this.launch())
+    if (!this.stopping) this.adopt(await this.launch())
   }
 
   private async launch(verifyId?: string): Promise<BackendConnection> {
@@ -135,7 +273,7 @@ export class Backend {
       const deadline = Date.now() + 30_000
       while (Date.now() < deadline && !exited(child)) {
         try {
-          const response = await fetch(`${baseUrl}/health`, {
+          const response = await fetch(`${baseUrl}/health?probe_gpu=false`, {
             headers: { Authorization: `Bearer ${token}` },
             signal: AbortSignal.timeout(1000),
           })
@@ -204,7 +342,7 @@ export class Backend {
       if (this.connection === connection) {
         for (const id of output.split(/\r?\n/)) this.enqueueRepair(id.trim())
       }
-    }).catch((error) => log.warn('无法读取待处理的后端修复', String(error)))
+    }).catch((error) => log.warn('无法读取待处理的自进化', String(error)))
   }
 
   private notify(ready: boolean) {
@@ -228,9 +366,12 @@ export class Backend {
       try {
         await this.repair(id)
       } catch (error) {
-        log.error('后端修复未完成', id, String(error))
+        log.error('自进化未完成', id, String(error))
+        // Every path that did not bring a backend back ends the renderer's wait here.
+        this.signalRestart(id, 'failed', { message: failureText(error) })
       } finally {
         this.repairs.delete(id)
+        this.cancelled.delete(id)
       }
     }
   }
@@ -246,19 +387,34 @@ export class Backend {
     })
   }
 
-  private async prepare(connection: BackendConnection, path: string): Promise<Preparation> {
-    const deadline = Date.now() + drainTimeout
-    while (!this.stopping && !exited(connection.child) && Date.now() < deadline) {
+  private async prepare(connection: BackendConnection, id: string, path: string): Promise<Preparation> {
+    const originDeadline = Date.now() + originTimeout
+    let drainDeadline: number | undefined
+    while (!this.stopping && !exited(connection.child)) {
+      if (this.cancelled.has(id)) throw new RepairCancelled('已取消自进化')
       const response = await this.control(connection, `${path}/prepare`).catch(() => undefined)
       if (response?.ok) {
         const preparation = await response.json().catch(() => undefined) as Preparation | undefined
         if (preparation && typeof preparation === 'object') return preparation
-      } else if (response && response.status !== 409) {
-        throw new Error(`后端拒绝启动修复 (${response.status})`)
       }
+      const problem = response && !response.ok
+        ? await response.json().catch(() => undefined) as { code?: string; title?: string } | undefined
+        : undefined
+      if (response && !response.ok && response.status !== 409)
+        throw new Error(problem?.title || `后端拒绝启动自进化 (${response.status})`)
+      const waitingFor = problem?.code || 'repair_busy'
+      if (waitingFor === 'repair_origin_running') {
+        drainDeadline = undefined
+        if (Date.now() > originDeadline) throw new Error('发起自进化的回合长时间未结束，自进化未生效')
+      } else {
+        drainDeadline ??= Date.now() + drainTimeout
+        if (Date.now() > drainDeadline)
+          throw new Error(`等待空闲超时，自进化未生效：${problem?.title || waitingFor}`)
+      }
+      this.report(id, 'waiting', { waitingFor })
       await delay(350)
     }
-    throw new Error('后端尚未完成当前工作，修复已结束')
+    throw new Error(this.stopping ? '应用正在退出' : '后端已停止，自进化未生效')
   }
 
   private async repair(id: string) {
@@ -269,19 +425,27 @@ export class Backend {
     let disconnected = false
     let candidate: BackendConnection | undefined
     try {
-      const expected = await this.prepare(previous, path)
+      this.report(id, 'waiting')
+      const expected = await this.prepare(previous, id, path)
       disconnected = true
+      this.signalRestart(id, 'down')
+      this.report(id, 'applying')
       this.notify(false)
       await this.shutdown(previous)
       if (this.stopping) throw new Error('应用正在退出')
       applyStarted = true
       await this.supervisor('apply', id)
-      await this.supervisor('verify', id)
+      this.report(id, 'verifying')
+      await this.supervisor('verify', id, [], (line) => {
+        if (line.startsWith(checksMarker))
+          this.report(id, 'verifying', { checks: line.slice(checksMarker.length).split(', ').filter(Boolean) })
+      })
       if (this.stopping) throw new Error('应用正在退出')
+      this.report(id, 'restarting')
       candidate = await this.launch(id)
-      if (candidate.health.repair_id !== id) throw new Error('后端健康检查未确认修复版本')
+      if (candidate.health.repair_id !== id) throw new Error('后端健康检查未确认自进化版本')
       if ('workspace_path' in expected && candidate.health.workspace !== expected.workspace_path)
-        throw new Error('后端未恢复原项目')
+        throw new Error(`后端未恢复原项目：期望 ${expected.workspace_path ?? '无'}，实际 ${candidate.health.workspace ?? '无'}`)
       if (this.stopping || exited(candidate.child)) throw new Error('后端验证中断')
       // The renderer still holds the previous credentials until commit and adoption are complete.
       const released = await this.control(candidate, `${path}/release`)
@@ -289,32 +453,59 @@ export class Backend {
       await this.supervisor('commit', id)
       committed = true
       this.adopt(candidate)
-      if (!this.stopping) this.notify(true)
+      this.report(id, 'applied')
+      if (!this.stopping) {
+        this.signalRestart(id, 'up', { outcome: 'applied' })
+        this.notify(true)
+      }
       const resumed = await this.control(candidate, `${path}/resume`, 10_000).catch(() => undefined)
-      if (!resumed?.ok) log.warn('后端修复已生效，但原 Agent 任务未能自动继续', id, resumed?.status)
-      log.info('后端修复已验证', id)
+      if (!resumed?.ok) log.warn('自进化已生效，但原 Agent 任务未能自动继续', id, resumed?.status)
+      log.info('自进化已验证', id)
     } catch (error) {
-      if (candidate) await this.shutdown(candidate)
+      const message = failureText(error)
+      if (candidate && !committed) {
+        try {
+          await this.shutdown(candidate)
+        } catch (shutdownError) {
+          this.report(id, 'rollback_failed', { message: failureText(shutdownError) })
+          throw shutdownError
+        }
+      }
       // Source files must not be rolled back while a candidate could still be running.
-      if (applyStarted && error instanceof BackendTerminationError) throw error
-      if (applyStarted) {
-        if (!committed) await this.supervisor('rollback', id)
+      if (applyStarted && error instanceof BackendTerminationError) {
+        this.report(id, 'rollback_failed', { message })
+        throw error
+      }
+      if (committed) {
+        this.report(id, 'applied', { message })
+      } else if (applyStarted) {
+        try {
+          await this.supervisor('rollback', id, [message])
+        } catch (rollbackError) {
+          this.report(id, 'rollback_failed', { message: failureText(rollbackError) })
+          throw rollbackError
+        }
+        this.report(id, 'rolled_back', { message })
       } else {
         try {
-          await this.supervisor('reject', id)
+          await this.supervisor('reject', id, [message])
+          this.report(id, 'rejected', { message })
         } finally {
           if (!exited(previous.child)) {
             const response = await this.control(previous, `${path}/release`).catch(() => undefined)
             if (!response?.ok && disconnected && !exited(previous.child))
-              throw new Error('后端修复暂停状态未解除')
+              throw new Error('自进化暂停状态未解除')
           }
         }
       }
       if (!this.stopping) {
+        const outcome = committed ? 'applied' : applyStarted ? 'rolled_back' : 'rejected'
         if (exited(previous.child)) {
           this.adopt(await this.launch())
+          this.signalRestart(id, 'up', { outcome, message })
           this.notify(true)
         } else if (disconnected) {
+          this.signalRestart(id, 'up', { outcome, message })
           this.notify(true)
         }
       }
@@ -367,6 +558,7 @@ export class Backend {
 
   async stop(): Promise<void> {
     this.stopping = true
+    await this.startupTask?.catch(() => undefined)
     await this.repairTask
     await this.restartTask
     if (this.connection) await this.shutdown(this.connection)

@@ -1198,12 +1198,10 @@ function setTab(tab: TelemetryTabId) {
   font-weight: 600;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sys-live-dot,
-  .sys-ring-fill,
-  .sys-meter i {
-    animation: none;
-    transition: none;
-  }
+:root[data-motion='reduced'] .sys-live-dot,
+:root[data-motion='reduced'] .sys-ring-fill,
+:root[data-motion='reduced'] .sys-meter i {
+  animation: none;
+  transition: none;
 }
 </style>

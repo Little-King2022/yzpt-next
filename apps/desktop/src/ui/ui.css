@@ -507,12 +507,8 @@
   border-color: color-mix(in srgb, var(--yz-danger) 86%, #000000);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .y-popover,
-  .y-overlay,
-  .y-dialog {
-    animation: none;
-  }
+:root[data-motion='reduced'] :is(.y-popover, .y-overlay, .y-dialog) {
+  animation: none;
 }
 
 /* Colour-ramp preview in select options and the trigger (colormap picker). */

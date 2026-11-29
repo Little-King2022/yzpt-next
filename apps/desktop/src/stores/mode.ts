@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { initialMode, MODE_KEY, type WorkbenchMode } from '../workbench/mode'
 
 export const useWorkbenchMode = defineStore('workbench-mode', () => {
-  const mode = ref<WorkbenchMode>('classic')
+  const mode = ref<WorkbenchMode>(initialMode(localStorage.getItem(MODE_KEY), null))
   const narrowTab = ref<'conversation' | 'evidence'>('conversation')
   const libraryOpen = ref(false)
   /** Agentic centre view: the model workshop replaces the conversation, like the tool library. */

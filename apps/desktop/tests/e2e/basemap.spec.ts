@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { mkdtemp, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -16,7 +17,7 @@ test('real AMap tiles, shared modes, persistence and network recovery', async ()
       YZPT_USER_DATA: join(directory, 'settings'),
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const choose = async (name: string) => {

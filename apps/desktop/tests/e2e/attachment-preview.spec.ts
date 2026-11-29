@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
@@ -66,7 +67,7 @@ with wave.open(str(root / 'sound.wav'), 'wb') as sound:
   })
   const previousClipboard = await app.evaluate(({ clipboard }) => clipboard.readText())
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     const errors: string[] = []
     const remoteRequests: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))

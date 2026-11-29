@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -31,7 +32,7 @@ test('private real imagery: map performance, rotated rectangle, scope switching'
       YZPT_USER_DATA: directory,
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const state = () =>

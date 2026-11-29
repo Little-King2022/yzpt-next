@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron, type Locator, type Page } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { mkdtemp, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
@@ -43,7 +44,7 @@ test('Classic map navigation without a focus click, overlay layout and explorer 
       YZPT_USER_DATA: join(directory, 'settings'),
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   try {

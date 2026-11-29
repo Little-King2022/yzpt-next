@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -14,7 +15,7 @@ test('nested dialogs, menus and notifications follow the shared layer order', as
     },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
     await page.evaluate(async () => {
       const { useWorkbench } = await import('/src/stores/workbench.ts' as string)

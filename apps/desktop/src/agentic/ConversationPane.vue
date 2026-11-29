@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useAgent } from '../stores/agent'
 import { useModelops } from '../stores/modelops'
 import { useRuns } from '../stores/runs'
@@ -7,7 +7,6 @@ import { useWorkbench } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
 import type { components } from '../api/schema'
 import Icon from '../app/Icon.vue'
-import AgentTurn from './AgentTurn.vue'
 import Composer from './Composer.vue'
 import TaskRecommendations from './TaskRecommendations.vue'
 import UserMessageActions from './UserMessageActions.vue'
@@ -15,6 +14,7 @@ import AgentProposal from '../agent/components/AgentProposal.vue'
 import { useAgentic } from './workspace'
 import { mt, type ModelopsKey } from '../modelops/zh-CN'
 
+const AgentTurn = defineAsyncComponent(() => import('./AgentTurn.vue'))
 const props = withDefaults(defineProps<{ workshop?: boolean; available?: boolean }>(), {
   available: true,
 })
@@ -26,6 +26,25 @@ const agent = useAgent(),
 const scroller = ref<HTMLElement>(),
   atBottom = ref(true),
   unread = ref(false)
+const observedLive = shallowRef(new Set<string>())
+// The turn view loads on demand. Record live runs before that chunk can finish loading.
+watch(
+  () => [
+    agent.submittedRunId,
+    props.available ? agent.turns.map(({ id, status }) => ({ id, status })) : [],
+  ] as const,
+  ([submitted, turns]) => {
+    const previous = observedLive.value
+    observedLive.value = new Set(
+      turns
+        .filter(({ id, status }) =>
+          id === submitted || previous.has(id) || ['queued', 'running', 'waiting_job'].includes(status),
+        )
+        .map(({ id }) => id),
+    )
+  },
+  { immediate: true, flush: 'sync' },
+)
 const session = computed(() => props.available
   ? runState.sessionRecords.find((item) => item.id === agent.conversationId)
   : undefined)
@@ -238,7 +257,11 @@ const cvStarters = computed(() => {
           </div>
         </div>
         <template v-for="run in available ? agent.turns : []" :key="run.id">
-          <AgentTurn :run="run" :transcript="agent.transcript(run.id)" />
+          <AgentTurn
+            :run="run"
+            :transcript="agent.transcript(run.id)"
+            :observed-live="observedLive.has(run.id)"
+          />
           <article v-for="input in inputsFor(run.id)" :key="input.request_id" class="turn">
             <div class="user-block">
               <div class="user-bubble agent-message user supplemental-input">

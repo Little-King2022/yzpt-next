@@ -20,6 +20,7 @@ from sqlalchemy import (
     create_engine,
     delete,
     event,
+    func,
     literal_column,
     select,
 )
@@ -214,7 +215,9 @@ class Workspace:
 
         def validate(connection: sqlite3.Connection) -> None:
             connection.execute("SELECT version_num FROM alembic_version").fetchone()
-            exists = connection.execute("SELECT id FROM entity WHERE kind='project'").fetchone()
+            exists = connection.execute(
+                "SELECT id FROM entity WHERE kind='project' AND deleted_at IS NULL LIMIT 1"
+            ).fetchone()
             if exists is None:
                 raise ValueError("project missing")
 
@@ -234,21 +237,24 @@ class Workspace:
             logger.warning("Workspace database validation failed: {}", error)
             raise UserError("项目数据库无效或版本不兼容", "invalid_workspace") from error
         with self.lock:
-            previous_path = self.path
-            self.connect(path)
-            try:
-                self.migrate(existing=True)
-            except Exception:
-                if previous_path:
-                    self.connect(previous_path)
-                else:
-                    self.close()
-                raise
-            self.reconcile_interrupted()
             from .agent.script_tools import ScriptToolRegistry
-            ScriptToolRegistry(self).migrate_filenames()
-            self.remember()
-            return self.view()
+
+            # Keep the current binding valid until the new database has passed recovery.
+            candidate = Workspace(self.settings)
+            try:
+                candidate.connect(path)
+                candidate.migrate(existing=True)
+                candidate.reconcile_interrupted()
+                ScriptToolRegistry(candidate).migrate_filenames()
+                result = candidate.view()
+                candidate.remember()
+            except Exception:
+                candidate.close()
+                raise
+            if self.engine is not None:
+                self.engine.dispose()
+            self.path, self.engine, self.epoch = candidate.path, candidate.engine, candidate.epoch
+            return result
 
     def close(self) -> None:
         with self.lock:
@@ -282,44 +288,48 @@ class Workspace:
                     )
                 )
 
-            for row in session.scalars(select(Entity).where(Entity.kind == "job")):
-                if row.data["state"] in ("queued", "running"):
-                    row.data = row.data | {
-                        "state": "failed",
-                        "error_code": "interrupted",
-                        "message": "任务因应用退出而中断",
-                        "finished_at": now(),
-                    }
-                    if row.data.get("operation_key"):
-                        effect = session.get(ToolEffect, row.data["operation_key"])
-                        if effect:
-                            effect.data = effect.data | {
-                                "state": "failed",
-                                "error_code": "interrupted",
-                            }
-                    if row.data.get("type") == "native_exec":
-                        from .agent.publication import write_journal
+            interrupted = ("queued", "running")
+            for row in session.scalars(select(Entity).where(
+                Entity.kind == "job", Entity.data["state"].as_string().in_(interrupted),
+            )):
+                row.data = row.data | {
+                    "state": "failed",
+                    "error_code": "interrupted",
+                    "message": "任务因应用退出而中断",
+                    "finished_at": now(),
+                }
+                if row.data.get("operation_key"):
+                    effect = session.get(ToolEffect, row.data["operation_key"])
+                    if effect:
+                        effect.data = effect.data | {
+                            "state": "failed",
+                            "error_code": "interrupted",
+                        }
+                if row.data.get("type") == "native_exec":
+                    from .agent.publication import write_journal
 
-                        run_directory = inside(
-                            path, "results/agent/" + row.data["params"]["run_id"]
-                        )
-                        for execution_path in run_directory.glob("*/execution.json"):
-                            execution = json.loads(execution_path.read_text("utf-8"))
-                            if (
-                                execution.get("job_id") == row.id
-                                and execution.get("state") == "running"
-                            ):
-                                execution.update(
-                                    state="interrupted",
-                                    finished_at=now(),
-                                    error="应用退出导致执行中断",
-                                )
-                                write_journal(execution_path, execution)
-                    recovery_event("job.finished", row.data, row.data.get("owner_run_id"))
-            for run in session.scalars(select(AgentRun)):
+                    run_directory = inside(
+                        path, "results/agent/" + row.data["params"]["run_id"]
+                    )
+                    for execution_path in run_directory.glob("*/execution.json"):
+                        execution = json.loads(execution_path.read_text("utf-8"))
+                        if (
+                            execution.get("job_id") == row.id
+                            and execution.get("state") == "running"
+                        ):
+                            execution.update(
+                                state="interrupted",
+                                finished_at=now(),
+                                error="应用退出导致执行中断",
+                            )
+                            write_journal(execution_path, execution)
+                recovery_event("job.finished", row.data, row.data.get("owner_run_id"))
+            for run in session.scalars(select(AgentRun).where(
+                AgentRun.data["status"].as_string().in_(interrupted),
+            )):
                 if run.data["status"] == "queued" and run.data.get("job_completion"):
                     run.data = run.data | {"workspace_epoch": self.epoch}
-                elif run.data["status"] in {"queued", "running"}:
+                else:
                     run.data = run.data | {
                         "status": "interrupted",
                         "error_code": "interrupted",
@@ -327,9 +337,9 @@ class Workspace:
                         "finished_at": now(),
                     }
                     recovery_event("agent.state_changed", {"status": "interrupted"}, run.id)
-            for control in session.scalars(select(ControlRequest)):
-                if control.data["status"] != "pending":
-                    continue
+            for control in session.scalars(select(ControlRequest).where(
+                ControlRequest.data["status"].as_string() == "pending",
+            )):
                 run = session.get(AgentRun, control.run_id)
                 if (run and run.data["status"] == "waiting_job" and control.data["action"] == "continue"
                         and control.data.get("payload", {}).get("job_ids")):
@@ -372,10 +382,15 @@ class Workspace:
         )
 
     def view(self) -> dict:
-        return {
-            "path": str(self.path) if self.path else None,
-            "project": self.list("project")[0] if self.path else None,
-        }
+        with self.lock:
+            return {
+                "path": str(self.path) if self.path else None,
+                "project": self.list("project")[0] if self.path else None,
+            }
+
+    def event_cursor(self) -> int:
+        with self.session() as session:
+            return session.scalar(select(func.max(RunEvent.event_id))) or 0
 
     @staticmethod
     def serialize(row: Entity) -> dict:

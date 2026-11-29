@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -149,7 +150,7 @@ test('live MiniMax → saved observation metadata → Vue increments and read-on
       YZPT_AGENT_READ_ONLY: '1',
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   const evidence: Record<string, unknown> = {
     preparation,

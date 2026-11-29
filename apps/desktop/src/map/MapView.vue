@@ -2,6 +2,7 @@
 import { formatShortcut } from '../app/shortcuts'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import Map from 'ol/Map'
+import { unByKey } from 'ol/Observable'
 import View from 'ol/View'
 import Feature from 'ol/Feature'
 import GeoJSON from 'ol/format/GeoJSON'
@@ -384,6 +385,8 @@ let viewHistory: { center: number[]; resolution: number; rotation: number }[] = 
 let observer: ResizeObserver
 let viewSaveTimer: ReturnType<typeof setTimeout>
 let needsInitialFit = true
+let plotsLoaded: Promise<void> | undefined
+let finishStartupFrame: (() => void) | undefined
 
 function fitInitialView() {
   if (!needsInitialFit || !store.observationId) return
@@ -400,10 +403,9 @@ function fitInitialView() {
 }
 
 async function loadPlots() {
-  const snapshot = store.collection
-  const data = structuredClone(snapshot)
+  const data = store.collection
   await ensureProjection(data.crs)
-  if (store.collection !== snapshot) return
+  if (store.collection !== data || !map?.getTarget()) return
   const wasEmpty = source.getFeatures().length === 0
   source.clear()
   const features = geojson.readFeatures(withoutNullIds(data), {
@@ -419,6 +421,26 @@ async function loadPlots() {
   if (wasEmpty && features.length) fitInitialView()
   syncSelection()
 }
+async function prepareVisibleFrame(signal: AbortSignal) {
+  if (!host.value?.clientWidth || !host.value.clientHeight) return
+  await plotsLoaded
+  if (signal.aborted || !host.value?.clientWidth || !host.value.clientHeight) return
+  map.updateSize()
+  fitInitialView()
+  await new Promise<void>((resolve) => {
+    const rendered = map.once('rendercomplete', finish)
+    function finish() {
+      unByKey(rendered)
+      signal.removeEventListener('abort', finish)
+      finishStartupFrame = undefined
+      resolve()
+    }
+    finishStartupFrame = finish
+    signal.addEventListener('abort', finish, { once: true })
+    map.renderSync()
+  })
+}
+defineExpose({ prepareVisibleFrame })
 function capture() {
   const collection = geojson.writeFeaturesObject(source.getFeatures(), {
     dataProjection: store.collection.crs,
@@ -1039,7 +1061,7 @@ watch(
 watch(
   () => store.collection,
   () => {
-    if (map) void store.perform(loadPlots)
+    if (map) plotsLoaded = store.perform(loadPlots)
   },
 )
 watch(() => store.selectedIds, syncSelection, { deep: true })
@@ -1225,8 +1247,9 @@ onMounted(() => {
     }, 650)
   })
   store.mapAction = action
+  action('restoreView')
   loadRasters()
-  void store.perform(loadPlots)
+  plotsLoaded = store.perform(loadPlots)
   void store.perform(async () => {
     if (store.pending) {
       await ensureProjection(store.pending.crs)
@@ -1253,6 +1276,7 @@ onMounted(() => {
   host.value!.addEventListener('contextmenu', contextmenu)
 })
 onUnmounted(() => {
+  finishStartupFrame?.()
   clearTimeout(viewSaveTimer)
   releaseRotation()
   observer.disconnect()
@@ -1296,6 +1320,12 @@ const stageHint = computed(() => {
       :aria-busy="mapLoading"
       @pointerdown.capture="host?.focus({ preventScroll: true })"
     />
+    <div
+      v-if="mapLoading && rasters.some((record) => record.data.style?.visible !== false)"
+      class="imagery-loading"
+    >
+      <span class="spinner small" aria-hidden="true" />{{ t('mapLoadingImagery') }}
+    </div>
     <template v-if="swipeActive">
       <div class="map-swipe-toolbar">
         <YSelect
@@ -1492,3 +1522,31 @@ const stageHint = computed(() => {
     <div v-if="dragging" class="drop-zone"><Icon name="arrow_upload" :size="40" /></div>
   </div>
 </template>
+<style scoped>
+.imagery-loading {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-panel);
+  box-shadow: var(--yz-shadow-sm);
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-sm);
+  pointer-events: none;
+  animation: reveal-loading 140ms ease 180ms both;
+}
+@keyframes reveal-loading {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+:root[data-motion='reduced'] .imagery-loading,
+:root[data-motion='reduced'] .imagery-loading .spinner {
+  animation: none;
+}
+</style>

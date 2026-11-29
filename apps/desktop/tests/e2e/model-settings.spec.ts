@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { serveRecommendations } from './recommendationFixture'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -17,7 +18,7 @@ test('provider deletion confirmation stays above model settings', async () => {
     },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
     const settings = page.locator('.settings-dialog')
     const openModels = async () => {
@@ -121,7 +122,7 @@ test('configures independent provider profiles and imports a real HTTP model cat
       YZPT_USER_DATA: directory,
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const dialog = page.locator('.settings-dialog')

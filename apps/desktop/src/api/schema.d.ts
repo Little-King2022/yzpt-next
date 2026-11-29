@@ -1865,6 +1865,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cv/models/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Model */
+        delete: operations["delete_model_api_v1_cv_models__model_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cv/jobs": {
         parameters: {
             query?: never;
@@ -1893,6 +1910,26 @@ export interface paths {
         put?: never;
         /** Cancel */
         post: operations["cancel_api_v1_cv_jobs__identifier__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/events/cursor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Event Cursor
+         * @description Latest persisted event id; views load their state after reading it, then stream from it.
+         */
+        get: operations["event_cursor_api_v1_cv_events_cursor_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3000,6 +3037,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job Snapshot */
+        get: operations["job_snapshot_api_v1_jobs_snapshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{identifier}:cancel": {
         parameters: {
             query?: never;
@@ -3131,6 +3185,23 @@ export interface paths {
         get: operations["view_state_api_v1_view_state_get"];
         /** Save View State */
         put: operations["save_view_state_api_v1_view_state_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workspace Bootstrap */
+        get: operations["workspace_bootstrap_api_v1_workspace_bootstrap_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5742,6 +5813,17 @@ export interface components {
              */
             plots: number;
         };
+        /** DeletedModel */
+        DeletedModel: {
+            /** Deleted */
+            deleted: boolean;
+            /** Model Id */
+            model_id: string;
+            /** Name */
+            name: string;
+            /** Task Id */
+            task_id?: string | null;
+        };
         /** DemoScene */
         DemoScene: {
             /**
@@ -6089,6 +6171,11 @@ export interface components {
              * @default 200
              */
             max_prediction_images: number;
+        };
+        /** EventCursor */
+        EventCursor: {
+            /** Cursor */
+            cursor: number;
         };
         /** ExampleView */
         ExampleView: {
@@ -6606,6 +6693,17 @@ export interface components {
             /** Gdal Cache Mb */
             gdal_cache_mb?: number | null;
         };
+        /** JobSnapshot */
+        JobSnapshot: {
+            /** Path */
+            path: string;
+            /** Workspace Epoch */
+            workspace_epoch: string;
+            /** Cursor */
+            cursor: number;
+            /** Jobs */
+            jobs: components["schemas"]["JobView"][];
+        };
         /** JobView */
         JobView: {
             /** Id */
@@ -6627,6 +6725,8 @@ export interface components {
             result?: components["schemas"]["JobResult"] | null;
             /** Error Code */
             error_code?: string | null;
+            /** Error Detail */
+            error_detail?: string | null;
             /** Created At */
             created_at: string;
             /** Finished At */
@@ -8720,6 +8820,17 @@ export interface components {
             state: "queued" | "applying" | "applied" | "rolled_back" | "rejected" | "rollback_failed";
             /** Paths */
             paths: string[];
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Restart Scope
+             * @default backend
+             * @enum {string}
+             */
+            restart_scope: "backend" | "application";
             /** Diff */
             diff?: string | null;
         };
@@ -9693,6 +9804,30 @@ export interface components {
             id: string;
             /** Title */
             title: string;
+        };
+        /**
+         * WorkspaceBootstrap
+         * @description The project tree and last observation's metadata for the first workspace view.
+         */
+        WorkspaceBootstrap: {
+            /** Path */
+            path: string | null;
+            project: components["schemas"]["Record"] | null;
+            /** Cursor */
+            cursor: number;
+            /** Experiments */
+            experiments: components["schemas"]["Record"][];
+            /** Observations */
+            observations: components["schemas"]["Record"][];
+            /** Sensors */
+            sensors: components["schemas"]["Record"][];
+            view_state: components["schemas"]["ViewState"];
+            /** Fields */
+            fields: components["schemas"]["Record"][];
+            /** Datasets */
+            datasets: components["schemas"]["Record"][];
+            /** Preview Dataset Id */
+            preview_dataset_id: string | null;
         };
         /** WorkspaceCreate */
         WorkspaceCreate: {
@@ -21536,6 +21671,93 @@ export interface operations {
             };
         };
     };
+    delete_model_api_v1_cv_models__model_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedModel"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_jobs_api_v1_cv_jobs_get: {
         parameters: {
             query?: never;
@@ -21641,6 +21863,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    event_cursor_api_v1_cv_events_cursor_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventCursor"];
                 };
             };
             /** @description Bad Request */
@@ -23143,7 +23450,9 @@ export interface operations {
     };
     health_health_get: {
         parameters: {
-            query?: never;
+            query?: {
+                probe_gpu?: boolean;
+            };
             header?: {
                 authorization?: string;
             };
@@ -28529,6 +28838,91 @@ export interface operations {
             };
         };
     };
+    job_snapshot_api_v1_jobs_snapshot_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobSnapshot"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     cancel_job_api_v1_jobs__identifier__cancel_post: {
         parameters: {
             query?: never;
@@ -28618,7 +29012,9 @@ export interface operations {
     };
     stream_events_api_v1_events_get: {
         parameters: {
-            query?: never;
+            query?: {
+                workspace_epoch?: string | null;
+            };
             header?: {
                 "last-event-id"?: string;
                 authorization?: string;
@@ -29327,6 +29723,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ViewState"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    workspace_bootstrap_api_v1_workspace_bootstrap_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBootstrap"];
                 };
             };
             /** @description Bad Request */

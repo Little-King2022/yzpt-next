@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron, type Page } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { mkdtemp, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
@@ -31,7 +32,7 @@ test('start → project → experiment → observation with imagery → grid plo
       },
     })
   let app = await launch()
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   await applyE2eStyle(page)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -662,7 +663,7 @@ test('start → project → experiment → observation with imagery → grid plo
     expect(errors).toEqual([])
     await app.close()
     app = await launch()
-    const reopened = await app.firstWindow()
+    const reopened = await workbenchWindow(app)
     await expect(reopened.locator('.explorer .observation-row.active')).toContainText('第二次飞行')
     await expect(
       reopened.locator('.layer-row', { hasText: '数字小区' }).locator('.tree-badge'),

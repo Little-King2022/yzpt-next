@@ -637,7 +637,10 @@ class AgentRuntimeService:
                     ModelRequestRetries(self._model_retry, config.request_timeout, preview_attempt),
                     tool_error_hooks(),
                     *([Planning(tools=planning_tools)] if planning_tools else []),
-                    ToolOutputLimits(store=LocalFileStore(base_dir=root / "tool-output")),
+                    # Handles are `run_id/call_id`; one store per conversation keeps a predecessor
+                    # run's spilled result readable after a continuation, approval or restart.
+                    ToolOutputLimits(store=LocalFileStore(
+                        base_dir=root.parent / "tool-output" / run["conversation_id"])),
                     ManagedCompaction(config, self.repository, self._persist_history),
                     StepPersistence(store=step_store, run_id=run_id, capture_frontier=True),
                     code_changes,
@@ -1165,12 +1168,9 @@ class AgentRuntimeService:
         return Proposals(self.ws, self.plots)
 
     def _artifacts(self) -> list[dict]:
-        from .artifacts import artifact_view
-        from .private_paths import is_private_artifact_record
+        from .artifacts import artifact_views
 
-        return [artifact_view(self.ws, item["id"]).model_dump(mode="json")
-                for item in self.ws.list("artifact")
-                if not is_private_artifact_record(self.ws.require(), item)]
+        return [item.model_dump(mode="json") for item in artifact_views(self.ws)]
 
     async def stream(self, run_id: str, after: int = 0) -> AsyncIterator[str]:
         run = self.repository.get_run(run_id)

@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { createServer } from 'node:http'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -53,7 +54,7 @@ test('Agentic restores a read-only repair diff and switches its layout', async (
     },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible()
     await page.evaluate(async (port) => {
       const { useAgent } = await import('/src/stores/agent.ts' as string)

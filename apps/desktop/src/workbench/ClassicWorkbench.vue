@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
 import {
   DockviewVue,
   themeLight,
@@ -13,15 +13,24 @@ import InspectorPanel from '../inspector/InspectorPanel.vue'
 import OverviewDocument from '../documents/OverviewDocument.vue'
 import TaskCenter from '../documents/TaskCenter.vue'
 import MapView from '../map/MapView.vue'
-import DataGrid from '../documents/DataGrid.vue'
-import PhenotypeDocument from '../phenotyping/PhenotypeDocument.vue'
-import ModelOpsDocument from '../modelops/ModelOpsDocument.vue'
 import { useWorkbench, type DocumentType } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
 import { api, unwrap } from '../api/client'
 import { useWorkbenchMode } from '../stores/mode'
+import 'dockview-vue/dist/styles/dockview.css'
+import 'ol/ol.css'
+
+const documentLoaders = {
+  grid: () => import('../documents/DataGrid.vue'),
+  phenotyping: () => import('../phenotyping/PhenotypeDocument.vue'),
+  modelops: () => import('../modelops/ModelOpsDocument.vue'),
+}
+const DataGrid = defineAsyncComponent(documentLoaders.grid)
+const PhenotypeDocument = defineAsyncComponent(documentLoaders.phenotyping)
+const ModelOpsDocument = defineAsyncComponent(documentLoaders.modelops)
 defineProps<{ compact: boolean }>()
 const host = ref<HTMLElement>()
+const mapView = ref<InstanceType<typeof MapView>>()
 const LAYOUT_VERSION = 3
 const store = useWorkbench(),
   mode = useWorkbenchMode()
@@ -141,6 +150,15 @@ function ready(event: DockviewReadyEvent) {
   })
   if (host.value) resizeObserver.observe(host.value)
 }
+async function prepareVisibleFrame(signal: AbortSignal) {
+  if (!host.value?.clientWidth || !host.value.clientHeight) return
+  const visible = (dock?.panels ?? []).filter((panel) => panel.api.isVisible)
+  await Promise.allSettled(visible.map(({ api }) =>
+    documentLoaders[api.component as keyof typeof documentLoaders]?.(),
+  ))
+  if (!signal.aborted) await mapView.value?.prepareVisibleFrame(signal)
+}
+defineExpose({ prepareVisibleFrame })
 watch(
   () => mode.mode,
   (nextMode, previousMode) => {
@@ -179,7 +197,7 @@ onUnmounted(() => {
     <section ref="host" class="document-area">
       <DockviewVue class="dock" :theme="dockTheme" @ready="ready"
         ><template #panel-overview><OverviewDocument /></template
-        ><template #panel-map><MapView /></template><template #panel-tasks><TaskCenter /></template
+        ><template #panel-map><MapView ref="mapView" /></template><template #panel-tasks><TaskCenter /></template
         ><template #panel-grid="{ params }"><DataGrid :type="params.type" /></template
         ><template #panel-phenotyping><PhenotypeDocument /></template
         ><template #panel-modelops><ModelOpsDocument /></template

@@ -88,23 +88,30 @@ def create_app(
         streamable_http_path="/", json_response=True, stateless_http=True,
     )
 
-    @asynccontextmanager
-    async def lifespan(_app):
+    def restore_project() -> None:
         last = settings.read().get("last_workspace")
         if last and Path(last, "yzpt.db").is_file():
             try:
                 ws.open(Path(last))
             except Exception:
                 logger.exception("Unable to restore the previous workspace")
-        for runtime, path in ((home_runtime, home_workspace.home_path),
-                              (modelops_runtime, modelops_workspace.workshop_path)):
-            if (path / "yzpt.db").is_file():
-                try:
-                    runtime.ws.ensure()
-                except Exception:
-                    logger.exception("Unable to restore {} Agent workspace", runtime.profile)
+
+    def restore_shared_workspace(runtime: AgentRuntimeService, path: Path) -> None:
+        if (path / "yzpt.db").is_file():
+            try:
+                runtime.ws.ensure()
+            except Exception:
+                logger.exception("Unable to restore {} Agent workspace", runtime.profile)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        await asyncio.gather(
+            asyncio.to_thread(restore_project),
+            asyncio.to_thread(restore_shared_workspace, home_runtime, home_workspace.home_path),
+            asyncio.to_thread(restore_shared_workspace, modelops_runtime, modelops_workspace.workshop_path),
+        )
+        for runtime in (home_runtime, modelops_runtime, agent_runtime):
             runtime.job_watches.start()
-        agent_runtime.job_watches.start()
         async with mcp_app.router.lifespan_context(mcp_app):
             try:
                 yield
@@ -163,7 +170,7 @@ def create_app(
                 or request.url.path.startswith("/internal/backend-maintenance/")):
             return await call_next(request)
         if repair_fence:
-            return JSONResponse({"title": "后端正在应用修订，请稍后重试", "code": "repair_draining", "status": 409},
+            return JSONResponse({"title": "Harness 正在自进化，请稍后重试", "code": "repair_draining", "status": 409},
                                 status_code=409, media_type="application/problem+json")
         active_mutations += 1
         try:
@@ -176,7 +183,13 @@ def create_app(
 
     def require_supervisor(key: str) -> None:
         if not maintenance_available or not secrets.compare_digest(key, desktop_key):
-            raise UserError("后端修订监督器不可用", "repair_unavailable", 403)
+            raise UserError("自进化监督器不可用", "repair_unavailable", 403)
+
+    def repair_runtime(record: dict):
+        """The runtime whose repository holds the run that staged this repair."""
+        if modelops_workspace.path and record["workspace_path"] == str(modelops_workspace.path):
+            return modelops_runtime
+        return agent_runtime
 
     @api.post("/internal/backend-maintenance/{identifier}/prepare", include_in_schema=False)
     async def prepare_repair(identifier: str, x_desktop_key: str = Header(default="")):
@@ -185,7 +198,16 @@ def create_app(
         with ws.lock:
             record = repair_record(settings, ws, identifier, modelops_workspace)
             if record["state"] != "queued":
-                raise UserError("后端修订不再等待应用", "repair_not_queued", 422)
+                raise UserError("自进化不再等待执行", "repair_not_queued", 422)
+            try:
+                origin = repair_runtime(record).repository.get_run(record["run_id"])
+            except UserError as error:
+                raise UserError("找不到发起自进化的任务", "repair_origin_missing", 422) from error
+            if origin["status"] in {"queued", "running", "waiting_job"}:
+                # The staging turn is still finishing; the supervisor keeps waiting for it.
+                raise UserError("发起自进化的回合尚未结束", "repair_origin_running", 409)
+            if origin["status"] != "completed":
+                raise UserError("发起自进化的任务没有成功完成", "repair_origin_incomplete", 422)
             if repair_fence not in {None, identifier} or active_mutations:
                 raise UserError("仍有项目操作正在执行", "repair_busy", 409)
             agent_runtime.require_idle()
@@ -194,10 +216,10 @@ def create_app(
             jobs.require_idle()
             home_jobs.require_idle()
             modelops_jobs.require_idle()
-            if agent_runtime.repository.get_run(record["run_id"])["status"] != "completed":
-                raise UserError("发起修订的任务没有成功完成", "repair_origin_incomplete", 422)
             repair_fence = identifier
-            return {"workspace_path": record["workspace_path"]}
+            # The candidate must reopen the project that is open now (reported by /health). The
+            # record's workspace may be the model workshop, which is not a project and always reopens.
+            return {"workspace_path": str(ws.path) if ws.path else None}
 
     @api.post("/internal/backend-maintenance/{identifier}/release", include_in_schema=False)
     async def release_repair(identifier: str, x_desktop_key: str = Header(default="")):
@@ -213,16 +235,13 @@ def create_app(
         require_supervisor(x_desktop_key)
         record = repair_record(settings, ws, identifier, modelops_workspace)
         if record["state"] != "applied":
-            raise UserError("应用修订尚未验证生效", "repair_not_applied", 409)
-        runtime = (
-            modelops_runtime
-            if modelops_workspace.path and record["workspace_path"] == str(modelops_workspace.path)
-            else agent_runtime
-        )
+            raise UserError("自进化尚未验证生效", "repair_not_applied", 409)
+        runtime = repair_runtime(record)
         scope = record.get("restart_scope", "backend")
         prompt = (
-            "独立修订监督器已验证并应用上一轮修订。先读取修订状态，再重新检查原任务和输入数据；"
-            "如果修订已在当前运行环境生效，重试先前失败的领域操作并继续完成原任务。"
+            f"独立监督器已验证并生效上一轮 Harness 自进化（repair_id={identifier}）。先用 read_backend_repair "
+            "读取自进化状态，再重新检查原任务和输入数据；如果自进化已在当前运行环境生效，重试先前失败的领域操作"
+            "并继续完成原任务。"
         )
         if scope == "application":
             prompt += "本次包含 Electron 主进程源码，需完整重启桌面应用后再验证依赖该代码的操作。"
@@ -239,7 +258,7 @@ def create_app(
     @api.get(PREFIX + "/agent/backend-repairs/{repair_id}", response_model=RepairStatus)
     def get_backend_repair(repair_id: str, path: str | None = None):
         if not maintenance_available:
-            raise UserError("后端修订监督器不可用", "repair_unavailable", 403)
+            raise UserError("自进化监督器不可用", "repair_unavailable", 403)
         try:
             return repair_status(settings, ws, repair_id, path)
         except UserError as error:
@@ -307,13 +326,13 @@ def create_app(
         return {"granted": True, "mode": body.mode}
 
     @api.get("/health", response_model=s.Health)
-    def health() -> dict:
+    def health(probe_gpu: bool = True) -> dict:
         return {
             "version": "0.3.0",
             "status": "ready",
             "workspace": str(ws.path) if ws.path else None,
             "repair_id": os.environ.get("YZPT_REPAIR_VERIFY") if maintenance_available else None,
-            "gpu": gpu_info(),
+            "gpu": gpu_info() if probe_gpu else {},
         }
 
     @api.post("/shutdown")
@@ -766,11 +785,16 @@ def create_app(
 
     @api.post(PREFIX + "/models:install", response_model=model_library.ModelAddin)
     def install_model(body: s.PathRequest) -> model_library.ModelAddin:
-        return model_library.install(access.selected(body.path))
+        from .cv import service as cv_service
+
+        return cv_service.install_model(modelops_workspace, access.selected(body.path))
 
     @api.delete(PREFIX + "/models/{identifier}", status_code=204)
     def delete_model(identifier: str) -> None:
-        model_library.remove(identifier)
+        # Same semantics as the workshop and the CV Agent: detach the candidate, record the release.
+        from .cv import service as cv_service
+
+        cv_service.delete_model(modelops_workspace, identifier)
 
     @api.get(PREFIX + "/crs", response_model=list[s.CrsOption])
     def search_crs(q: str = "", near: str | None = None):
@@ -824,12 +848,24 @@ def create_app(
     def get_jobs() -> list:
         return jobs.list()
 
+    @api.get(PREFIX + "/jobs/snapshot", response_model=s.JobSnapshot)
+    def job_snapshot() -> dict:
+        with ws.lock:
+            return {
+                "path": str(ws.require()),
+                "workspace_epoch": ws.epoch,
+                "cursor": ws.event_cursor(),
+                "jobs": jobs.list(),
+            }
+
     @api.post(PREFIX + "/jobs/{identifier}:cancel", response_model=s.JobView)
     def cancel_job(identifier: str) -> dict:
         return jobs.cancel(identifier)
 
     @api.get(PREFIX + "/events")
-    async def stream_events(request: Request, last_event_id: str = Header(default="0")):
+    async def stream_events(
+        request: Request, last_event_id: str = Header(default="0"), workspace_epoch: str | None = None,
+    ):
         request_scope = request.headers.get("X-Agent-Scope")
         selected_events = events
         if request_scope == "home":
@@ -839,7 +875,7 @@ def create_app(
             modelops_workspace.ensure()
             selected_events = modelops_events
         source_workspace = selected_events.workspace or ws
-        initial_epoch = source_workspace.epoch
+        initial_epoch = workspace_epoch or source_workspace.epoch
 
         async def stream():
             sequence = int(last_event_id) if last_event_id.isdigit() else 0
@@ -928,6 +964,29 @@ def create_app(
     def view_state() -> dict:
         records = ws.list("view_state")
         return records[0]["data"] if records else s.ViewState().model_dump()
+
+    @api.get(PREFIX + "/workspace/bootstrap", response_model=s.WorkspaceBootstrap)
+    def workspace_bootstrap() -> dict:
+        from .services.presentation import preview_dataset
+
+        with ws.lock:
+            workspace = ws.view()
+            opened = bool(workspace["path"])
+            state = view_state() if opened else s.ViewState().model_dump()
+            ordered_observations = observations() if opened else []
+            identifier = state.get("observation_id", "")
+            has_observation = any(item["id"] == identifier for item in ordered_observations)
+            active_datasets = datasets(identifier) if has_observation else []
+            return workspace | {
+                "cursor": ws.event_cursor() if opened else 0,
+                "experiments": experiments() if opened else [],
+                "observations": ordered_observations,
+                "sensors": sensors() if opened else [],
+                "view_state": state,
+                "fields": ws.list("field", identifier) if has_observation else [],
+                "datasets": active_datasets,
+                "preview_dataset_id": preview_dataset(active_datasets),
+            }
 
     @api.put(PREFIX + "/view-state", response_model=s.ViewState)
     def save_view_state(body: s.ViewState) -> dict:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from collections.abc import Callable
 from typing import Any
 
@@ -78,10 +79,12 @@ class Plots:
 
     def stats(self) -> list[dict]:
         counts = saved_plot_counts(self.ws)
-        datasets = self.ws.list("dataset")
+        datasets = defaultdict(list)
+        for item in self.ws.list("dataset"):
+            datasets[item["parent_id"]].append(item)
         result = []
         for observation in self.ws.list("observation"):
-            items = [item for item in datasets if item["parent_id"] == observation["id"]]
+            items = datasets.get(observation["id"], [])
             kinds = [item["data"].get("kind") for item in items]
             thumbnail = preview_dataset(items)
             result.append(
@@ -105,8 +108,10 @@ class Plots:
         return int(self.ws.get("observation", observation_id)["data"].get("plot_revision", 0))
 
     def collection(self, observation_id: str) -> dict:
-        self.ws.get("observation", observation_id)
         with self.ws.session() as session:
+            observation = session.get(Entity, observation_id)
+            if observation is None or observation.kind != "observation" or observation.deleted_at:
+                raise UserError("记录不存在或已删除", "not_found", 404)
             rows = list(
                 session.scalars(
                     select(Plot)
@@ -116,17 +121,18 @@ class Plots:
             )
             crs = rows[0].crs if rows else "EPSG:3857"
             features = []
+            transformers: dict[str, Transformer] = {}
             for row in rows:
-                geom = shape(row.geom)
+                geom = row.geom
                 if row.crs != crs:
-                    geom = transform(
-                        Transformer.from_crs(row.crs, crs, always_xy=True).transform, geom
-                    )
+                    if row.crs not in transformers:
+                        transformers[row.crs] = Transformer.from_crs(row.crs, crs, always_xy=True)
+                    geom = mapping(transform(transformers[row.crs].transform, shape(geom)))
                 features.append(
                     {
                         "type": "Feature",
                         "id": row.id,
-                        "geometry": mapping(geom),
+                        "geometry": geom,
                         "properties": row.data
                         | {
                             "plot_code": row.plot_code,
@@ -139,7 +145,7 @@ class Plots:
                 "type": "FeatureCollection",
                 "features": features,
                 "crs": crs,
-                "revision": self.revision(observation_id),
+                "revision": int(observation.data.get("plot_revision", 0)),
             }
 
     def save(

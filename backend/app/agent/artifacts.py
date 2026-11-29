@@ -5,9 +5,10 @@ import hashlib
 from pathlib import Path
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from ..core import UserError, now, uid
-from ..db import Entity, RunEvent
+from ..db import Entity, RunEvent, Workspace
 from .private_paths import is_private_agent_path, is_private_artifact_record
 
 
@@ -71,6 +72,31 @@ def artifact_view(workspace, artifact_id: str) -> ArtifactView:
         except UserError:
             data["observation_id"] = None
     return ArtifactView.model_validate(data)
+
+
+def artifact_views(workspace: Workspace) -> list[ArtifactView]:
+    root = workspace.require()
+    records = [
+        record for record in workspace.list("artifact")
+        if not is_private_artifact_record(root, record)
+    ]
+    parents: dict[str, str | None] = {}
+    if any(record["data"].get("dataset_id") for record in records):
+        with workspace.session() as session:
+            parents = {
+                identifier: parent for identifier, parent in session.execute(
+                    select(Entity.id, Entity.parent_id).where(
+                        Entity.kind == "dataset", Entity.deleted_at.is_(None),
+                    )
+                )
+            }
+    results = []
+    for record in records:
+        data = {"name": record["name"]} | record["data"]
+        if dataset_id := data.get("dataset_id"):
+            data["observation_id"] = parents.get(dataset_id)
+        results.append(ArtifactView.model_validate(data))
+    return results
 
 
 def artifact_preview(workspace, artifact_id: str, offset: int = 0, limit: int = 16384):

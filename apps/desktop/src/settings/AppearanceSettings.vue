@@ -6,6 +6,7 @@ import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import YSegmented from '../ui/YSegmented.vue'
 import DisplayScaleSettings from './DisplayScaleSettings.vue'
+import type { MotionPreference } from '../app/motion'
 import {
   cachedAppearance,
   fonts,
@@ -36,6 +37,11 @@ const themes = computed(() => [
   { value: 'light', label: t('themeLight'), icon: 'weather_sunny' },
   { value: 'dark', label: t('themeDark'), icon: 'weather_moon' },
 ])
+const motionOptions = [
+  { value: 'full', label: t('motionFull') },
+  { value: 'system', label: t('motionSystem') },
+  { value: 'reduced', label: t('motionReduced') },
+]
 function setTheme(theme: 'light' | 'dark') {
   if (store.theme !== theme) void commands.execute('system.theme')
 }
@@ -72,6 +78,15 @@ function setTheme(theme: 'light' | 'dark') {
         :options="themes"
         :aria-label="t('themeMode')"
         @change="(value) => setTheme(value as 'light' | 'dark')"
+      />
+    </section>
+    <section>
+      <h3>{{ t('motionEffects') }}</h3>
+      <YSegmented
+        :model-value="current.motion"
+        :options="motionOptions"
+        :aria-label="t('motionEffects')"
+        @change="(value) => set({ motion: value as MotionPreference })"
       />
     </section>
     <section>

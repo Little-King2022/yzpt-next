@@ -473,6 +473,9 @@ kbd {
   height: 12px;
   border-width: 2px;
 }
+:root[data-motion='reduced'] .spinner {
+  animation: none;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -727,12 +730,6 @@ kbd {
   display: flex;
   flex-direction: column;
   height: 100%;
-}
-.startup {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 .titlebar {
   height: 36px;

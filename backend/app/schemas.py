@@ -295,6 +295,7 @@ class JobView(BaseModel):
     params: Json
     result: JobResult | None = None
     error_code: str | None = None
+    error_detail: str | None = None
     created_at: str
     finished_at: str | None = None
     runtime: JobRuntime | None = None
@@ -438,6 +439,26 @@ class ViewState(StrictModel):
     dataset_id: str = ""
     vector_style: Json = Field(default_factory=dict)
     map_view: Json = Field(default_factory=dict)
+
+
+class WorkspaceBootstrap(WorkspaceView):
+    """The project tree and last observation's metadata for the first workspace view."""
+
+    cursor: int
+    experiments: list[Record]
+    observations: list[Record]
+    sensors: list[Record]
+    view_state: ViewState
+    fields: list[Record]
+    datasets: list[Record]
+    preview_dataset_id: str | None
+
+
+class JobSnapshot(BaseModel):
+    path: str
+    workspace_epoch: str
+    cursor: int
+    jobs: list[JobView]
 
 
 class CrsView(BaseModel):

@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -51,7 +52,7 @@ test('live recommendations use the project, successful result and failed run', a
       },
     })
     try {
-      const page = await app.firstWindow()
+      const page = await workbenchWindow(app)
       page.on('response', async (r) => {
         if (!r.url().endsWith('/agent/recommendations')) return
         const body = await r.json().catch(() => ({}))

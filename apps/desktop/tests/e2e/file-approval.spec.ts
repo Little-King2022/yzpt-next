@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { existsSync } from 'node:fs'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
@@ -59,7 +60,7 @@ for (const approved of [true, false]) {
       },
     })
     try {
-      const page = await app.firstWindow()
+      const page = await workbenchWindow(app)
       await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30_000 })
       async function request(path: string, method = 'GET', body?: object) {
         const connection = await page.evaluate(() => window.yzpt.backend())

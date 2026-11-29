@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -11,8 +12,10 @@ test('CV Agent animates live reasoning and short replies without animating histo
   await mkdir(examples)
   let startReasoning!: () => void
   let finishAnswer!: () => void
+  let finishTurnChunk!: () => void
   const reasoning = new Promise<void>((done) => { startReasoning = done })
   const answer = new Promise<void>((done) => { finishAnswer = done })
+  const turnChunk = new Promise<void>((done) => { finishTurnChunk = done })
   const provider = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(Buffer.from(chunk))
@@ -52,9 +55,10 @@ test('CV Agent animates live reasoning and short replies without animating histo
     },
   })
   try {
-    const page = await app.firstWindow()
-    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const page = await workbenchWindow(app)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-motion', 'full')
     const connection = await page.evaluate(() => window.yzpt.backend())
     const headers = { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' }
     const config = await fetch(connection.baseUrl + '/api/v1/agent/profiles', {
@@ -106,18 +110,30 @@ test('CV Agent animates live reasoning and short replies without animating histo
     await expect(chat.locator('.markdown-response.revealing, .spine.live')).toHaveCount(0)
     await expect(page.locator('html')).not.toHaveAttribute('data-reply-animated', 'true')
 
-    // A short reply and its terminal events can arrive in one read of the event stream.
-    await page.route('**/api/v1/agent/runs/*/agui?after=0', async (route) => {
-      const response = await route.fetch()
-      await route.fulfill({ response })
+    // The first turn view can still be loading when a fast reply finishes.
+    await page.route(/\/src\/agentic\/AgentTurn\.vue(?:\?|$)/, async (route) => {
+      await turnChunk
+      await route.continue()
     }, { times: 1 })
+    await page.reload()
+    await page.locator('[data-nav="modelops"]').click()
+    await expect(composer).toBeEnabled()
     await composer.fill('再次检查当前任务。')
     await composer.press('Enter')
+    await expect.poll(() => page.evaluate(async () => {
+      const { useAgent } = await import('/src/stores/agent.ts' as string)
+      const agent = useAgent()
+      const latest = agent.turns.at(-1)
+      return latest?.prompt === '再次检查当前任务。' && agent.transcript(latest.id).status === 'finished'
+    })).toBe(true)
+    await expect(chat.locator('.markdown-body')).toHaveCount(0)
+    finishTurnChunk()
     await expect(chat.locator('.markdown-body')).toHaveCount(2)
     await expect(page.locator('html')).toHaveAttribute('data-reply-animated', 'true')
   } finally {
     startReasoning()
     finishAnswer()
+    finishTurnChunk()
     await app.close()
     provider.closeAllConnections()
     await new Promise<void>((done) => provider.close(() => done()))
@@ -156,7 +172,7 @@ test('model workshop opens in Agentic and Classic with the same task', async () 
   })
   const errors: string[] = []
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     page.on('pageerror', (error) => errors.push(error.message))
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
 
@@ -360,7 +376,7 @@ test('review editor saves a first polygon on unlabelled project crops', async ()
     },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible()
     const choose = (path: string) => app.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
@@ -490,7 +506,7 @@ test('bundled example is installed once, deletable and re-addable', async () => 
     },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
     await page.locator('[data-nav="modelops"]').click()
     const rows = page.locator('.workshop-sidebar .task-entry')
@@ -516,6 +532,115 @@ test('bundled example is installed once, deletable and re-addable', async () => 
     await expect(rows).toHaveCount(0)
     await page.locator('.cv-task-list .add-example').click()
     await expect(rows).toHaveCount(1, { timeout: 60000 })
+  } finally {
+    await app.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('model library and task list follow outside changes and offer manual deletes', async () => {
+  test.setTimeout(120000)
+  const directory = await mkdtemp(join(tmpdir(), 'yzpt-modelops-library-'))
+  const runtime = join(directory, 'no-cv-runtime')
+  await mkdir(runtime)
+  const examples = join(directory, 'no-examples')
+  await mkdir(examples)
+  const library = join(directory, 'models')
+  for (const id of ['old-model-v1', 'default-model-v1', 'external-model-v1']) {
+    await mkdir(join(library, id), { recursive: true })
+    await writeFile(join(library, id, 'model.onnx'), 'onnx')
+    await writeFile(
+      join(library, id, 'model.json'),
+      JSON.stringify({
+        id,
+        name: `${id} 模型`,
+        task: 'tiller_detection',
+        file: 'model.onnx',
+        sha256: '0'.repeat(64),
+        source: 'e2e',
+      }),
+    )
+  }
+  await writeFile(
+    join(library, 'defaults.json'),
+    JSON.stringify({ defaults: { 'legacy:tiller_count': 'default-model-v1' }, history: [] }),
+  )
+  const app = await electron.launch({
+    args: [resolve('.')],
+    env: {
+      ...process.env,
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
+      YZPT_USER_DATA: directory,
+      YZPT_CV_RUNTIME: runtime,
+      YZPT_CV_EXAMPLES: examples,
+    },
+  })
+  const errors: string[] = []
+  try {
+    const page = await workbenchWindow(app)
+    page.on('pageerror', (error) => errors.push(error.message))
+    await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
+    await page.locator('[data-nav="modelops"]').click()
+    const body = page.locator('.workshop-body')
+    await expect(body.getByText('暂无建模任务')).toBeVisible()
+    await page.locator('[data-nav="modelops-library"]').click()
+    await expect(body.locator('h2')).toHaveText('模型库')
+
+    const remove = (id: string) => body.locator(`.model-delete[data-model="${id}"]`)
+    // Only user versions are deletable; a current default names its slot instead.
+    await expect(body.locator('.model-delete')).toHaveCount(3)
+    await expect(remove('default-model-v1')).toBeDisabled()
+    await expect(remove('default-model-v1')).toHaveAttribute('title', /茎蘖模型检测/)
+    await remove('old-model-v1').click()
+    const confirmation = page.getByRole('alertdialog')
+    await expect(confirmation).toContainText('old-model-v1 模型')
+    await confirmation.getByRole('button', { name: '删除', exact: true }).click()
+    await expect(remove('old-model-v1')).toHaveCount(0)
+
+    // Another surface (project route, CV Agent or MCP) changes the library and the tasks.
+    const call = (path: string, method: string, body?: unknown) =>
+      page.evaluate(
+        async ({ path, method, body }) => {
+          const { baseUrl, token } = await window.yzpt.backend()
+          const response = await fetch(baseUrl + path, {
+            method,
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          })
+          return response.status
+        },
+        { path, method, body },
+      )
+    let started = Date.now()
+    expect(await call('/api/v1/models/external-model-v1', 'DELETE')).toBe(204)
+    await expect(remove('external-model-v1')).toHaveCount(0, { timeout: 5000 })
+    const libraryLag = Date.now() - started
+    started = Date.now()
+    expect(
+      await call('/api/v1/cv/tasks', 'POST', {
+        name: '外部任务',
+        task_type: 'object_detection',
+        classes: ['麦穗'],
+      }),
+    ).toBe(200)
+    const rows = page.locator('.workshop-sidebar .task-entry')
+    await expect(rows).toHaveCount(1, { timeout: 5000 })
+    const taskLag = Date.now() - started
+    console.log(`live refresh: library ${libraryLag} ms, task list ${taskLag} ms`)
+
+    await rows.first().hover()
+    await rows.first().locator('.task-archive').click()
+    await expect(rows).toHaveCount(0)
+    const archived = page.locator('.workshop-sidebar .archived-group')
+    await expect(archived.locator('summary')).toContainText('1')
+    await archived.locator('summary').click()
+    const entry = archived.locator('.archived-entry', { hasText: '外部任务' })
+    await entry.hover()
+    await entry.locator('.task-restore').click()
+    await expect(rows).toHaveCount(1)
+    await expect(archived).toHaveCount(0)
+    await expect(body.locator('h2')).toHaveText('外部任务')
+    expect(errors).toEqual([])
   } finally {
     await app.close()
     await rm(directory, { recursive: true, force: true })

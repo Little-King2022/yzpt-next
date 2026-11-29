@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron, type Page } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { mkdtemp, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
@@ -32,7 +33,7 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
       YZPT_USER_DATA: join(directory, 'settings'),
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const root = page.locator('html')

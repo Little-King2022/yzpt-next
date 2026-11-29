@@ -601,7 +601,13 @@ function createRegistry(store: Store) {
   const byId = Object.fromEntries(definitions.map((command) => [command.id, command]))
   byId['data.raster'].menu = ['data.raster', 'data.table', 'data.pointcloud']
   function enabled(command: Command) {
-    return store.connected && command.flag !== 'hidden' && when(command.when, context.value)
+    return (
+      store.connected &&
+      !store.workspaceLoad &&
+      !store.workspaceLoadError &&
+      command.flag !== 'hidden' &&
+      when(command.when, context.value)
+    )
   }
   async function execute(id: string) {
     const command = byId[id]

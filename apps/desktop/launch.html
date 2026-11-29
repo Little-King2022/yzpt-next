@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:*"
+    />
+    <title>育种表型信息筛选平台</title>
+    <link rel="stylesheet" href="/src/shell/launch.css" />
+  </head>
+  <body>
+    <main id="launch-screen" class="launch-screen" data-phase="connect">
+      <div class="launch-content">
+        <div class="launch-brand">
+          <img src="./resources/app-icon.svg" width="36" height="36" alt="" />
+          <span>YZPT</span>
+        </div>
+        <h1 class="launch-title"></h1>
+        <div class="launch-feedback">
+          <div class="launch-status" role="status">
+            <strong class="launch-project" hidden></strong>
+            <span class="launch-phase"></span>
+          </div>
+          <span class="launch-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="launch-number" aria-hidden="true">0</span><span aria-hidden="true">%</span></span>
+        </div>
+      </div>
+      <div class="launch-field" aria-hidden="true">
+        <img class="launch-photo" src="./resources/launch-field.webp" fetchpriority="high" alt="" />
+        <div class="launch-scan"></div>
+      </div>
+    </main>
+    <script type="module" src="/src/shell/launch-window.ts"></script>
+  </body>
+</html>

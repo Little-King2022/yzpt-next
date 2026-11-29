@@ -32,7 +32,7 @@ const demo = useDemo()
         data-testid="demo-title-enter"
         :title="dt('demo')"
         :aria-label="dt('demo')"
-        :disabled="!demo.available || demo.busy || !store.connected"
+        :disabled="!demo.available || demo.busy || !!store.workspaceLoad || !!store.workspaceLoadError"
         @click="store.perform(demo.enter)"
       >
         <Icon name="beaker" :size="16" />
@@ -94,6 +94,7 @@ const demo = useDemo()
       class="titlebar-button"
       :title="t('theme')"
       :aria-label="t('theme')"
+      :disabled="!commands.enabled(commands.byId['system.theme'])"
       @click="commands.execute('system.theme')"
     >
       <Icon :name="store.theme === 'dark' ? 'weather_sunny' : 'weather_moon'" :size="16" />

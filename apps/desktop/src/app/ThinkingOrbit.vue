@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { motionIsReduced, onMotionChange } from './motion'
 
 /**
  * Two dots orbiting each other on a tilted ellipse while the agent thinks; depth is carried by
@@ -27,12 +28,12 @@ const dots = ref<Dot[]>([])
 const drawn = ref(0)
 let frame = 0
 let origin = 0
+let stopWatchingMotion: (() => void) | undefined
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 const easeInOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2)
 const easeOut = (k: number) => 1 - (1 - k) ** 3
 const distance = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y)
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function orbit(id: number, phase: number): Dot {
   const x = ORBIT.rx * Math.cos(phase)
@@ -61,7 +62,7 @@ function spin(now: number) {
 function think() {
   cancelAnimationFrame(frame)
   drawn.value = 0
-  if (reducedMotion()) return place(Math.PI / 4)
+  if (motionIsReduced()) return place(Math.PI / 4)
   origin = performance.now()
   frame = requestAnimationFrame(spin)
 }
@@ -69,7 +70,7 @@ function think() {
 function finish() {
   cancelAnimationFrame(frame)
   const [p, q] = [...dots.value].sort((m, n) => m.id - n.id)
-  if (!p || !q || reducedMotion()) {
+  if (!p || !q || motionIsReduced()) {
     dots.value = []
     drawn.value = 1
     return
@@ -105,8 +106,18 @@ watch(
 onMounted(() => {
   if (props.done) drawn.value = 1
   else think()
+  stopWatchingMotion = onMotionChange(() => {
+    if (props.done) {
+      cancelAnimationFrame(frame)
+      dots.value = []
+      drawn.value = 1
+    } else think()
+  })
 })
-onBeforeUnmount(() => cancelAnimationFrame(frame))
+onBeforeUnmount(() => {
+  stopWatchingMotion?.()
+  cancelAnimationFrame(frame)
+})
 </script>
 <template>
   <svg class="thinking-orbit" viewBox="0 0 24 24" :width="size" :height="size">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, watch } from 'vue'
+import { defineAsyncComponent, onUnmounted, watch } from 'vue'
 import { useAgent } from '../stores/agent'
 import { useRuns } from '../stores/runs'
 import { useWorkbench } from '../stores/workbench'
@@ -8,28 +8,48 @@ import { t } from '../app/i18n'
 import AgenticSidebar from './AgenticSidebar.vue'
 import ConversationPane from './ConversationPane.vue'
 import ContextPanel from './ContextPanel.vue'
-import ToolLibrary from '../agent/components/ToolLibrary.vue'
-import ModelOpsPage from '../modelops/ModelOpsPage.vue'
 import { useAgentic } from './workspace'
 import '../agent/agent.css'
 import './agentic.css'
 
+const ToolLibrary = defineAsyncComponent(() => import('../agent/components/ToolLibrary.vue'))
+const ModelOpsPage = defineAsyncComponent(() => import('../modelops/ModelOpsPage.vue'))
 const agent = useAgent(),
   workbench = useWorkbench(),
   mode = useWorkbenchMode(),
   panel = useAgentic()
+let activePath: string | null | undefined
+let refreshTask: Promise<unknown> | undefined
 watch(
-  () => [workbench.workspace.path, workbench.connected] as const,
-  async ([path, connected], previous) => {
-    if (!previous || path !== previous[0]) await agent.reset()
-    if (!connected) return useRuns().stop()
-    // Without a project the backend serves the Agentic home workspace.
-    if (!path) panel.show('projects')
-    else if (panel.tab === 'projects') panel.show('progress')
-    await workbench.perform(agent.refresh)
+  () => [
+    workbench.workspace.path,
+    workbench.connected && !workbench.workspaceLoad && !workbench.workspaceLoadError,
+  ] as const,
+  ([path, ready], _, onCleanup) => {
+    if (!ready) {
+      refreshTask = undefined
+      return useRuns().stop()
+    }
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+    refreshTask = (async () => {
+      if (path !== activePath) {
+        activePath = path
+        await agent.reset()
+      }
+      if (!current) return
+      // Without a project the backend serves the Agentic home workspace.
+      if (!path) panel.show('projects')
+      else if (panel.tab === 'projects') panel.show('progress')
+      await workbench.perform(agent.refresh)
+    })()
+    return refreshTask
   },
   { immediate: true },
 )
+defineExpose({ whenRefreshed: () => refreshTask })
 onUnmounted(() => useRuns().stop())
 
 /** Pointer-driven column resizing with keyboard support on the separators. */

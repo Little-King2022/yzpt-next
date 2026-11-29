@@ -7,6 +7,7 @@ import { useWorkbench } from './workbench'
 import { useRuns } from './runs'
 import { useWorkbenchMode } from './mode'
 import { emptyTranscript, followRun, type Block, type Transcript } from '../agentic/agui'
+import { isRestartNoise } from '../shell/restartQuiet'
 
 export type AgentRun = components['schemas']['AgentRunView']
 export type AgentConfig = components['schemas']['AgentConfigView']
@@ -41,6 +42,7 @@ export const useAgent = defineStore('agent', () => {
   const { runs } = storeToRefs(runState)
   const selectedId = ref(''),
     conversationId = ref(''),
+    submittedRunId = ref(''),
     config = ref<AgentConfig | null>(null)
   const submitting = ref(false),
     sendingControl = ref<'cancel' | 'pause' | null>(null)
@@ -249,7 +251,7 @@ export const useAgent = defineStore('agent', () => {
         if (live && value.status === 'finished' && !controller.signal.aborted)
           openRequestedProject(value)
       } catch (error) {
-        if (!controller.signal.aborted && epoch === generation)
+        if (!controller.signal.aborted && epoch === generation && !isRestartNoise(error))
           streamError.value = error instanceof Error ? error : new Error(String(error))
       } finally {
         if (following.get(runId) === controller) following.delete(runId)
@@ -291,6 +293,7 @@ export const useAgent = defineStore('agent', () => {
   }
   async function openConversation(id: string) {
     if (conversationId.value !== id) {
+      submittedRunId.value = ''
       reasoningEffort.value = 'default'
       deepSearch.value = false
       references.value = []
@@ -442,6 +445,7 @@ export const useAgent = defineStore('agent', () => {
         return true
       }
       conversationId.value = run.conversation_id
+      submittedRunId.value = run.id
       draftModel.value = ''
       selectedId.value = run.id
       follow(run.id)
@@ -499,6 +503,7 @@ export const useAgent = defineStore('agent', () => {
       if (epoch !== generation) return
       runState.upsert(run, scope)
       if (focus === composerFocus.value) {
+        submittedRunId.value = run.id
         selectedId.value = run.id
         follow(run.id)
       }
@@ -542,6 +547,7 @@ export const useAgent = defineStore('agent', () => {
     }
   }
   async function newTask() {
+    submittedRunId.value = ''
     selectedId.value = ''
     conversationId.value = ''
     draftModel.value = ''
@@ -732,6 +738,7 @@ export const useAgent = defineStore('agent', () => {
     title,
     rename,
     selectedId,
+    submittedRunId,
     conversationId,
     selected,
     config,

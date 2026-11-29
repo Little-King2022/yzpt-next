@@ -1,4 +1,5 @@
 import { expect, test, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { createHash } from 'node:crypto'
 import { access, copyFile, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -55,7 +56,7 @@ test('real RGB data through the Classic batch and frozen selection controls', as
   let app = await launch()
   const errors: string[] = []
   try {
-    let page = await app.firstWindow()
+    let page = await workbenchWindow(app)
     page.on('pageerror', (error) => errors.push(error.message))
     await expect(page.locator('.startup')).toHaveCount(0)
     await page.getByTestId('demo-title-enter').click()
@@ -211,7 +212,7 @@ test('real RGB data through the Classic batch and frozen selection controls', as
 
     await app.close()
     app = await launch()
-    page = await app.firstWindow()
+    page = await workbenchWindow(app)
     page.on('pageerror', (error) => errors.push(error.message))
     await expect(page.locator('.startup')).toHaveCount(0)
     await expect(page.getByTestId('demo-bar')).toBeVisible()
