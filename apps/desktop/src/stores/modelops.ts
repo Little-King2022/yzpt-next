@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { components } from '../api/schema'
 import { api, eventStream, unwrap } from '../api/client'
 
@@ -12,12 +12,42 @@ export type CvTrainingRun = components['schemas']['TrainingRunSummary']
 export type CvJob = components['schemas']['JobView']
 export type CvHubSettings = components['schemas']['HubSettings']
 export type TrainingMetric = components['schemas']['TrainingMetric']
-export type WorkshopView =
-  | 'discovery' | 'applicability' | 'datasets' | 'features' | 'annotations' | 'training' | 'evaluation' | 'models'
+export type WorkshopSection = 'tasks' | 'models'
+export type WorkshopView = 'overview' | 'datasets' | 'annotations' | 'training' | 'evaluation'
+export type OverviewSubView = 'summary' | 'search' | 'applicability'
+export type TrainingSubView = 'runs' | 'features'
+export type WorkshopLayout = 'split' | 'workspace' | 'agent'
 export type CvExample = components['schemas']['ExampleView']
 export type HubModel = components['schemas']['HubModelSummary']
 export type HubDataset = components['schemas']['HubDatasetSummary']
 export type CandidateReference = components['schemas']['CandidateReference']
+
+const LAYOUT_KEY = 'yzpt.modelops.layout.v3'
+const LEGACY_DOCK_KEY = 'yzpt.modelops.workspace-dock.v2'
+const CHART_LINK_KEY = 'yzpt.modelops.chart-link.v1'
+
+function loadChartLinked(): boolean {
+  try {
+    const raw = localStorage.getItem(CHART_LINK_KEY)
+    if (raw === '0' || raw === 'false') return false
+    if (raw === '1' || raw === 'true') return true
+  } catch {
+    // Preference only.
+  }
+  return true
+}
+
+function loadLayout(): WorkshopLayout {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY)
+    if (raw === 'split' || raw === 'workspace' || raw === 'agent') return raw
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_DOCK_KEY) || '{}') as { open?: boolean }
+    if (legacy.open === false) return 'agent'
+  } catch {
+    // Layout preference only.
+  }
+  return 'split'
+}
 
 /** Model workshop data shared by the Agentic page and the Classic document (D-70). */
 export const useModelops = defineStore('modelops', () => {
@@ -32,11 +62,36 @@ export const useModelops = defineStore('modelops', () => {
   const metrics = ref<Record<string, TrainingMetric[]>>({})
   const datasetSamples = ref<Record<string, components['schemas']['DatasetSamplePage']>>({})
   const examples = ref<CvExample[]>([])
-  const view = ref<WorkshopView>('discovery')
+  const section = ref<WorkshopSection>('tasks')
+  const view = ref<WorkshopView>('overview')
+  const overviewSub = ref<OverviewSubView>('summary')
+  const trainingSub = ref<TrainingSubView>('runs')
+  const layout = ref<WorkshopLayout>(loadLayout())
+  const chartLinked = ref<boolean>(loadChartLinked())
+  const pendingAgentPrompt = ref<{ text: string; send: boolean; nonce: number } | null>(null)
+  const pendingAnnotationTarget = ref<{ datasetId: string; imageId: string; nonce: number } | null>(
+    null,
+  )
   const loaded = ref(false)
   let controller: AbortController | undefined
   let detailTimer: ReturnType<typeof setTimeout> | undefined
   let modelRefresh = 0
+
+  watch(layout, (value) => {
+    try {
+      localStorage.setItem(LAYOUT_KEY, value)
+    } catch {
+      // Layout preference only.
+    }
+  })
+
+  watch(chartLinked, (value) => {
+    try {
+      localStorage.setItem(CHART_LINK_KEY, value ? '1' : '0')
+    } catch {
+      // Preference only.
+    }
+  })
 
   const selectedTask = computed(() => tasks.value.find((task) => task.id === selectedTaskId.value))
   const activeJobs = computed(() =>
@@ -220,9 +275,60 @@ export const useModelops = defineStore('modelops', () => {
     if (!users) stop()
   }
   async function select(taskId: string) {
+    section.value = 'tasks'
     selectedTaskId.value = taskId
     detail.value = null
     await refreshDetail()
+    const currentDetail = detail.value as CvTaskDetail | null
+    const taskType = currentDetail?.task.task_type ?? selectedTask.value?.task_type
+    if (
+      trainingSub.value === 'features' &&
+      taskType &&
+      !['image_classification', 'semantic_segmentation'].includes(taskType)
+    )
+      trainingSub.value = 'runs'
+  }
+  function openView(target: string) {
+    if (target === 'models') {
+      openModels()
+      return
+    }
+    section.value = 'tasks'
+    if (target === 'overview' || target === 'discovery') {
+      view.value = 'overview'
+      overviewSub.value = 'summary'
+    } else if (target === 'search') {
+      view.value = 'overview'
+      overviewSub.value = 'search'
+    } else if (target === 'applicability') {
+      view.value = 'overview'
+      overviewSub.value = 'applicability'
+    } else if (target === 'datasets') {
+      view.value = 'datasets'
+    } else if (target === 'annotations') {
+      view.value = 'annotations'
+    } else if (target === 'training') {
+      view.value = 'training'
+      trainingSub.value = 'runs'
+    } else if (target === 'features') {
+      view.value = 'training'
+      trainingSub.value = 'features'
+    } else if (target === 'evaluation' || target === 'register_candidate') {
+      view.value = 'evaluation'
+    }
+  }
+  function openModels() {
+    section.value = 'models'
+    if (layout.value === 'agent') layout.value = 'split'
+  }
+  function askAgent(text: string, send = false) {
+    if (layout.value === 'workspace') layout.value = 'split'
+    pendingAgentPrompt.value = { text, send, nonce: Date.now() + Math.random() }
+  }
+  function openAnnotationImage(datasetId: string, imageId: string) {
+    section.value = 'tasks'
+    view.value = 'annotations'
+    pendingAnnotationTarget.value = { datasetId, imageId, nonce: Date.now() + Math.random() }
   }
   async function createTask(body: components['schemas']['CvTaskCreate']) {
     const task = unwrap(await api().POST('/api/v1/cv/tasks', { body }))
@@ -390,7 +496,14 @@ export const useModelops = defineStore('modelops', () => {
     metrics,
     datasetSamples,
     examples,
+    section,
     view,
+    overviewSub,
+    trainingSub,
+    layout,
+    chartLinked,
+    pendingAgentPrompt,
+    pendingAnnotationTarget,
     loaded,
     jobFor,
     load,
@@ -398,6 +511,10 @@ export const useModelops = defineStore('modelops', () => {
     attach,
     detach,
     select,
+    openView,
+    openModels,
+    askAgent,
+    openAnnotationImage,
     refreshTasks,
     refreshDetail,
     refreshRuntime,

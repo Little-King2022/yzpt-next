@@ -257,6 +257,10 @@ def test_dataset_sample_preview_renders_detection_annotations(workshop, tmp_path
     assert image.headers["content-type"] == "image/jpeg"
     with Image.open(io.BytesIO(image.content)) as preview:
         assert preview.size == (64, 48)
+    raw = workshop.get(page["samples"][0]["preview_url"], params={"overlay": "false", "full": "true"})
+    assert raw.status_code == 200
+    assert raw.headers["etag"] != image.headers["etag"]
+    assert raw.content != image.content
 
 
 def test_semantic_mask_dataset_import_and_preview(workshop, tmp_path):
@@ -945,3 +949,104 @@ def test_bundled_example_manifests_are_valid():
     assert {path.name for path in folders} == found
     for manifest, folder in discover():
         assert (folder / manifest.dataset.path).is_dir() and (folder / manifest.split).is_file()
+
+
+def test_cv_openui_action_survives_workspace_reconnect_and_preserves_task(workshop):
+    from pydantic_ai.models.function import DeltaToolCall
+    from sqlalchemy import select
+    from test_agent_runtime import configure
+
+    from app.db import AgentRun
+
+    configure(workshop)
+    task = create_task(workshop)
+    scoped = {"X-Agent-Scope": "modelops"}
+    runtime = workshop.app.state.modelops_runtime
+    seen: dict = {}
+    program = "\n".join([
+        "root = Stack([form])",
+        'form = Form("register", [choice], submit)',
+        'choice = Choice("candidate", "候选模型", [Option("c1", "水稻穗分割")])',
+        'submit = Button("按此设置注册模型", null, "primary")',
+    ])
+
+    async def publish_form(messages, _info):
+        results = _results(messages)
+        if not results:
+            yield {0: DeltaToolCall(
+                name="render_ui",
+                tool_call_id="ui-reg",
+                json_args=json.dumps({"program": program, "surface_id": "ui-reg", "title": "模型注册"}),
+            )}
+        else:
+            assert results[-1].content["status"] == "rendered", results[-1].content
+            yield "请确认注册设置"
+
+    _scripted(workshop, runtime, publish_form, seen)
+    initial = workshop.post("/api/v1/agent/runs", headers=scoped, json={
+        "request_id": "cv-openui-init", "prompt": "准备注册模型", "task_id": task["id"],
+    })
+    assert initial.status_code == 202, initial.text
+    run_id = initial.json()["id"]
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        run = workshop.get(f"/api/v1/agent/runs/{run_id}", headers=scoped).json()
+        if run["status"] not in {"queued", "running"}:
+            break
+        time.sleep(0.05)
+    assert run["status"] == "completed", run
+
+    # Simulate an app/backend restart: workspace_id stays identical while workspace_epoch rotates,
+    # and earlier continuation turns may only be linked to task_id through conversation_ids.
+    ws = workshop.app.state.modelops_workspace
+    with ws.session() as session:
+        stored = session.scalar(select(AgentRun).where(AgentRun.id == run_id))
+        stored.data = stored.data | {"task_id": None}
+    ws.connect(ws.require())
+    assert ws.epoch != run["workspace_epoch"]
+    with pytest.raises(UserError, match="运行所属项目上下文已失效"):
+        runtime.repository.update_run(run_id, message="stale")
+
+    seen_follow: dict = {}
+
+    async def handle_submit(_messages, _info):
+        yield "模型注册已受理"
+
+    _scripted(workshop, runtime, handle_submit, seen_follow)
+    accepted = workshop.post(
+        f"/api/v1/agent/runs/{run_id}/openui/ui-reg/actions",
+        headers=scoped,
+        json={
+            "request_id": "reg-click-1",
+            "message": "按此设置注册模型",
+            "form_name": "register",
+            "form_state": {"name": "水稻穗分割"},
+        },
+    )
+    assert accepted.status_code == 202, accepted.text
+    next_id = accepted.json()["id"]
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        follow_run = workshop.get(f"/api/v1/agent/runs/{next_id}", headers=scoped).json()
+        if follow_run["status"] not in {"queued", "running"}:
+            break
+        time.sleep(0.05)
+    assert follow_run["status"] == "completed", follow_run
+    assert follow_run["conversation_id"] == run["conversation_id"]
+    assert runtime.repository.get_run(next_id)["task_id"] == task["id"]
+    assert "按此设置注册模型" in follow_run["prompt"]
+    assert any(f"task_id={task['id']}" in text for text in seen_follow["instructions"])
+    surfaces = workshop.get(f"/api/v1/agent/runs/{run_id}/surfaces", headers=scoped).json()
+    assert surfaces[0]["submitted"][0]["request_id"] == "reg-click-1"
+
+    # A genuinely foreign workspace_id must still be rejected with 409 workspace_changed.
+    with ws.session() as session:
+        stored = session.scalar(select(AgentRun).where(AgentRun.id == run_id))
+        stored.data = stored.data | {"workspace_id": "foreign-workspace"}
+    rejected = workshop.post(
+        f"/api/v1/agent/runs/{run_id}/openui/ui-reg/actions",
+        headers=scoped,
+        json={"request_id": "reg-click-2", "message": "按此设置注册模型"},
+    )
+    assert rejected.status_code == 409
+    assert rejected.json()["code"] == "workspace_changed"

@@ -6,6 +6,7 @@ import { confirmAction } from '../app/confirm'
 import { showContextMenu, type MenuEntry } from '../app/contextMenu'
 import { useModelops, type CvTask } from '../stores/modelops'
 import { useWorkbench } from '../stores/workbench'
+import { taskStatusBadge } from './metrics'
 import { mt, type ModelopsKey } from './zh-CN'
 
 const props = defineProps<{ compact?: boolean }>()
@@ -18,8 +19,7 @@ const ICONS: Record<string, string> = {
   image_classification: 'tag',
   semantic_segmentation: 'layer',
 }
-const progress = (task: CvTask) => task.stages.filter((item) => item.state === 'done').length
-const running = (task: CvTask) => task.stages.some((item) => item.state === 'active')
+const badge = (task: CvTask) => taskStatusBadge(task)
 const tasks = computed(() => store.tasks)
 const addable = computed(() =>
   store.examples.filter(
@@ -116,7 +116,7 @@ function taskKeys(event: KeyboardEvent, task: CvTask) {
       v-for="task in tasks"
       :key="task.id"
       class="task-entry"
-      :class="{ active: task.id === store.selectedTaskId }"
+      :class="{ active: store.section === 'tasks' && task.id === store.selectedTaskId }"
       @contextmenu="taskMenu($event, task)"
     >
       <button
@@ -126,32 +126,34 @@ function taskKeys(event: KeyboardEvent, task: CvTask) {
         @click="emit('select', task)"
         @keydown="taskKeys($event, task)"
       >
-        <Icon :name="ICONS[task.task_type] ?? 'cube'" :size="16" />
-        <span class="name">{{ task.name }}</span>
-        <span v-if="isExample(task)" class="status-tag">{{ mt('example') }}</span>
-        <Icon v-if="running(task)" name="arrow_sync" :size="13" class="spin" />
-        <span class="meta" :title="mt(task.task_type as ModelopsKey)"
-          >{{ progress(task) }}/{{ task.stages.length }}</span
+        <Icon :name="ICONS[task.task_type] ?? 'cube'" :size="15" />
+        <span class="name" :title="task.name">{{ task.name }}</span>
+        <span v-if="isExample(task)" class="example-tag">{{ mt('example') }}</span>
+        <Icon v-if="badge(task).spinning" name="arrow_sync" :size="13" class="spin" />
+        <span class="meta-badge" :class="badge(task).tone" :title="mt(task.task_type as ModelopsKey)">{{
+          mt(badge(task).label)
+        }}</span>
+      </button>
+      <span class="task-hover-actions">
+        <button
+          type="button"
+          class="agent-icon-button small task-archive"
+          :aria-label="`${mt('archiveTask')} ${task.name}`"
+          :title="mt('archiveTask')"
+          @click="archive(task)"
         >
-      </button>
-      <button
-        type="button"
-        class="agent-icon-button small task-archive"
-        :aria-label="`${mt('archiveTask')} ${task.name}`"
-        :title="mt('archiveTask')"
-        @click="archive(task)"
-      >
-        <Icon name="archive" :size="13" />
-      </button>
-      <button
-        type="button"
-        class="agent-icon-button small task-delete"
-        :aria-label="`${mt('deleteTask')} ${task.name}`"
-        :title="mt('deleteTask')"
-        @click="remove(task)"
-      >
-        <Icon name="delete" :size="13" />
-      </button>
+          <Icon name="archive" :size="13" />
+        </button>
+        <button
+          type="button"
+          class="agent-icon-button small task-delete"
+          :aria-label="`${mt('deleteTask')} ${task.name}`"
+          :title="mt('deleteTask')"
+          @click="remove(task)"
+        >
+          <Icon name="delete" :size="13" />
+        </button>
+      </span>
     </div>
   </section>
 </template>
@@ -161,6 +163,7 @@ function taskKeys(event: KeyboardEvent, task: CvTask) {
   display: grid;
   align-content: start;
   gap: 2px;
+  min-width: 0;
 }
 header {
   display: flex;
@@ -178,9 +181,12 @@ header button:first-of-type {
   margin-left: auto;
 }
 .task-entry {
+  position: relative;
   display: flex;
   align-items: center;
+  min-width: 0;
   border-radius: var(--yz-radius);
+  transition: background 140ms var(--yz-ease);
 }
 .task-entry:hover {
   background: var(--yz-hover);
@@ -188,22 +194,28 @@ header button:first-of-type {
 .task-entry.active {
   background: var(--yz-selected);
 }
-.task-delete {
-  flex: none;
-  margin-right: 4px;
+.task-hover-actions {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 10px;
+  border-radius: var(--yz-radius);
+  background: linear-gradient(90deg, transparent, var(--yz-hover) 28%);
   opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms var(--yz-ease);
 }
-.task-archive {
-  flex: none;
-  opacity: 0;
+.task-entry.active .task-hover-actions {
+  background: linear-gradient(90deg, transparent, var(--yz-selected) 28%);
 }
-.task-entry:hover .task-archive,
-.task-entry:focus-within .task-archive {
+.task-entry:hover .task-hover-actions,
+.task-entry:focus-within .task-hover-actions {
   opacity: 1;
-}
-.task-entry:hover .task-delete,
-.task-delete:focus-visible {
-  opacity: 1;
+  pointer-events: auto;
 }
 .cv-task-list .task-row {
   display: flex;
@@ -212,9 +224,9 @@ header button:first-of-type {
   flex: 1;
   min-width: 0;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 32px;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--yz-radius);
   background: transparent;
@@ -222,6 +234,15 @@ header button:first-of-type {
   font-size: var(--yz-fs-sm);
   text-align: left;
   cursor: pointer;
+}
+.example-tag {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--yz-subtle);
+  color: var(--yz-muted);
+  font-size: 10px;
+  line-height: 16px;
 }
 
 .name {
@@ -231,10 +252,25 @@ header button:first-of-type {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.meta {
-  color: var(--yz-faint);
+.meta-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
   font-size: var(--yz-fs-xs);
-  font-variant-numeric: tabular-nums;
+  color: var(--yz-muted);
+  background: var(--yz-subtle);
+  white-space: nowrap;
+}
+.meta-badge.info {
+  color: var(--yz-info);
+  background: var(--yz-info-soft);
+}
+.meta-badge.accent {
+  color: var(--yz-accent);
+  background: var(--yz-accent-soft);
+}
+.meta-badge.warning {
+  color: var(--yz-warning);
+  background: var(--yz-warning-soft);
 }
 .empty {
   display: grid;

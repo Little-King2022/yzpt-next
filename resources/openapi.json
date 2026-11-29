@@ -14011,6 +14011,26 @@
             }
           },
           {
+            "name": "overlay",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Overlay"
+            }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Full"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -15181,6 +15201,293 @@
         }
       }
     },
+    "/api/v1/cv/training/{training_run_id}/previews": {
+      "get": {
+        "tags": [
+          "model-workshop"
+        ],
+        "summary": "Get Training Previews",
+        "operationId": "get_training_previews_api_v1_cv_training__training_run_id__previews_get",
+        "parameters": [
+          {
+            "name": "training_run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Training Run Id"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 4,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectPreviewSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/cv/training/{training_run_id}/previews/{image_id}.jpg": {
+      "get": {
+        "tags": [
+          "model-workshop"
+        ],
+        "summary": "Training Preview Image",
+        "operationId": "training_preview_image_api_v1_cv_training__training_run_id__previews__image_id__jpg_get",
+        "parameters": [
+          {
+            "name": "training_run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Training Run Id"
+            }
+          },
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Image Id"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "prediction",
+                "truth",
+                "raw"
+              ],
+              "type": "string",
+              "default": "prediction",
+              "title": "Mode"
+            }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Full"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/cv/evaluations": {
       "post": {
         "tags": [
@@ -15236,6 +15543,293 @@
                 }
               }
             }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/cv/evaluations/{evaluation_id}/previews": {
+      "get": {
+        "tags": [
+          "model-workshop"
+        ],
+        "summary": "Get Evaluation Previews",
+        "operationId": "get_evaluation_previews_api_v1_cv_evaluations__evaluation_id__previews_get",
+        "parameters": [
+          {
+            "name": "evaluation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evaluation Id"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 4,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectPreviewSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/cv/evaluations/{evaluation_id}/previews/{image_id}.jpg": {
+      "get": {
+        "tags": [
+          "model-workshop"
+        ],
+        "summary": "Evaluation Preview Image",
+        "operationId": "evaluation_preview_image_api_v1_cv_evaluations__evaluation_id__previews__image_id__jpg_get",
+        "parameters": [
+          {
+            "name": "evaluation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evaluation Id"
+            }
+          },
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Image Id"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "prediction",
+                "truth",
+                "raw"
+              ],
+              "type": "string",
+              "default": "prediction",
+              "title": "Mode"
+            }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Full"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -17035,6 +17629,34 @@
               "type": "boolean",
               "default": false,
               "title": "Include Pending"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "out_of_bounds",
+                    "invalid_polygon",
+                    "invalid_box",
+                    "tiny",
+                    "duplicate",
+                    "class_inconsistency",
+                    "empty",
+                    "model_miss",
+                    "model_false_positive",
+                    "needs_review"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
             }
           },
           {
@@ -25317,6 +25939,106 @@
         }
       }
     },
+    "/api/v1/system/telemetry": {
+      "get": {
+        "summary": "System Telemetry",
+        "operationId": "system_telemetry_api_v1_system_telemetry_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemTelemetry"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/view-state": {
       "get": {
         "summary": "View State",
@@ -31571,6 +32293,17 @@
             "type": "string",
             "title": "Image Id"
           },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
           "object_ids": {
             "items": {
               "type": "string"
@@ -31763,6 +32496,13 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
           },
           "issues": {
             "items": {
@@ -33662,6 +34402,68 @@
         ],
         "title": "CorrelationCell"
       },
+      "CpuTelemetry": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "percent": {
+            "type": "number",
+            "title": "Percent"
+          },
+          "per_core": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Per Core"
+          },
+          "physical_cores": {
+            "type": "integer",
+            "title": "Physical Cores"
+          },
+          "logical_cores": {
+            "type": "integer",
+            "title": "Logical Cores"
+          },
+          "freq_mhz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freq Mhz"
+          },
+          "freq_max_mhz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freq Max Mhz"
+          },
+          "app_percent": {
+            "type": "number",
+            "title": "App Percent",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "percent",
+          "physical_cores",
+          "logical_cores"
+        ],
+        "title": "CpuTelemetry"
+      },
       "CrsDefinitionInput": {
         "properties": {
           "crs": {
@@ -35054,6 +35856,42 @@
         ],
         "title": "DinoPreprocessing"
       },
+      "DiskTelemetry": {
+        "properties": {
+          "read_bytes_per_sec": {
+            "type": "number",
+            "title": "Read Bytes Per Sec",
+            "default": 0.0
+          },
+          "write_bytes_per_sec": {
+            "type": "number",
+            "title": "Write Bytes Per Sec",
+            "default": 0.0
+          },
+          "used_bytes": {
+            "type": "integer",
+            "title": "Used Bytes",
+            "default": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes",
+            "default": 0
+          },
+          "percent": {
+            "type": "number",
+            "title": "Percent",
+            "default": 0.0
+          },
+          "mount": {
+            "type": "string",
+            "title": "Mount",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "DiskTelemetry"
+      },
       "Distance": {
         "properties": {
           "reference_images": {
@@ -35229,6 +36067,204 @@
           "collection"
         ],
         "title": "DraftInput"
+      },
+      "EffectPreviewSample": {
+        "properties": {
+          "image_id": {
+            "type": "string",
+            "title": "Image Id"
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sample",
+              "failure"
+            ],
+            "title": "Kind",
+            "default": "sample"
+          },
+          "iou": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iou"
+          },
+          "truth_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truth Count"
+          },
+          "predicted_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Count"
+          },
+          "truth_coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truth Coverage"
+          },
+          "predicted_coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Coverage"
+          },
+          "truth_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truth Label"
+          },
+          "predicted_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Label"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "preview_url": {
+            "type": "string",
+            "title": "Preview Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image_id",
+          "file",
+          "preview_url"
+        ],
+        "title": "EffectPreviewSample"
+      },
+      "EffectPreviewSet": {
+        "properties": {
+          "subset": {
+            "type": "string",
+            "enum": [
+              "val",
+              "test"
+            ],
+            "title": "Subset"
+          },
+          "task_type": {
+            "type": "string",
+            "title": "Task Type"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "epoch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epoch"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "onnx"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset",
+            "default": 0
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/EffectPreviewSample"
+            },
+            "type": "array",
+            "title": "Samples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subset",
+          "task_type",
+          "classes"
+        ],
+        "title": "EffectPreviewSet"
       },
       "EffectiveParams": {
         "properties": {
@@ -36027,6 +37063,132 @@
           "coordinates"
         ],
         "title": "Geometry"
+      },
+      "GpuDeviceTelemetry": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "driver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver"
+          },
+          "utilization_percent": {
+            "type": "number",
+            "title": "Utilization Percent"
+          },
+          "memory_utilization_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Utilization Percent"
+          },
+          "memory_used_bytes": {
+            "type": "integer",
+            "title": "Memory Used Bytes"
+          },
+          "memory_total_bytes": {
+            "type": "integer",
+            "title": "Memory Total Bytes"
+          },
+          "memory_percent": {
+            "type": "number",
+            "title": "Memory Percent"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "power_w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power W"
+          },
+          "power_limit_w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power Limit W"
+          },
+          "clock_mhz": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clock Mhz"
+          },
+          "memory_clock_mhz": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Clock Mhz"
+          },
+          "fan_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fan Percent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "name",
+          "utilization_percent",
+          "memory_used_bytes",
+          "memory_total_bytes",
+          "memory_percent"
+        ],
+        "title": "GpuDeviceTelemetry"
       },
       "HandoffRequest": {
         "properties": {
@@ -38547,6 +39709,54 @@
         "additionalProperties": false,
         "type": "object",
         "title": "MemorySettings"
+      },
+      "MemoryTelemetry": {
+        "properties": {
+          "percent": {
+            "type": "number",
+            "title": "Percent"
+          },
+          "used_bytes": {
+            "type": "integer",
+            "title": "Used Bytes"
+          },
+          "available_bytes": {
+            "type": "integer",
+            "title": "Available Bytes"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          },
+          "swap_percent": {
+            "type": "number",
+            "title": "Swap Percent",
+            "default": 0.0
+          },
+          "swap_used_bytes": {
+            "type": "integer",
+            "title": "Swap Used Bytes",
+            "default": 0
+          },
+          "swap_total_bytes": {
+            "type": "integer",
+            "title": "Swap Total Bytes",
+            "default": 0
+          },
+          "app_rss_bytes": {
+            "type": "integer",
+            "title": "App Rss Bytes",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "percent",
+          "used_bytes",
+          "available_bytes",
+          "total_bytes"
+        ],
+        "title": "MemoryTelemetry"
       },
       "MemoryUpdate": {
         "properties": {
@@ -41584,7 +42794,8 @@
             "type": "string",
             "enum": [
               "home",
-              "follow_up"
+              "follow_up",
+              "modelops"
             ],
             "title": "Scene"
           },
@@ -41642,6 +42853,28 @@
               }
             ],
             "title": "Observation Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "refresh_nonce": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Nonce"
           }
         },
         "additionalProperties": false,
@@ -43722,6 +44955,58 @@
           "env_override"
         ],
         "title": "SystemResources"
+      },
+      "SystemTelemetry": {
+        "properties": {
+          "timestamp": {
+            "type": "number",
+            "title": "Timestamp"
+          },
+          "uptime_seconds": {
+            "type": "number",
+            "title": "Uptime Seconds"
+          },
+          "cpu": {
+            "$ref": "#/components/schemas/CpuTelemetry"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/MemoryTelemetry"
+          },
+          "gpus": {
+            "items": {
+              "$ref": "#/components/schemas/GpuDeviceTelemetry"
+            },
+            "type": "array",
+            "title": "Gpus"
+          },
+          "gpu_provider": {
+            "type": "string",
+            "enum": [
+              "nvml",
+              "nvidia-smi",
+              "none"
+            ],
+            "title": "Gpu Provider",
+            "default": "none"
+          },
+          "cuda_available": {
+            "type": "boolean",
+            "title": "Cuda Available",
+            "default": false
+          },
+          "disk": {
+            "$ref": "#/components/schemas/DiskTelemetry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timestamp",
+          "uptime_seconds",
+          "cpu",
+          "memory",
+          "disk"
+        ],
+        "title": "SystemTelemetry"
       },
       "TableMapping": {
         "properties": {

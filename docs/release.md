@@ -23,7 +23,7 @@ pnpm package:win
 
 模型为 ONNX + manifest，随包只读模型与用户模型分开。CUDA 运行库独立配置，不在当前脚本中整包分发；不可用时按算法实际支持回退 CPU。训练依赖不随安装包分发（D-71），由用户按需安装独立的 cv-train 运行时，位置参照 CUDA 运行库，不预先加入整个旧环境；见 [CV 模型工坊](cv-model-ops.md)。
 
-当前 NSIS 支持选择目录、默认按用户安装；`deleteAppDataOnUninstall: false` 保留应用数据，工作区也保留。当前 `signAndEditExecutable: false`，没有已签名承诺；VC++ 运行库检测／安装仍待补。便携版、自动更新及离线更新包仍是后续范围。
+当前 NSIS 支持选择目录、默认按用户安装；`deleteAppDataOnUninstall: false` 保留应用数据，工作区也保留。应用 EXE 与 NSIS 安装、卸载程序共用[多尺寸图标](../apps/desktop/resources/app-icon.ico)，打包通过 `signExts` 跳过 EXE 签名。VC++ 运行库检测／安装仍待补。便携版、自动更新及离线更新包仍是后续范围。
 
 工作区升级先做包含 WAL 的一致性备份，应用回滚不等于数据库降级。遇到 schema／Harness 快照不兼容，保留原记录并提供明确恢复方式，不用旧读取器强行打开新格式。
 

@@ -18,11 +18,14 @@ from dinov3_io import cached_array, class_logits, pixel_tensor
 from runner import (
     _confusion,
     _epoch_metrics,
+    _pick_preview_items,
+    _publish_preview_manifest,
     _read_labels,
     _read_rgb,
     _torch_device,
     cancelled,
     emit,
+    semantic_classes,
     semantic_metrics,
 )
 from transformers import DINOv3ViTModel
@@ -207,6 +210,52 @@ def train(request: dict) -> None:
             best_score, best_epoch = score, number
             state["best_head"] = {key: value.detach().cpu().clone() for key, value in head.state_dict().items()}
             state["best_metrics"] = metrics
+            try:
+                preview_dir = Path(request["project"]) / "previews"
+                preview_dir.mkdir(parents=True, exist_ok=True)
+                preview_samples = []
+                key_name = "patch_path" if state["semantic"] else "cls_path"
+                size_px = state["preprocessing"]["size"]
+                with torch.no_grad():
+                    for item in _pick_preview_items(splits["val"]):
+                        feat = torch.from_numpy(np.load(item[key_name], allow_pickle=False)[None]).to(device)
+                        out = head_logits(head, feat, size_px, state["semantic"])[0].float().cpu().numpy()
+                        if state["semantic"]:
+                            pred_map = semantic_classes(out, item["width"], item["height"])
+                            truth_map = _read_labels(item["mask"], (item["height"], item["width"]))
+                            ok, encoded = cv2.imencode(".png", pred_map)
+                            if ok:
+                                atomic_save(preview_dir / f"{item['image_id']}.png",
+                                            lambda stream, b=encoded.tobytes(): stream.write(b))
+                            fg_pred, fg_truth = pred_map > 0, truth_map > 0
+                            union = int((fg_pred | fg_truth).sum())
+                            iou_val = 1.0 if union == 0 else int((fg_pred & fg_truth).sum()) / union
+                            total_px = max(1, truth_map.size)
+                            preview_samples.append({
+                                "image_id": item["image_id"],
+                                "iou": round(float(iou_val), 4),
+                                "truth_coverage": round(100.0 * float(fg_truth.sum()) / total_px, 2),
+                                "predicted_coverage": round(100.0 * float(fg_pred.sum()) / total_px, 2),
+                            })
+                        else:
+                            shifted = np.exp(out - np.max(out))
+                            probs = shifted / max(float(shifted.sum()), 1e-12)
+                            pred_idx = int(probs.argmax())
+                            truth_idx = int(item["label"])
+                            preview_samples.append({
+                                "image_id": item["image_id"],
+                                "truth_label": labels[truth_idx] if 0 <= truth_idx < len(labels) else None,
+                                "predicted_label": labels[pred_idx] if 0 <= pred_idx < len(labels) else str(pred_idx),
+                                "confidence": round(float(probs[pred_idx]), 4),
+                            })
+                if preview_samples:
+                    _publish_preview_manifest(preview_dir, {
+                        "schema": "yzpt.cv.previews/1", "epoch": number, "source": "live",
+                        "task_type": "semantic_segmentation" if state["semantic"] else "image_classification",
+                        "samples": preview_samples,
+                    })
+            except Exception:  # noqa: BLE001 - previews are best-effort UI evidence.
+                pass
         state.update(epoch=number, head=head.state_dict(), optimizer=optimizer.state_dict(),
                      scheduler=scheduler.state_dict(), torch_rng=torch.get_rng_state(),
                      python_rng=random.getstate(), amp_enabled=False,

@@ -1,4 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  shell,
+  Menu,
+  type BrowserWindowConstructorOptions,
+} from 'electron'
 import { dirname, join } from 'node:path'
 import { readFile, copyFile, realpath, stat, writeFile } from 'node:fs/promises'
 import log from 'electron-log/main'
@@ -13,7 +21,8 @@ let window: BrowserWindow | undefined
 let exiting = false
 let developer = false
 log.initialize()
-app.setAppUserModelId('org.yzpt.desktop')
+const appId = app.isPackaged ? 'org.yzpt.desktop' : 'org.yzpt.desktop.dev'
+app.setAppUserModelId(appId)
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => {
@@ -22,9 +31,29 @@ else {
   })
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
+    const windowIcon =
+      process.platform === 'win32'
+        ? join(
+            app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'),
+            'app-icon.ico',
+          )
+        : undefined
+    const devTaskbarIcon = app.isPackaged ? undefined : windowIcon
+    const createWindow = (options: BrowserWindowConstructorOptions) => {
+      const target = new BrowserWindow({
+        ...options,
+        icon: windowIcon,
+        ...(devTaskbarIcon && { show: false }),
+      })
+      if (devTaskbarIcon) {
+        target.setAppDetails({ appId, appIconPath: devTaskbarIcon })
+        if (options.show !== false) target.show()
+      }
+      return target
+    }
     try {
       await backend.start()
-      window = new BrowserWindow({
+      window = createWindow({
         width: 1440,
         height: 940,
         minWidth: 1050,
@@ -69,7 +98,116 @@ else {
       let devWindow: BrowserWindow | undefined
       let devSelection: { tab?: string; runId?: string } = {}
       const sendDetached = () => window?.webContents.send('developer:detached', !!devWindow)
-      window.on('closed', () => devWindow?.close())
+      // Detached system telemetry monitor: frameless draggable HUD window on the #monitor route.
+      let monitorWindow: BrowserWindow | undefined
+      let monitorBounds: { x?: number; y?: number; width: number; height: number } = {
+        width: 452,
+        height: 468,
+      }
+      let monitorAlwaysOnTop = false
+      let currentTheme = 'light'
+      let monitorInit: {
+        tab?: string
+        gpuIndex?: number
+        gpuLabel?: string
+        history?: unknown[]
+        alwaysOnTop?: boolean
+      } = {}
+      const sendMonitorDetached = () =>
+        window?.webContents.send('monitor:detached', !!monitorWindow)
+      window.on('closed', () => {
+        devWindow?.close()
+        monitorWindow?.close()
+      })
+      const openMonitorWindow = async () => {
+        if (monitorWindow) {
+          if (monitorWindow.isMinimized()) monitorWindow.restore()
+          monitorWindow.focus()
+          monitorWindow.webContents.send('monitor:select', {
+            tab: monitorInit.tab,
+            gpuIndex: monitorInit.gpuIndex,
+            gpuLabel: monitorInit.gpuLabel,
+          })
+          return
+        }
+        const target = createWindow({
+          width: monitorBounds.width,
+          height: monitorBounds.height,
+          ...(typeof monitorBounds.x === 'number' && typeof monitorBounds.y === 'number'
+            ? { x: monitorBounds.x, y: monitorBounds.y }
+            : {}),
+          minWidth: 380,
+          minHeight: 340,
+          maxWidth: 680,
+          maxHeight: 740,
+          title: '系统监控 — 育种表型信息筛选平台',
+          frame: false,
+          maximizable: false,
+          alwaysOnTop: monitorAlwaysOnTop,
+          backgroundColor: currentTheme === 'dark' ? '#1a1e23' : '#ffffff',
+          autoHideMenuBar: true,
+          webPreferences: {
+            preload: join(import.meta.dirname, '../preload/index.cjs'),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        })
+        monitorWindow = target
+        target.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+        target.webContents.on('will-navigate', (event) => event.preventDefault())
+        devShortcuts(target)
+        const saveBounds = () => {
+          if (!target.isDestroyed()) monitorBounds = target.getBounds()
+        }
+        target.on('moved', saveBounds)
+        target.on('resized', saveBounds)
+        target.on('closed', () => {
+          monitorWindow = undefined
+          sendMonitorDetached()
+        })
+        sendMonitorDetached()
+        if (process.env.ELECTRON_RENDERER_URL)
+          await target.loadURL(`${process.env.ELECTRON_RENDERER_URL}#monitor`)
+        else
+          await target.loadFile(join(import.meta.dirname, '../renderer/index.html'), {
+            hash: 'monitor',
+          })
+      }
+      ipcMain.handle('monitor:open', async (_event, payload: unknown) => {
+        const value = (payload && typeof payload === 'object' ? payload : {}) as Record<
+          string,
+          unknown
+        >
+        const validTabs = new Set(['overview', 'cpu', 'memory', 'gpu'])
+        monitorInit = {
+          tab:
+            typeof value.tab === 'string' && validTabs.has(value.tab) ? value.tab : 'overview',
+          gpuIndex:
+            typeof value.gpuIndex === 'number' && Number.isInteger(value.gpuIndex)
+              ? Math.max(0, value.gpuIndex)
+              : 0,
+          gpuLabel: typeof value.gpuLabel === 'string' ? value.gpuLabel.slice(0, 120) : 'CPU',
+          history: Array.isArray(value.history) ? value.history.slice(-60) : [],
+          alwaysOnTop: monitorAlwaysOnTop,
+        }
+        await openMonitorWindow()
+        return true
+      })
+      ipcMain.handle('monitor:takeInit', () => {
+        const value = { ...monitorInit, alwaysOnTop: monitorAlwaysOnTop }
+        monitorInit = { tab: monitorInit.tab, gpuIndex: monitorInit.gpuIndex, gpuLabel: monitorInit.gpuLabel }
+        return value
+      })
+      ipcMain.handle('monitor:close', () => {
+        monitorWindow?.close()
+      })
+      ipcMain.handle('monitor:alwaysOnTop', (_event, enabled: unknown) => {
+        monitorAlwaysOnTop = enabled === true
+        monitorWindow?.setAlwaysOnTop(monitorAlwaysOnTop, 'floating')
+        return monitorAlwaysOnTop
+      })
+      ipcMain.handle('monitor:detached', () => !!monitorWindow)
       const openDevWindow = async () => {
         if (devWindow) {
           if (devWindow.isMinimized()) devWindow.restore()
@@ -77,7 +215,7 @@ else {
           devWindow.webContents.send('developer:select', devSelection)
           return
         }
-        const target = new BrowserWindow({
+        const target = createWindow({
           width: 1280,
           height: 820,
           minWidth: 720,
@@ -376,12 +514,15 @@ else {
       })
       ipcMain.handle('app:theme', (_event, theme: string) => {
         if (!['light', 'dark'].includes(theme)) return
+        currentTheme = theme
         if (process.platform !== 'darwin')
           window?.setTitleBarOverlay({
             color: theme === 'dark' ? '#1a201f' : '#eef1ef',
             symbolColor: theme === 'dark' ? '#e4ebe8' : '#1c2b26',
           })
         window?.setBackgroundColor(theme === 'dark' ? '#151a19' : '#f4f6f5')
+        monitorWindow?.setBackgroundColor(theme === 'dark' ? '#1a1e23' : '#ffffff')
+        monitorWindow?.webContents.send('monitor:theme', theme)
       })
       ipcMain.handle('app:chrome', (_event, colors: unknown) => {
         const hex = /^#[0-9a-f]{6}$/i
@@ -396,6 +537,16 @@ else {
         if (process.platform !== 'darwin')
           window?.setTitleBarOverlay({ color: overlay as string, symbolColor: symbol as string })
         window?.setBackgroundColor(background as string)
+      })
+      // Whole-window zoom; the overlay grows with the in-page title bar so window controls line up.
+      ipcMain.handle('app:zoom', (event, factor: unknown) => {
+        if (typeof factor !== 'number' || !Number.isFinite(factor)) return
+        const zoom = Math.min(2, Math.max(0.5, factor))
+        event.sender.setZoomFactor(zoom)
+        if (event.sender !== window?.webContents) return
+        if (process.platform === 'darwin')
+          window?.setWindowButtonPosition({ x: 12, y: Math.round(10 + (36 * zoom - 36) / 2) })
+        else window?.setTitleBarOverlay({ height: Math.round(36 * zoom) })
       })
       if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)
       else await window.loadFile(join(import.meta.dirname, '../renderer/index.html'))

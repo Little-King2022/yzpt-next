@@ -289,6 +289,9 @@ async function submit() {
           <span v-if="inspection.suggested_group_count"
             >{{ mt('groups') }} {{ inspection.suggested_group_count }}</span
           >
+          <span v-if="inspection.source_splits?.length"
+            >{{ mt('sourceSplits') }} {{ inspection.source_splits.join(' / ') }}</span
+          >
           <span v-if="inspection.pinned_revision" :title="inspection.pinned_revision">
             {{ mt('hfResolvedRevision') }} {{ inspection.pinned_revision.slice(0, 10) }}
           </span>
@@ -296,8 +299,11 @@ async function submit() {
             {{ mt(inspection.compatible ? 'formatCompatible' : 'formatIncompatible') }}
           </span>
         </div>
-        <div v-if="inspection.warnings?.length" class="inspection-warnings">
+        <div v-if="inspection.warnings?.length || (sourceType === 'localSource' && groupBy === 'directory' && (inspection.suggested_group_by !== 'directory' || inspection.source_splits?.length))" class="inspection-warnings">
           <span v-for="warning in inspection.warnings ?? []" :key="warning">{{ warning }}</span>
+          <span v-if="sourceType === 'localSource' && groupBy === 'directory' && (inspection.suggested_group_by !== 'directory' || inspection.source_splits?.length)">
+            {{ mt('directoryGroupRisk') }}
+          </span>
         </div>
       </section>
       <el-form-item :label="mt('datasetName')" required>

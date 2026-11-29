@@ -27,6 +27,7 @@ from .annotation_schemas import (
     AnnotationSave,
     AnnotationSpec,
     AnnotationSpecView,
+    IssueCode,
     SamplingRequest,
     Source,
 )
@@ -280,9 +281,11 @@ def queue(
     limit: int = 50,
     *,
     include_pending: bool = False,
+    code: IssueCode | None = None,
 ) -> AnnotationQueue:
-    _, annotation = records(ws, dataset_id)
+    dataset, annotation = records(ws, dataset_id)
     saved = read_revision(ws, entry(annotation, revision))
+    files = {row["id"]: row["file"] for row in manifest(ws, dataset)["images"]}
     issues = saved.get("issues", [])
     if include_pending:
         issues = [
@@ -299,8 +302,11 @@ def queue(
                 if obj["review"] == "unreviewed"
             ),
         ]
+    counts = dict(Counter(issue["code"] for issue in issues))
+    filtered = [issue for issue in issues if issue["code"] == code] if code is not None else issues
+    page = [issue | {"file": files.get(issue["image_id"])} for issue in filtered[offset : offset + limit]]
     return AnnotationQueue(
-        revision=saved["revision"], total=len(issues), issues=issues[offset : offset + limit]
+        revision=saved["revision"], total=len(filtered), counts=counts, issues=page
     )
 
 

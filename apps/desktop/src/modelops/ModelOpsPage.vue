@@ -15,33 +15,32 @@ const store = useModelops(),
   agent = useAgent(),
   runState = useRuns(),
   workbench = useWorkbench()
-const DOCK = 'yzpt.modelops.workspace-dock.v2'
-function saved() {
+const DOCK_WIDTH = 'yzpt.modelops.dock-width.v1'
+function savedWidth() {
   try {
-    return (JSON.parse(localStorage.getItem(DOCK) || '{}') ?? {}) as {
-      open?: boolean
+    const raw = Number(localStorage.getItem(DOCK_WIDTH))
+    if (Number.isFinite(raw) && raw > 0) return raw
+    const legacy = JSON.parse(localStorage.getItem('yzpt.modelops.workspace-dock.v2') || '{}') as {
       width?: number
     }
+    if (typeof legacy.width === 'number' && Number.isFinite(legacy.width)) return legacy.width
   } catch {
-    return {}
+    // Layout preference only.
   }
+  return 620
 }
-const preference = saved()
-const dockOpen = ref(preference.open !== false)
-const dockWidth = ref(
-  typeof preference.width === 'number' && Number.isFinite(preference.width)
-    ? preference.width
-    : 560,
-)
+const dockWidth = ref(savedWidth())
 const creating = ref(false)
 const ready = ref(false)
 const page = ref<HTMLElement>()
 const pageWidth = ref(0)
 const maxWidth = computed(() =>
-  Math.max(0, Math.floor(Math.min(pageWidth.value * 0.62, pageWidth.value - 6))),
+  Math.max(360, Math.floor(Math.min(pageWidth.value * 0.75, pageWidth.value - 260))),
 )
 const minWidth = computed(() => Math.min(360, maxWidth.value))
 const visibleWidth = computed(() => clampWidth(dockWidth.value))
+const showAgent = computed(() => store.layout !== 'workspace')
+const showDock = computed(() => store.layout !== 'agent')
 const conversationAvailable = computed(
   () => ready.value && !!store.selectedTaskId && agent.workshopTaskId === store.selectedTaskId,
 )
@@ -50,9 +49,9 @@ let mounted = false
 let drag: { id: number; x: number; width: number; handle: HTMLElement } | undefined
 let resizeFrame = 0
 let agentRefreshTimer: ReturnType<typeof setTimeout> | undefined
-watch([dockOpen, dockWidth], () => {
+watch(dockWidth, (width) => {
   try {
-    localStorage.setItem(DOCK, JSON.stringify({ open: dockOpen.value, width: dockWidth.value }))
+    localStorage.setItem(DOCK_WIDTH, String(width))
   } catch {
     // Layout preference only.
   }
@@ -170,27 +169,30 @@ function nudge(event: KeyboardEvent) {
     ref="page"
     class="modelops-page"
     :style="{ '--dock-width': `${visibleWidth}px` }"
-    :class="{ 'dock-closed': !dockOpen }"
+    :class="{
+      'dock-closed': store.layout === 'agent',
+      'agent-closed': store.layout === 'workspace',
+    }"
   >
-    <div class="cv-agent-main" :aria-label="mt('cvAgent')">
+    <div v-show="showAgent" class="cv-agent-main" :aria-label="mt('cvAgent')">
       <ConversationPane workshop :available="conversationAvailable">
         <template #panel-toggle>
           <button
             type="button"
             class="agent-icon-button workspace-toggle"
-            :aria-label="mt(dockOpen ? 'hideWorkspace' : 'showWorkspace')"
-            :title="mt(dockOpen ? 'hideWorkspace' : 'showWorkspace')"
-            :aria-expanded="dockOpen"
+            :aria-label="mt(showDock ? 'hideWorkspace' : 'showWorkspace')"
+            :title="mt(showDock ? 'hideWorkspace' : 'showWorkspace')"
+            :aria-expanded="showDock"
             aria-controls="modelops-workspace"
-            @click="dockOpen = !dockOpen"
+            @click="store.layout = showDock ? 'agent' : 'split'"
           >
-            <Icon :name="dockOpen ? 'panel_right_contract' : 'panel_right'" :size="17" />
+            <Icon :name="showDock ? 'panel_right_contract' : 'panel_right'" :size="17" />
           </button>
         </template>
       </ConversationPane>
     </div>
     <div
-      v-show="dockOpen"
+      v-show="store.layout === 'split'"
       class="column-handle"
       role="separator"
       aria-orientation="vertical"
@@ -209,11 +211,11 @@ function nudge(event: KeyboardEvent) {
     />
     <aside
       id="modelops-workspace"
-      v-show="dockOpen"
+      v-show="showDock"
       class="workspace-dock"
       :aria-label="mt('workspace')"
     >
-      <WorkshopBody @create="creating = true" />
+      <WorkshopBody agentic @create="creating = true" />
     </aside>
     <NewTaskDialog v-model="creating" />
   </section>
@@ -223,13 +225,17 @@ function nudge(event: KeyboardEvent) {
 .modelops-page {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto var(--dock-width);
+  grid-template-columns: minmax(260px, 1fr) auto var(--dock-width);
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
-.modelops-page.dock-closed {
+.modelops-page.dock-closed,
+.modelops-page.agent-closed {
   grid-template-columns: minmax(0, 1fr);
+}
+.modelops-page.agent-closed .workspace-dock {
+  border-left: 0;
 }
 .cv-agent-main,
 .workspace-dock {

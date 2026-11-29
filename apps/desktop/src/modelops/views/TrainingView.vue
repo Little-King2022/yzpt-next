@@ -2,11 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import Icon from '../../app/Icon.vue'
-import { useModelops, type CvRecord } from '../../stores/modelops'
+import { confirmAction } from '../../app/confirm'
+import { useModelops } from '../../stores/modelops'
 import { useWorkbench } from '../../stores/workbench'
 import MetricChart from '../MetricChart.vue'
 import TrainDialog from '../dialogs/TrainDialog.vue'
-import RegisterDialog from '../dialogs/RegisterDialog.vue'
+import FeaturesView from './FeaturesView.vue'
 import { formatNumber, mt } from '../zh-CN'
 import { headlineTrainingMetric } from '../metrics'
 
@@ -14,13 +15,19 @@ const store = useModelops(),
   workbench = useWorkbench()
 const detail = computed(() => store.detail)
 const training = ref(false)
-const registering = ref<CvRecord | null>(null)
 const selectedRun = ref('')
-const runs = computed(() => [...(detail.value?.training_runs ?? [])].reverse().map((run) => {
-  const job = store.jobFor(String(run.data.job_id ?? ''))
-  if (!job) return run
-  return { ...run, job_state: job.state, job_progress: job.progress, job_message: job.message }
-}))
+const hoverEpoch = ref<number | null>(null)
+const supportsFeatures = computed(() =>
+  ['image_classification', 'semantic_segmentation'].includes(detail.value?.task.task_type ?? ''),
+)
+const activeSub = computed(() => (supportsFeatures.value ? store.trainingSub : 'runs'))
+const runs = computed(() =>
+  [...(detail.value?.training_runs ?? [])].reverse().map((run) => {
+    const job = store.jobFor(String(run.data.job_id ?? ''))
+    if (!job) return run
+    return { ...run, job_state: job.state, job_progress: job.progress, job_message: job.message }
+  }),
+)
 watch(
   runs,
   (value) => {
@@ -31,6 +38,7 @@ watch(
 watch(
   selectedRun,
   (id) => {
+    hoverEpoch.value = null
     if (id) void workbench.perform(() => store.loadMetrics(id))
   },
   { immediate: true },
@@ -66,208 +74,226 @@ const metricSeries = computed(() => {
     .filter((item) => item.points.length)
 })
 const runtimeReady = computed(() => store.runtime?.state === 'installed')
+const installing = computed(() =>
+  store.activeJobs.find((job) => (job.params as Record<string, unknown>)?.op === 'runtime_install'),
+)
 const latest = (id: string) => (store.metrics[id] ?? []).at(-1)
-const passed = (candidate: CvRecord) => {
-  const evaluation = detail.value?.evaluations.find(
-    (item) => item.id === candidate.data.latest_evaluation_id,
-  )
-  return Boolean((evaluation?.data.parity as Record<string, unknown> | undefined)?.passed)
+async function installRuntime() {
+  try {
+    await confirmAction(`${mt('runtime')} · PyTorch · Ultralytics`, mt('installRuntime'))
+  } catch {
+    return
+  }
+  const job = await workbench.perform(store.installRuntime)
+  if (job) ElMessage.success(mt('installSubmitted'))
 }
-const valMetric = (candidate: CvRecord) => {
-  return headlineTrainingMetric(candidate.data.val_metrics as Record<string, number> | undefined)
-}
-async function evaluate(candidate: CvRecord) {
-  const job = await workbench.perform(() => store.evaluate(candidate.id))
-  if (job) ElMessage.success(mt('evaluationSubmitted'))
-}
-const evaluating = (candidate: CvRecord) =>
-  store.jobs.some(
-    (job) =>
-      ['queued', 'running'].includes(job.state) &&
-      ((job.params as Record<string, unknown>)?.candidate as Record<string, unknown> | undefined)
-        ?.id === candidate.id,
-  )
 </script>
 
 <template>
   <div v-if="detail" class="cv-view">
-    <div class="toolbar">
+    <div class="toolbar train-toolbar">
       <button
+        v-if="!runtimeReady"
         type="button"
-        class="button primary small"
-        :disabled="!runtimeReady || !detail.splits.length"
+        class="button primary"
+        :disabled="!!installing || !store.runtime?.spec_available"
+        @click="installRuntime"
+      >
+        <Icon name="arrow_download" :size="16" />{{ mt('installRuntime') }}
+      </button>
+      <button
+        v-else-if="!detail.splits.length"
+        type="button"
+        class="button primary"
+        @click="store.openView('datasets')"
+      >
+        <Icon name="arrow_right" :size="16" />{{ mt('goToPrepareSplit') }}
+      </button>
+      <button
+        v-else
+        type="button"
+        class="button primary"
         @click="training = true"
       >
-        <Icon name="play" :size="14" />{{ mt('startTraining') }}
+        <Icon name="play" :size="16" />{{ mt('startTraining') }}
       </button>
-    </div>
-    <div v-if="!runs.length" class="empty">
-      <Icon name="data_usage" :size="26" />
-      <span>{{ mt('noRuns') }}</span>
-    </div>
-    <table v-else class="cv-table">
-      <thead>
-        <tr>
-          <th>{{ mt('training') }}</th>
-          <th>{{ mt('split') }}</th>
-          <th />
-          <th class="num">{{ mt('epoch') }}</th>
-          <th class="num">{{ mt('headlineMetric') }}</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        <tr
-          v-for="run in runs"
-          :key="run.id"
-          class="clickable"
-          :class="{ selected: run.id === selectedRun }"
-          @click="selectedRun = run.id"
-        >
-          <td>{{ run.name }}</td>
-          <td>{{ detail.splits.find((item) => item.id === run.data.split_id)?.name ?? '—' }}</td>
-          <td>
-            <span class="status-tag" :class="run.job_state ?? ''">{{ run.job_message }}</span>
-            <progress v-if="run.job_state === 'running'" :value="run.job_progress ?? 0" max="1" />
-          </td>
-          <td class="num">
-            {{ latest(run.id)?.epoch ?? '—'
-            }}<template v-if="latest(run.id)?.epochs"> / {{ latest(run.id)?.epochs }}</template>
-          </td>
-          <td class="num">{{ formatNumber(headlineTrainingMetric(latest(run.id)?.metrics)) }}</td>
-          <td class="actions">
-            <button
-              v-if="run.job_state === 'running' || run.job_state === 'queued'"
-              type="button"
-              class="button small"
-              @click.stop="workbench.perform(() => store.cancelJob(String(run.data.job_id)))"
-            >
-              {{ mt('cancel') }}
-            </button>
-            <button
-              v-if="run.resumable"
-              type="button"
-              class="button small"
-              :disabled="!runtimeReady"
-              @click.stop="workbench.perform(() => store.resume(run.id))"
-            >
-              {{ mt('resume') }}
-            </button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <section v-if="metricSeries.length" class="metrics-section">
-      <div class="section-head">
-        <h3>{{ mt('trainingMetrics') }}</h3>
-        <span>{{ metricSeries.length }}</span>
-      </div>
-      <div class="metric-grid">
-        <MetricChart
-          v-for="series in metricSeries"
-          :key="series.key"
-          :points="series.points"
-          :label="series.label"
-        />
-      </div>
-    </section>
-    <dl v-if="selectedRunDetail" class="run-facts">
-      <div>
-        <dt>{{ mt('baseModel') }}</dt>
-        <dd>
-          {{ selectedRunDetail.data.base_repo ?? '—' }} /
-          {{ selectedRunDetail.data.base_file ?? '—' }}
-        </dd>
-      </div>
-      <div>
-        <dt>{{ mt('recipe') }}</dt>
-        <dd>
-          {{ recipe.imgsz ?? '—' }} px · {{ recipe.batch ?? '—' }} batch ·
-          {{ recipe.epochs ?? '—' }} epoch · seed {{ recipe.seed ?? '—' }}
-        </dd>
-      </div>
-      <div>
-        <dt>{{ mt('device') }}</dt>
-        <dd>{{ recipe.device ?? '—' }}</dd>
-      </div>
-      <div>
-        <dt>{{ mt('updatedAt') }}</dt>
-        <dd>{{ selectedRunDetail.updated_at.slice(0, 19).replace('T', ' ') }}</dd>
-      </div>
-    </dl>
 
-    <h3>{{ mt('candidates') }}</h3>
-    <div v-if="!detail.candidates.length" class="empty small">{{ mt('noCandidates') }}</div>
-    <table v-else class="cv-table">
-      <thead>
-        <tr>
-          <th>{{ mt('candidate') }}</th>
-          <th class="num">{{ mt('val') }} mAP50</th>
-          <th class="num">{{ mt('epochs') }}</th>
-          <th>{{ mt('evaluation') }}</th>
-          <th class="num">{{ mt('modelSizeBytes') }}</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="candidate in [...detail.candidates].reverse()" :key="candidate.id">
-          <td>{{ candidate.name }}</td>
-          <td class="num">{{ formatNumber(valMetric(candidate)) }}</td>
-          <td class="num">{{ candidate.data.completed_epoch ?? '—' }}</td>
-          <td>
-            <span v-if="candidate.data.registered_model_id" class="status-tag passed">{{
-              mt('registered')
-            }}</span>
-            <span
-              v-else-if="candidate.data.latest_evaluation_id"
-              class="status-tag"
-              :class="passed(candidate) ? 'passed' : 'warning'"
+      <div v-if="supportsFeatures" class="sub-switch">
+        <button
+          type="button"
+          :class="{ active: activeSub === 'runs' }"
+          @click="store.trainingSub = 'runs'"
+        >
+          {{ mt('runsSub') }}
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeSub === 'features' }"
+          @click="store.trainingSub = 'features'"
+        >
+          {{ mt('featuresSub') }}
+        </button>
+      </div>
+    </div>
+
+    <FeaturesView v-if="activeSub === 'features'" />
+    <template v-else>
+      <div v-if="!runs.length" class="empty">
+        <Icon name="data_usage" :size="26" />
+        <span>{{ mt('noRuns') }}</span>
+      </div>
+      <div v-else class="scroll-table">
+        <table class="cv-table">
+          <thead>
+            <tr>
+              <th>{{ mt('training') }}</th>
+              <th>{{ mt('split') }}</th>
+              <th />
+              <th class="num">{{ mt('epoch') }}</th>
+              <th class="num">{{ mt('headlineMetric') }}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="run in runs"
+              :key="run.id"
+              class="clickable"
+              :class="{ selected: run.id === selectedRun }"
+              @click="selectedRun = run.id"
             >
-              {{ mt(passed(candidate) ? 'parityPassed' : 'parityFailed') }}
-            </span>
-            <span v-else class="status-tag">{{ mt('unverified') }}</span>
-          </td>
-          <td class="num">
-            {{
-              candidate.data.size_bytes
-                ? `${formatNumber(Number(candidate.data.size_bytes) / 1048576, 1)} MB`
-                : '—'
-            }}
-          </td>
-          <td class="actions">
-            <button
-              type="button"
-              class="button small"
-              :disabled="!runtimeReady || evaluating(candidate)"
-              @click="evaluate(candidate)"
-            >
-              {{ mt('evaluate') }}
-            </button>
-            <button
-              type="button"
-              class="button small primary"
-              :disabled="!passed(candidate) || !!candidate.data.registered_model_id"
-              @click="registering = candidate"
-            >
-              {{ mt('register') }}
-            </button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+              <td>{{ run.name }}</td>
+              <td>{{ detail.splits.find((item) => item.id === run.data.split_id)?.name ?? '—' }}</td>
+              <td>
+                <span class="status-tag" :class="run.job_state ?? ''">{{ run.job_message }}</span>
+                <progress v-if="run.job_state === 'running'" :value="run.job_progress ?? 0" max="1" />
+              </td>
+              <td class="num">
+                {{ latest(run.id)?.epoch ?? '—'
+                }}<template v-if="latest(run.id)?.epochs"> / {{ latest(run.id)?.epochs }}</template>
+              </td>
+              <td class="num">{{ formatNumber(headlineTrainingMetric(latest(run.id)?.metrics)) }}</td>
+              <td class="actions">
+                <button
+                  v-if="run.job_state === 'running' || run.job_state === 'queued'"
+                  type="button"
+                  class="button small"
+                  @click.stop="workbench.perform(() => store.cancelJob(String(run.data.job_id)))"
+                >
+                  {{ mt('cancel') }}
+                </button>
+                <button
+                  v-if="run.resumable"
+                  type="button"
+                  class="button small"
+                  :disabled="!runtimeReady"
+                  @click.stop="workbench.perform(() => store.resume(run.id))"
+                >
+                  {{ mt('resume') }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <section v-if="metricSeries.length" class="metrics-section">
+        <div class="section-head">
+          <h3>{{ mt('trainingMetrics') }}</h3>
+          <span>{{ metricSeries.length }}</span>
+          <span class="head-spacer" />
+          <button
+            v-if="metricSeries.length > 1"
+            type="button"
+            class="link-pill"
+            :class="{ active: store.chartLinked }"
+            :aria-pressed="store.chartLinked"
+            @click="store.chartLinked = !store.chartLinked"
+          >
+            <Icon name="arrow_swap" :size="13" />
+            <span>{{ mt('linkCharts') }}</span>
+          </button>
+        </div>
+        <div class="metric-grid">
+          <MetricChart
+            v-for="series in metricSeries"
+            :key="series.key"
+            :points="series.points"
+            :label="series.label"
+            :linked="store.chartLinked"
+            :hover-x="hoverEpoch"
+            @update:hover-x="hoverEpoch = $event"
+          />
+        </div>
+      </section>
+      <dl v-if="selectedRunDetail" class="run-facts">
+        <div>
+          <dt>{{ mt('baseModel') }}</dt>
+          <dd>
+            {{ selectedRunDetail.data.base_repo ?? '—' }} /
+            {{ selectedRunDetail.data.base_file ?? '—' }}
+          </dd>
+        </div>
+        <div>
+          <dt>{{ mt('recipe') }}</dt>
+          <dd>
+            {{ recipe.imgsz ?? '—' }} px · {{ recipe.batch ?? '—' }} batch ·
+            {{ recipe.epochs ?? '—' }} epoch · seed {{ recipe.seed ?? '—' }}
+          </dd>
+        </div>
+        <div>
+          <dt>{{ mt('device') }}</dt>
+          <dd>{{ recipe.device ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>{{ mt('updatedAt') }}</dt>
+          <dd>{{ selectedRunDetail.updated_at.slice(0, 19).replace('T', ' ') }}</dd>
+        </div>
+      </dl>
+
+      <div v-if="detail.candidates.length" class="candidate-jump">
+        <span>{{ mt('taskCandidates') }} · {{ detail.candidates.length }}</span>
+        <button
+          type="button"
+          class="button small"
+          @click="store.openView('evaluation')"
+        >
+          {{ mt('goToEvaluation') }}
+        </button>
+      </div>
+    </template>
     <TrainDialog v-model="training" :splits="detail.splits" />
-    <RegisterDialog
-      :model-value="!!registering"
-      :candidate-id="registering?.id ?? ''"
-      :semantic="detail.task.task_type === 'semantic_segmentation'"
-      :default-name="`${detail.task.name} ${registering?.name ?? ''}`.trim()"
-      @update:model-value="(value: boolean) => !value && (registering = null)"
-    />
   </div>
 </template>
 
 <style scoped src="./views.css"></style>
 <style scoped>
+.train-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.sub-switch {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-subtle);
+}
+.sub-switch button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--yz-radius) - 2px);
+  background: transparent;
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-xs);
+  cursor: pointer;
+}
+.sub-switch button.active {
+  background: var(--yz-panel);
+  color: var(--yz-text);
+  font-weight: 500;
+}
 .metrics-section {
   display: grid;
   gap: 8px;
@@ -285,6 +311,37 @@ const evaluating = (candidate: CvRecord) =>
 .section-head span {
   color: var(--yz-faint);
   font-size: var(--yz-fs-xs);
+}
+.head-spacer {
+  flex: 1;
+}
+.link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-subtle);
+  color: var(--yz-muted);
+  font: inherit;
+  font-size: var(--yz-fs-xs);
+  cursor: pointer;
+  transition:
+    background 120ms var(--yz-ease),
+    color 120ms var(--yz-ease),
+    border-color 120ms var(--yz-ease);
+}
+.link-pill:hover {
+  color: var(--yz-text);
+  border-color: var(--yz-border-strong);
+}
+.link-pill.active {
+  background: var(--yz-accent-soft);
+  border-color: color-mix(in srgb, var(--yz-accent) 36%, var(--yz-border));
+  color: var(--yz-accent);
+  font-weight: 500;
 }
 .metric-grid {
   display: grid;
@@ -312,8 +369,15 @@ const evaluating = (candidate: CvRecord) =>
   margin: 0;
   font-size: var(--yz-fs-sm);
 }
-.empty.small {
-  padding: 12px 0;
+.candidate-jump {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-subtle);
   font-size: var(--yz-fs-sm);
 }
 td progress {

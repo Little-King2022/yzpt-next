@@ -257,6 +257,13 @@ class SurfaceStore:
         self.repository.update_run(run_id, ui_surfaces={
             key: value.model_dump(mode="json") for key, value in surfaces.items() if not value.legacy})
 
+    def save_submission(self, run_id: str, surfaces: dict[str, SurfaceView]) -> None:
+        payload = {key: value.model_dump(mode="json") for key, value in surfaces.items() if not value.legacy}
+        if hasattr(self.repository, "save_surface_submission"):
+            self.repository.save_surface_submission(run_id, payload)
+        else:
+            self.repository.update_run(run_id, ui_surfaces=payload)
+
     def list_for_conversation(self, conversation_id: str) -> list[SurfaceView]:
         result = []
         for run in self.repository.list_runs():
@@ -265,7 +272,10 @@ class SurfaceStore:
         return result
 
     def record_action(self, run_id: str, surface_id: str, action: OpenUiAction) -> SurfaceView:
-        surfaces = self.load(run_id)
+        run = self.repository.get_run(run_id)
+        if hasattr(self.repository, "verify_workspace"):
+            self.repository.verify_workspace(run)
+        surfaces = self._from_run(run)
         surface = surfaces.get(surface_id)
         if surface is None or surface.deleted:
             raise UserError("界面不存在或已关闭", "openui_surface_not_found", 404)
@@ -279,7 +289,7 @@ class SurfaceStore:
         if surface.legacy:
             # A converted A2UI surface is kept as a native record once the user acts on it.
             surface.legacy = False
-        self.save(run_id, surfaces)
+        self.save_submission(run_id, surfaces)
         return surface
 
 

@@ -83,11 +83,15 @@ def test_home_scope_and_disabled_model(client):
     assert client.post(URL, json=body).status_code == 200
 
 
+NO_TEMPLATE_THINKING = {"chat_template_kwargs": {"enable_thinking": False}}
+
+
 @pytest.mark.parametrize(("provider", "model_id", "fields"), [
     ("minimax", "MiniMax-M3", {"thinking": {"type": "disabled"}, "reasoning_split": True}),
     ("minimax", "MiniMax-M3.1-Flash", {"reasoning_effort": "low"}),
     ("deepseek", "deepseek-flash", {"thinking": {"type": "disabled"}}),
-    ("custom", "MiniMax-M3", {}),
+    ("custom", "MiniMax-M3", NO_TEMPLATE_THINKING),
+    ("rejects-kwargs", "qwen3-agent", {}),
 ])
 def test_home_recommendations_use_provider_specific_lightweight_settings(client, monkeypatch, provider, model_id, fields):
     base_url = "http://127.0.0.1:11434/v1"
@@ -101,7 +105,10 @@ def test_home_recommendations_use_provider_specific_lightweight_settings(client,
     sent = []
 
     def respond(req):
-        sent.append(json.loads(req.content))
+        payload = json.loads(req.content)
+        sent.append(payload)
+        if provider == "rejects-kwargs" and "chat_template_kwargs" in payload:
+            return httpx2.Response(400, json={"error": {"message": "Unrecognized request argument"}})
         items = [candidate(text, "home") for text in ("查看最近项目", "检查项目设置", "查询项目列表")]
         return httpx2.Response(200, json={
             "id": "recommendation", "object": "chat.completion", "created": 1, "model": model_id,
@@ -121,9 +128,14 @@ def test_home_recommendations_use_provider_specific_lightweight_settings(client,
     result = client.post(URL, json=body, headers={"X-Agent-Scope": "home"})
     assert result.status_code == 200, result.text
     assert len(result.json()["items"]) == 3
+    if provider == "rejects-kwargs":
+        rejected, *_ = sent
+        assert rejected["chat_template_kwargs"] == NO_TEMPLATE_THINKING["chat_template_kwargs"]
+        sent = sent[1:]
     [payload] = sent
     assert payload["model"] == model_id
-    assert {key: payload[key] for key in ("thinking", "reasoning_effort", "reasoning_split") if key in payload} == fields
+    keys = ("thinking", "reasoning_effort", "reasoning_split", "chat_template_kwargs")
+    assert {key: payload[key] for key in keys if key in payload} == fields
 
 
 def test_latest_visible_terminal_and_public_evidence(client):
@@ -212,3 +224,41 @@ def test_timeout_and_partial_results_do_not_create_tasks(client):
     assert client.post(URL, json=body).json() == result.json()
     assert calls == 2
     assert not runtime.repository.list_runs()
+
+
+def test_modelops_recommendations(client):
+    configure(client)
+    runtime = client.app.state.modelops_runtime
+    headers = {"X-Agent-Scope": "modelops"}
+    snapshot = client.get("/api/v1/agent/snapshot", headers=headers).json()
+    task = client.post("/api/v1/cv/tasks", json={
+        "name": "水稻穗分割", "task_type": "semantic_segmentation", "classes": ["稻穗"],
+    }).json()
+    seen = []
+
+    def respond(context):
+        seen.append(context)
+        return [
+            candidate("导入带掩膜的水稻穗数据集", "readiness", "import_cv_dataset"),
+            candidate("搜索 Hugging Face 语义分割模型", "task", "search_huggingface_models"),
+            candidate("检查训练运行时安装状态", "runtime", "install_cv_runtime"),
+        ]
+
+    install(runtime, respond)
+    body = {
+        "scene": "modelops",
+        "task_id": task["id"],
+        "model_selection": MODEL,
+        "workspace_id": snapshot["workspace_id"],
+        "workspace_epoch": snapshot["workspace_epoch"],
+    }
+    first = client.post(URL, json=body, headers=headers)
+    assert first.status_code == 200, first.text
+    assert len(first.json()["items"]) == 3
+    assert seen[0]["facts"]["task"]["name"] == "水稻穗分割"
+    assert "import_cv_dataset" in seen[0]["capabilities"]
+    assert client.post(URL, json=body).status_code == 409
+    refreshed = client.post(URL, json=body | {"refresh_nonce": "manual-1"}, headers=headers)
+    assert refreshed.status_code == 200
+    assert len(seen) == 2
+

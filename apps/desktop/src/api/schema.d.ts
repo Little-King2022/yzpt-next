@@ -1728,6 +1728,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cv/training/{training_run_id}/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Training Previews */
+        get: operations["get_training_previews_api_v1_cv_training__training_run_id__previews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/training/{training_run_id}/previews/{image_id}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Training Preview Image */
+        get: operations["training_preview_image_api_v1_cv_training__training_run_id__previews__image_id__jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cv/evaluations": {
         parameters: {
             query?: never;
@@ -1739,6 +1773,40 @@ export interface paths {
         put?: never;
         /** Evaluate */
         post: operations["evaluate_api_v1_cv_evaluations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/evaluations/{evaluation_id}/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Evaluation Previews */
+        get: operations["get_evaluation_previews_api_v1_cv_evaluations__evaluation_id__previews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cv/evaluations/{evaluation_id}/previews/{image_id}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evaluation Preview Image */
+        get: operations["evaluation_preview_image_api_v1_cv_evaluations__evaluation_id__previews__image_id__jpg_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2959,6 +3027,23 @@ export interface paths {
         };
         /** System Resources */
         get: operations["system_resources_api_v1_system_resources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** System Telemetry */
+        get: operations["system_telemetry_api_v1_system_telemetry_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4391,6 +4476,8 @@ export interface components {
             code: "out_of_bounds" | "invalid_polygon" | "invalid_box" | "tiny" | "duplicate" | "class_inconsistency" | "empty" | "model_miss" | "model_false_positive" | "needs_review";
             /** Image Id */
             image_id: string;
+            /** File */
+            file?: string | null;
             /** Object Ids */
             object_ids?: string[];
             /** Class Id */
@@ -4449,6 +4536,10 @@ export interface components {
             revision: number;
             /** Total */
             total: number;
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            };
             /** Issues */
             issues: components["schemas"]["AnnotationIssue"][];
         };
@@ -5146,6 +5237,28 @@ export interface components {
             /** N */
             n: number;
         };
+        /** CpuTelemetry */
+        CpuTelemetry: {
+            /** Model */
+            model: string;
+            /** Percent */
+            percent: number;
+            /** Per Core */
+            per_core?: number[];
+            /** Physical Cores */
+            physical_cores: number;
+            /** Logical Cores */
+            logical_cores: number;
+            /** Freq Mhz */
+            freq_mhz?: number | null;
+            /** Freq Max Mhz */
+            freq_max_mhz?: number | null;
+            /**
+             * App Percent
+             * @default 0
+             */
+            app_percent: number;
+        };
         /** CrsDefinitionInput */
         CrsDefinitionInput: {
             /** Crs */
@@ -5652,6 +5765,39 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** DiskTelemetry */
+        DiskTelemetry: {
+            /**
+             * Read Bytes Per Sec
+             * @default 0
+             */
+            read_bytes_per_sec: number;
+            /**
+             * Write Bytes Per Sec
+             * @default 0
+             */
+            write_bytes_per_sec: number;
+            /**
+             * Used Bytes
+             * @default 0
+             */
+            used_bytes: number;
+            /**
+             * Total Bytes
+             * @default 0
+             */
+            total_bytes: number;
+            /**
+             * Percent
+             * @default 0
+             */
+            percent: number;
+            /**
+             * Mount
+             * @default
+             */
+            mount: string;
+        };
         /** Distance */
         Distance: {
             /** Reference Images */
@@ -5702,6 +5848,70 @@ export interface components {
         /** DraftInput */
         DraftInput: {
             collection: components["schemas"]["PlotCollection"];
+        };
+        /** EffectPreviewSample */
+        EffectPreviewSample: {
+            /** Image Id */
+            image_id: string;
+            /** File */
+            file: string;
+            /**
+             * Group
+             * @default
+             */
+            group: string;
+            /**
+             * Kind
+             * @default sample
+             * @enum {string}
+             */
+            kind: "sample" | "failure";
+            /** Iou */
+            iou?: number | null;
+            /** Truth Count */
+            truth_count?: number | null;
+            /** Predicted Count */
+            predicted_count?: number | null;
+            /** Truth Coverage */
+            truth_coverage?: number | null;
+            /** Predicted Coverage */
+            predicted_coverage?: number | null;
+            /** Truth Label */
+            truth_label?: string | null;
+            /** Predicted Label */
+            predicted_label?: string | null;
+            /** Confidence */
+            confidence?: number | null;
+            /** Preview Url */
+            preview_url: string;
+        };
+        /** EffectPreviewSet */
+        EffectPreviewSet: {
+            /**
+             * Subset
+             * @enum {string}
+             */
+            subset: "val" | "test";
+            /** Task Type */
+            task_type: string;
+            /** Classes */
+            classes: string[];
+            /** Epoch */
+            epoch?: number | null;
+            /** Source */
+            source?: ("live" | "onnx") | null;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /** Samples */
+            samples?: components["schemas"]["EffectPreviewSample"][];
         };
         /** EffectiveParams */
         EffectiveParams: {
@@ -6005,6 +6215,37 @@ export interface components {
             type: "Polygon" | "MultiPolygon";
             /** Coordinates */
             coordinates: unknown[];
+        };
+        /** GpuDeviceTelemetry */
+        GpuDeviceTelemetry: {
+            /** Index */
+            index: number;
+            /** Name */
+            name: string;
+            /** Driver */
+            driver?: string | null;
+            /** Utilization Percent */
+            utilization_percent: number;
+            /** Memory Utilization Percent */
+            memory_utilization_percent?: number | null;
+            /** Memory Used Bytes */
+            memory_used_bytes: number;
+            /** Memory Total Bytes */
+            memory_total_bytes: number;
+            /** Memory Percent */
+            memory_percent: number;
+            /** Temperature C */
+            temperature_c?: number | null;
+            /** Power W */
+            power_w?: number | null;
+            /** Power Limit W */
+            power_limit_w?: number | null;
+            /** Clock Mhz */
+            clock_mhz?: number | null;
+            /** Memory Clock Mhz */
+            memory_clock_mhz?: number | null;
+            /** Fan Percent */
+            fan_percent?: number | null;
         };
         /** HandoffRequest */
         HandoffRequest: {
@@ -6894,6 +7135,37 @@ export interface components {
              * @default true
              */
             agent_write: boolean;
+        };
+        /** MemoryTelemetry */
+        MemoryTelemetry: {
+            /** Percent */
+            percent: number;
+            /** Used Bytes */
+            used_bytes: number;
+            /** Available Bytes */
+            available_bytes: number;
+            /** Total Bytes */
+            total_bytes: number;
+            /**
+             * Swap Percent
+             * @default 0
+             */
+            swap_percent: number;
+            /**
+             * Swap Used Bytes
+             * @default 0
+             */
+            swap_used_bytes: number;
+            /**
+             * Swap Total Bytes
+             * @default 0
+             */
+            swap_total_bytes: number;
+            /**
+             * App Rss Bytes
+             * @default 0
+             */
+            app_rss_bytes: number;
         };
         /** MemoryUpdate */
         MemoryUpdate: {
@@ -8103,7 +8375,7 @@ export interface components {
              * Scene
              * @enum {string}
              */
-            scene: "home" | "follow_up";
+            scene: "home" | "follow_up" | "modelops";
             /** Workspace Id */
             workspace_id: string;
             /** Workspace Epoch */
@@ -8117,6 +8389,10 @@ export interface components {
             experiment_id?: string | null;
             /** Observation Id */
             observation_id?: string | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Refresh Nonce */
+            refresh_nonce?: string | null;
         };
         /** Recommendations */
         Recommendations: {
@@ -8913,6 +9189,29 @@ export interface components {
             mode: "auto" | "manual";
             /** Env Override */
             env_override: boolean;
+        };
+        /** SystemTelemetry */
+        SystemTelemetry: {
+            /** Timestamp */
+            timestamp: number;
+            /** Uptime Seconds */
+            uptime_seconds: number;
+            cpu: components["schemas"]["CpuTelemetry"];
+            memory: components["schemas"]["MemoryTelemetry"];
+            /** Gpus */
+            gpus?: components["schemas"]["GpuDeviceTelemetry"][];
+            /**
+             * Gpu Provider
+             * @default none
+             * @enum {string}
+             */
+            gpu_provider: "nvml" | "nvidia-smi" | "none";
+            /**
+             * Cuda Available
+             * @default false
+             */
+            cuda_available: boolean;
+            disk: components["schemas"]["DiskTelemetry"];
         };
         /** TableMapping */
         TableMapping: {
@@ -19444,7 +19743,10 @@ export interface operations {
     };
     sample_preview_api_v1_cv_datasets__dataset_id__samples__image_id__jpg_get: {
         parameters: {
-            query?: never;
+            query?: {
+                overlay?: boolean;
+                full?: boolean;
+            };
             header?: {
                 authorization?: string;
             };
@@ -20324,6 +20626,186 @@ export interface operations {
             };
         };
     };
+    get_training_previews_api_v1_cv_training__training_run_id__previews_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                training_run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectPreviewSet"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    training_preview_image_api_v1_cv_training__training_run_id__previews__image_id__jpg_get: {
+        parameters: {
+            query?: {
+                mode?: "prediction" | "truth" | "raw";
+                full?: boolean;
+                v?: string | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                training_run_id: string;
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     evaluate_api_v1_cv_evaluations_post: {
         parameters: {
             query?: never;
@@ -20348,6 +20830,186 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobView"];
                 };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_evaluation_previews_api_v1_cv_evaluations__evaluation_id__previews_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                evaluation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectPreviewSet"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    evaluation_preview_image_api_v1_cv_evaluations__evaluation_id__previews__image_id__jpg_get: {
+        parameters: {
+            query?: {
+                mode?: "prediction" | "truth" | "raw";
+                full?: boolean;
+                v?: string | null;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                evaluation_id: string;
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {
@@ -21660,6 +22322,7 @@ export interface operations {
                 offset?: number;
                 limit?: number;
                 include_pending?: boolean;
+                code?: ("out_of_bounds" | "invalid_polygon" | "invalid_box" | "tiny" | "duplicate" | "class_inconsistency" | "empty" | "model_miss" | "model_false_positive" | "needs_review") | null;
             };
             header?: {
                 authorization?: string;
@@ -27941,6 +28604,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemResources"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    system_telemetry_api_v1_system_telemetry_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemTelemetry"];
                 };
             };
             /** @description Bad Request */

@@ -19,6 +19,7 @@ const store = useModelops(),
   workbench = useWorkbench()
 const creating = ref(false)
 async function choose(task: CvTask) {
+  store.section = 'tasks'
   if (task.id !== store.selectedTaskId) await workbench.perform(() => store.select(task.id))
 }
 const conversations = computed(() => {
@@ -83,6 +84,17 @@ function sessionKeys(event: KeyboardEvent, session: Session) {
 
 <template>
   <div class="workshop-sidebar">
+    <button
+      type="button"
+      class="library-entry"
+      :class="{ active: store.section === 'models' }"
+      data-nav="modelops-library"
+      @click="store.openModels()"
+    >
+      <Icon name="cube" :size="16" />
+      <span class="entry-title">{{ mt('models') }}</span>
+      <span v-if="store.loaded" class="count">{{ store.models.length }}</span>
+    </button>
     <TaskList @select="choose" @create="creating = true" />
     <template v-if="store.selectedTask">
       <div class="history-head">
@@ -134,9 +146,44 @@ function sessionKeys(event: KeyboardEvent, session: Session) {
   display: grid;
   align-content: start;
   gap: 6px;
+  min-width: 0;
   min-height: 0;
-  overflow: auto;
-  padding: 0 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  margin-top: 4px;
+  padding: 8px 4px 4px;
+  border-top: 1px solid var(--ag-line);
+}
+.library-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--yz-radius);
+  background: transparent;
+  color: var(--yz-text);
+  font-size: var(--yz-fs-sm);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 140ms var(--yz-ease),
+    color 140ms var(--yz-ease);
+}
+.library-entry:hover {
+  background: var(--yz-hover);
+}
+.library-entry.active {
+  background: var(--yz-selected);
+  color: var(--yz-accent);
+}
+.library-entry .count {
+  margin-left: auto;
+  color: var(--yz-faint);
+  font-size: var(--yz-fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 .entry {
   display: flex;

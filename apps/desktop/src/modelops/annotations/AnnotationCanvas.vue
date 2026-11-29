@@ -19,19 +19,25 @@ import Fill from 'ol/style/Fill'
 import Stroke from 'ol/style/Stroke'
 import Style from 'ol/style/Style'
 import { authorizedFetch } from '../../api/client'
+import Icon from '../../app/Icon.vue'
 import type { AnnotationImage, AnnotationIssue, AnnotationObject, GeometryEdit } from './api'
 import { boundedSketchStyle, clampMapPoint, classColor, mapRing, pixelGeometry } from './geometry'
 import { mt } from '../zh-CN'
 
-const props = defineProps<{
-  image: AnnotationImage
-  objects: AnnotationObject[]
-  selected: string
-  mode: 'select' | 'box' | 'polygon'
-  editable: boolean
-  invalidObjects: ReadonlyMap<string, string>
-  issue?: AnnotationIssue
-}>()
+const props = withDefaults(
+  defineProps<{
+    image: AnnotationImage
+    objects: AnnotationObject[]
+    selected: string
+    mode: 'select' | 'box' | 'polygon'
+    editable: boolean
+    invalidObjects: ReadonlyMap<string, string>
+    issue?: AnnotationIssue
+    showAnnotations?: boolean
+    activeClassLabel?: string
+  }>(),
+  { showAnnotations: true, activeClassLabel: '' },
+)
 const emit = defineEmits<{
   select: [id: string]
   draw: [geometry: GeometryEdit]
@@ -141,6 +147,29 @@ function fit() {
   const size = map?.getSize()
   if (size?.[0] && size[1]) map?.getView().fit(extent, { padding: [8, 8, 8, 8] })
 }
+function focusObject(id: string) {
+  if (!map) return
+  const object = props.objects.find((row) => row.id === id)
+  if (!object) return
+  let bbox = object.bbox
+  if ((!bbox || bbox.length !== 4) && object.polygon?.length) {
+    const xs = object.polygon.map(([px]) => px)
+    const ys = object.polygon.map(([, py]) => py)
+    const minX = Math.min(...xs)
+    const minY = Math.min(...ys)
+    bbox = [minX, minY, Math.max(...xs) - minX, Math.max(...ys) - minY]
+  }
+  if (!bbox || bbox.length !== 4) return
+  const [x, y, w, h] = bbox
+  if (w > 0 && h > 0) {
+    map.getView().fit([x, -y - h, x + w, -y], {
+      padding: [64, 64, 64, 64],
+      duration: 180,
+      minResolution: 1,
+    })
+  }
+}
+defineExpose({ fit, focusObject })
 function focusIssue() {
   const issue = props.issue
   const object = props.objects.find((row) => row.id === issue?.object_ids?.[0])
@@ -236,6 +265,14 @@ watch(
   () => vector.changed(),
 )
 watch(() => [props.mode, props.editable], syncMode)
+watch(
+  () => props.showAnnotations,
+  (visible) => {
+    vector.setVisible(visible)
+    maskLayer.setVisible(visible)
+  },
+  { immediate: true },
+)
 watch(() => props.issue, focusIssue)
 watch(() => selectedMask()?.mask_url, displayMask, { immediate: true })
 onBeforeUnmount(() => {
@@ -253,11 +290,20 @@ onBeforeUnmount(() => {
     <div
       ref="target"
       class="pixel-map"
+      :class="{ 'is-drawing': props.mode !== 'select' }"
       tabindex="0"
       role="region"
       :aria-label="mt('annotationCanvas')"
     />
-    <button type="button" class="button small fit" @click="fit">{{ mt('annotationFit') }}</button>
+    <div v-if="props.mode !== 'select'" class="mode-badge" aria-hidden="true">
+      <Icon name="draw_shape" :size="13" />
+      <span>{{ mt(props.mode) }}</span>
+      <span v-if="props.activeClassLabel" class="mode-sep">·</span>
+      <span v-if="props.activeClassLabel">{{ props.activeClassLabel }}</span>
+    </div>
+    <button type="button" class="button small fit" @click="fit">
+      <Icon name="zoom_fit" :size="14" /><span>{{ mt('annotationFit') }}</span>
+    </button>
     <p v-if="failed" class="image-error" role="alert">{{ mt('annotationImageError') }}</p>
   </div>
 </template>
@@ -267,18 +313,82 @@ onBeforeUnmount(() => {
   position: relative;
   isolation: isolate;
   min-width: 0;
-  border-radius: 9px;
   overflow: hidden;
-  border: 1px solid var(--yz-border);
   background: #17212d;
 }
 .pixel-map {
   width: 100%;
   height: clamp(330px, 47vh, 650px);
 }
+.pixel-map.is-drawing {
+  cursor: crosshair;
+}
+.mode-badge {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 999px;
+  background: rgb(23 32 42 / 84%);
+  color: #f8fafc;
+  font-size: var(--yz-fs-xs);
+  font-weight: 500;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+.mode-sep {
+  opacity: 0.55;
+}
+.pixel-map :deep(.ol-zoom) {
+  top: 10px;
+  left: 10px;
+  display: grid;
+  gap: 1px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgb(23 32 42 / 78%);
+  backdrop-filter: blur(8px);
+}
+.pixel-map :deep(.ol-zoom button) {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.pixel-map :deep(.ol-zoom button:hover) {
+  background: rgb(255 255 255 / 16%);
+}
 .fit {
   position: absolute;
-  inset: auto 8px 8px auto;
+  inset: auto 10px 10px auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 999px;
+  background: rgb(23 32 42 / 80%);
+  color: #f8fafc;
+  font-size: var(--yz-fs-xs);
+  backdrop-filter: blur(8px);
+}
+.fit:hover {
+  background: rgb(23 32 42 / 92%);
+  border-color: rgb(255 255 255 / 32%);
 }
 .image-error {
   position: absolute;

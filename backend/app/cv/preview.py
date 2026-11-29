@@ -16,6 +16,7 @@ from ..db import Workspace
 from .dataset import read_document
 
 PREVIEW_SIZE = (720, 480)
+FULL_PREVIEW_SIZE = (1600, 1200)
 PALETTE = (
     (17, 112, 95), (215, 91, 71), (65, 105, 225), (218, 155, 42),
     (130, 81, 185), (31, 146, 168), (197, 65, 130), (83, 132, 55),
@@ -184,7 +185,7 @@ def _polygon(points: object, sx: float, sy: float) -> list[tuple[float, float]]:
     return result
 
 
-def render_sample(ws: Workspace, dataset_id: str, image_id: str) -> tuple[bytes, str]:
+def render_sample(ws: Workspace, dataset_id: str, image_id: str, *, overlay: bool = True, full: bool = False) -> tuple[bytes, str]:
     dataset, manifest, annotations, revision_sha = _documents(ws, dataset_id)
     image = next((item for item in manifest.get("images", []) if item.get("id") == image_id), None)
     if image is None:
@@ -197,32 +198,34 @@ def render_sample(ws: Workspace, dataset_id: str, image_id: str) -> tuple[bytes,
     except Exception as error:
         raise UserError("数据集样本无法预览", "cv_sample_unreadable", 422) from error
     original_width, original_height = canvas.size
-    canvas.thumbnail(PREVIEW_SIZE, Image.Resampling.LANCZOS)
-    sx = canvas.width / max(1, original_width)
-    sy = canvas.height / max(1, original_height)
-    task_type = str(manifest.get("task_type", ""))
-    item = _annotation_items(annotations).get(image_id, {})
-    overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    for obj in item.get("objects", []):
-        if obj.get("review") == "rejected":
-            continue
-        class_id = int(obj.get("class_id", 0))
-        color = PALETTE[class_id % len(PALETTE)]
-        points = _polygon(obj.get("polygon"), sx, sy)
-        if points and task_type in {"instance_segmentation", "semantic_segmentation"}:
-            alpha = 112 if task_type == "semantic_segmentation" else 72
-            draw.polygon(points, fill=(*color, alpha), outline=(*color, 255), width=2)
-            continue
-        bbox = obj.get("bbox")
-        if isinstance(bbox, list) and len(bbox) >= 4:
-            x, y, width, height = (float(value) for value in bbox[:4])
-            draw.rectangle((x * sx, y * sy, (x + width) * sx, (y + height) * sy),
-                           outline=(*color, 255), width=max(2, round(min(sx, sy) * 2)))
-    canvas = Image.alpha_composite(canvas.convert("RGBA"), overlay).convert("RGB")
+    target_size = FULL_PREVIEW_SIZE if full else PREVIEW_SIZE
+    canvas.thumbnail(target_size, Image.Resampling.LANCZOS)
+    if overlay:
+        sx = canvas.width / max(1, original_width)
+        sy = canvas.height / max(1, original_height)
+        task_type = str(manifest.get("task_type", ""))
+        item = _annotation_items(annotations).get(image_id, {})
+        overlay_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay_layer)
+        for obj in item.get("objects", []):
+            if obj.get("review") == "rejected":
+                continue
+            class_id = int(obj.get("class_id", 0))
+            color = PALETTE[class_id % len(PALETTE)]
+            points = _polygon(obj.get("polygon"), sx, sy)
+            if points and task_type in {"instance_segmentation", "semantic_segmentation"}:
+                alpha = 112 if task_type == "semantic_segmentation" else 72
+                draw.polygon(points, fill=(*color, alpha), outline=(*color, 255), width=2)
+                continue
+            bbox = obj.get("bbox")
+            if isinstance(bbox, list) and len(bbox) >= 4:
+                x, y, width, height = (float(value) for value in bbox[:4])
+                draw.rectangle((x * sx, y * sy, (x + width) * sx, (y + height) * sy),
+                               outline=(*color, 255), width=max(2, round(min(sx, sy) * 2)))
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), overlay_layer).convert("RGB")
     stream = io.BytesIO()
-    canvas.save(stream, "JPEG", quality=88, optimize=True)
+    canvas.save(stream, "JPEG", quality=92 if full else 88, optimize=True)
     etag = hashlib.sha256(
-        f"{dataset['data']['manifest_sha256']}:{revision_sha}:{image_id}".encode(),
+        f"{dataset['data']['manifest_sha256']}:{revision_sha}:{image_id}:{int(overlay)}:{int(full)}".encode(),
     ).hexdigest()
     return stream.getvalue(), etag

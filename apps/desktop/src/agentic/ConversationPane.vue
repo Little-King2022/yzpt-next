@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAgent } from '../stores/agent'
+import { useModelops } from '../stores/modelops'
 import { useRuns } from '../stores/runs'
 import { useWorkbench } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
@@ -12,12 +13,13 @@ import TaskRecommendations from './TaskRecommendations.vue'
 import UserMessageActions from './UserMessageActions.vue'
 import AgentProposal from '../agent/components/AgentProposal.vue'
 import { useAgentic } from './workspace'
-import { mt } from '../modelops/zh-CN'
+import { mt, type ModelopsKey } from '../modelops/zh-CN'
 
 const props = withDefaults(defineProps<{ workshop?: boolean; available?: boolean }>(), {
   available: true,
 })
 const agent = useAgent(),
+  modelops = useModelops(),
   runState = useRuns(),
   workbench = useWorkbench(),
   panel = useAgentic()
@@ -99,6 +101,98 @@ function requestContinue() {
 }
 const composer = ref<InstanceType<typeof Composer>>()
 const projectName = computed(() => workbench.workspace.project?.name)
+watch(
+  () => modelops.pendingAgentPrompt,
+  (pending) => {
+    if (!props.workshop || !props.available || !pending) return
+    const text = pending.text
+    const send = pending.send
+    modelops.pendingAgentPrompt = null
+    void nextTick(() => {
+      if (send) composer.value?.sendRecommendation(text)
+      else composer.value?.editRecommendation(text)
+    })
+  },
+  { immediate: true },
+)
+const cvStarters = computed(() => {
+  const detail = modelops.detail
+  const priority = [
+    'import_dataset',
+    'review_annotations',
+    'create_snapshot',
+    'create_split',
+    'install_runtime',
+    'start_training',
+    'resume_training',
+    'evaluate_candidate',
+    'register_candidate',
+  ]
+  const actions = detail?.readiness.actions ?? []
+  const primaryAction =
+    priority
+      .map((code) => actions.find((item) => item.code === code))
+      .find((item) => item && (item.available || item.code === 'install_runtime')) ??
+    actions.find((item) => item.available)
+  const first = !detail?.datasets.length
+    ? {
+        label: mt('importDataset'),
+        prompt: '请引导我导入或从育种项目派生本任务的数据集，并检查数据格式与分组。',
+      }
+    : primaryAction?.code === 'review_annotations'
+      ? {
+          label: mt('annotations'),
+          prompt: '请检查当前数据集的标注问题、待审核对象，并给出审核或 SAM 3 预标注建议。',
+        }
+      : primaryAction?.code === 'create_snapshot' || primaryAction?.code === 'create_split'
+        ? {
+            label: mt('prepareSplit'),
+            prompt: '请检查当前数据集分组情况，帮助完成快照冻结和独立测试集划分。',
+          }
+        : primaryAction?.code === 'install_runtime'
+          ? {
+              label: mt('installRuntime'),
+              prompt: '请协助确认并安装模型工坊训练运行时。',
+            }
+          : primaryAction?.code === 'start_training' || primaryAction?.code === 'resume_training'
+            ? {
+                label: mt('startTraining'),
+                prompt: '请根据当前数据集规模与显卡条件推荐训练配方，并启动模型训练。',
+              }
+            : primaryAction?.code === 'evaluate_candidate'
+              ? {
+                  label: mt('evaluate'),
+                  prompt: '请对尚未评估的候选模型发起独立测试集评估与 ONNX 对拍。',
+                }
+              : primaryAction?.code === 'register_candidate'
+                ? {
+                    label: mt('registerModel'),
+                    prompt: '请核对已通过评估的候选模型参数，并协助注册到模型库。',
+                  }
+                : {
+                    label: mt('inspectReadiness'),
+                    prompt: '检查当前任务就绪度，并主动执行下一项安全步骤',
+                  }
+  const second =
+    detail?.datasets.length && !detail.applicability_checks.length
+      ? {
+          label: mt('checkApplicability'),
+          prompt: '使用当前任务的数据检查本地模型库适用性与 DINOv3 域距离。',
+        }
+      : {
+          label: mt('searchCandidates'),
+          prompt: '先检查本地模型库，再查找适合当前任务的 Hugging Face 候选',
+        }
+  return [
+    { ...first, primary: false },
+    { ...second, primary: false },
+    {
+      label: mt('continueNext'),
+      prompt: '根据当前任务事实继续推进下一步；只有缺少必要选择时再问我',
+      primary: true,
+    },
+  ]
+})
 </script>
 <template>
   <section class="conversation" :aria-label="t('conversation')">
@@ -126,11 +220,21 @@ const projectName = computed(() => workbench.workspace.project?.name)
         <div v-if="!agent.turns.length" class="agentic-empty">
           <div class="empty-emblem"><Icon :name="workshop ? 'brain_circuit' : 'leaf_two'" :size="30" /></div>
           <h1>{{ workshop ? mt('cvAgent') : t('agenticEmptyTitle') }}</h1>
-          <span v-if="!workshop && projectName" class="muted">{{ projectName }}</span>
+          <span v-if="workshop && modelops.selectedTask" class="status-tag">
+            {{ modelops.selectedTask.name }} · {{ mt(modelops.selectedTask.task_type as ModelopsKey) }}
+          </span>
+          <span v-else-if="!workshop && projectName" class="muted">{{ projectName }}</span>
           <div v-if="workshop" class="cv-starters">
-            <button type="button" class="button small" @click="composer?.sendRecommendation('检查当前任务就绪度，并主动执行下一项安全步骤')">{{ mt('inspectReadiness') }}</button>
-            <button type="button" class="button small" @click="composer?.sendRecommendation('先检查本地模型库，再查找适合当前任务的 Hugging Face 候选')">{{ mt('searchCandidates') }}</button>
-            <button type="button" class="button small primary" @click="composer?.sendRecommendation('根据当前任务事实继续推进下一步；只有缺少必要选择时再问我')">{{ mt('continueNext') }}</button>
+            <button
+              v-for="item in cvStarters"
+              :key="item.label"
+              type="button"
+              class="button starter-btn"
+              :class="{ primary: item.primary }"
+              @click="composer?.sendRecommendation(item.prompt)"
+            >
+              {{ item.label }}
+            </button>
           </div>
         </div>
         <template v-for="run in available ? agent.turns : []" :key="run.id">

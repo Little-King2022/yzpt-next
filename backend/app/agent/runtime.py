@@ -335,6 +335,18 @@ class AgentRuntimeService:
 
         return task_for_conversation(self.ws, conversation_id)
 
+    def resolve_run_task(self, run: dict) -> str | None:
+        if self.profile != "modelops":
+            return None
+        candidate = run.get("task_id") or self._conversation_task(run["conversation_id"])
+        if not candidate:
+            return None
+        try:
+            self.ws.get("cv_task", candidate)
+        except UserError:
+            return None
+        return candidate
+
     def _emit(self, run_id: str, kind: str, payload: dict) -> dict:
         return self.repository.append_event(run_id, kind, payload)
 
@@ -1086,7 +1098,7 @@ class AgentRuntimeService:
             return self.create(AgentRunCreate(
                 request_id=request_id, prompt=prompt, conversation_id=run["conversation_id"],
                 observation_id=run.get("observation_id"), experiment_id=run.get("experiment_id"),
-                task_id=run.get("task_id"), web_mode=run.get("web_mode", "off"),
+                task_id=self.resolve_run_task(run), web_mode=run.get("web_mode", "off"),
                 reasoning_effort=run.get("reasoning_effort"),
             ))
         if run["status"] in {"queued", "running"}:

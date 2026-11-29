@@ -4,6 +4,7 @@ import { useWorkbench, type Job } from '../stores/workbench'
 import { api, unwrap } from '../api/client'
 import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
+import SystemMonitor from './SystemMonitor.vue'
 
 const store = useWorkbench(),
   open = ref(false),
@@ -48,9 +49,7 @@ onUnmounted(() => window.removeEventListener('pointerdown', outside))
       <span class="status-item status-crs mono" :title="store.collection.crs">{{ crsName }}</span>
     </template>
     <div class="status-spacer" />
-    <span class="status-item" :class="{ accent: store.gpuAvailable }" :title="store.gpu">
-      <Icon name="flash" :size="12" />{{ store.gpuAvailable ? store.gpu : 'CPU' }}
-    </span>
+    <SystemMonitor />
     <div ref="root" class="status-tasks">
       <button
         v-if="store.workspace.path"

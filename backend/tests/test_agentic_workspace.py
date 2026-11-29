@@ -243,6 +243,10 @@ def test_openui_surface_validation_and_actions(client, observation):
     async def follow(messages, _info):
         yield "已收到选择"
 
+    path = str(client.app.state.workspace.require())
+    client.post("/api/v1/workspace/close").raise_for_status()
+    client.post("/api/v1/workspace/open", json={"path": path}).raise_for_status()
+    assert client.app.state.workspace.epoch != run["workspace_epoch"]
     install_model(client, follow)
     accepted = client.post(f"/api/v1/agent/runs/{run['id']}/openui/pick/actions", json={
         "request_id": "x3", "message": "确认观测", "form_name": "pick",

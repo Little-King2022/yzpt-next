@@ -445,9 +445,23 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  max-width: 420px;
-  margin-top: 4px;
+  gap: 10px;
+  max-width: 480px;
+  margin-top: 8px;
+}
+.cv-starters .starter-btn {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 13px;
+  border-radius: 10px;
+  transition:
+    transform 140ms var(--yz-ease),
+    box-shadow 140ms var(--yz-ease),
+    border-color 140ms var(--yz-ease);
+}
+.cv-starters .starter-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--yz-shadow);
 }
 .turn {
   display: flex;

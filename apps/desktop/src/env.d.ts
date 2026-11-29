@@ -47,10 +47,34 @@ declare global {
         onDetached(listener: (open: boolean) => void): () => void
         onSelect(listener: (selection: DeveloperSelection) => void): () => void
       }
+      monitor?: {
+        openWindow(init: {
+          tab?: string
+          gpuIndex?: number
+          gpuLabel?: string
+          history?: unknown[]
+        }): Promise<boolean>
+        takeInit(): Promise<{
+          tab?: string
+          gpuIndex?: number
+          gpuLabel?: string
+          history?: unknown[]
+          alwaysOnTop?: boolean
+        }>
+        closeWindow(): Promise<void>
+        setAlwaysOnTop(enabled: boolean): Promise<boolean>
+        detached(): Promise<boolean>
+        onDetached(listener: (open: boolean) => void): () => void
+        onSelect(
+          listener: (selection: { tab?: string; gpuIndex?: number; gpuLabel?: string }) => void,
+        ): () => void
+        onThemeChange(listener: (theme: string) => void): () => void
+      }
       app: {
         platform: string
         theme(theme: string): Promise<void>
         chrome(colors: { overlay: string; symbol: string; background: string }): Promise<void>
+        zoom?(factor: number): Promise<void>
         onBackendChange(listener: (ready: boolean) => void): () => void
       }
     }

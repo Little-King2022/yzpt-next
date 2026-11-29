@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { matchesShortcut } from './app/shortcuts'
+import { isMac, matchesShortcut } from './app/shortcuts'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import TitleBar from './shell/TitleBar.vue'
 import StatusBar from './shell/StatusBar.vue'
@@ -24,6 +24,8 @@ import {
   cachedAppearance,
   chromeColors,
   normalizeAppearance,
+  stepZoom,
+  zoomShortcut,
 } from './app/appearance'
 const store = useWorkbench(),
   mode = useWorkbenchMode(),
@@ -48,6 +50,16 @@ function globalKeys(event: KeyboardEvent) {
     developer.toggle()
   }
 }
+/** Ctrl/CMD +/-/0 zooms the window from anywhere, including text fields and dialogs. */
+function zoomKeys(event: KeyboardEvent) {
+  const direction = zoomShortcut(event, isMac)
+  if (direction === undefined) return
+  event.preventDefault()
+  event.stopPropagation()
+  const current = normalizeAppearance(store.preferences.appearance ?? cachedAppearance()).zoom
+  const zoom = stepZoom(current, direction)
+  if (zoom !== current) void store.perform(() => store.setAppearance({ zoom }))
+}
 watch(
   () =>
     [store.theme, normalizeAppearance(store.preferences.appearance ?? cachedAppearance())] as const,
@@ -60,6 +72,7 @@ watch(
   { immediate: true, deep: true },
 )
 onMounted(async () => {
+  window.addEventListener('keydown', zoomKeys, true)
   window.addEventListener('keydown', commands.keydown, true)
   window.addEventListener('keydown', globalKeys)
   await store.perform(store.initialize)
@@ -71,6 +84,7 @@ onMounted(async () => {
   })
 })
 onUnmounted(() => {
+  window.removeEventListener('keydown', zoomKeys, true)
   window.removeEventListener('keydown', commands.keydown, true)
   window.removeEventListener('keydown', globalKeys)
   store.dispose()

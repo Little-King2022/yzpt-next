@@ -5,7 +5,8 @@ import type { SurfaceContent } from './agui'
 import { library, NAVIGATION_COMPONENTS } from './openui/library'
 import { formValues } from './openui/actions'
 import { webUrl } from './webSources'
-import { api, unwrap } from '../api/client'
+import { api, homeScope, modelopsScope, scopeHeader, unwrap, type AgentScope } from '../api/client'
+import { useAgent } from '../stores/agent'
 import { useRuns } from '../stores/runs'
 import { useWorkbench } from '../stores/workbench'
 import { t } from '../app/i18n'
@@ -25,13 +26,27 @@ const navigation = computed(() => {
   return !props.draft && links.length > 0 && calls.every((name) => name === 'Stack' || NAVIGATION_COMPONENTS.has(name))
 })
 
+function surfaceScope(): AgentScope | null {
+  const runId = props.surface.run_id
+  const conversationId =
+    props.surface.conversation_id ||
+    useRuns().runs.find((item) => item.id === runId)?.conversation_id ||
+    ''
+  if (homeScope.runs.has(runId) || (conversationId && homeScope.sessions.has(conversationId))) return 'home'
+  if (modelopsScope.runs.has(runId) || (conversationId && modelopsScope.sessions.has(conversationId)))
+    return 'modelops'
+  return useAgent().conversationScope
+}
+
 async function send(event: ActionEvent) {
   busy.value = true
   try {
     const context = event.params?.context
+    const scope = surfaceScope()
     const run = unwrap(
       await api().POST('/api/v1/agent/runs/{run_id}/openui/{surface_id}/actions', {
         params: { path: { run_id: props.surface.run_id, surface_id: props.surface.surface_id } },
+        headers: scopeHeader(scope),
         body: {
           request_id: crypto.randomUUID(),
           message: event.humanFriendlyMessage,
@@ -41,7 +56,7 @@ async function send(event: ActionEvent) {
         },
       }),
     )
-    useRuns().upsert(run)
+    useRuns().upsert(run, scope)
     submitted.value = true
   } finally {
     busy.value = false

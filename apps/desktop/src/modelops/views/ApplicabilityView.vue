@@ -25,6 +25,7 @@ const minimum = ref(20)
 const limit = ref(128)
 const submitting = ref(false)
 const chosenReport = ref('')
+const showForm = ref(false)
 const sourceTypes = (['dataset', 'snapshot', 'directory'] as const).map((value) => ({
   value,
   label: mt(value),
@@ -108,7 +109,10 @@ async function check() {
         () => confirmAction(repoId, mt('getDinoBackbone')),
       ),
     )
-    if (job) chosenReport.value = job.id
+    if (job) {
+      chosenReport.value = job.id
+      showForm.value = false
+    }
   } finally {
     submitting.value = false
   }
@@ -117,53 +121,60 @@ async function check() {
 
 <template>
   <section class="cv-view">
-    <el-form label-position="top" class="p4-fields" @submit.prevent="check">
-      <el-form-item :label="mt('probeSource')">
-        <YSelect v-model="sourceType" :options="sourceTypes" :aria-label="mt('probeSource')" />
-      </el-form-item>
-      <el-form-item v-if="sourceType === 'directory'" :label="mt('sourceFolder')">
-        <button type="button" class="button" :title="directory" @click="choose">
-          {{ directory ? directory.split(/[\\/]/).at(-1) : mt('chooseFolder') }}
-        </button>
-      </el-form-item>
-      <el-form-item v-else :label="mt(sourceType)">
-        <YSelect
-          :model-value="selectedSource"
-          :options="sources"
-          :aria-label="mt(sourceType)"
-          @update:model-value="(next: string) => (sourceId = next)"
-        />
-      </el-form-item>
-      <el-form-item v-if="sourceType === 'directory'" :label="mt('dataFormat')">
-        <YSelect v-model="directoryFormat" :options="formats" :aria-label="mt('dataFormat')" />
-      </el-form-item>
-      <el-form-item :label="mt('baseModel')">
-        <YSelect v-model="repo" :options="dinoBackbones" :aria-label="mt('baseModel')" />
-      </el-form-item>
-      <el-form-item :label="mt('targetScore')">
-        <el-input-number v-model="score" :min="0.01" :max="1" :step="0.05" :precision="2" />
-      </el-form-item>
-      <el-form-item :label="mt('minimumLabelled')">
-        <el-input-number v-model="minimum" :min="8" :max="256" />
-      </el-form-item>
-      <el-form-item :label="mt('maxProbeImages')">
-        <el-input-number v-model="limit" :min="1" :max="256" />
-      </el-form-item>
-    </el-form>
-    <div class="toolbar">
-      <button type="button" class="button primary" :disabled="!ready || submitting" @click="check">
-        {{ mt('checkApplicability') }}
-      </button>
-    </div>
-    <ProbeJob operation="applicability" />
-    <div v-if="!report" class="empty">{{ mt('noApplicabilityChecks') }}</div>
-    <template v-else>
+    <div v-if="report" class="toolbar">
       <YSelect
         :model-value="report.id"
         :options="reportOptions"
         :aria-label="mt('applicability')"
         @update:model-value="(next: string) => (chosenReport = next)"
       />
+      <button type="button" class="button small" @click="showForm = !showForm">
+        {{ mt(showForm ? 'close' : 'newCheck') }}
+      </button>
+    </div>
+    <div v-if="!report || showForm" class="check-form">
+      <el-form label-position="top" class="p4-fields" @submit.prevent="check">
+        <el-form-item :label="mt('probeSource')">
+          <YSelect v-model="sourceType" :options="sourceTypes" :aria-label="mt('probeSource')" />
+        </el-form-item>
+        <el-form-item v-if="sourceType === 'directory'" :label="mt('sourceFolder')">
+          <button type="button" class="button" :title="directory" @click="choose">
+            {{ directory ? directory.split(/[\\/]/).at(-1) : mt('chooseFolder') }}
+          </button>
+        </el-form-item>
+        <el-form-item v-else :label="mt(sourceType)">
+          <YSelect
+            :model-value="selectedSource"
+            :options="sources"
+            :aria-label="mt(sourceType)"
+            @update:model-value="(next: string) => (sourceId = next)"
+          />
+        </el-form-item>
+        <el-form-item v-if="sourceType === 'directory'" :label="mt('dataFormat')">
+          <YSelect v-model="directoryFormat" :options="formats" :aria-label="mt('dataFormat')" />
+        </el-form-item>
+        <el-form-item :label="mt('baseModel')">
+          <YSelect v-model="repo" :options="dinoBackbones" :aria-label="mt('baseModel')" />
+        </el-form-item>
+        <el-form-item :label="mt('targetScore')">
+          <el-input-number v-model="score" :min="0.01" :max="1" :step="0.05" :precision="2" />
+        </el-form-item>
+        <el-form-item :label="mt('minimumLabelled')">
+          <el-input-number v-model="minimum" :min="8" :max="256" />
+        </el-form-item>
+        <el-form-item :label="mt('maxProbeImages')">
+          <el-input-number v-model="limit" :min="1" :max="256" />
+        </el-form-item>
+      </el-form>
+      <div class="toolbar">
+        <button type="button" class="button primary" :disabled="!ready || submitting" @click="check">
+          {{ mt('checkApplicability') }}
+        </button>
+      </div>
+    </div>
+    <ProbeJob operation="applicability" />
+    <div v-if="!report" class="empty">{{ mt('noApplicabilityChecks') }}</div>
+    <template v-else>
       <div class="probe-summary">
         <strong>{{ mt(report.verdict) }}</strong>
         <span>{{ mtOr(report.reason) }}</span>
@@ -265,11 +276,27 @@ async function check() {
 
 <style scoped src="./views.css" />
 <style scoped>
+.check-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-subtle);
+}
 .probe-summary,
 .probe-facts {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 18px;
+}
+.check-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-subtle);
 }
 .probe-summary,
 .probe-facts div {

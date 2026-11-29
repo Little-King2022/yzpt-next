@@ -1,4 +1,5 @@
 import type { TextKey } from './i18n'
+import { contrastOverrides, contrastTokens } from './contrast'
 
 /** Visual style: an independent token set layered under the light/dark theme. */
 export type StyleId = 'mineral' | 'ink' | 'graphite'
@@ -9,12 +10,51 @@ export interface Appearance {
   style: StyleId
   uiFont: FontId
   chatFont: ChatFontId
+  /** Percent; scales neutral token contrast against their surface. */
+  contrast: number
+  /** Percent; whole-window zoom like a browser's Ctrl +/-. */
+  zoom: number
 }
+
+export const contrastRange = { min: 80, max: 200, step: 5 } as const
+/** Browser-like zoom stops; keyboard and slider both move between them. */
+export const zoomSteps = [67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const
 
 export const defaultAppearance: Appearance = {
   style: 'mineral',
   uiFont: 'system',
   chatFont: 'inherit',
+  contrast: 120,
+  zoom: 100,
+}
+
+function normalizeContrast(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return defaultAppearance.contrast
+  const { min, max, step } = contrastRange
+  return Math.min(max, Math.max(min, Math.round(value / step) * step))
+}
+
+function normalizeZoom(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return defaultAppearance.zoom
+  return zoomSteps.reduce((best, item) =>
+    Math.abs(item - value) < Math.abs(best - value) ? item : best,
+  )
+}
+
+/** Next zoom stop in the given direction; 0 resets. */
+export function stepZoom(current: number, direction: -1 | 0 | 1): number {
+  if (direction === 0) return defaultAppearance.zoom
+  const index = zoomSteps.indexOf(normalizeZoom(current) as (typeof zoomSteps)[number])
+  return zoomSteps[Math.min(zoomSteps.length - 1, Math.max(0, index + direction))]
+}
+
+/** Ctrl/CMD with + = - 0 (main row or numpad), regardless of Shift and keyboard layout. */
+export function zoomShortcut(event: KeyboardEvent, mac: boolean): -1 | 0 | 1 | undefined {
+  if (event.isComposing || event.altKey) return
+  if (!(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return
+  if (['=', '+'].includes(event.key) || ['Equal', 'NumpadAdd'].includes(event.code)) return 1
+  if (['-', '_'].includes(event.key) || ['Minus', 'NumpadSubtract'].includes(event.code)) return -1
+  if (event.key === '0' || ['Digit0', 'Numpad0'].includes(event.code)) return 0
 }
 
 export const styles: { id: StyleId; label: TextKey; swatches: string[] }[] = [
@@ -116,7 +156,22 @@ export function normalizeAppearance(value: unknown): Appearance {
     source.chatFont === 'inherit' || fonts.some((item) => item.id === source.chatFont)
       ? source.chatFont!
       : defaultAppearance.chatFont
-  return { style, uiFont, chatFont }
+  return {
+    style,
+    uiFont,
+    chatFont,
+    contrast: normalizeContrast(source.contrast),
+    zoom: normalizeZoom(source.zoom),
+  }
+}
+
+/** Re-derives contrast overrides from the base tokens of the active style and theme. */
+export function applyContrast(percent: number) {
+  const root = document.documentElement
+  for (const token of contrastTokens) root.style.removeProperty(token)
+  const computed = getComputedStyle(root)
+  const overrides = contrastOverrides((token) => computed.getPropertyValue(token).trim(), percent)
+  for (const [token, value] of Object.entries(overrides)) root.style.setProperty(token, value)
 }
 
 const cacheKey = 'yzpt.appearance'
@@ -128,7 +183,7 @@ export function cachedAppearance(): Appearance {
   }
 }
 
-/** Applies style and fonts to the document root; the caller syncs native chrome afterwards. */
+/** Applies style, fonts, contrast and zoom to the document root; the caller syncs native chrome afterwards. */
 export async function applyAppearance(appearance: Appearance) {
   const root = document.documentElement
   root.dataset.style = appearance.style
@@ -141,6 +196,9 @@ export async function applyAppearance(appearance: Appearance) {
   root.style.setProperty('--yz-font-chat', chat.family)
   root.dataset.uiFont = ui.kind
   root.dataset.chatFont = chat.kind
+  applyContrast(appearance.contrast)
+  root.style.setProperty('--yz-zoom', String(appearance.zoom / 100))
+  void window.yzpt?.app.zoom?.(appearance.zoom / 100)
   try {
     localStorage.setItem(cacheKey, JSON.stringify(appearance))
   } catch {

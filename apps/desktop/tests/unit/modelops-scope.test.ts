@@ -14,6 +14,9 @@ it('routes model-workshop runs and sessions to the modelops runtime', () => {
   modelopsScope.sessions.add('chat-cv')
   homeScope.sessions.add('chat-home')
   expect(scopeHeaders('/api/v1/agent/runs/run-cv/stream')).toEqual({ 'X-Agent-Scope': 'modelops' })
+  expect(scopeHeaders('/api/v1/agent/runs/run-cv/openui/ui-reg/actions')).toEqual({
+    'X-Agent-Scope': 'modelops',
+  })
   expect(scopeHeaders('/api/v1/agent/sessions/chat-cv')).toEqual({ 'X-Agent-Scope': 'modelops' })
   expect(scopeHeaders('/api/v1/agent/sessions/chat-home')).toEqual({ 'X-Agent-Scope': 'home' })
   expect(scopeHeaders('/api/v1/agent/runs/other')).toEqual({})
