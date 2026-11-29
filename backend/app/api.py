@@ -28,6 +28,7 @@ from .plots import Plots, template, valid_crs
 from .preprocess.tools import Request as PreprocessRequest
 from .runtime import gpu_info
 from .services.entity_navigation import EntityTarget, EntityType, ProjectLocation, resolve_entity
+from .system_metrics import SystemTelemetrySampler
 from .workflow_api import workflow_router
 
 PREFIX = "/api/v1"
@@ -44,6 +45,7 @@ def create_app(
     events = Events()
     jobs = Jobs(ws, events)
     plots = Plots(ws)
+    telemetry_sampler = SystemTelemetrySampler()
     from .agent.backend_repair import RepairStatus, repair_enabled, repair_record, repair_status
     from .agent.mcp import create_mcp_server
     from .agent.runtime import AgentRuntimeService
@@ -105,6 +107,7 @@ def create_app(
                 ws.close()
                 home_workspace.close()
                 modelops_workspace.close()
+                telemetry_sampler.close()
 
     def authorize(authorization: str = Header(default="")) -> None:
         if not secrets.compare_digest(authorization, "Bearer " + token):
@@ -127,6 +130,7 @@ def create_app(
     api.state.home_runtime = home_runtime
     api.state.modelops_runtime = modelops_runtime
     api.state.modelops_workspace, api.state.modelops_jobs = modelops_workspace, modelops_jobs
+    api.state.telemetry = telemetry_sampler
     from .demo import demo_router
     from .science_api import science_router
 
@@ -882,6 +886,16 @@ def create_app(
             "mode": budget["mode"],
             "env_override": budget["env_override"],
         }
+
+    @api.get(PREFIX + "/system/telemetry", response_model=s.SystemTelemetry)
+    async def system_telemetry() -> dict:
+        def _collect() -> dict:
+            return telemetry_sampler.sample(
+                ws.path,
+                cuda_available=bool(gpu_info().get("available", False)),
+            )
+
+        return await asyncio.to_thread(_collect)
 
     @api.get(PREFIX + "/view-state", response_model=s.ViewState)
     def view_state() -> dict:

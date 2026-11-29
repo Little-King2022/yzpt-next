@@ -44,6 +44,38 @@ contextBridge.exposeInMainWorld('yzpt', {
       return () => ipcRenderer.removeListener('developer:select', callback)
     },
   },
+  monitor: {
+    openWindow: (init: {
+      tab?: string
+      gpuIndex?: number
+      gpuLabel?: string
+      history?: unknown[]
+    }) => ipcRenderer.invoke('monitor:open', init),
+    takeInit: () => ipcRenderer.invoke('monitor:takeInit'),
+    closeWindow: () => ipcRenderer.invoke('monitor:close'),
+    setAlwaysOnTop: (enabled: boolean) => ipcRenderer.invoke('monitor:alwaysOnTop', enabled),
+    detached: () => ipcRenderer.invoke('monitor:detached'),
+    onDetached: (listener: (open: boolean) => void) => {
+      const callback = (_event: unknown, open: boolean) => listener(open)
+      ipcRenderer.on('monitor:detached', callback)
+      return () => ipcRenderer.removeListener('monitor:detached', callback)
+    },
+    onSelect: (
+      listener: (selection: { tab?: string; gpuIndex?: number; gpuLabel?: string }) => void,
+    ) => {
+      const callback = (
+        _event: unknown,
+        selection: { tab?: string; gpuIndex?: number; gpuLabel?: string },
+      ) => listener(selection)
+      ipcRenderer.on('monitor:select', callback)
+      return () => ipcRenderer.removeListener('monitor:select', callback)
+    },
+    onThemeChange: (listener: (theme: string) => void) => {
+      const callback = (_event: unknown, theme: string) => listener(theme)
+      ipcRenderer.on('monitor:theme', callback)
+      return () => ipcRenderer.removeListener('monitor:theme', callback)
+    },
+  },
   app: {
     platform: process.platform,
     theme: (theme: string) => ipcRenderer.invoke('app:theme', theme),

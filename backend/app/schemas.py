@@ -357,6 +357,65 @@ class SystemResources(BaseModel):
     env_override: bool
 
 
+class CpuTelemetry(BaseModel):
+    model: str
+    percent: float
+    per_core: list[float] = Field(default_factory=list)
+    physical_cores: int
+    logical_cores: int
+    freq_mhz: float | None = None
+    freq_max_mhz: float | None = None
+    app_percent: float = 0.0
+
+
+class MemoryTelemetry(BaseModel):
+    percent: float
+    used_bytes: int
+    available_bytes: int
+    total_bytes: int
+    swap_percent: float = 0.0
+    swap_used_bytes: int = 0
+    swap_total_bytes: int = 0
+    app_rss_bytes: int = 0
+
+
+class GpuDeviceTelemetry(BaseModel):
+    index: int
+    name: str
+    driver: str | None = None
+    utilization_percent: float
+    memory_utilization_percent: float | None = None
+    memory_used_bytes: int
+    memory_total_bytes: int
+    memory_percent: float
+    temperature_c: float | None = None
+    power_w: float | None = None
+    power_limit_w: float | None = None
+    clock_mhz: int | None = None
+    memory_clock_mhz: int | None = None
+    fan_percent: float | None = None
+
+
+class DiskTelemetry(BaseModel):
+    read_bytes_per_sec: float = 0.0
+    write_bytes_per_sec: float = 0.0
+    used_bytes: int = 0
+    total_bytes: int = 0
+    percent: float = 0.0
+    mount: str = ""
+
+
+class SystemTelemetry(BaseModel):
+    timestamp: float
+    uptime_seconds: float
+    cpu: CpuTelemetry
+    memory: MemoryTelemetry
+    gpus: list[GpuDeviceTelemetry] = Field(default_factory=list)
+    gpu_provider: Literal["nvml", "nvidia-smi", "none"] = "none"
+    cuda_available: bool = False
+    disk: DiskTelemetry
+
+
 class ObservationStats(BaseModel):
     observation_id: str
     plots: int

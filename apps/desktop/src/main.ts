@@ -12,10 +12,16 @@ import './ui/ui.css'
 import './ui/element.css'
 import App from './App.vue'
 import DeveloperWindow from './developer/DeveloperWindow.vue'
+import MonitorWindow from './shell/MonitorWindow.vue'
 import { isDeveloperWindow } from './stores/developer'
 import { applyAppearance, cachedAppearance } from './app/appearance'
 void applyAppearance(cachedAppearance())
-createApp(isDeveloperWindow() ? DeveloperWindow : App)
+const rootComponent = isDeveloperWindow()
+  ? DeveloperWindow
+  : window.location.hash === '#monitor'
+    ? MonitorWindow
+    : App
+createApp(rootComponent)
   .use(createPinia())
   .use(ElementPlus, { locale: zhCn })
   .mount('#app')

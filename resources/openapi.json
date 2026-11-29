@@ -25365,6 +25365,106 @@
         }
       }
     },
+    "/api/v1/system/telemetry": {
+      "get": {
+        "summary": "System Telemetry",
+        "operationId": "system_telemetry_api_v1_system_telemetry_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemTelemetry"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/view-state": {
       "get": {
         "summary": "View State",
@@ -33728,6 +33828,68 @@
         ],
         "title": "CorrelationCell"
       },
+      "CpuTelemetry": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "percent": {
+            "type": "number",
+            "title": "Percent"
+          },
+          "per_core": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Per Core"
+          },
+          "physical_cores": {
+            "type": "integer",
+            "title": "Physical Cores"
+          },
+          "logical_cores": {
+            "type": "integer",
+            "title": "Logical Cores"
+          },
+          "freq_mhz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freq Mhz"
+          },
+          "freq_max_mhz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freq Max Mhz"
+          },
+          "app_percent": {
+            "type": "number",
+            "title": "App Percent",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "percent",
+          "physical_cores",
+          "logical_cores"
+        ],
+        "title": "CpuTelemetry"
+      },
       "CrsDefinitionInput": {
         "properties": {
           "crs": {
@@ -35120,6 +35282,42 @@
         ],
         "title": "DinoPreprocessing"
       },
+      "DiskTelemetry": {
+        "properties": {
+          "read_bytes_per_sec": {
+            "type": "number",
+            "title": "Read Bytes Per Sec",
+            "default": 0.0
+          },
+          "write_bytes_per_sec": {
+            "type": "number",
+            "title": "Write Bytes Per Sec",
+            "default": 0.0
+          },
+          "used_bytes": {
+            "type": "integer",
+            "title": "Used Bytes",
+            "default": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes",
+            "default": 0
+          },
+          "percent": {
+            "type": "number",
+            "title": "Percent",
+            "default": 0.0
+          },
+          "mount": {
+            "type": "string",
+            "title": "Mount",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "DiskTelemetry"
+      },
       "Distance": {
         "properties": {
           "reference_images": {
@@ -36093,6 +36291,132 @@
           "coordinates"
         ],
         "title": "Geometry"
+      },
+      "GpuDeviceTelemetry": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "driver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver"
+          },
+          "utilization_percent": {
+            "type": "number",
+            "title": "Utilization Percent"
+          },
+          "memory_utilization_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Utilization Percent"
+          },
+          "memory_used_bytes": {
+            "type": "integer",
+            "title": "Memory Used Bytes"
+          },
+          "memory_total_bytes": {
+            "type": "integer",
+            "title": "Memory Total Bytes"
+          },
+          "memory_percent": {
+            "type": "number",
+            "title": "Memory Percent"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "power_w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power W"
+          },
+          "power_limit_w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power Limit W"
+          },
+          "clock_mhz": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clock Mhz"
+          },
+          "memory_clock_mhz": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Clock Mhz"
+          },
+          "fan_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fan Percent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "name",
+          "utilization_percent",
+          "memory_used_bytes",
+          "memory_total_bytes",
+          "memory_percent"
+        ],
+        "title": "GpuDeviceTelemetry"
       },
       "HandoffRequest": {
         "properties": {
@@ -38613,6 +38937,54 @@
         "additionalProperties": false,
         "type": "object",
         "title": "MemorySettings"
+      },
+      "MemoryTelemetry": {
+        "properties": {
+          "percent": {
+            "type": "number",
+            "title": "Percent"
+          },
+          "used_bytes": {
+            "type": "integer",
+            "title": "Used Bytes"
+          },
+          "available_bytes": {
+            "type": "integer",
+            "title": "Available Bytes"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          },
+          "swap_percent": {
+            "type": "number",
+            "title": "Swap Percent",
+            "default": 0.0
+          },
+          "swap_used_bytes": {
+            "type": "integer",
+            "title": "Swap Used Bytes",
+            "default": 0
+          },
+          "swap_total_bytes": {
+            "type": "integer",
+            "title": "Swap Total Bytes",
+            "default": 0
+          },
+          "app_rss_bytes": {
+            "type": "integer",
+            "title": "App Rss Bytes",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "percent",
+          "used_bytes",
+          "available_bytes",
+          "total_bytes"
+        ],
+        "title": "MemoryTelemetry"
       },
       "MemoryUpdate": {
         "properties": {
@@ -43811,6 +44183,58 @@
           "env_override"
         ],
         "title": "SystemResources"
+      },
+      "SystemTelemetry": {
+        "properties": {
+          "timestamp": {
+            "type": "number",
+            "title": "Timestamp"
+          },
+          "uptime_seconds": {
+            "type": "number",
+            "title": "Uptime Seconds"
+          },
+          "cpu": {
+            "$ref": "#/components/schemas/CpuTelemetry"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/MemoryTelemetry"
+          },
+          "gpus": {
+            "items": {
+              "$ref": "#/components/schemas/GpuDeviceTelemetry"
+            },
+            "type": "array",
+            "title": "Gpus"
+          },
+          "gpu_provider": {
+            "type": "string",
+            "enum": [
+              "nvml",
+              "nvidia-smi",
+              "none"
+            ],
+            "title": "Gpu Provider",
+            "default": "none"
+          },
+          "cuda_available": {
+            "type": "boolean",
+            "title": "Cuda Available",
+            "default": false
+          },
+          "disk": {
+            "$ref": "#/components/schemas/DiskTelemetry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timestamp",
+          "uptime_seconds",
+          "cpu",
+          "memory",
+          "disk"
+        ],
+        "title": "SystemTelemetry"
       },
       "TableMapping": {
         "properties": {
