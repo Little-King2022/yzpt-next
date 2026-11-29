@@ -78,13 +78,14 @@ def builtin_tools() -> dict:
     from ..capabilities.importing import import_tools
     from ..capabilities.observation_rasters import observation_raster_tools
     from ..capabilities.office import office_tools
+    from ..capabilities.ordering import ordering_tools
     from ..capabilities.phenotyping import analysis_tools, phenotyping_tools
     from ..capabilities.proposals import proposal_tools
     from ..capabilities.science_extensions import science_extension_tools
     from .code_workspace import code_file_operations, code_filesystem
     from .script_tools import script_tools
     from .skill_tools import skill_tools
-    builtin = {name: tool for factory in (context_tools, compute_tools, file_tools, import_tools, observation_raster_tools, office_tools, proposal_tools, script_tools, skill_tools, phenotyping_tools, analysis_tools, science_extension_tools)
+    builtin = {name: tool for factory in (context_tools, compute_tools, file_tools, import_tools, observation_raster_tools, ordering_tools, office_tools, proposal_tools, script_tools, skill_tools, phenotyping_tools, analysis_tools, science_extension_tools)
                for name, tool in factory().tools.items()}
     filesystem = {f"code_{name}": tool for name, tool in code_filesystem().get_toolset().tools.items()}
     return builtin | filesystem | code_file_operations().tools

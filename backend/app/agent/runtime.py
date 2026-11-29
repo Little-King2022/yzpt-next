@@ -136,6 +136,9 @@ with exact observation IDs, dataset IDs and current revisions. For RGB/DSM label
 recorded or user-confirmed roles. Leave unknown roles and unrelated derived rasters alone.
 For several observations, change the matching names in a batch without changing the run binding.
 Use the tool's saved names to report the result. If read-only, report that writes are unavailable.
+To reorder experiments, observations or an observation's map layers (the digital plot layer is
+'plots' and may sit between rasters), load display_order, read the current order, then pass the
+complete top-to-bottom ID list. This changes display only; time-series analyses still use dates.
 For vector masks, await submit_plot_mask_import then save_imported_plot_mask on an empty observation.
 Standard plot codes are assigned by the shared Plots service; retain source IDs as attributes.
 Only saved, versioned business data is authoritative. The bound observation stays fixed throughout
@@ -401,6 +404,7 @@ class AgentRuntimeService:
                 task_id=run.get("task_id") or self._conversation_task(run["conversation_id"]),
             )
             from ..capabilities.observation_rasters import observation_raster_tools
+            from ..capabilities.ordering import ordering_tools
             from .attachments import attachment_tools
             from .home import HOME_INSTRUCTIONS, home_tools
             from .memory import MemorySettings, memory_guide, memory_tools, recall_block
@@ -552,6 +556,9 @@ class AgentRuntimeService:
                     Toolset(toolset=enabled_tools(observation_raster_tools(read_only=deps.read_only)),
                             id="observation_rasters", defer_loading=True,
                             description="Inventory rasters by RGB/DSM/DTM role, growth stage and revision; register elevation units and datums or edit display names"),
+                    Toolset(toolset=enabled_tools(ordering_tools(read_only=deps.read_only)),
+                            id="display_order", defer_loading=True,
+                            description="Read or rearrange the explorer order shared with Classic: experiments, observations within an experiment, and an observation's map layers including the digital plot layer"),
                     Toolset(toolset=enabled_tools(skill_tools(self.settings, read_only=deps.read_only)),
                             id="skill_authoring", defer_loading=True,
                             description="Read Skills and register reusable project Skills in the tool library with revision protection; new Skills load next run"),

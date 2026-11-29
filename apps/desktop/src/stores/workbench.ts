@@ -58,6 +58,24 @@ export const collectionOnly = (data: Collection): Collection => ({
 })
 export const dataValue = <T = string>(record: RecordView | null | undefined, key: string) =>
   record?.data[key] as T | undefined
+/** Layer-stack id of the digital plot layer, shared with the backend. */
+export const PLOT_LAYER = 'plots'
+const positionOf = (record: RecordView) => {
+  const value = record.data.position
+  return typeof value === 'number' ? value : null
+}
+/** Explorer order: arranged items first by position, then the natural order. */
+const byPosition = (natural: (record: RecordView) => string) => (a: RecordView, b: RecordView) => {
+  const left = positionOf(a),
+    right = positionOf(b)
+  if ((left === null) !== (right === null)) return left === null ? 1 : -1
+  if (left !== null && right !== null && left !== right) return left - right
+  return natural(a).localeCompare(natural(b))
+}
+const experimentOrder = byPosition(() => '')
+const observationOrder = byPosition((record) => String(dataValue(record, 'observed_at') ?? ''))
+const layerOrderOf = (record: RecordView) => record.data.style?.order || 0
+const sortLayers = (items: RecordView[]) => items.sort((a, b) => layerOrderOf(b) - layerOrderOf(a))
 
 export const useWorkbench = defineStore('workbench', () => {
   const workspace = ref<components['schemas']['WorkspaceView']>({ path: null, project: null })
@@ -165,6 +183,27 @@ export const useWorkbench = defineStore('workbench', () => {
   const activeExperiment = computed(() =>
     experiments.value.find((item) => item.id === experimentId.value),
   )
+  /** Explorer order of one experiment's observations (analyses keep date order). */
+  function orderedObservations(experiment: string) {
+    return observations.value.filter((item) => item.parent_id === experiment).sort(observationOrder)
+  }
+  /** Datasets in the layer list; plot crops are listed under their observation instead. */
+  const listedDatasets = computed(() =>
+    datasets.value.filter((item) => item.data.kind !== 'plot_crop'),
+  )
+  const plotLayerOrder = computed(() => {
+    const value = activeObservation.value?.data.plot_layer_order
+    return typeof value === 'number' ? value : null
+  })
+  /** Top-to-bottom layer stack: listed datasets plus the plot layer, on top until arranged. */
+  const layerStack = computed<string[]>(() => {
+    const ids = listedDatasets.value.map((item) => item.id),
+      order = plotLayerOrder.value
+    if (order === null) return [PLOT_LAYER, ...ids]
+    const index = listedDatasets.value.findIndex((item) => layerOrderOf(item) < order)
+    ids.splice(index < 0 ? ids.length : index, 0, PLOT_LAYER)
+    return ids
+  })
   const experimentObservations = computed(() =>
     observations.value
       .filter((item) => item.parent_id === experimentId.value)
@@ -263,6 +302,15 @@ export const useWorkbench = defineStore('workbench', () => {
           }
           if (operation === 'dataset.rename' && observation_id === observationId.value)
             void perform(refreshData)
+          // Agent or another window restacked layers; the plot slot lives on the observation.
+          if (
+            (operation === 'layer.order' || operation === 'dataset.order') &&
+            observation_id === observationId.value
+          )
+            void perform(async () => {
+              await refreshData()
+              await refreshHierarchy()
+            })
           return
         }
         if (!event.event.startsWith('job.')) return
@@ -366,7 +414,7 @@ export const useWorkbench = defineStore('workbench', () => {
       api().GET('/api/v1/sensors'),
     ])
     if (currentWorkspace !== workspace.value || request !== hierarchyRequest) return
-    experiments.value = unwrap(exps)
+    experiments.value = unwrap(exps).sort(experimentOrder)
     observations.value = unwrap(obs)
     sensors.value = unwrap(profiles)
     await refreshStats()
@@ -410,7 +458,7 @@ export const useWorkbench = defineStore('workbench', () => {
       await api().GET('/api/v1/datasets', { params: { query: { observation_id: id } } }),
     )
     if (generation !== lifecycle || id !== observationId.value) return
-    datasets.value = result.sort((a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0))
+    datasets.value = sortLayers(result)
   }
   async function allowLeave(current = () => true) {
     if (!current()) return false
@@ -504,9 +552,7 @@ export const useWorkbench = defineStore('workbench', () => {
     if (!current()) return false
     const saved = collectionOnly(unwrap(plotResult))
     const nextFields = unwrap(fieldResult)
-    const nextDatasets = unwrap(datasetResult).sort(
-      (a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0),
-    )
+    const nextDatasets = sortLayers(unwrap(datasetResult))
     const draft = unwrap(draftResult)
     let restore = false
     if (draft && JSON.stringify(draft.features) !== JSON.stringify(saved.features)) {
@@ -853,6 +899,72 @@ export const useWorkbench = defineStore('workbench', () => {
     )
     await refreshData()
   }
+  async function arrangeExperiments(ids: string[] | null) {
+    if (ids) {
+      const rank = new Map(ids.map((id, index) => [id, index]))
+      experiments.value = experiments.value
+        .map((item) => ({ ...item, data: { ...item.data, position: rank.get(item.id) } }))
+        .sort(experimentOrder)
+    }
+    try {
+      unwrap(await api().POST('/api/v1/experiments:arrange', { body: { experiment_ids: ids } }))
+    } finally {
+      await refreshHierarchy()
+    }
+  }
+  /** Explorer order of one experiment's observations; `null` restores date order. */
+  async function arrangeObservations(experiment: string, ids: string[] | null) {
+    const rank = new Map((ids ?? []).map((id, index) => [id, index]))
+    observations.value = observations.value.map((item) => {
+      if (item.parent_id !== experiment) return item
+      const data = { ...item.data }
+      if (ids) data.position = rank.get(item.id)
+      else delete data.position
+      return { ...item, data }
+    })
+    try {
+      unwrap(
+        await api().POST('/api/v1/observations:arrange', {
+          body: { experiment_id: experiment, observation_ids: ids },
+        }),
+      )
+    } finally {
+      await refreshHierarchy()
+    }
+  }
+  /** Complete top-to-bottom layer order of the open observation, including `PLOT_LAYER`. */
+  async function arrangeLayers(ids: string[]) {
+    const observation = observationId.value
+    if (!observation) return
+    // Mirror the backend's order values so the list and the map restack at once.
+    const orders = new Map(ids.map((id, index) => [id, ids.length - index]))
+    datasets.value = sortLayers(
+      datasets.value.map((item) =>
+        orders.has(item.id)
+          ? {
+              ...item,
+              data: { ...item.data, style: { ...item.data.style!, order: orders.get(item.id)! } },
+            }
+          : item,
+      ),
+    )
+    observations.value = observations.value.map((item) =>
+      item.id === observation
+        ? { ...item, data: { ...item.data, plot_layer_order: orders.get(PLOT_LAYER) } }
+        : item,
+    )
+    try {
+      unwrap(
+        await api().POST('/api/v1/observations/{identifier}/layers:arrange', {
+          params: { path: { identifier: observation } },
+          body: { layer_ids: ids },
+        }),
+      )
+    } finally {
+      await refreshData()
+      await refreshHierarchy()
+    }
+  }
   async function toggleTheme() {
     theme.value = theme.value === 'light' ? 'dark' : 'light'
     await window.yzpt.app.theme(theme.value)
@@ -923,6 +1035,12 @@ export const useWorkbench = defineStore('workbench', () => {
     activeObservation,
     activeExperiment,
     experimentObservations,
+    orderedObservations,
+    listedDatasets,
+    layerStack,
+    arrangeExperiments,
+    arrangeObservations,
+    arrangeLayers,
     running,
     models,
     loadModels,

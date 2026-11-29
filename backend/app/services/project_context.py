@@ -6,13 +6,14 @@ from sqlalchemy import func, select
 
 from ..core import UserError
 from ..db import Entity, Plot, Workspace
-from .observations import saved_plot_counts
+from .observations import list_observations, saved_plot_counts
+from .ordering import sort_experiments
 
 
 def project_facts(ws: Workspace, observation_id: str | None, experiment_id: str | None = None, *,
                   allow_missing_binding: bool = False) -> dict:
     project = ws.list("project")[0]
-    experiments, observations = ws.list("experiment"), ws.list("observation")
+    experiments, observations = sort_experiments(ws.list("experiment")), list_observations(ws)
     observation = next((item for item in observations if item["id"] == observation_id), None)
     if observation:
         experiment_id = observation["parent_id"]

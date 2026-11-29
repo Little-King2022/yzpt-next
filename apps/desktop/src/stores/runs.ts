@@ -221,7 +221,7 @@ export const useRuns = defineStore('agent-runs', () => {
         const runId = typeof payload.run_id === 'string' ? payload.run_id : ''
         if (
           event.event === 'domain.changed' &&
-          payload.operation === 'dataset.order' &&
+          (payload.operation === 'dataset.order' || payload.operation === 'layer.order') &&
           payload.observation_id === useWorkbench().observationId
         )
           void useWorkbench().perform(useWorkbench().refreshData)

@@ -10,6 +10,7 @@ import TileLayer from 'ol/layer/Tile'
 import VectorSource from 'ol/source/Vector'
 import XYZ from 'ol/source/XYZ'
 import { Draw, Modify, Select, Snap, Translate, DragBox } from 'ol/interaction'
+import { defaults as defaultInteractions } from 'ol/interaction/defaults'
 import { createBox } from 'ol/interaction/Draw'
 import { ScaleLine } from 'ol/control'
 import type Interaction from 'ol/interaction/Interaction'
@@ -27,7 +28,7 @@ import { ElMessage } from 'element-plus'
 import type ImageTile from 'ol/ImageTile'
 import type { components } from '../api/schema'
 import { api, authorizedFetch, backendUrl, unwrap } from '../api/client'
-import { useWorkbench, type Collection } from '../stores/workbench'
+import { useWorkbench, PLOT_LAYER, type Collection } from '../stores/workbench'
 import { useCommands } from '../app/commands'
 import { t, format } from '../app/i18n'
 import Icon from '../app/Icon.vue'
@@ -148,25 +149,33 @@ function selectSwipe(side: 'front' | 'back', id: string) {
     swipeBack.value = id
   }
 }
-function syncSwipeLayers() {
+/** Map z-index from the shared layer stack: 1 is the bottom layer; overlays stay above. */
+function stackIndex(id: string) {
+  const stack = store.layerStack,
+    index = stack.indexOf(id)
+  return index < 0 ? 0 : stack.length - index
+}
+function syncLayerOrder() {
   if (!map) return
+  // Swipe exchanges the two compared slots so the front image is drawn above the back one,
+  // while the plot layer keeps its place in the stack.
+  const slots = [stackIndex(swipeFront.value), stackIndex(swipeBack.value)].sort((a, b) => a - b)
   rasterLayers.forEach((layer) => {
-    const index = store.datasets
-      .filter((item) => item.data.kind === 'raster')
-      .slice()
-      .reverse()
-      .findIndex((item) => item.id === layer.get('datasetId'))
-    const record = rasters.value.find((item) => item.id === layer.get('datasetId'))
+    const id = String(layer.get('datasetId'))
+    const record = rasters.value.find((item) => item.id === id)
     layer.setVisible(
       swipeActive.value
-        ? [swipeFront.value, swipeBack.value].includes(record?.id || '')
+        ? [swipeFront.value, swipeBack.value].includes(id)
         : record?.data.style?.visible !== false,
     )
-    layer.setZIndex(swipeActive.value ? (record?.id === swipeFront.value ? 1 : 0) : index)
+    layer.setZIndex(
+      swipeActive.value ? (id === swipeFront.value ? slots[1] : slots[0]) : stackIndex(id),
+    )
   })
+  plotLayer.setZIndex(stackIndex(PLOT_LAYER))
   map.render()
 }
-watch([swipeActive, swipeFront, swipeBack], syncSwipeLayers)
+watch([swipeActive, swipeFront, swipeBack, () => store.layerStack], syncLayerOrder)
 watch([swipePosition, swipeAxis], () => map?.render())
 watch(
   () => rasters.value.map((item) => item.id),
@@ -304,10 +313,12 @@ function plotStyle(feature: FeatureLike, resolution: number) {
   }
   return styles
 }
+// Rasters and plots take z 1..n from the layer stack; transient overlays sit above them.
+const OVERLAY_Z = 1000
 const plotLayer = new VectorLayer({
   source,
   style: plotStyle,
-  zIndex: 10,
+  zIndex: 1,
   declutter: true,
   updateWhileInteracting: true,
 })
@@ -321,7 +332,7 @@ const pendingDrop = new Style({
 })
 const pendingLayer = new VectorLayer({
   source: pendingSource,
-  zIndex: 11,
+  zIndex: OVERLAY_Z + 1,
   style: (feature) => {
     const confidence = feature.get('confidence')
     return typeof confidence !== 'number' || confidence >= store.pendingThreshold
@@ -337,17 +348,21 @@ const sketchStyle = [
 ]
 const measureLayer = new VectorLayer({
   source: measureSource,
-  zIndex: 13,
+  zIndex: OVERLAY_Z + 3,
   style: new Style({
     stroke: new Stroke({ color: '#ffcf33', width: 2.5 }),
     fill: new Fill({ color: 'rgba(255,207,51,0.18)' }),
     image: new CircleStyle({ radius: 4, fill: new Fill({ color: '#ffcf33' }) }),
   }),
 })
-const previewLayer = new VectorLayer({ source: previewSource, zIndex: 12, style: sketchStyle })
+const previewLayer = new VectorLayer({
+  source: previewSource,
+  zIndex: OVERLAY_Z + 2,
+  style: sketchStyle,
+})
 const gridLayer = new VectorLayer({
   source: gridSource,
-  zIndex: 12,
+  zIndex: OVERLAY_Z + 2,
   style: (feature) =>
     feature.get('frame')
       ? new Style({
@@ -652,6 +667,9 @@ function action(name: string, params?: unknown) {
     store.tool = 'select'
     return
   }
+  // OL learns its size from a ResizeObserver that may not have fired yet for a dock panel that
+  // was just shown; fitting then assumes a 100 px viewport. Read the real size first.
+  map.updateSize()
   const view = map.getView()
   if (name === 'restoreView') {
     if (store.mapView.center && store.mapView.resolution) {
@@ -930,11 +948,8 @@ function loadRasters() {
   const previous = rasterLayers.slice()
   previous.forEach((layer) => map.removeLayer(layer))
   rasterLayers = []
-  const records = store.datasets
-    .filter((item) => item.data.kind === 'raster')
-    .slice()
-    .reverse()
-  for (const [position, record] of records.entries()) {
+  const records = store.datasets.filter((item) => item.data.kind === 'raster')
+  for (const record of records) {
     const style: Partial<components['schemas']['LayerStyle']> = record.data.style || {},
       bands = (style.bands || [1]).join(',')
     const background = record.data.meta?.data_role === 'semantic_class_mask'
@@ -947,7 +962,6 @@ function loadRasters() {
     if (existing) {
       existing.setVisible(style.visible !== false)
       existing.setOpacity(style.opacity ?? 1)
-      existing.setZIndex(position)
       map.addLayer(existing)
       rasterLayers.push(existing)
       continue
@@ -980,7 +994,6 @@ function loadRasters() {
       minZoom: minimumZoom(record.data.bbox),
       visible: style.visible !== false,
       opacity: style.opacity ?? 1,
-      zIndex: position,
     })
     layer.set('datasetId', record.id)
     layer.set('rasterUrl', url)
@@ -1005,7 +1018,7 @@ function loadRasters() {
       layer.getSource()?.dispose()
       layer.dispose()
     })
-  syncSwipeLayers()
+  syncLayerOrder()
   fitInitialView()
 }
 watch(
@@ -1114,6 +1127,9 @@ onMounted(() => {
   needsInitialFit = !(store.mapView.center && store.mapView.resolution)
   map = new Map({
     target: host.value,
+    // OL defaults to `onFocusOnly: true`; with the focusable canvas, wheel zoom and the first
+    // drag after switching views waited for a click. Navigate whenever the pointer is here.
+    interactions: defaultInteractions({ onFocusOnly: false }),
     controls: [new ScaleLine({ target: scaleHost.value, units: 'metric', minWidth: 72 })],
     layers: [...basemaps.layers, plotLayer, pendingLayer, gridLayer, measureLayer, previewLayer],
     view: new View({ center: fromLonLat([118.8, 32.0]), zoom: 5, maxZoom: 27 }),
@@ -1278,7 +1294,7 @@ const stageHint = computed(() => {
       tabindex="0"
       :aria-label="t('map')"
       :aria-busy="mapLoading"
-      @pointerdown="host?.focus({ preventScroll: true })"
+      @pointerdown.capture="host?.focus({ preventScroll: true })"
     />
     <template v-if="swipeActive">
       <div class="map-swipe-toolbar">
@@ -1386,12 +1402,6 @@ const stageHint = computed(() => {
         </button>
       </div>
     </div>
-    <div v-if="store.dirty" class="map-save">
-      <span class="dirty-dot" />{{ t('unsaved') }}
-      <button class="button primary small" @click="commands.execute('plot.save')">
-        <Icon name="save" :size="14" />{{ t('save') }}<kbd>{{ formatShortcut('Ctrl+S') }}</kbd>
-      </button>
-    </div>
     <div
       v-if="identifyResult"
       class="identify-card"
@@ -1402,17 +1412,25 @@ const stageHint = computed(() => {
         ><b class="mono">{{ value }}</b>
       </div>
     </div>
-    <div class="map-basemap">
-      <YSelect
-        v-model="basemap"
-        :aria-label="t('basemap')"
-        :options="[
-          { value: 'none', label: t('basemapNone') },
-          { value: 'road', label: t('basemapRoad') },
-          { value: 'satellite', label: t('basemapSatellite') },
-          { value: 'hybrid', label: t('basemapHybrid') },
-        ]"
-      />
+    <div class="map-top-right">
+      <div class="map-basemap">
+        <YSelect
+          v-model="basemap"
+          :aria-label="t('basemap')"
+          :options="[
+            { value: 'none', label: t('basemapNone') },
+            { value: 'road', label: t('basemapRoad') },
+            { value: 'satellite', label: t('basemapSatellite') },
+            { value: 'hybrid', label: t('basemapHybrid') },
+          ]"
+        />
+      </div>
+      <div v-if="store.dirty" class="map-save" role="status">
+        <span class="dirty-dot" />{{ t('unsaved') }}
+        <button class="button primary small" @click="commands.execute('plot.save')">
+          <Icon name="save" :size="14" />{{ t('save') }}<kbd>{{ formatShortcut('Ctrl+S') }}</kbd>
+        </button>
+      </div>
     </div>
     <div v-if="basemap !== 'none'" class="map-basemap-credit">{{ t('basemapCredit') }}</div>
     <div class="map-controls">

@@ -43,6 +43,7 @@ def capability_catalog() -> list[CapabilitySummary]:
     from ..phenotyping.schemas import MeasurementRequest
     from ..pointcloud.schemas import PointCloudRequest
     from ..raster_regression.schemas import RasterRegressionRequest
+    from ..services.ordering import LayerArrange
     from ..services.presentation import RasterRenameRequest, RasterRenameResult
 
     return [
@@ -78,6 +79,11 @@ def capability_catalog() -> list[CapabilitySummary]:
                           requirements=["explicit_raster_targets", "current_dataset_revisions"],
                           input_schema=RasterRenameRequest.model_json_schema(),
                           output_schema=TypeAdapter(list[RasterRenameResult]).json_schema()),
+        CapabilitySummary(capability_id="read_display_order", effect="read", execution="metadata",
+                          requirements=["saved_project"]),
+        CapabilitySummary(capability_id="arrange_display_order", effect="write", execution="metadata",
+                          requirements=["complete_id_list_top_to_bottom", "plots_token_for_plot_layer"],
+                          input_schema=LayerArrange.model_json_schema()),
         CapabilitySummary(capability_id="submit_preprocessing", effect="compute", execution="job",
                           requirements=["saved_raster", "saved_observation", "matching_crs_and_bands"],
                           input_schema=PreprocessRequest.model_json_schema(),

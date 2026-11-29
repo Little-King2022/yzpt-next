@@ -28,6 +28,17 @@ from .plots import Plots, template, valid_crs
 from .preprocess.tools import Request as PreprocessRequest
 from .runtime import gpu_info
 from .services.entity_navigation import EntityTarget, EntityType, ProjectLocation, resolve_entity
+from .services.ordering import (
+    ExperimentArrange,
+    LayerArrange,
+    LayerEntry,
+    ObservationArrange,
+    arrange_experiments,
+    arrange_layers,
+    arrange_observations,
+    layer_order,
+    sort_experiments,
+)
 from .system_metrics import SystemTelemetrySampler
 from .workflow_api import workflow_router
 
@@ -379,7 +390,11 @@ def create_app(
 
     @api.get(PREFIX + "/experiments", response_model=list[s.Record])
     def experiments() -> list:
-        return ws.list("experiment")
+        return sort_experiments(ws.list("experiment"))
+
+    @api.post(PREFIX + "/experiments:arrange", response_model=list[s.Record])
+    def arrange_experiment_order(body: ExperimentArrange) -> list:
+        return arrange_experiments(ws, body.experiment_ids)
 
     @api.get(PREFIX + "/navigation/{kind}/{identifier}", response_model=EntityTarget)
     def navigation(kind: EntityType, identifier: str, workspace_id: str | None = None,
@@ -420,6 +435,18 @@ def create_app(
         from .services.observations import list_observations
 
         return list_observations(ws, experiment_id)
+
+    @api.post(PREFIX + "/observations:arrange", response_model=list[s.Record])
+    def arrange_observation_order(body: ObservationArrange) -> list:
+        return arrange_observations(ws, body.experiment_id, body.observation_ids)
+
+    @api.get(PREFIX + "/observations/{identifier}/layers", response_model=list[LayerEntry])
+    def observation_layers(identifier: str) -> list:
+        return layer_order(ws, identifier)
+
+    @api.post(PREFIX + "/observations/{identifier}/layers:arrange", response_model=list[LayerEntry])
+    def arrange_observation_layers(identifier: str, body: LayerArrange) -> list:
+        return arrange_layers(ws, identifier, body.layer_ids)
 
     @api.post(PREFIX + "/observations", response_model=s.Record)
     def add_observation(body: s.ObservationInput) -> dict:

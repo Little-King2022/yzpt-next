@@ -36,7 +36,15 @@ class ObservationSummary(BaseModel):
 
 
 def list_observations(workspace: Workspace, experiment_id: str | None = None) -> list[dict]:
-    return workspace.list("observation", experiment_id)
+    """Observations in explorer display order, grouped by experiment order when unfiltered."""
+    from .ordering import sort_experiments, sort_observations
+
+    records = sort_observations(workspace.list("observation", experiment_id))
+    if experiment_id:
+        return records
+    rank = {item["id"]: index
+            for index, item in enumerate(sort_experiments(workspace.list("experiment")))}
+    return sorted(records, key=lambda item: rank.get(item["parent_id"], len(rank)))
 
 
 def saved_plot_counts(workspace: Workspace) -> dict[str, int]:
