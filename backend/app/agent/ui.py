@@ -355,7 +355,8 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
         return runtime.create(AgentRunCreate(
             request_id="openui-" + body.request_id, prompt=prompt,
             conversation_id=run["conversation_id"], observation_id=run.get("observation_id"),
-            experiment_id=run.get("experiment_id"),
+            experiment_id=run.get("experiment_id"), task_id=runtime.resolve_run_task(run),
+            web_mode=run.get("web_mode", "off"), reasoning_effort=run.get("reasoning_effort"),
         ))
 
     @router.get("/library", response_model=LibraryView)

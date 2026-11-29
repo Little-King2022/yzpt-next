@@ -24,6 +24,18 @@ export type CandidateReference = components['schemas']['CandidateReference']
 
 const LAYOUT_KEY = 'yzpt.modelops.layout.v3'
 const LEGACY_DOCK_KEY = 'yzpt.modelops.workspace-dock.v2'
+const CHART_LINK_KEY = 'yzpt.modelops.chart-link.v1'
+
+function loadChartLinked(): boolean {
+  try {
+    const raw = localStorage.getItem(CHART_LINK_KEY)
+    if (raw === '0' || raw === 'false') return false
+    if (raw === '1' || raw === 'true') return true
+  } catch {
+    // Preference only.
+  }
+  return true
+}
 
 function loadLayout(): WorkshopLayout {
   try {
@@ -55,6 +67,7 @@ export const useModelops = defineStore('modelops', () => {
   const overviewSub = ref<OverviewSubView>('summary')
   const trainingSub = ref<TrainingSubView>('runs')
   const layout = ref<WorkshopLayout>(loadLayout())
+  const chartLinked = ref<boolean>(loadChartLinked())
   const pendingAgentPrompt = ref<{ text: string; send: boolean; nonce: number } | null>(null)
   const pendingAnnotationTarget = ref<{ datasetId: string; imageId: string; nonce: number } | null>(
     null,
@@ -69,6 +82,14 @@ export const useModelops = defineStore('modelops', () => {
       localStorage.setItem(LAYOUT_KEY, value)
     } catch {
       // Layout preference only.
+    }
+  })
+
+  watch(chartLinked, (value) => {
+    try {
+      localStorage.setItem(CHART_LINK_KEY, value ? '1' : '0')
+    } catch {
+      // Preference only.
     }
   })
 
@@ -480,6 +501,7 @@ export const useModelops = defineStore('modelops', () => {
     overviewSub,
     trainingSub,
     layout,
+    chartLinked,
     pendingAgentPrompt,
     pendingAnnotationTarget,
     loaded,

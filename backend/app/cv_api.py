@@ -15,6 +15,14 @@ from . import schemas as s
 from .core import Access, Settings, UserError
 from .cv import hub, runtime, service
 from .cv.applicability import ApplicabilityReport, ApplicabilityRequest, submit_check
+from .cv.effect_preview import (
+    EffectPreviewSet,
+    PreviewMode,
+    evaluation_previews,
+    render_evaluation_preview,
+    render_training_preview,
+    training_previews,
+)
 from .cv.embeddings import FeatureRequest, submit_features
 from .cv.examples import ExampleView
 from .cv.preview import DatasetSamplePage, dataset_samples, render_sample
@@ -203,10 +211,54 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
     def metrics(training_run_id: str) -> list[dict]:
         return training_metrics(ws.ensure(), training_run_id)
 
+    @router.get("/training/{training_run_id}/previews", response_model=EffectPreviewSet)
+    def get_training_previews(training_run_id: str, offset: int = 0, limit: int = 4) -> EffectPreviewSet:
+        return training_previews(ws.ensure(), training_run_id, offset=offset, limit=limit)
+
+    @router.get("/training/{training_run_id}/previews/{image_id}.jpg", response_class=Response)
+    def training_preview_image(
+        training_run_id: str,
+        image_id: str,
+        request: Request,
+        mode: PreviewMode = "prediction",
+        full: bool = False,
+        v: str | None = None,
+    ) -> Response:
+        content, etag = render_training_preview(
+            ws.ensure(), training_run_id, image_id, mode=mode, full=full
+        )
+        cache = "private, max-age=3600" if v is not None else "private, no-cache"
+        headers = {"Cache-Control": cache, "ETag": etag}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        return Response(content=content, media_type="image/jpeg", headers=headers)
+
     @router.post("/evaluations", response_model=s.JobView)
     def evaluate(body: EvaluationRequest, idempotency_key: str | None = Header(default=None)) -> dict:
         return service.submit_evaluation(ws, jobs, body,
                                          operation_key="classic:" + idempotency_key if idempotency_key else None)
+
+    @router.get("/evaluations/{evaluation_id}/previews", response_model=EffectPreviewSet)
+    def get_evaluation_previews(evaluation_id: str, offset: int = 0, limit: int = 4) -> EffectPreviewSet:
+        return evaluation_previews(ws.ensure(), evaluation_id, offset=offset, limit=limit)
+
+    @router.get("/evaluations/{evaluation_id}/previews/{image_id}.jpg", response_class=Response)
+    def evaluation_preview_image(
+        evaluation_id: str,
+        image_id: str,
+        request: Request,
+        mode: PreviewMode = "prediction",
+        full: bool = False,
+        v: str | None = None,
+    ) -> Response:
+        content, etag = render_evaluation_preview(
+            ws.ensure(), evaluation_id, image_id, mode=mode, full=full
+        )
+        cache = "private, max-age=3600" if v is not None else "private, no-cache"
+        headers = {"Cache-Control": cache, "ETag": etag}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        return Response(content=content, media_type="image/jpeg", headers=headers)
 
     @router.post("/candidates/{candidate_id}:register", response_model=model_library.ModelAddin)
     def register(candidate_id: str, body: RegisterRequest) -> model_library.ModelAddin:

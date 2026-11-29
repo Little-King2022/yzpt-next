@@ -16,6 +16,7 @@ const store = useModelops(),
 const detail = computed(() => store.detail)
 const training = ref(false)
 const selectedRun = ref('')
+const hoverEpoch = ref<number | null>(null)
 const supportsFeatures = computed(() =>
   ['image_classification', 'semantic_segmentation'].includes(detail.value?.task.task_type ?? ''),
 )
@@ -37,6 +38,7 @@ watch(
 watch(
   selectedRun,
   (id) => {
+    hoverEpoch.value = null
     if (id) void workbench.perform(() => store.loadMetrics(id))
   },
   { immediate: true },
@@ -198,6 +200,18 @@ async function installRuntime() {
         <div class="section-head">
           <h3>{{ mt('trainingMetrics') }}</h3>
           <span>{{ metricSeries.length }}</span>
+          <span class="head-spacer" />
+          <button
+            v-if="metricSeries.length > 1"
+            type="button"
+            class="link-pill"
+            :class="{ active: store.chartLinked }"
+            :aria-pressed="store.chartLinked"
+            @click="store.chartLinked = !store.chartLinked"
+          >
+            <Icon name="arrow_swap" :size="13" />
+            <span>{{ mt('linkCharts') }}</span>
+          </button>
         </div>
         <div class="metric-grid">
           <MetricChart
@@ -205,6 +219,9 @@ async function installRuntime() {
             :key="series.key"
             :points="series.points"
             :label="series.label"
+            :linked="store.chartLinked"
+            :hover-x="hoverEpoch"
+            @update:hover-x="hoverEpoch = $event"
           />
         </div>
       </section>
@@ -294,6 +311,37 @@ async function installRuntime() {
 .section-head span {
   color: var(--yz-faint);
   font-size: var(--yz-fs-xs);
+}
+.head-spacer {
+  flex: 1;
+}
+.link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-subtle);
+  color: var(--yz-muted);
+  font: inherit;
+  font-size: var(--yz-fs-xs);
+  cursor: pointer;
+  transition:
+    background 120ms var(--yz-ease),
+    color 120ms var(--yz-ease),
+    border-color 120ms var(--yz-ease);
+}
+.link-pill:hover {
+  color: var(--yz-text);
+  border-color: var(--yz-border-strong);
+}
+.link-pill.active {
+  background: var(--yz-accent-soft);
+  border-color: color-mix(in srgb, var(--yz-accent) 36%, var(--yz-border));
+  color: var(--yz-accent);
+  font-weight: 500;
 }
 .metric-grid {
   display: grid;

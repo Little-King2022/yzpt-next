@@ -37,7 +37,7 @@ export const useRuns = defineStore('agent-runs', () => {
   let modelopsRevision = 0
   const versions = new Map<string, number>()
   function upsert(run: components['schemas']['AgentRunView'], scope: boolean | AgentScope | null = false) {
-    if (scope === true || scope === 'home') {
+    if (scope === true || scope === 'home' || homeScope.sessions.has(run.conversation_id)) {
       homeRevision++
       homeScope.runs.add(run.id)
       homeScope.sessions.add(run.conversation_id)

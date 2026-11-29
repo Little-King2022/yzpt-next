@@ -25,6 +25,8 @@ import WebSiteIcon from './WebSiteIcon.vue'
 import CodeChange from './CodeChange.vue'
 import ApprovalCard from './ApprovalCard.vue'
 import { webSources } from './webSources'
+import CvTurnMonitor from '../modelops/CvTurnMonitor.vue'
+import { extractTurnJobIds, isSoloAwaitJobsSegment } from '../modelops/turnMonitor'
 
 const props = defineProps<{ run: AgentRun; transcript: Transcript }>()
 const developer = useDeveloper()
@@ -34,15 +36,46 @@ const panel = useAgentic(),
 const clock = useNow()
 const runs = useRuns()
 const modelops = useModelops()
+const isModelopsTurn = computed(
+  () => runs.modelopsSessionIds.includes(props.run.conversation_id) || !!agent.workshopTaskId,
+)
+const turnCvJobs = computed(() => {
+  if (!isModelopsTurn.value) return []
+  const ids = extractTurnJobIds(props.run, props.transcript.blocks, modelops.jobs)
+  return ids
+    .map((id) => modelops.jobs.find((job) => job.id === id))
+    .filter((job): job is NonNullable<typeof job> => Boolean(job))
+})
+const coveredCvJobIds = computed(
+  () =>
+    new Set(
+      turnCvJobs.value
+        .filter((job) => {
+          const op = String((job.params as Record<string, unknown>)?.op ?? '')
+          return (
+            op === 'train' ||
+            op === 'evaluate' ||
+            job.state === 'queued' ||
+            job.state === 'running'
+          )
+        })
+        .map((job) => job.id),
+    ),
+)
 const watchedJobs = computed(() => {
-  const jobs = runs.modelopsSessionIds.includes(props.run.conversation_id)
+  const jobs = isModelopsTurn.value
     ? modelops.jobs
     : runs.homeSessionIds.includes(props.run.conversation_id) && workbench.workspace.path
       ? runs.homeJobs : workbench.jobs
-  return (props.run.watched_jobs ?? []).map((item) => ({
-    ...item, job: jobs.find((job) => job.id === item.id),
-  }))
+  return (props.run.watched_jobs ?? [])
+    .filter((item) => !coveredCvJobIds.value.has(item.id))
+    .map((item) => ({
+      ...item, job: jobs.find((job) => job.id === item.id),
+    }))
 })
+const hasInlineJobCard = computed(
+  () => coveredCvJobIds.value.size > 0 || (props.run.status === 'waiting_job' && watchedJobs.value.length > 0),
+)
 const officeArtifacts = computed(() => runs.artifacts.filter((item) =>
   item.run_id === props.run.id && /\.(docx|xlsx|pdf)$/i.test(String(item.path_rel || item.name || '')),
 ))
@@ -61,7 +94,9 @@ const segments = computed<Segment[]>(() => {
     else if (step) result.push({ kind: 'steps', id: block.id, blocks: [block] })
     else result.push({ kind: 'block', block })
   }
-  return result
+  return result.filter(
+    (segment) => !(hasInlineJobCard.value && segment.kind === 'steps' && isSoloAwaitJobsSegment(segment.blocks)),
+  )
 })
 function segmentKey(segment: Segment) {
   if (segment.kind === 'steps') return 'steps:' + segment.id
@@ -343,15 +378,27 @@ const action = computed(() => {
           :surface="segment.block.content" :draft="segment.block.kind === 'surface-draft'" />
       </template>
       <ApprovalCard v-if="awaitingApproval" :run="run" />
-      <div v-if="run.status === 'waiting_job'" class="watched-jobs" role="status">
-        <span>{{ t('waiting_job') }}</span>
+      <CvTurnMonitor v-if="turnCvJobs.length" :jobs="turnCvJobs" />
+      <div v-if="run.status === 'waiting_job' && watchedJobs.length" class="watched-jobs" role="status">
         <div v-for="item in watchedJobs" :key="item.id" class="watched-job">
-          <span>{{ item.title }}</span>
-          <progress v-if="item.job" :value="item.job.progress" max="1" :aria-label="item.title" />
-          <span v-if="item.job" class="thinking-label">{{ item.job.message }}</span>
+          <div class="watched-job-head">
+            <span class="watched-dot" />
+            <strong>{{ item.title }}</strong>
+            <span class="spacer" />
+            <span v-if="item.job" class="thinking-label">{{ item.job.message }}</span>
+            <span v-if="item.job" class="watched-pct">
+              {{ Math.round(Math.min(1, Math.max(0, item.job.progress)) * 100) }}%
+            </span>
+          </div>
+          <div v-if="item.job" class="watched-track" :aria-label="item.title">
+            <div
+              class="watched-fill"
+              :style="{ width: `${Math.max(2, Math.min(100, Math.round(item.job.progress * 100)))}%` }"
+            />
+          </div>
         </div>
       </div>
-      <div v-else-if="waitingForOutput" class="thinking-pulse" role="status">
+      <div v-else-if="waitingForOutput && run.status !== 'waiting_job'" class="thinking-pulse" role="status">
         <Icon name="thinking_orbit" :size="15" />
         <span class="thinking-label">{{ t('agentWorking') }}</span>
       </div>
@@ -395,17 +442,50 @@ const action = computed(() => {
 <style scoped>
 .watched-jobs {
   display: grid;
-  gap: 6px;
-  font-size: 12px;
-}
-.watched-job {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
 }
-.watched-job progress {
-  width: 96px;
-  height: 8px;
+.watched-job {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--yz-accent) 28%, var(--yz-border));
+  border-radius: var(--yz-radius-lg);
+  background: var(--yz-panel);
+  box-shadow: var(--yz-shadow-sm);
+  font-size: 12.5px;
+}
+.watched-job-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.watched-job-head strong {
+  font-weight: 600;
+  color: var(--yz-text);
+}
+.watched-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--yz-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yz-warning) 20%, transparent);
+}
+.watched-pct {
+  color: var(--yz-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.watched-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--yz-subtle);
+  overflow: hidden;
+}
+.watched-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--yz-accent);
+  transition: width 300ms var(--yz-ease);
 }
 </style>

@@ -1,9 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { resolveLinkedChartPoint } from './turnMonitor'
 import { formatNumber } from './zh-CN'
 
-/** One validation metric over epochs: a single 2px line, recessive axes, hover readout. */
-const props = defineProps<{ points: { x: number; y: number }[]; label: string }>()
+/** One validation metric over epochs: a single 2px line, recessive axes, optional linked crosshair. */
+const props = defineProps<{
+  points: { x: number; y: number }[]
+  label: string
+  linked?: boolean
+  hoverX?: number | null
+}>()
+const emit = defineEmits<{
+  'update:hoverX': [x: number | null]
+}>()
+
 const WIDTH = 520,
   HEIGHT = 160,
   PAD = { left: 40, right: 12, top: 10, bottom: 22 }
@@ -45,6 +55,7 @@ const ticks = computed(() => {
   return [minY, (minY + maxY) / 2, maxY]
 })
 function move(event: PointerEvent) {
+  if (!props.points.length) return
   const box = (event.currentTarget as SVGElement).getBoundingClientRect()
   const position = ((event.clientX - box.left) / box.width) * WIDTH
   let best = 0
@@ -52,15 +63,24 @@ function move(event: PointerEvent) {
     if (Math.abs(x(point.x) - position) < Math.abs(x(props.points[best].x) - position)) best = index
   })
   hover.value = best
+  if (props.linked) emit('update:hoverX', props.points[best].x)
 }
-const active = computed(() => (hover.value === null ? null : props.points[hover.value]))
+function leave() {
+  hover.value = null
+  if (props.linked) emit('update:hoverX', null)
+}
+const active = computed(() =>
+  resolveLinkedChartPoint(props.points, hover.value, props.linked, props.hoverX),
+)
 </script>
 
 <template>
-  <figure class="metric-chart">
+  <figure class="metric-chart" :class="{ 'is-active': !!active }">
     <figcaption>
       <span>{{ label }}</span>
-      <span v-if="active" class="readout">{{ active.x }} · {{ formatNumber(active.y, 4) }}</span>
+      <span v-if="active" class="readout active-readout">
+        {{ active.x }} · {{ formatNumber(active.y, 4) }}
+      </span>
       <span v-else-if="points.length" class="readout"
         >{{ points.at(-1)!.x }} · {{ formatNumber(points.at(-1)!.y, 4) }}</span
       >
@@ -71,7 +91,7 @@ const active = computed(() => (hover.value === null ? null : props.points[hover.
       role="img"
       :aria-label="label"
       @pointermove="move"
-      @pointerleave="hover = null"
+      @pointerleave="leave"
     >
       <defs>
         <linearGradient :id="gradientId" x1="0" y1="0" x2="0" y2="1">
@@ -127,16 +147,26 @@ const active = computed(() => (hover.value === null ? null : props.points[hover.
   border-radius: 10px;
   background: var(--yz-bg);
   box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  transition: border-color 140ms var(--yz-ease);
+}
+.metric-chart.is-active {
+  border-color: color-mix(in srgb, var(--yz-accent) 36%, var(--yz-border));
 }
 figcaption {
   display: flex;
   justify-content: space-between;
+  gap: 6px;
   font-size: var(--yz-fs-sm);
   color: var(--yz-text);
 }
 .readout {
   color: var(--yz-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.readout.active-readout {
+  color: var(--yz-accent);
+  font-weight: 600;
 }
 svg {
   width: 100%;

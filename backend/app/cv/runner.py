@@ -80,18 +80,124 @@ def _metrics(trainer) -> dict:
     return values
 
 
+def _pick_preview_items(items: list, limit: int = 12) -> list:
+    if len(items) <= limit:
+        return list(items)
+    indices = [round(i * (len(items) - 1) / (limit - 1)) for i in range(limit)]
+    seen: list = []
+    for idx in indices:
+        if items[idx] not in seen:
+            seen.append(items[idx])
+    return seen
+
+
+def _publish_preview_manifest(preview_dir: Path, payload: dict) -> None:
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    temp = preview_dir / "manifest.json.tmp"
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temp, preview_dir / "manifest.json")
+
+
+def _write_yolo_previews(run_dir: Path, epoch: int, task: str, weights: Path, data_arg: str,
+                         imgsz: int, device: str) -> None:
+    from ultralytics import YOLO
+
+    if not weights.is_file():
+        return
+    data_path = Path(data_arg)
+    preview_dir = run_dir / "previews"
+    predictor = YOLO(str(weights), task=task)
+    samples: list[dict] = []
+    if task == "classify":
+        val_dir = data_path / "val"
+        if not val_dir.is_dir():
+            return
+        class_dirs = sorted(d for d in val_dir.iterdir() if d.is_dir())
+        names = [d.name.split("_", 1)[-1] for d in class_dirs]
+        files = [(img, idx) for idx, folder in enumerate(class_dirs) for img in sorted(folder.iterdir()) if img.is_file()]
+        for img_path, truth_idx in _pick_preview_items(files):
+            pred = predictor.predict(str(img_path), imgsz=imgsz, device=device, verbose=False)[0]
+            pred_idx = int(pred.probs.top1)
+            samples.append({
+                "image_id": img_path.stem,
+                "truth_label": names[truth_idx] if 0 <= truth_idx < len(names) else None,
+                "predicted_label": names[pred_idx] if 0 <= pred_idx < len(names) else str(pred_idx),
+                "confidence": round(float(pred.probs.top1conf), 4),
+            })
+        task_type = "image_classification"
+    else:
+        val_images_dir = data_path.parent / "images" / "val"
+        if not val_images_dir.is_dir():
+            return
+        files = sorted(p for p in val_images_dir.iterdir() if p.is_file())
+        for img_path in _pick_preview_items(files):
+            pred = predictor.predict(str(img_path), imgsz=imgsz, conf=0.25, iou=0.7, device=device, verbose=False)[0]
+            boxes = pred.boxes
+            xyxy = boxes.xyxy.tolist() if boxes is not None else []
+            box_xywh = [[round(float(x1), 2), round(float(y1), 2), round(float(x2 - x1), 2), round(float(y2 - y1), 2)]
+                        for x1, y1, x2, y2 in xyxy]
+            polygons = None
+            if task == "segment" and getattr(pred, "masks", None) is not None:
+                polygons = [
+                    [[round(float(px), 2), round(float(py), 2)] for px, py in poly.tolist()] if len(poly) >= 3 else None
+                    for poly in pred.masks.xy
+                ]
+            entry: dict = {
+                "image_id": img_path.stem,
+                "predicted_count": len(box_xywh),
+                "boxes": box_xywh,
+                "classes": [int(c) for c in boxes.cls.tolist()] if boxes is not None else [],
+                "scores": [round(float(s), 4) for s in boxes.conf.tolist()] if boxes is not None else [],
+            }
+            if polygons is not None:
+                entry["polygons"] = polygons
+            samples.append(entry)
+        task_type = "instance_segmentation" if task == "segment" else "object_detection"
+    if samples:
+        _publish_preview_manifest(preview_dir, {
+            "schema": "yzpt.cv.previews/1", "epoch": epoch, "source": "live",
+            "task_type": task_type, "samples": samples,
+        })
+
+
 def yolo_train(request: dict) -> None:
     from ultralytics import YOLO
 
     resume = request.get("resume")
     model = YOLO(resume or request["base_weights"], task=request["task"])
     started = time.monotonic()
+    previewed_epochs: set[int] = set()
 
     def batch_end(trainer) -> None:
         if cancelled():
             emit("cancelled", epoch=int(trainer.epoch))
             sys.stdout.flush()
             os._exit(130)
+
+    def model_saved(trainer) -> None:
+        epochs = int(trainer.epochs)
+        epoch = min(int(trainer.epoch) + 1, epochs)
+        if epoch in previewed_epochs:
+            return
+        improved = epoch == 1 or getattr(trainer, "best_fitness", None) == getattr(trainer, "fitness", None)
+        if not improved:
+            return
+        save_dir = Path(trainer.save_dir)
+        weights = save_dir / "weights" / "best.pt"
+        if not weights.is_file():
+            weights = save_dir / "weights" / "last.pt"
+        data_arg = str(request.get("data") or getattr(trainer.args, "data", ""))
+        if not data_arg:
+            return
+        try:
+            _write_yolo_previews(
+                save_dir.parent, epoch, request["task"], weights, data_arg,
+                int(request.get("imgsz") or getattr(trainer.args, "imgsz", 640)),
+                str(request.get("device") or "cpu"),
+            )
+            previewed_epochs.add(epoch)
+        except Exception:  # noqa: BLE001 - previews are best-effort UI evidence.
+            pass
 
     def epoch_end(trainer) -> None:
         epochs = int(trainer.epochs)
@@ -107,6 +213,7 @@ def yolo_train(request: dict) -> None:
             emit("checkpoint", path=str(last), epoch=epoch)
 
     model.add_callback("on_train_batch_end", batch_end)
+    model.add_callback("on_model_save", model_saved)
     model.add_callback("on_fit_epoch_end", epoch_end)
     if resume:
         model.train(resume=True)
@@ -555,6 +662,43 @@ def segformer_train(request: dict) -> None:
             best_score, stale, best_metrics = score, 0, values
             torch.save({"model": model.state_dict(), "config": model.config.to_dict(), "labels": labels,
                         "imgsz": size, "epoch": epoch + 1, "metrics": values}, best)
+            try:
+                import cv2
+
+                preview_dir = Path(request["project"]) / "previews"
+                preview_dir.mkdir(parents=True, exist_ok=True)
+                preview_samples = []
+                with torch.no_grad():
+                    for item in _pick_preview_items(dataset["subsets"]["val"]):
+                        rgb = _read_rgb(item["image"])
+                        truth_map = _read_labels(item["mask"], rgb.shape[:2])
+                        inp = torch.from_numpy(semantic_tensor(rgb, size))[None].to(device)
+                        with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
+                            out = F.interpolate(model(pixel_values=inp).logits, size=(size, size),
+                                                mode="bilinear", align_corners=False)[0].float().cpu().numpy()
+                        pred_map = semantic_classes(out, rgb.shape[1], rgb.shape[0])
+                        ok, encoded = cv2.imencode(".png", pred_map)
+                        if ok:
+                            tmp_png = preview_dir / f"{item['image_id']}.png.tmp"
+                            tmp_png.write_bytes(encoded.tobytes())
+                            os.replace(tmp_png, preview_dir / f"{item['image_id']}.png")
+                        fg_pred, fg_truth = pred_map > 0, truth_map > 0
+                        union = int((fg_pred | fg_truth).sum())
+                        iou_val = 1.0 if union == 0 else int((fg_pred & fg_truth).sum()) / union
+                        total_px = max(1, truth_map.size)
+                        preview_samples.append({
+                            "image_id": item["image_id"],
+                            "iou": round(float(iou_val), 4),
+                            "truth_coverage": round(100.0 * float(fg_truth.sum()) / total_px, 2),
+                            "predicted_coverage": round(100.0 * float(fg_pred.sum()) / total_px, 2),
+                        })
+                if preview_samples:
+                    _publish_preview_manifest(preview_dir, {
+                        "schema": "yzpt.cv.previews/1", "epoch": epoch + 1, "source": "live",
+                        "task_type": "semantic_segmentation", "samples": preview_samples,
+                    })
+            except Exception:  # noqa: BLE001 - previews are best-effort UI evidence.
+                pass
         else:
             stale += 1
         torch.save({

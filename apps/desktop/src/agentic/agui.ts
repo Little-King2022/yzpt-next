@@ -28,6 +28,7 @@ export type Block =
 export interface SurfaceContent {
   surface_id: string
   run_id: string
+  conversation_id?: string
   title?: string | null
   program: string
   actions: string[]

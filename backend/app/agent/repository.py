@@ -57,6 +57,20 @@ class AgentRepository:
         if row.data["workspace_epoch"] != self.ws.epoch:
             raise UserError("运行所属项目上下文已失效", "workspace_changed", 409)
 
+    def verify_workspace(self, run: dict) -> None:
+        if run.get("workspace_id") != self.ws.binding()["workspace_id"]:
+            raise UserError("运行所属项目上下文已失效", "workspace_changed", 409)
+
+    def save_surface_submission(self, run_id: str, ui_surfaces: dict) -> dict:
+        with self.ws.lock:
+            workspace_id = self.ws.binding()["workspace_id"]
+            with self.ws.session() as session:
+                row = self._run(session, run_id)
+                if row.data.get("workspace_id") != workspace_id:
+                    raise UserError("运行所属项目上下文已失效", "workspace_changed", 409)
+                row.data = row.data | {"ui_surfaces": ui_surfaces}
+                return row.data
+
     @staticmethod
     def _session_record(session: Session, data: dict) -> None:
         row = session.get(Entity, data["conversation_id"])
