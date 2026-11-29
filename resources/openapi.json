@@ -14011,6 +14011,26 @@
             }
           },
           {
+            "name": "overlay",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Overlay"
+            }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Full"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -17035,6 +17055,34 @@
               "type": "boolean",
               "default": false,
               "title": "Include Pending"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "out_of_bounds",
+                    "invalid_polygon",
+                    "invalid_box",
+                    "tiny",
+                    "duplicate",
+                    "class_inconsistency",
+                    "empty",
+                    "model_miss",
+                    "model_false_positive",
+                    "needs_review"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
             }
           },
           {
@@ -31571,6 +31619,17 @@
             "type": "string",
             "title": "Image Id"
           },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
           "object_ids": {
             "items": {
               "type": "string"
@@ -31763,6 +31822,13 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
           },
           "issues": {
             "items": {
@@ -41584,7 +41650,8 @@
             "type": "string",
             "enum": [
               "home",
-              "follow_up"
+              "follow_up",
+              "modelops"
             ],
             "title": "Scene"
           },
@@ -41642,6 +41709,28 @@
               }
             ],
             "title": "Observation Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "refresh_nonce": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Nonce"
           }
         },
         "additionalProperties": false,

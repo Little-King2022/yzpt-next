@@ -4391,6 +4391,8 @@ export interface components {
             code: "out_of_bounds" | "invalid_polygon" | "invalid_box" | "tiny" | "duplicate" | "class_inconsistency" | "empty" | "model_miss" | "model_false_positive" | "needs_review";
             /** Image Id */
             image_id: string;
+            /** File */
+            file?: string | null;
             /** Object Ids */
             object_ids?: string[];
             /** Class Id */
@@ -4449,6 +4451,10 @@ export interface components {
             revision: number;
             /** Total */
             total: number;
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            };
             /** Issues */
             issues: components["schemas"]["AnnotationIssue"][];
         };
@@ -8103,7 +8109,7 @@ export interface components {
              * Scene
              * @enum {string}
              */
-            scene: "home" | "follow_up";
+            scene: "home" | "follow_up" | "modelops";
             /** Workspace Id */
             workspace_id: string;
             /** Workspace Epoch */
@@ -8117,6 +8123,10 @@ export interface components {
             experiment_id?: string | null;
             /** Observation Id */
             observation_id?: string | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Refresh Nonce */
+            refresh_nonce?: string | null;
         };
         /** Recommendations */
         Recommendations: {
@@ -19444,7 +19454,10 @@ export interface operations {
     };
     sample_preview_api_v1_cv_datasets__dataset_id__samples__image_id__jpg_get: {
         parameters: {
-            query?: never;
+            query?: {
+                overlay?: boolean;
+                full?: boolean;
+            };
             header?: {
                 authorization?: string;
             };
@@ -21660,6 +21673,7 @@ export interface operations {
                 offset?: number;
                 limit?: number;
                 include_pending?: boolean;
+                code?: ("out_of_bounds" | "invalid_polygon" | "invalid_box" | "tiny" | "duplicate" | "class_inconsistency" | "empty" | "model_miss" | "model_false_positive" | "needs_review") | null;
             };
             header?: {
                 authorization?: string;
