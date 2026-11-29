@@ -212,3 +212,41 @@ def test_timeout_and_partial_results_do_not_create_tasks(client):
     assert client.post(URL, json=body).json() == result.json()
     assert calls == 2
     assert not runtime.repository.list_runs()
+
+
+def test_modelops_recommendations(client):
+    configure(client)
+    runtime = client.app.state.modelops_runtime
+    headers = {"X-Agent-Scope": "modelops"}
+    snapshot = client.get("/api/v1/agent/snapshot", headers=headers).json()
+    task = client.post("/api/v1/cv/tasks", json={
+        "name": "水稻穗分割", "task_type": "semantic_segmentation", "classes": ["稻穗"],
+    }).json()
+    seen = []
+
+    def respond(context):
+        seen.append(context)
+        return [
+            candidate("导入带掩膜的水稻穗数据集", "readiness", "import_cv_dataset"),
+            candidate("搜索 Hugging Face 语义分割模型", "task", "search_huggingface_models"),
+            candidate("检查训练运行时安装状态", "runtime", "install_cv_runtime"),
+        ]
+
+    install(runtime, respond)
+    body = {
+        "scene": "modelops",
+        "task_id": task["id"],
+        "model_selection": MODEL,
+        "workspace_id": snapshot["workspace_id"],
+        "workspace_epoch": snapshot["workspace_epoch"],
+    }
+    first = client.post(URL, json=body, headers=headers)
+    assert first.status_code == 200, first.text
+    assert len(first.json()["items"]) == 3
+    assert seen[0]["facts"]["task"]["name"] == "水稻穗分割"
+    assert "import_cv_dataset" in seen[0]["capabilities"]
+    assert client.post(URL, json=body).status_code == 409
+    refreshed = client.post(URL, json=body | {"refresh_nonce": "manual-1"}, headers=headers)
+    assert refreshed.status_code == 200
+    assert len(seen) == 2
+
