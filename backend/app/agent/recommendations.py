@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 from loguru import logger
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import Agent, PromptedOutput
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelRequestRejectedError, UnexpectedModelBehavior
 from pydantic_ai.models.openai import OpenAIChatModelSettings
 from pydantic_ai.usage import UsageLimits
 from sqlalchemy import func, select
@@ -21,7 +21,7 @@ from ..core import UserError
 from ..db import ControlRequest, Entity, RunEvent, Workspace
 from ..services.project_context import project_facts
 from .clock import read_clock
-from .config import DEEPSEEK_ORIGIN, MINIMAX_ORIGINS, origin
+from .config import DEEPSEEK_ORIGIN, MINIMAX_ORIGINS, PRESET_ORIGINS, endpoint, origin
 from .history import public_answer
 from .home import recent_projects
 from .library_state import library_state
@@ -120,7 +120,21 @@ def _generation_settings(config: AgentModelConfig) -> OpenAIChatModelSettings:
             settings["extra_body"] = {"thinking": {"type": "disabled"}, "reasoning_split": True}
         elif model == "minimax-m3.1-flash":
             settings["openai_reasoning_effort"] = "low"
+    elif config.provider != "google-vertex" and origin(endpoint(config)) not in PRESET_ORIGINS:
+        # Self-hosted servers (vLLM, SGLang) ignore the unified thinking setting; reasoning models then
+        # spend most of the budget thinking. Chat-template kwargs switch it off for Qwen-style templates.
+        settings["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
     return settings
+
+
+def _without_template_kwargs(settings: OpenAIChatModelSettings) -> OpenAIChatModelSettings | None:
+    body = dict(settings.get("extra_body") or {})
+    if body.pop("chat_template_kwargs", None) is None:
+        return None
+    reduced: OpenAIChatModelSettings = {**settings, "extra_body": body}
+    if not body:
+        reduced.pop("extra_body")
+    return reduced
 
 
 def _capabilities(runtime: AgentRuntimeService) -> list[str]:
@@ -409,9 +423,18 @@ class RecommendationService:
                         prompt += "\nChoose fact_ids ONLY from " + json.dumps(list(context["facts"]))
                         prompt += "\nAlready accepted: " + json.dumps([item.text for item in items.values()], ensure_ascii=False)
                     try:
-                        response = await agent.run(prompt, usage_limits=UsageLimits(request_limit=1),
-                                                   instructions="Local time: " + read_clock().iso,
-                                                   model_settings=model_settings)
+                        try:
+                            response = await agent.run(prompt, usage_limits=UsageLimits(request_limit=1),
+                                                       instructions="Local time: " + read_clock().iso,
+                                                       model_settings=model_settings)
+                        except ModelRequestRejectedError:
+                            # A server that refuses chat-template kwargs still serves the plain request.
+                            if (reduced := _without_template_kwargs(model_settings)) is None:
+                                raise
+                            model_settings = reduced
+                            response = await agent.run(prompt, usage_limits=UsageLimits(request_limit=1),
+                                                       instructions="Local time: " + read_clock().iso,
+                                                       model_settings=model_settings)
                     except UnexpectedModelBehavior:
                         if attempts == 1:
                             continue

@@ -83,11 +83,15 @@ def test_home_scope_and_disabled_model(client):
     assert client.post(URL, json=body).status_code == 200
 
 
+NO_TEMPLATE_THINKING = {"chat_template_kwargs": {"enable_thinking": False}}
+
+
 @pytest.mark.parametrize(("provider", "model_id", "fields"), [
     ("minimax", "MiniMax-M3", {"thinking": {"type": "disabled"}, "reasoning_split": True}),
     ("minimax", "MiniMax-M3.1-Flash", {"reasoning_effort": "low"}),
     ("deepseek", "deepseek-flash", {"thinking": {"type": "disabled"}}),
-    ("custom", "MiniMax-M3", {}),
+    ("custom", "MiniMax-M3", NO_TEMPLATE_THINKING),
+    ("rejects-kwargs", "qwen3-agent", {}),
 ])
 def test_home_recommendations_use_provider_specific_lightweight_settings(client, monkeypatch, provider, model_id, fields):
     base_url = "http://127.0.0.1:11434/v1"
@@ -101,7 +105,10 @@ def test_home_recommendations_use_provider_specific_lightweight_settings(client,
     sent = []
 
     def respond(req):
-        sent.append(json.loads(req.content))
+        payload = json.loads(req.content)
+        sent.append(payload)
+        if provider == "rejects-kwargs" and "chat_template_kwargs" in payload:
+            return httpx2.Response(400, json={"error": {"message": "Unrecognized request argument"}})
         items = [candidate(text, "home") for text in ("查看最近项目", "检查项目设置", "查询项目列表")]
         return httpx2.Response(200, json={
             "id": "recommendation", "object": "chat.completion", "created": 1, "model": model_id,
@@ -121,9 +128,14 @@ def test_home_recommendations_use_provider_specific_lightweight_settings(client,
     result = client.post(URL, json=body, headers={"X-Agent-Scope": "home"})
     assert result.status_code == 200, result.text
     assert len(result.json()["items"]) == 3
+    if provider == "rejects-kwargs":
+        rejected, *_ = sent
+        assert rejected["chat_template_kwargs"] == NO_TEMPLATE_THINKING["chat_template_kwargs"]
+        sent = sent[1:]
     [payload] = sent
     assert payload["model"] == model_id
-    assert {key: payload[key] for key in ("thinking", "reasoning_effort", "reasoning_split") if key in payload} == fields
+    keys = ("thinking", "reasoning_effort", "reasoning_split", "chat_template_kwargs")
+    assert {key: payload[key] for key in keys if key in payload} == fields
 
 
 def test_latest_visible_terminal_and_public_evidence(client):
