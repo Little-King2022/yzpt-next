@@ -19,6 +19,7 @@ from .cv.annotation_schemas import (
     AnnotationSave,
     AnnotationSpec,
     AnnotationSpecView,
+    IssueCode,
     RevisionAcceptance,
     SamAnnotationRequest,
     SamplingRequest,
@@ -72,9 +73,10 @@ def annotation_router(ws: ModelOpsWorkspace, jobs: Jobs, settings: Settings) -> 
         offset: int = Query(default=0, ge=0),
         limit: int = Query(default=50, ge=1, le=100),
         include_pending: bool = False,
+        code: IssueCode | None = None,
     ) -> AnnotationQueue:
         return annotations.queue(
-            ws, dataset_id, revision, offset, limit, include_pending=include_pending
+            ws, dataset_id, revision, offset, limit, include_pending=include_pending, code=code
         )
 
     @router.get("/datasets/{dataset_id}/annotation/images/{image_id}.jpg", response_class=Response)

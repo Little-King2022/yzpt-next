@@ -134,8 +134,13 @@ def test_review_revision_conflict_and_immutable_snapshot(workshop, tmp_path):
     assert _ok(workshop.post(base + "/check", json=body, headers=key))["id"] == check["id"]
     queue = _ok(workshop.get(base + "/queue"))
     assert queue["revision"] == 2 and queue["total"] == 1
+    assert queue["counts"] == {"duplicate": 1}
     duplicate = queue["issues"][0]
-    assert duplicate["code"] == "duplicate"
+    assert duplicate["code"] == "duplicate" and duplicate["file"]
+    filtered = _ok(workshop.get(base + "/queue", params={"code": "duplicate"}))
+    assert filtered["total"] == 1 and filtered["counts"] == {"duplicate": 1}
+    empty_filtered = _ok(workshop.get(base + "/queue", params={"code": "tiny"}))
+    assert empty_filtered["total"] == 0 and empty_filtered["counts"] == {"duplicate": 1}
     image_id = duplicate["image_id"]
     blocked = workshop.post(
         CV + "/snapshots", json={"dataset_id": dataset["id"], "annotation_revision": 2}

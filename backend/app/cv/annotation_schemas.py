@@ -150,6 +150,7 @@ class AnnotationObject(BaseModel):
 class AnnotationIssue(BaseModel):
     code: IssueCode
     image_id: str
+    file: str | None = None
     object_ids: list[str] = Field(default_factory=list)
     class_id: int | None = None
     bbox: Box | None = None
@@ -186,6 +187,7 @@ class AnnotationSave(Input):
 class AnnotationQueue(BaseModel):
     revision: int
     total: int
+    counts: dict[str, int] = Field(default_factory=dict)
     issues: list[AnnotationIssue]
 
 

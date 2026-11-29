@@ -257,6 +257,10 @@ def test_dataset_sample_preview_renders_detection_annotations(workshop, tmp_path
     assert image.headers["content-type"] == "image/jpeg"
     with Image.open(io.BytesIO(image.content)) as preview:
         assert preview.size == (64, 48)
+    raw = workshop.get(page["samples"][0]["preview_url"], params={"overlay": "false", "full": "true"})
+    assert raw.status_code == 200
+    assert raw.headers["etag"] != image.headers["etag"]
+    assert raw.content != image.content
 
 
 def test_semantic_mask_dataset_import_and_preview(workshop, tmp_path):

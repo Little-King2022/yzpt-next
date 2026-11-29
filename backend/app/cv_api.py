@@ -145,8 +145,9 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
         return dataset_samples(ws.ensure(), dataset_id, offset, limit)
 
     @router.get("/datasets/{dataset_id}/samples/{image_id}.jpg", response_class=Response)
-    def sample_preview(dataset_id: str, image_id: str, request: Request) -> Response:
-        content, etag = render_sample(ws.ensure(), dataset_id, image_id)
+    def sample_preview(dataset_id: str, image_id: str, request: Request,
+                       overlay: bool = True, full: bool = False) -> Response:
+        content, etag = render_sample(ws.ensure(), dataset_id, image_id, overlay=overlay, full=full)
         headers = {"Cache-Control": "private, max-age=3600", "ETag": etag}
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers=headers)
