@@ -20,6 +20,7 @@ export const useRuns = defineStore('agent-runs', () => {
     workspaceId = ref(''),
     workspaceEpoch = ref(''),
     homeBinding = ref({ workspace_id: '', workspace_epoch: '' }),
+    modelopsBinding = ref({ workspace_id: '', workspace_epoch: '' }),
     recommendationRevision = ref(0)
   /** Ids of global conversations merged into `runs` / `sessionRecords` while a project is open. */
   const homeSessionIds = ref<string[]>([])
@@ -98,6 +99,10 @@ export const useRuns = defineStore('agent-runs', () => {
     if (generation !== lifecycle || revision !== modelopsRevision) return
     const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
     dropModelops()
+    modelopsBinding.value = {
+      workspace_id: snapshot.workspace_id,
+      workspace_epoch: snapshot.workspace_epoch,
+    }
     const incoming = snapshot.runs.filter((item) => !runs.value.some((run) => run.id === item.id))
     runs.value = [...runs.value, ...incoming]
     sessionRecords.value = [...sessionRecords.value, ...incomingSessions]
@@ -334,6 +339,7 @@ export const useRuns = defineStore('agent-runs', () => {
     cursor.value = 0
     workspaceId.value = workspaceEpoch.value = ''
     homeBinding.value = { workspace_id: '', workspace_epoch: '' }
+    modelopsBinding.value = { workspace_id: '', workspace_epoch: '' }
   }
   return {
     runs,
@@ -353,6 +359,7 @@ export const useRuns = defineStore('agent-runs', () => {
     workspaceId,
     workspaceEpoch,
     homeBinding,
+    modelopsBinding,
     recommendationRevision,
     upsert,
     upsertSession,

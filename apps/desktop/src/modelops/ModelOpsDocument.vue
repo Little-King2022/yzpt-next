@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import Icon from '../app/Icon.vue'
 import { useModelops, type CvTask } from '../stores/modelops'
 import { useWorkbench } from '../stores/workbench'
 import TaskList from './TaskList.vue'
 import WorkshopBody from './WorkshopBody.vue'
 import NewTaskDialog from './dialogs/NewTaskDialog.vue'
+import { mt } from './zh-CN'
 
 /** Classic document of the model workshop: the same views without the CV Agent dock. */
 const store = useModelops(),
@@ -13,6 +15,7 @@ const creating = ref(false)
 onMounted(() => void workbench.perform(store.attach))
 onBeforeUnmount(() => store.detach())
 function choose(task: CvTask) {
+  store.section = 'tasks'
   void workbench.perform(() => store.select(task.id))
 }
 </script>
@@ -20,6 +23,17 @@ function choose(task: CvTask) {
 <template>
   <div class="modelops-document">
     <aside class="tasks">
+      <button
+        type="button"
+        class="library-entry"
+        :class="{ active: store.section === 'models' }"
+        data-nav="modelops-library"
+        @click="store.openModels()"
+      >
+        <Icon name="cube" :size="16" />
+        <span class="entry-title">{{ mt('models') }}</span>
+        <span v-if="store.loaded" class="count">{{ store.models.length }}</span>
+      </button>
       <TaskList compact @select="choose" @create="creating = true" />
     </aside>
     <WorkshopBody @create="creating = true" />
@@ -36,9 +50,39 @@ function choose(task: CvTask) {
   background: var(--yz-panel);
 }
 .tasks {
+  display: grid;
+  align-content: start;
+  gap: 6px;
   min-height: 0;
   overflow: auto;
   padding: 6px;
   border-right: 1px solid var(--yz-border);
+}
+.library-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--yz-radius);
+  background: transparent;
+  color: var(--yz-text);
+  font-size: var(--yz-fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.library-entry:hover {
+  background: var(--yz-hover);
+}
+.library-entry.active {
+  background: var(--yz-selected);
+  color: var(--yz-accent);
+}
+.library-entry .count {
+  margin-left: auto;
+  color: var(--yz-faint);
+  font-size: var(--yz-fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 </style>

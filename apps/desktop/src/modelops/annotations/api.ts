@@ -52,10 +52,18 @@ export const annotationApi = {
       }),
     )
   },
-  async queue(dataset_id: string, revision: number, offset = 0) {
+  async queue(
+    dataset_id: string,
+    revision: number,
+    offset = 0,
+    code?: Schemas['AnnotationIssue']['code'],
+  ) {
     return unwrap(
       await api().GET('/api/v1/cv/datasets/{dataset_id}/annotation/queue', {
-        params: { path: { dataset_id }, query: { revision, offset, include_pending: true } },
+        params: {
+          path: { dataset_id },
+          query: { revision, offset, include_pending: true, ...(code ? { code } : {}) },
+        },
       }),
     )
   },

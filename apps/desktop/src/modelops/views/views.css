@@ -1,13 +1,41 @@
 .cv-view {
   display: grid;
   align-content: start;
-  gap: 12px;
-  padding: 14px 16px 24px;
+  gap: 16px;
+  padding: 18px 20px 28px;
+}
+.cv-view :deep(.button) {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 13px;
+  border-radius: 8px;
+  gap: 7px;
+}
+.cv-view :deep(.button.small) {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  border-radius: 7px;
+  gap: 6px;
+}
+.cv-view :deep(.agent-icon-button) {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.cv-view :deep(.agent-icon-button.small) {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+.cv-view :deep(.y-select) {
+  height: 32px;
+  border-radius: 7px;
 }
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 h3 {
   margin: 6px 0 0;
@@ -18,9 +46,88 @@ h3 {
 .empty {
   display: grid;
   justify-items: center;
-  gap: 8px;
-  padding: 36px 0;
+  gap: 10px;
+  padding: 40px 0;
   color: var(--yz-muted);
+}
+.sub-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--yz-border);
+  border-radius: 9px;
+  background: var(--yz-subtle);
+}
+.sub-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--yz-muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition:
+    background 140ms var(--yz-ease),
+    color 140ms var(--yz-ease),
+    box-shadow 140ms var(--yz-ease);
+}
+.sub-switch button:hover:not(.active) {
+  color: var(--yz-text);
+  background: color-mix(in srgb, var(--yz-panel) 55%, transparent);
+}
+.sub-switch button.active {
+  background: var(--yz-panel);
+  color: var(--yz-text);
+  font-weight: 500;
+  box-shadow: var(--yz-shadow-sm);
+}
+.panel-card {
+  display: grid;
+  gap: 10px;
+  padding: 15px 16px;
+  border: 1px solid var(--yz-border);
+  border-radius: 12px;
+  background: var(--yz-panel);
+  box-shadow: var(--yz-shadow-sm);
+}
+.cv-select {
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--yz-border-strong);
+  border-radius: 7px;
+  background: var(--yz-panel);
+  color: var(--yz-text);
+  font: inherit;
+  font-size: var(--yz-fs-sm);
+  cursor: pointer;
+  transition:
+    border-color 120ms var(--yz-ease),
+    box-shadow 120ms var(--yz-ease);
+}
+.cv-select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--yz-text) 28%, var(--yz-border-strong));
+}
+.cv-select:focus-visible {
+  outline: none;
+  border-color: var(--yz-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--yz-accent) 14%, transparent);
+}
+.cv-select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.scroll-table {
+  overflow-x: auto;
+  border: 1px solid var(--yz-border);
+  border-radius: 12px;
+  background: var(--yz-panel);
 }
 .cv-table {
   width: 100%;
@@ -28,23 +135,28 @@ h3 {
   font-size: var(--yz-fs-sm);
 }
 .cv-table th {
-  padding: 6px 8px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--yz-border);
+  background: var(--yz-subtle);
   color: var(--yz-muted);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
 }
 .cv-table td {
-  padding: 7px 8px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--yz-border);
   vertical-align: middle;
+}
+.cv-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 .cv-table tr.selected td {
   background: var(--yz-selected);
 }
 .cv-table tr.clickable {
   cursor: pointer;
+  transition: background 120ms var(--yz-ease);
 }
 .cv-table tr.clickable:hover td {
   background: var(--yz-hover);
@@ -53,12 +165,18 @@ h3 {
   margin-left: 22px;
   width: calc(100% - 22px);
 }
-.num {
+.cv-table th.num,
+.cv-table td.num {
+  width: 1%;
+  padding-left: 16px;
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.actions {
+.cv-table td.actions,
+.cv-table th.actions {
+  width: 1%;
+  padding-left: 14px;
   text-align: right;
   white-space: nowrap;
 }
@@ -104,6 +222,6 @@ h3 {
 .p4-fields .el-input-number {
   width: 100%;
 }
-.scroll-table {
-  overflow-x: auto;
+.scroll-table .cv-table {
+  border-radius: var(--yz-radius-lg);
 }

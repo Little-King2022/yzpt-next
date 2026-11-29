@@ -176,23 +176,23 @@ async function save() {
 .spec-class,
 label {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 .spec-form {
-  max-height: 65vh;
+  max-height: 68vh;
   overflow: auto;
-  padding: 2px;
+  padding: 2px 4px 2px 2px;
 }
 label {
   align-content: start;
   color: var(--yz-muted);
   font-size: var(--yz-fs-xs);
-  gap: 4px;
+  gap: 5px;
 }
 .spec-fields,
 .class-fields {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   align-items: end;
 }
 .spec-fields {
@@ -204,8 +204,10 @@ label {
 .spec-class {
   margin: 0;
   border: 1px solid var(--yz-border);
-  border-radius: 8px;
-  padding: 10px;
+  border-radius: 10px;
+  background: var(--yz-subtle);
+  padding: 12px;
+  gap: 10px;
 }
 input,
 select,
@@ -214,8 +216,20 @@ textarea {
   color: var(--yz-text);
   background: var(--yz-bg);
   border: 1px solid var(--yz-border);
-  border-radius: 6px;
-  padding: 6px;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: var(--yz-fs-sm);
+  transition: border-color 120ms var(--yz-ease);
+}
+input,
+select {
+  height: 34px;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--yz-accent);
 }
 .add-class {
   justify-self: start;
@@ -224,6 +238,11 @@ footer {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  padding-top: 4px;
+}
+footer .button {
+  height: 36px;
+  padding: 0 16px;
 }
 .annotation-error {
   margin: 0;

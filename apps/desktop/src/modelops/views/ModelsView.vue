@@ -24,8 +24,26 @@ const SLOTS: { slot: string; task: string; generic: string }[] = [
 const slotLabel = (slot: string) => mt(slot.replace(':', '_') as ModelopsKey)
 const emptyDefault = (slot: string) => mt(slot === 'task:semantic_segmentation' ? 'noDefault' : 'builtIn')
 const choice = ref<Record<string, string>>({})
+const tab = ref<'list' | 'defaults'>('list')
+const taskFilter = ref<string>('all')
+const taskFilters = [
+  { id: 'all', label: mt('allTasks') },
+  { id: 'object_detection', label: mt('object_detection') },
+  { id: 'instance_segmentation', label: mt('instance_segmentation') },
+  { id: 'semantic_segmentation', label: mt('semantic_segmentation') },
+  { id: 'image_classification', label: mt('image_classification') },
+]
+const matchesFilter = (model: CvModel) => {
+  if (taskFilter.value === 'all') return true
+  if (model.task === taskFilter.value) return true
+  return SLOTS.some(
+    (item) => item.generic === taskFilter.value && (model.task === item.task || model.task === item.generic),
+  )
+}
 const models = computed(() =>
-  [...store.models].sort((a, b) => Number(a.scope === 'bundled') - Number(b.scope === 'bundled')),
+  [...store.models]
+    .filter(matchesFilter)
+    .sort((a, b) => Number(a.scope === 'bundled') - Number(b.scope === 'bundled')),
 )
 const slotsFor = (model: CvModel) =>
   SLOTS.filter((item) => model.task === item.task || model.task === item.generic).map((item) => ({
@@ -75,88 +93,224 @@ const modelName = (id: string | null | undefined, slot: string) =>
 
 <template>
   <div class="cv-view">
-    <div v-if="!models.length" class="empty">
-      <Icon name="cube" :size="26" />
-      <span>{{ mt('noModels') }}</span>
+    <div class="models-bar">
+      <div class="sub-switch">
+        <button type="button" :class="{ active: tab === 'list' }" @click="tab = 'list'">
+          {{ mt('modelListTab') }} · {{ store.models.length }}
+        </button>
+        <button type="button" :class="{ active: tab === 'defaults' }" @click="tab = 'defaults'">
+          {{ mt('defaultSlotsTab') }} · {{ Object.keys(store.defaults.defaults).length }}
+        </button>
+      </div>
+      <div v-if="tab === 'list'" class="filter-pills">
+        <button
+          v-for="item in taskFilters"
+          :key="item.id"
+          type="button"
+          class="filter-pill"
+          :class="{ active: taskFilter === item.id }"
+          @click="taskFilter = item.id"
+        >
+          {{ item.label }}
+        </button>
+      </div>
     </div>
-    <table v-else class="cv-table">
-      <thead>
-        <tr>
-          <th>{{ mt('models') }}</th>
-          <th>{{ mt('taskType') }}</th>
-          <th>{{ mt('family') }}</th>
-          <th class="num">{{ mt('version') }}</th>
-          <th>{{ mt('inputSize') }}</th>
-          <th>{{ mt('applicabilityRange') }}</th>
-          <th class="num">mAP50 / Top-1 / mIoU</th>
-          <th>{{ mt('defaultFor') }}</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="model in models" :key="model.id">
-          <td>
-            {{ model.name }}
+
+    <template v-if="tab === 'list'">
+      <div v-if="!models.length" class="empty">
+        <Icon name="cube" :size="26" />
+        <span>{{ mt('noModels') }}</span>
+      </div>
+      <div v-else class="model-cards">
+        <article v-for="model in models" :key="model.id" class="model-card">
+          <div class="model-head">
+            <Icon name="cube" :size="16" />
+            <strong>{{ model.name }}</strong>
             <span class="status-tag">{{ mt(model.scope === 'bundled' ? 'bundled' : 'user') }}</span>
             <span v-if="!model.available" class="status-tag warning">—</span>
-          </td>
-          <td>{{ mtOr(model.task) }}</td>
-          <td>{{ model.family ?? model.architecture }}</td>
-          <td class="num">{{ model.version }}</td>
-          <td>{{ (model.input_size ?? []).join('×') || '—' }}</td>
-          <td :title="applicability(model) || model.source">{{ applicability(model) || '—' }}</td>
-          <td class="num">
-            <template v-if="headline(model) !== undefined">{{ formatNumber(headline(model)) }}</template>
-            <span v-else class="status-tag">{{ mt('unverified') }}</span>
-          </td>
-          <td>
-            <span v-for="label in defaultsFor(model)" :key="label" class="status-tag passed">{{ label }}</span>
-          </td>
-          <td class="actions">
-            <template v-if="model.scope === 'user' && slotsFor(model).length">
-              <YSelect
-                :model-value="choice[model.id] || slotsFor(model)[0].value"
-                :options="slotsFor(model)"
-                variant="ghost"
-                :aria-label="mt('defaultSlot')"
-                @update:model-value="(value: string) => (choice[model.id] = value)"
-              />
-              <button type="button" class="button small" :disabled="!model.available" @click="makeDefault(model)">
-                {{ mt('setDefault') }}
-              </button>
-            </template>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-
-    <template v-if="Object.keys(store.defaults.defaults).length">
-      <h3>{{ mt('defaultSlot') }}</h3>
-      <table class="cv-table">
-        <tbody>
-          <tr v-for="(id, slot) in store.defaults.defaults" :key="slot">
-            <td>{{ slotLabel(String(slot)) }}</td>
-            <td>{{ modelName(id, String(slot)) }}</td>
-            <td class="actions">
-              <button type="button" class="button small" @click="restore(String(slot))">{{ mt('restoreDefault') }}</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+            <span
+              v-for="label in defaultsFor(model)"
+              :key="label"
+              class="status-tag passed"
+              >{{ label }}</span
+            >
+          </div>
+          <div class="model-meta">
+            <span>{{ mtOr(model.task) }}</span>
+            <span>{{ model.family ?? model.architecture }}</span>
+            <span>v{{ model.version }}</span>
+            <span>{{ (model.input_size ?? []).join('×') || '—' }}</span>
+            <span>{{
+              headline(model) !== undefined ? formatNumber(headline(model)) : mt('unverified')
+            }}</span>
+            <span v-if="applicability(model)" class="scope">{{ applicability(model) }}</span>
+          </div>
+          <div v-if="model.scope === 'user' && slotsFor(model).length" class="model-actions">
+            <YSelect
+              :model-value="choice[model.id] || slotsFor(model)[0].value"
+              :options="slotsFor(model)"
+              variant="ghost"
+              :aria-label="mt('defaultSlot')"
+              @update:model-value="(value: string) => (choice[model.id] = value)"
+            />
+            <button
+              type="button"
+              class="button small"
+              :disabled="!model.available"
+              @click="makeDefault(model)"
+            >
+              {{ mt('setDefault') }}
+            </button>
+          </div>
+        </article>
+      </div>
     </template>
-    <template v-if="history.length">
-      <h3>{{ mt('defaultsHistory') }}</h3>
-      <table class="cv-table">
-        <tbody>
-          <tr v-for="entry in history" :key="String(entry.at) + String(entry.slot)">
-            <td class="mono">{{ String(entry.at).slice(0, 19).replace('T', ' ') }}</td>
-            <td>{{ slotLabel(String(entry.slot)) }}</td>
-            <td>{{ modelName(entry.previous as string | null, String(entry.slot)) }} → {{ modelName(entry.model_id as string | null, String(entry.slot)) }}</td>
-          </tr>
-        </tbody>
-      </table>
+
+    <template v-else>
+      <h3>{{ mt('defaultSlot') }}</h3>
+      <div class="scroll-table">
+        <table class="cv-table">
+          <tbody>
+            <tr v-for="item in SLOTS" :key="item.slot">
+              <td>{{ slotLabel(item.slot) }}</td>
+              <td>
+                <span v-if="store.defaults.defaults[item.slot]" class="status-tag passed">
+                  {{ modelName(store.defaults.defaults[item.slot], item.slot) }}
+                </span>
+                <span v-else class="status-tag">{{ emptyDefault(item.slot) }}</span>
+              </td>
+              <td class="actions">
+                <button
+                  v-if="store.defaults.defaults[item.slot]"
+                  type="button"
+                  class="button small"
+                  @click="restore(item.slot)"
+                >
+                  {{ mt('restoreDefault') }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <details v-if="history.length" class="history-details" open>
+        <summary>{{ mt('defaultsHistory') }}（{{ history.length }}）</summary>
+        <div class="scroll-table">
+          <table class="cv-table">
+            <tbody>
+              <tr v-for="entry in history" :key="String(entry.at) + String(entry.slot)">
+                <td class="mono">{{ String(entry.at).slice(0, 19).replace('T', ' ') }}</td>
+                <td>{{ slotLabel(String(entry.slot)) }}</td>
+                <td>
+                  {{ modelName(entry.previous as string | null, String(entry.slot)) }} →
+                  {{ modelName(entry.model_id as string | null, String(entry.slot)) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
     </template>
   </div>
 </template>
 
 <style scoped src="./views.css"></style>
+<style scoped>
+.models-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sub-switch {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-subtle);
+}
+.sub-switch button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--yz-radius) - 2px);
+  background: transparent;
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-xs);
+  cursor: pointer;
+}
+.sub-switch button.active {
+  background: var(--yz-panel);
+  color: var(--yz-text);
+  font-weight: 500;
+}
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.filter-pill {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--yz-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-xs);
+  cursor: pointer;
+}
+.filter-pill.active {
+  border-color: var(--yz-accent);
+  background: var(--yz-accent-soft);
+  color: var(--yz-accent);
+}
+.model-cards {
+  display: grid;
+  gap: 8px;
+}
+.model-card {
+  display: grid;
+  gap: 6px;
+  padding: 11px 13px;
+  border: 1px solid var(--yz-border);
+  border-radius: 10px;
+  background: var(--yz-bg);
+  transition:
+    border-color 140ms var(--yz-ease),
+    box-shadow 140ms var(--yz-ease);
+}
+.model-card:hover {
+  border-color: var(--yz-border-strong);
+  box-shadow: var(--yz-shadow-sm);
+}
+.model-head,
+.model-meta,
+.model-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.model-head strong {
+  font-size: var(--yz-fs-sm);
+}
+.model-meta {
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-xs);
+}
+.model-actions {
+  justify-content: flex-end;
+  padding-top: 4px;
+  border-top: 1px solid var(--yz-border);
+}
+.history-details {
+  font-size: var(--yz-fs-xs);
+  color: var(--yz-muted);
+}
+.history-details summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+</style>

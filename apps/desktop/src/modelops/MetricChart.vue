@@ -34,6 +34,12 @@ const path = computed(() =>
     .map((point, index) => `${index ? 'L' : 'M'}${x(point.x).toFixed(1)},${y(point.y).toFixed(1)}`)
     .join(''),
 )
+const areaPath = computed(() => {
+  if (props.points.length < 2) return ''
+  const baseline = HEIGHT - PAD.bottom
+  return `${path.value}L${x(props.points.at(-1)!.x).toFixed(1)},${baseline}L${x(props.points[0]!.x).toFixed(1)},${baseline}Z`
+})
+const gradientId = `metric-grad-${Math.random().toString(36).slice(2, 9)}`
 const ticks = computed(() => {
   const { minY, maxY } = bounds.value
   return [minY, (minY + maxY) / 2, maxY]
@@ -67,6 +73,12 @@ const active = computed(() => (hover.value === null ? null : props.points[hover.
       @pointermove="move"
       @pointerleave="hover = null"
     >
+      <defs>
+        <linearGradient :id="gradientId" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--yz-data, var(--yz-accent))" stop-opacity="0.22" />
+          <stop offset="100%" stop-color="var(--yz-data, var(--yz-accent))" stop-opacity="0.01" />
+        </linearGradient>
+      </defs>
       <g class="grid">
         <line
           v-for="tick in ticks"
@@ -88,6 +100,7 @@ const active = computed(() => (hover.value === null ? null : props.points[hover.
         <text :x="PAD.left" :y="HEIGHT - 6">{{ bounds.minX }}</text>
         <text :x="WIDTH - PAD.right" :y="HEIGHT - 6" text-anchor="end">{{ points.at(-1)!.x }}</text>
       </g>
+      <path class="area" :d="areaPath" :fill="`url(#${gradientId})`" />
       <path class="line" :d="path" />
       <g v-if="active">
         <line
