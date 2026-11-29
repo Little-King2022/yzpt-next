@@ -11,6 +11,15 @@
   --ag-spine: color-mix(in srgb, var(--yz-border-strong) 80%, transparent);
   --ag-live: var(--yz-warning);
   --ag-bubble: color-mix(in srgb, var(--yz-accent-soft) 55%, var(--yz-subtle));
+  --ag-glass-sheen-top: rgba(255, 255, 255, calc(0.78 * var(--yz-composer-light, 0.65)));
+  --ag-glass-sheen-mid: rgba(255, 255, 255, calc(0.2 * var(--yz-composer-light, 0.65)));
+  --ag-glass-edge-top: rgba(255, 255, 255, calc(0.94 * var(--yz-composer-light, 0.65)));
+  --ag-glass-edge-bottom: rgba(255, 255, 255, calc(0.42 * var(--yz-composer-light, 0.65)));
+  --ag-glass-border: color-mix(in srgb, var(--yz-border-strong) 62%, rgba(255, 255, 255, 0.85));
+  --ag-glass-pointer: rgba(255, 255, 255, calc(0.56 * var(--yz-composer-light, 0.65)));
+  --ag-glass-shadow-tight: rgba(23, 32, 42, calc(0.08 * var(--yz-composer-light, 0.65)));
+  --ag-glass-shadow-ambient: rgba(23, 32, 42, calc(0.13 * var(--yz-composer-light, 0.65)));
+  --ag-glass-shadow-focus: rgba(23, 32, 42, calc(0.17 * var(--yz-composer-light, 0.65)));
   --agent-surface: var(--ag-canvas);
   --agent-rail: var(--ag-rail);
   display: flex;
@@ -20,6 +29,17 @@
   background: var(--ag-canvas);
   color: var(--yz-text);
   font-size: 13px;
+}
+:root[data-theme='dark'] .agentic-workspace {
+  --ag-glass-sheen-top: rgba(255, 255, 255, calc(0.13 * var(--yz-composer-light, 0.65)));
+  --ag-glass-sheen-mid: rgba(255, 255, 255, calc(0.03 * var(--yz-composer-light, 0.65)));
+  --ag-glass-edge-top: rgba(255, 255, 255, calc(0.25 * var(--yz-composer-light, 0.65)));
+  --ag-glass-edge-bottom: rgba(255, 255, 255, calc(0.07 * var(--yz-composer-light, 0.65)));
+  --ag-glass-border: color-mix(in srgb, var(--yz-border-strong) 68%, rgba(255, 255, 255, 0.24));
+  --ag-glass-pointer: rgba(255, 255, 255, calc(0.15 * var(--yz-composer-light, 0.65)));
+  --ag-glass-shadow-tight: rgba(0, 0, 0, calc(0.32 * var(--yz-composer-light, 0.65)));
+  --ag-glass-shadow-ambient: rgba(0, 0, 0, calc(0.46 * var(--yz-composer-light, 0.65)));
+  --ag-glass-shadow-focus: rgba(0, 0, 0, calc(0.56 * var(--yz-composer-light, 0.65)));
 }
 .agentic-workspace .spacer {
   flex: 1;
@@ -392,10 +412,10 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 8px 28px 24px;
+  padding: 8px 20px 24px;
 }
 .conversation-column {
-  max-width: 780px;
+  max-width: 820px;
   margin: 0 auto;
 }
 .agentic-empty {
@@ -1010,7 +1030,7 @@
 .jump-latest {
   position: absolute;
   left: 50%;
-  bottom: 150px;
+  bottom: calc(var(--composer-dock-height, 136px) + 12px);
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
@@ -1370,12 +1390,42 @@
 }
 
 /* ---------- Composer ---------- */
+.composer-dock {
+  position: relative;
+  flex: none;
+  padding: 0 0 18px;
+}
+:root[data-composer-glass='on'] .conversation.has-composer .messages {
+  padding-bottom: calc(var(--composer-dock-height, 136px) + 18px);
+}
+:root[data-composer-glass='on'] .composer-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  padding: 10px 0 18px;
+  pointer-events: none;
+}
+:root[data-composer-glass='on'] .composer-dock::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 28px;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--ag-canvas) 62%, transparent) 100%
+  );
+}
 .composer {
   position: relative;
   flex: none;
   max-width: 780px;
-  width: calc(100% - 56px);
-  margin: 0 auto 18px;
+  width: calc(100% - 76px);
+  margin: 0 auto;
+  pointer-events: auto;
   background: var(--ag-sheet);
   border: 1px solid var(--yz-border-strong);
   border-radius: var(--yz-radius-xl);
@@ -1385,6 +1435,70 @@
     border-color 360ms var(--yz-ease),
     box-shadow 360ms var(--yz-ease),
     background 180ms var(--yz-ease);
+}
+:root[data-composer-glass='on'] .composer {
+  background:
+    linear-gradient(
+      162deg,
+      var(--ag-glass-sheen-top) 0%,
+      var(--ag-glass-sheen-mid) 34%,
+      transparent 68%,
+      color-mix(in srgb, var(--yz-accent) var(--yz-composer-accent-sheen, 3%), transparent) 100%
+    ),
+    color-mix(in srgb, var(--ag-sheet) var(--yz-composer-fill, 70%), transparent);
+  backdrop-filter: blur(var(--yz-composer-blur, 8px)) saturate(var(--yz-composer-saturate, 139%));
+  -webkit-backdrop-filter: blur(var(--yz-composer-blur, 8px))
+    saturate(var(--yz-composer-saturate, 139%));
+  border-color: var(--ag-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--ag-glass-edge-top),
+    inset 0 1px 12px -2px var(--ag-glass-sheen-mid),
+    inset 0 -1px 0 var(--ag-glass-edge-bottom),
+    0 2px 6px -1px var(--ag-glass-shadow-tight),
+    0 12px 32px -6px var(--ag-glass-shadow-ambient),
+    0 4px 18px -4px
+      color-mix(in srgb, var(--yz-accent) var(--yz-composer-accent-shadow, 6.5%), transparent);
+}
+:root[data-composer-glass='on'] .composer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(
+      260px circle at var(--glass-x, 50%) var(--glass-y, 0%),
+      var(--ag-glass-pointer),
+      transparent 68%
+    ),
+    linear-gradient(90deg, transparent 10%, var(--ag-glass-edge-top) 50%, transparent 90%);
+  background-repeat: no-repeat;
+  background-size:
+    100% 100%,
+    100% 1px;
+  background-position:
+    0 0,
+    top center;
+  opacity: 0.45;
+  transition: opacity 220ms var(--yz-ease);
+}
+:root[data-composer-glass='on'] .composer.glass-lit::after {
+  opacity: 1;
+}
+:root[data-motion='reduced'][data-composer-glass='on'] .composer::after {
+  transition: none;
+  background: linear-gradient(90deg, transparent 10%, var(--ag-glass-edge-top) 50%, transparent 90%);
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  background-position: top center;
+  opacity: 0.7;
+}
+:root[data-composer-glass='on'] .composer > textarea,
+:root[data-composer-glass='on'] .composer > .composer-bar,
+:root[data-composer-glass='on'] .composer > .composer-tokens {
+  position: relative;
+  z-index: 1;
 }
 /* Working uses the idle focus glow as its base; a soft halo breathes on top. The halo's
    strength is a transitioned custom property, so it fades in and out rather than snapping
@@ -1432,9 +1546,47 @@
     var(--yz-shadow-lg),
     0 0 0 3px color-mix(in srgb, var(--yz-accent) 12%, transparent);
 }
+:root[data-composer-glass='on'] .composer:focus-within,
+:root[data-composer-glass='on'] .composer.thinking {
+  border-color: color-mix(in srgb, var(--yz-accent) 55%, var(--ag-glass-border));
+  box-shadow:
+    inset 0 1px 0 var(--ag-glass-edge-top),
+    inset 0 1px 14px -2px var(--ag-glass-sheen-mid),
+    inset 0 -1px 0 var(--ag-glass-edge-bottom),
+    0 2px 8px -1px var(--ag-glass-shadow-tight),
+    0 16px 38px -6px var(--ag-glass-shadow-focus),
+    0 0 0 3px color-mix(in srgb, var(--yz-accent) 13%, transparent);
+}
 .composer.dragging {
   border-color: var(--yz-accent);
   background: color-mix(in srgb, var(--yz-accent-soft) 30%, var(--ag-sheet));
+}
+:root[data-composer-glass='on'] .composer.dragging {
+  border-color: var(--yz-accent);
+  background:
+    linear-gradient(162deg, var(--ag-glass-sheen-top) 0%, transparent 65%),
+    color-mix(
+      in srgb,
+      var(--yz-accent-soft) 36%,
+      color-mix(in srgb, var(--ag-sheet) var(--yz-composer-fill, 70%), transparent)
+    );
+}
+:root[data-composer-glass='on'] .composer-tokens .token:not(.ghost):not(.selection) {
+  background: color-mix(in srgb, var(--yz-subtle) 78%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--yz-border) 72%, transparent);
+}
+:root[data-composer-glass='on'] .mention-picker {
+  background: color-mix(
+    in srgb,
+    var(--yz-panel) var(--yz-composer-popover-fill, 82%),
+    transparent
+  );
+  backdrop-filter: blur(var(--yz-composer-blur, 8px)) saturate(var(--yz-composer-saturate, 139%));
+  -webkit-backdrop-filter: blur(var(--yz-composer-blur, 8px))
+    saturate(var(--yz-composer-saturate, 139%));
+  box-shadow:
+    inset 0 1px 0 var(--ag-glass-edge-top),
+    var(--yz-shadow-lg);
 }
 .drop-hint {
   position: absolute;

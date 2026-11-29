@@ -6,6 +6,7 @@ import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import YSegmented from '../ui/YSegmented.vue'
 import DisplayScaleSettings from './DisplayScaleSettings.vue'
+import ComposerGlassSettings from './ComposerGlassSettings.vue'
 import type { MotionPreference } from '../app/motion'
 import {
   cachedAppearance,
@@ -92,6 +93,10 @@ function setTheme(theme: 'light' | 'dark') {
     <section>
       <h3>{{ t('displayScale') }}</h3>
       <DisplayScaleSettings />
+    </section>
+    <section>
+      <h3>{{ t('composerSurface') }}</h3>
+      <ComposerGlassSettings />
     </section>
     <section>
       <h3>{{ t('interfaceFont') }}</h3>

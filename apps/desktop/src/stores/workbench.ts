@@ -1145,9 +1145,13 @@ export const useWorkbench = defineStore('workbench', () => {
     unwrap(await api().PUT('/api/v1/settings', { body: { theme: theme.value } }))
   }
   async function setAppearance(patch: Partial<Appearance>) {
+    const base = normalizeAppearance(preferences.value.appearance ?? cachedAppearance())
     const next = normalizeAppearance({
-      ...normalizeAppearance(preferences.value.appearance ?? cachedAppearance()),
+      ...base,
       ...patch,
+      composerGlass: patch.composerGlass
+        ? { ...base.composerGlass, ...patch.composerGlass }
+        : base.composerGlass,
     })
     await savePreferences({ appearance: next })
   }

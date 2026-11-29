@@ -13,6 +13,16 @@ export type StyleId = 'mineral' | 'ink' | 'graphite'
 export type FontId = 'system' | 'harmony' | 'misans' | 'notoSans' | 'notoSerif' | 'wenkai'
 export type ChatFontId = 'inherit' | FontId
 
+export interface ComposerGlass {
+  enabled: boolean
+  /** Percent; 0 is opaque and higher values make the composer more translucent. */
+  transparency: number
+  /** Pixels; backdrop blur radius behind the floating composer. */
+  blur: number
+  /** Percent; strength of specular highlights, inner glass bevel, and depth shadow. */
+  lighting: number
+}
+
 export interface Appearance {
   style: StyleId
   uiFont: FontId
@@ -22,11 +32,26 @@ export interface Appearance {
   contrast: number
   /** Percent; whole-window zoom like a browser's Ctrl +/-. */
   zoom: number
+  /** Frosted glass and optical light/shadow surface for the Agentic composer. */
+  composerGlass: ComposerGlass
 }
 
 export const contrastRange = { min: 80, max: 200, step: 5 } as const
 /** Browser-like zoom stops; keyboard and slider both move between them. */
 export const zoomSteps = [67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const
+
+export const composerGlassRanges = {
+  transparency: { min: 0, max: 85, step: 5 },
+  blur: { min: 0, max: 40, step: 2 },
+  lighting: { min: 0, max: 100, step: 5 },
+} as const
+
+export const defaultComposerGlass: ComposerGlass = {
+  enabled: true,
+  transparency: 30,
+  blur: 8,
+  lighting: 65,
+}
 
 export const defaultAppearance: Appearance = {
   style: 'mineral',
@@ -35,12 +60,67 @@ export const defaultAppearance: Appearance = {
   motion: defaultMotionPreference,
   contrast: 120,
   zoom: 100,
+  composerGlass: { ...defaultComposerGlass },
+}
+
+function clampStepped(
+  value: unknown,
+  fallback: number,
+  range: { readonly min: number; readonly max: number; readonly step: number },
+) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(range.max, Math.max(range.min, Math.round(value / range.step) * range.step))
 }
 
 function normalizeContrast(value: unknown) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return defaultAppearance.contrast
-  const { min, max, step } = contrastRange
-  return Math.min(max, Math.max(min, Math.round(value / step) * step))
+  return clampStepped(value, defaultAppearance.contrast, contrastRange)
+}
+
+export function normalizeComposerGlass(value: unknown): ComposerGlass {
+  const source = (value && typeof value === 'object' ? value : {}) as Partial<ComposerGlass>
+  return {
+    enabled:
+      typeof source.enabled === 'boolean' ? source.enabled : defaultComposerGlass.enabled,
+    transparency: clampStepped(
+      source.transparency,
+      defaultComposerGlass.transparency,
+      composerGlassRanges.transparency,
+    ),
+    blur: clampStepped(source.blur, defaultComposerGlass.blur, composerGlassRanges.blur),
+    lighting: clampStepped(
+      source.lighting,
+      defaultComposerGlass.lighting,
+      composerGlassRanges.lighting,
+    ),
+  }
+}
+
+export function composerGlassVars(glass: ComposerGlass) {
+  const normalized = normalizeComposerGlass(glass)
+  const fill = 100 - normalized.transparency
+  const light = normalized.lighting / 100
+  const saturate =
+    normalized.blur > 0
+      ? Math.round(115 + (normalized.blur / composerGlassRanges.blur.max) * 55 + light * 20)
+      : 100
+  return {
+    '--yz-composer-fill': `${fill}%`,
+    '--yz-composer-popover-fill': `${Math.max(fill, 82)}%`,
+    '--yz-composer-blur': `${normalized.blur}px`,
+    '--yz-composer-saturate': `${saturate}%`,
+    '--yz-composer-light': light.toFixed(2),
+    '--yz-composer-accent-sheen': `${(light * 4.5).toFixed(2)}%`,
+    '--yz-composer-accent-shadow': `${(light * 10).toFixed(2)}%`,
+  } as const
+}
+
+export function applyComposerGlass(glass: ComposerGlass) {
+  const normalized = normalizeComposerGlass(glass)
+  const root = document.documentElement
+  root.dataset.composerGlass = normalized.enabled ? 'on' : 'off'
+  for (const [token, value] of Object.entries(composerGlassVars(normalized))) {
+    root.style.setProperty(token, value)
+  }
 }
 
 function normalizeZoom(value: unknown) {
@@ -172,6 +252,7 @@ export function normalizeAppearance(value: unknown): Appearance {
     motion: normalizeMotion(source.motion),
     contrast: normalizeContrast(source.contrast),
     zoom: normalizeZoom(source.zoom),
+    composerGlass: normalizeComposerGlass(source.composerGlass),
   }
 }
 
@@ -207,6 +288,7 @@ export async function applyAppearance(appearance: Appearance) {
   root.dataset.uiFont = ui.kind
   root.dataset.chatFont = chat.kind
   applyContrast(appearance.contrast)
+  applyComposerGlass(appearance.composerGlass)
   root.style.setProperty('--yz-zoom', String(appearance.zoom / 100))
   void window.yzpt?.app.zoom?.(appearance.zoom / 100)
   try {

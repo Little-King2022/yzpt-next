@@ -24,6 +24,8 @@ const agent = useAgent(),
   workbench = useWorkbench(),
   panel = useAgentic()
 const scroller = ref<HTMLElement>(),
+  composerDock = ref<HTMLElement>(),
+  composerDockHeight = ref(136),
   atBottom = ref(true),
   unread = ref(false)
 const observedLive = shallowRef(new Set<string>())
@@ -98,6 +100,24 @@ onMounted(() => {
   if (content) observer.observe(content)
 })
 onBeforeUnmount(() => observer?.disconnect())
+watch(
+  composerDock,
+  (node, _, onCleanup) => {
+    if (!node) return
+    const syncHeight = () => {
+      const next = Math.ceil(node.getBoundingClientRect().height)
+      if (!next || next === composerDockHeight.value) return
+      const keepBottom = atBottom.value
+      composerDockHeight.value = next
+      if (keepBottom) void bottom()
+    }
+    syncHeight()
+    const dockObserver = new ResizeObserver(syncHeight)
+    dockObserver.observe(node)
+    onCleanup(() => dockObserver.disconnect())
+  },
+  { flush: 'post' },
+)
 
 const editing = ref(false),
   draft = ref(''),
@@ -214,7 +234,12 @@ const cvStarters = computed(() => {
 })
 </script>
 <template>
-  <section class="conversation" :aria-label="t('conversation')">
+  <section
+    class="conversation"
+    :class="{ 'has-composer': available }"
+    :style="{ '--composer-dock-height': `${composerDockHeight}px` }"
+    :aria-label="t('conversation')"
+  >
     <header class="pane-header">
       <button v-if="panel.sidebarCollapsed" class="agent-icon-button" :aria-label="t('expandSidebar')" :title="t('expandSidebar')" @click="panel.sidebarCollapsed = false"><Icon name="panel_left" :size="17" /></button>
       <template v-if="session">
@@ -281,6 +306,8 @@ const cvStarters = computed(() => {
     <Transition name="jump-pill">
       <button v-if="available && unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
     </Transition>
-    <Composer v-if="available" ref="composer" />
+    <div v-if="available" ref="composerDock" class="composer-dock">
+      <Composer ref="composer" />
+    </div>
   </section>
 </template>

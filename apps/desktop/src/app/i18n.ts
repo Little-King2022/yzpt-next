@@ -1118,6 +1118,11 @@ export const zh = {
   displayScale: '显示',
   contrast: '对比度',
   interfaceZoom: '缩放',
+  composerSurface: '对话输入框',
+  composerGlass: '透明毛玻璃',
+  composerTransparency: '透明度',
+  composerBlur: '模糊度',
+  composerLighting: '光影强度',
   all: '全部',
   // Formats with {n}
   savedPlots: '已保存 {n} 个小区',
