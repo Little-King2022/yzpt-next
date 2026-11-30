@@ -2,9 +2,14 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useModelops, type CvTask, type CvTaskDetail } from '../../src/stores/modelops'
 
-const requests = vi.hoisted(() => ({ get: vi.fn(), stream: vi.fn(async () => {}) }))
+const requests = vi.hoisted(() => ({
+  get: vi.fn(),
+  del: vi.fn(),
+  patch: vi.fn(),
+  stream: vi.fn(async () => {}),
+}))
 vi.mock('../../src/api/client', () => ({
-  api: () => ({ GET: requests.get }),
+  api: () => ({ GET: requests.get, DELETE: requests.del, PATCH: requests.patch }),
   eventStream: requests.stream,
   unwrap: (value: { data: unknown }) => value.data,
 }))
@@ -48,6 +53,7 @@ beforeEach(() => {
     if (path === '/api/v1/cv/runtime' || path === '/api/v1/cv/hub/settings')
       return { data: {} }
     if (path === '/api/v1/cv/examples') return { data: [] }
+    if (path === '/api/v1/cv/events/cursor') return { data: { cursor: 104_872 } }
     if (path === '/api/v1/cv/training/{training_run_id}/metrics') return { data: [] }
     if (path === '/api/v1/cv/datasets/{dataset_id}/samples')
       return {
@@ -85,9 +91,11 @@ it('loads bounded annotated dataset samples into the shared workshop store', asy
 
 it('reconciles task counts, detail, jobs, library and defaults after Agent mutations', async () => {
   const store = useModelops()
-  store.tasks = [stale]
+  requests.get.mockImplementationOnce(async () => ({ data: [stale] }))
+  await store.refreshTasks()
   store.selectedTaskId = stale.id
   store.detail = { ...detail, task: stale, snapshots: [], splits: [] }
+  requests.get.mockClear()
 
   await store.refreshState()
 
@@ -166,4 +174,106 @@ it('keeps epoch writes on the metrics path and refreshes full detail at Job comp
     store.detach()
     vi.useRealTimers()
   }
+})
+
+type StreamHandler = (message: { event: string; data: unknown }) => void
+const streamArgs = () =>
+  requests.stream.mock.calls[0] as unknown as [StreamHandler, AbortSignal, string, string]
+
+it('streams workshop changes from the cursor read before the initial load', async () => {
+  const store = useModelops()
+  try {
+    await store.attach()
+    const paths = requests.get.mock.calls.map(([path]) => path)
+    expect(paths[0]).toBe('/api/v1/cv/events/cursor')
+    const [, , cursor, path] = streamArgs()
+    expect(cursor).toBe('104872')
+    expect(path).toBe('/api/v1/cv/events')
+  } finally {
+    store.detach()
+  }
+})
+
+it('refreshes only the library on a model-library change from the Agent, MCP or a route', async () => {
+  vi.useFakeTimers()
+  const store = useModelops()
+  try {
+    await store.attach()
+    expect(store.models).toEqual([registered])
+    const [onEvent] = streamArgs()
+    released = false
+    requests.get.mockClear()
+    onEvent({
+      event: 'domain.changed',
+      data: { operation: 'model_library.changed', kind: 'model_library', id: registered.id, action: 'remove' },
+    })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(requests.get.mock.calls.map(([path]) => path)).toEqual([
+      '/api/v1/cv/models',
+      '/api/v1/cv/models/defaults',
+    ])
+    expect(store.models).toEqual([])
+  } finally {
+    store.detach()
+    vi.useRealTimers()
+  }
+})
+
+it('coalesces a burst of changes and runs one more pass for changes seen mid-refresh', async () => {
+  vi.useFakeTimers()
+  const store = useModelops()
+  try {
+    await store.attach()
+    const [onEvent] = streamArgs()
+    requests.get.mockClear()
+    for (let index = 0; index < 50; index++)
+      onEvent({ event: 'domain.changed', data: { kind: 'cv_candidate', id: `c${index}` } })
+    await vi.advanceTimersByTimeAsync(300)
+    const listed = () =>
+      requests.get.mock.calls.filter(([path]) => path === '/api/v1/cv/tasks').length
+    expect(listed()).toBe(1)
+
+    let finish: (() => void) | undefined
+    const implementation = requests.get.getMockImplementation()!
+    requests.get.mockImplementation(async (path: string, options?: unknown) => {
+      if (path === '/api/v1/cv/tasks') await new Promise<void>((resolve) => (finish = resolve))
+      return implementation(path, options)
+    })
+    onEvent({ event: 'domain.changed', data: { kind: 'cv_candidate', id: 'late-1' } })
+    await vi.advanceTimersByTimeAsync(300)
+    onEvent({ event: 'domain.changed', data: { kind: 'model_release', id: 'late-2' } })
+    requests.get.mockImplementation(implementation)
+    finish?.()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(listed()).toBe(3)
+  } finally {
+    store.detach()
+    vi.useRealTimers()
+  }
+})
+
+it('deletes a library model and lists archived tasks for restore', async () => {
+  const archived = { ...current, id: 'task-2', name: '旧任务', status: 'archived' } as CvTask
+  requests.get.mockImplementationOnce(async () => ({ data: [current, archived] }))
+  requests.del.mockResolvedValue({
+    data: { deleted: true, model_id: registered.id, name: registered.id, task_id: null },
+  })
+  requests.patch.mockResolvedValue({ data: { ...archived, status: 'active' } })
+  const store = useModelops()
+  await store.refreshTasks()
+  expect(store.tasks.map((task) => task.id)).toEqual(['task-1'])
+  expect(store.archivedTasks.map((task) => task.id)).toEqual(['task-2'])
+
+  await store.refreshModels()
+  released = false
+  await store.deleteModel(registered.id)
+  expect(requests.del).toHaveBeenCalledWith('/api/v1/cv/models/{model_id}', {
+    params: { path: { model_id: registered.id } },
+  })
+  expect(store.models).toEqual([])
+
+  await store.restoreTask('task-2')
+  expect(requests.patch.mock.calls[0][1]).toMatchObject({ body: { status: 'active' } })
+  expect(store.archivedTasks).toEqual([])
+  expect(store.selectedTaskId).toBe('task-2')
 })

@@ -32,6 +32,7 @@ from ..cv.schemas import (
     DatasetImportRequest,
     DatasetInspectRequest,
     DefaultModelRequest,
+    DeleteModelRequest,
     EvaluationRequest,
     ProjectSourceCatalog,
     RegisterRequest,
@@ -109,6 +110,9 @@ source. If neither provides a value, ask for the fixed GSD in cm/pixel. The fiel
 empty when the user says it is unknown or training used mixed GSDs.
 The registered model can then run in a project via try_cv_model or Classic 表型分析 → 模型解析 → 语义覆盖度.
 The separate approved project default slot is task:semantic_segmentation.
+delete_cv_model removes a user-library model version only when the user asks for it; it needs approval,
+refuses bundled models and models that are still a default, and keeps the modelling task records.
+delete_cv_dataset removes a dataset only on request and with approval; snapshots and splits stay.
 Long work always runs as Jobs. Submit, give a brief progress update and call await_jobs to end the turn.
 The system resumes the task when the watched Job finishes; use the saved terminal result to continue.
 Use read_cv_job for a single status read when needed. Never loop on status reads or invent metrics,
@@ -655,6 +659,23 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
         return {"model_id": model.id, "name": model.name, "task": model.task, "classes": model.classes,
                 "training_gsd_cm": model.training_gsd_cm}
 
+    @tools.tool(sequential=True)
+    def delete_cv_model(ctx: RunContext[AgentDependencies], request: DeleteModelRequest) -> dict:
+        """Delete a user-library model version and detach its workshop candidate. Requires the user's
+        approval; bundled models and models that are still a default are refused, and the modelling
+        task records stay."""
+        ctx.deps.check_binding()
+        try:
+            model = service.library_model(request.model_id)
+        except UserError as error:
+            raise _retry(error) from error
+        if not ctx.tool_call_approved:
+            raise ApprovalRequired(metadata={"action": "cv_delete_model", "items": [model.name]})
+        try:
+            return service.delete_model(ctx.deps.workspace, request.model_id, request.reason)
+        except UserError as error:
+            raise _retry(error) from error
+
     @tools.tool
     def list_workshop_examples(ctx: RunContext[AgentDependencies]) -> list[dict]:
         """List bundled example tasks and whether each is installed, deleted or available."""
@@ -685,6 +706,22 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
             raise ApprovalRequired(metadata={"action": "cv_delete_task", "items": [task["name"]]})
         try:
             return service.delete_task(ctx.deps.workspace, ctx.deps.jobs, task_id)
+        except UserError as error:
+            raise _retry(error) from error
+
+    @tools.tool(sequential=True)
+    def delete_cv_dataset(ctx: RunContext[AgentDependencies], dataset_id: str) -> dict:
+        """Remove a dataset from its modelling task only when the user asks for it. Requires the
+        user's approval; frozen snapshots and splits keep their own content, files stay on disk."""
+        ctx.deps.check_binding()
+        try:
+            dataset = ctx.deps.workspace.get("cv_dataset", dataset_id)
+        except UserError as error:
+            raise _retry(error) from error
+        if not ctx.tool_call_approved:
+            raise ApprovalRequired(metadata={"action": "cv_delete_dataset", "items": [dataset["name"]]})
+        try:
+            return service.delete_dataset(ctx.deps.workspace, ctx.deps.jobs, dataset_id)
         except UserError as error:
             raise _retry(error) from error
 

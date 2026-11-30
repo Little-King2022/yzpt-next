@@ -150,6 +150,13 @@ actually be scored against. See [dinov3.md](dinov3.md).
   and does not change defaults. `set_default_cv_model` switches an algorithm slot
   (`legacy:tiller_count`, `legacy:disease_detection`, `task:semantic_segmentation`, ...) after user approval; history is kept
   and old Jobs keep their model.
+- `delete_cv_model` removes a user-library model version only when the user asks for it; it needs
+  approval, refuses bundled models and models that are still a default, and leaves the modelling task
+  records and the candidate evaluation untouched. To delete a model that is still a default, first
+  switch or restore that slot with `set_default_cv_model` (also approved).
+- `delete_cv_dataset` removes a dataset from its task only when the user asks for it; it needs
+  approval and keeps frozen snapshots, splits and files on disk. Archive or restore a task with
+  `update_modelling_task(status="archived" | "active")`; `delete_modelling_task` deletes it.
 - Supply a base slug such as `rice-panicle-segformer-b0`. The model library assigns the version suffix.
 - For semantic models, pass `training_gsd_cm` when the user has supplied the fixed GSD at model input
   size. Otherwise call `read_cv_training_gsd`. A value from the frozen training subset is recorded

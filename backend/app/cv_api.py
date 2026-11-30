@@ -50,6 +50,21 @@ class ModelDefaults(BaseModel):
     history: list[dict]
 
 
+class DeletedModel(BaseModel):
+    deleted: bool
+    model_id: str
+    name: str
+    task_id: str | None = None
+
+
+class EventCursor(BaseModel):
+    cursor: int
+
+
+# Events.after reads at most this many persisted rows per call.
+EVENT_BATCH = 1000
+
+
 class TrainingMetric(BaseModel):
     epoch: int | None = None
     epochs: int | None = None
@@ -278,6 +293,10 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
     def set_default(body: DefaultModelRequest) -> dict:
         return service.set_default_model(ws, body)
 
+    @router.delete("/models/{model_id}", response_model=DeletedModel)
+    def delete_model(model_id: str) -> dict:
+        return service.delete_model(ws, model_id)
+
     @router.get("/jobs", response_model=list[s.JobView])
     def list_jobs() -> list:
         ws.ensure()
@@ -288,6 +307,11 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
         ws.ensure()
         return jobs.cancel(identifier)
 
+    @router.get("/events/cursor", response_model=EventCursor)
+    def event_cursor() -> dict:
+        """Latest persisted event id; views load their state after reading it, then stream from it."""
+        return {"cursor": ws.ensure().event_cursor()}
+
     @router.get("/events")
     async def stream(request: Request, last_event_id: str = Header(default="0")):
         ws.ensure()
@@ -295,12 +319,17 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
         async def generate():
             sequence = int(last_event_id) if last_event_id.isdigit() else 0
             while not await request.is_disconnected():
-                for item in events.after(sequence):
+                # The workshop log also holds every Agent stream frame; read it off the event loop
+                # and catch up without pausing while batches are full.
+                batch = await asyncio.to_thread(events.after, sequence)
+                for item in batch:
                     sequence = item["id"]
                     if item["event"] != "domain.changed" and not item["event"].startswith(("job.", "artifact.")):
                         continue
                     yield (f"id: {sequence}\nevent: {item['event']}\n"
                            f"data: {json.dumps(item['data'], ensure_ascii=False)}\n\n")
+                if len(batch) >= EVENT_BATCH:
+                    continue
                 yield ": heartbeat\n\n"
                 await asyncio.sleep(0.5)
 

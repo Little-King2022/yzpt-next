@@ -51,7 +51,12 @@ function loadLayout(): WorkshopLayout {
 
 /** Model workshop data shared by the Agentic page and the Classic document (D-70). */
 export const useModelops = defineStore('modelops', () => {
-  const tasks = ref<CvTask[]>([])
+  /** Active and archived tasks, newest first. */
+  const allTasks = ref<CvTask[]>([])
+  const tasks = computed(() => allTasks.value.filter((task) => task.status !== 'archived'))
+  const archivedTasks = computed(() =>
+    allTasks.value.filter((task) => task.status === 'archived'),
+  )
   const selectedTaskId = ref('')
   const detail = ref<CvTaskDetail | null>(null)
   const runtime = ref<CvRuntime | null>(null)
@@ -74,8 +79,11 @@ export const useModelops = defineStore('modelops', () => {
   )
   const loaded = ref(false)
   let controller: AbortController | undefined
-  let detailTimer: ReturnType<typeof setTimeout> | undefined
   let modelRefresh = 0
+  /** Views changed by Agent tools, MCP, Jobs or another window, refreshed together. */
+  const stale = { state: false, models: false, examples: false }
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+  let refreshing = false
 
   watch(layout, (value) => {
     try {
@@ -100,7 +108,9 @@ export const useModelops = defineStore('modelops', () => {
   const jobFor = (id: string | null | undefined) => jobs.value.find((job) => job.id === id)
 
   async function refreshTasks() {
-    tasks.value = unwrap(await api().GET('/api/v1/cv/tasks'))
+    allTasks.value = unwrap(
+      await api().GET('/api/v1/cv/tasks', { params: { query: { include_archived: true } } }),
+    )
     if (selectedTaskId.value && !tasks.value.some((task) => task.id === selectedTaskId.value))
       selectedTaskId.value = ''
     if (!selectedTaskId.value && tasks.value[0]) selectedTaskId.value = tasks.value[0].id
@@ -115,8 +125,8 @@ export const useModelops = defineStore('modelops', () => {
       await api().GET('/api/v1/cv/tasks/{task_id}', { params: { path: { task_id: id } } }),
     )
     if (id === selectedTaskId.value) detail.value = value
-    const index = tasks.value.findIndex((task) => task.id === id)
-    if (index >= 0) tasks.value[index] = value.task
+    const index = allTasks.value.findIndex((task) => task.id === id)
+    if (index >= 0) allTasks.value[index] = value.task
   }
   async function refreshRuntime() {
     runtime.value = unwrap(await api().GET('/api/v1/cv/runtime'))
@@ -156,7 +166,7 @@ export const useModelops = defineStore('modelops', () => {
   }
   async function deleteTask(id: string) {
     unwrap(await api().DELETE('/api/v1/cv/tasks/{task_id}', { params: { path: { task_id: id } } }))
-    tasks.value = tasks.value.filter((task) => task.id !== id)
+    allTasks.value = allTasks.value.filter((task) => task.id !== id)
     if (selectedTaskId.value === id) {
       selectedTaskId.value = tasks.value[0]?.id ?? ''
       detail.value = null
@@ -171,6 +181,15 @@ export const useModelops = defineStore('modelops', () => {
       }),
     )
     await refreshDetail()
+  }
+  /** Deletes a user-library version; the backend refuses bundled models and current defaults. */
+  async function deleteModel(id: string) {
+    const removed = unwrap(
+      await api().DELETE('/api/v1/cv/models/{model_id}', { params: { path: { model_id: id } } }),
+    )
+    models.value = models.value.filter((model) => model.id !== id)
+    await Promise.all([refreshModels(), refreshDetail()])
+    return removed
   }
   async function refreshHub() {
     hub.value = unwrap(await api().GET('/api/v1/cv/hub/settings'))
@@ -209,25 +228,54 @@ export const useModelops = defineStore('modelops', () => {
     await Promise.all([refreshDetail(), refreshExamples()])
     loaded.value = true
   }
-  function scheduleDetail() {
-    clearTimeout(detailTimer)
-    detailTimer = setTimeout(() => {
-      void refreshState().catch(() => undefined)
-    }, 300)
+  /**
+   * Coalesces change events: the first marks the views stale and starts a short timer; events
+   * during the timer or an in-flight refresh only mark views stale, so a busy stream cannot
+   * postpone the refresh and a change seen mid-request triggers one more pass.
+   */
+  function scheduleRefresh(part: keyof typeof stale) {
+    stale[part] = true
+    if (refreshTimer || refreshing) return
+    refreshTimer = setTimeout(() => void flushRefresh(), 200)
   }
-  function listen() {
+  async function flushRefresh() {
+    refreshTimer = undefined
+    const { state, models: library, examples: catalog } = stale
+    Object.assign(stale, { state: false, models: false, examples: false })
+    refreshing = true
+    try {
+      await Promise.all([
+        state ? refreshState() : library ? refreshModels() : undefined,
+        catalog ? refreshExamples() : undefined,
+      ])
+    } catch {
+      // The next change event or view action reconciles again.
+    } finally {
+      refreshing = false
+    }
+    if (controller && Object.values(stale).some(Boolean))
+      refreshTimer = setTimeout(() => void flushRefresh(), 200)
+  }
+  function listen(cursor: string) {
     if (controller) return
     controller = new AbortController()
     void eventStream(
       (event) => {
         if (event.event === 'domain.changed') {
           const record = event.data as { kind?: string; id?: string } | null
+          // Library files and defaults live outside the workshop records (register, delete,
+          // set default, project-side install), so their change refreshes the library only.
+          if (record?.kind === 'model_library') {
+            scheduleRefresh('models')
+            return
+          }
           // An active training Job already streams progress and metrics. Refresh its records
           // on Job creation and completion, including when individual epochs are far apart.
           if (record?.kind === 'cv_training_run' && record.id &&
               activeJobs.value.some((job) => job.params?.training_run_id === record.id))
             return
-          scheduleDetail()
+          if (record?.kind === 'cv_task' || record?.kind === 'cv_example') scheduleRefresh('examples')
+          scheduleRefresh('state')
           return
         }
         if (!event.event.startsWith('job.') && event.event !== 'artifact.created') return
@@ -246,29 +294,38 @@ export const useModelops = defineStore('modelops', () => {
           if (params.op === 'runtime_install' && event.event === 'job.finished')
             void refreshRuntime().catch(() => undefined)
         }
-        if (event.event === 'job.finished' || event.event === 'job.created') scheduleDetail()
+        if (event.event === 'job.finished' || event.event === 'job.created') scheduleRefresh('state')
         const finishedParams = (job?.params ?? {}) as Record<string, unknown>
         if (event.event === 'job.finished' && finishedParams.op === 'install_example')
-          void Promise.all([refreshTasks(), refreshExamples()])
-            .then(() => (!selectedTaskId.value ? undefined : refreshDetail()))
-            .catch(() => undefined)
+          scheduleRefresh('examples')
       },
       controller.signal,
-      '0',
+      cursor,
       '/api/v1/cv/events',
     )
   }
   function stop() {
     controller?.abort()
     controller = undefined
-    clearTimeout(detailTimer)
+    clearTimeout(refreshTimer)
+    refreshTimer = undefined
+    Object.assign(stale, { state: false, models: false, examples: false })
+  }
+  /** Latest persisted workshop event id. Read before loading so no change in between is lost. */
+  async function eventCursor() {
+    try {
+      return String(unwrap(await api().GET('/api/v1/cv/events/cursor')).cursor)
+    } catch {
+      return '0'
+    }
   }
   /** The Agentic page and the Classic document can both be mounted; events stop with the last. */
   let users = 0
   async function attach() {
     users++
+    const cursor = await eventCursor()
     await load()
-    if (users) listen()
+    if (users) listen(cursor)
   }
   function detach() {
     users = Math.max(0, users - 1)
@@ -332,7 +389,7 @@ export const useModelops = defineStore('modelops', () => {
   }
   async function createTask(body: components['schemas']['CvTaskCreate']) {
     const task = unwrap(await api().POST('/api/v1/cv/tasks', { body }))
-    tasks.value = [task, ...tasks.value]
+    allTasks.value = [task, ...allTasks.value.filter((item) => item.id !== task.id)]
     await select(task.id)
     return task
   }
@@ -343,13 +400,19 @@ export const useModelops = defineStore('modelops', () => {
         body,
       }),
     )
-    tasks.value = tasks.value
-      .map((item) => (item.id === id ? task : item))
-      .filter((item) => item.status !== 'archived')
+    allTasks.value = allTasks.value.some((item) => item.id === id)
+      ? allTasks.value.map((item) => (item.id === id ? task : item))
+      : [task, ...allTasks.value]
     if (task.status === 'archived' && selectedTaskId.value === id) {
       selectedTaskId.value = tasks.value[0]?.id ?? ''
       await refreshDetail()
     }
+    return task
+  }
+  async function restoreTask(id: string) {
+    const task = await patchTask(id, { status: 'active' })
+    await select(task.id)
+    return task
   }
   const idempotency = () => ({ 'Idempotency-Key': crypto.randomUUID() })
   async function importDataset(body: components['schemas']['DatasetImportRequest']) {
@@ -484,6 +547,7 @@ export const useModelops = defineStore('modelops', () => {
   }
   return {
     tasks,
+    archivedTasks,
     selectedTaskId,
     selectedTask,
     detail,
@@ -546,6 +610,8 @@ export const useModelops = defineStore('modelops', () => {
     refreshExamples,
     installExample,
     deleteTask,
+    restoreTask,
     deleteDataset,
+    deleteModel,
   }
 })

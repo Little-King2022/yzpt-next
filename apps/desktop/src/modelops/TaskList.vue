@@ -47,6 +47,11 @@ async function remove(task: CvTask) {
 async function archive(task: CvTask) {
   await workbench.perform(() => store.patchTask(task.id, { status: 'archived' }))
 }
+async function restore(task: CvTask) {
+  const restored = await workbench.perform(() => store.restoreTask(task.id))
+  if (restored) ElMessage.success(`${mt('taskRestored')}：${task.name}`)
+}
+const archived = computed(() => store.archivedTasks)
 async function addExamples() {
   for (const item of addable.value) {
     const job = await workbench.perform(() => store.installExample(item.id))
@@ -155,6 +160,44 @@ function taskKeys(event: KeyboardEvent, task: CvTask) {
         </button>
       </span>
     </div>
+    <details v-if="archived.length" class="archived-group">
+      <summary>
+        <Icon name="chevron_right" :size="12" class="caret" />
+        <span>{{ mt('archivedTasks') }}</span>
+        <span class="count">{{ archived.length }}</span>
+      </summary>
+      <div
+        v-for="task in archived"
+        :key="task.id"
+        class="archived-entry"
+        :data-archived-task="task.id"
+      >
+        <span class="task-row">
+          <Icon :name="ICONS[task.task_type] ?? 'cube'" :size="15" />
+          <span class="name" :title="task.name">{{ task.name }}</span>
+        </span>
+        <span class="task-hover-actions">
+          <button
+            type="button"
+            class="agent-icon-button small task-restore"
+            :aria-label="`${mt('restoreTask')} ${task.name}`"
+            :title="mt('restoreTask')"
+            @click="restore(task)"
+          >
+            <Icon name="arrow_undo" :size="13" />
+          </button>
+          <button
+            type="button"
+            class="agent-icon-button small task-delete"
+            :aria-label="`${mt('deleteTask')} ${task.name}`"
+            :title="mt('deleteTask')"
+            @click="remove(task)"
+          >
+            <Icon name="delete" :size="13" />
+          </button>
+        </span>
+      </div>
+    </details>
   </section>
 </template>
 
@@ -180,7 +223,8 @@ header .count {
 header button:first-of-type {
   margin-left: auto;
 }
-.task-entry {
+.task-entry,
+.archived-entry {
   position: relative;
   display: flex;
   align-items: center;
@@ -188,7 +232,8 @@ header button:first-of-type {
   border-radius: var(--yz-radius);
   transition: background 140ms var(--yz-ease);
 }
-.task-entry:hover {
+.task-entry:hover,
+.archived-entry:hover {
   background: var(--yz-hover);
 }
 .task-entry.active {
@@ -213,7 +258,9 @@ header button:first-of-type {
   background: linear-gradient(90deg, transparent, var(--yz-selected) 28%);
 }
 .task-entry:hover .task-hover-actions,
-.task-entry:focus-within .task-hover-actions {
+.task-entry:focus-within .task-hover-actions,
+.archived-entry:hover .task-hover-actions,
+.archived-entry:focus-within .task-hover-actions {
   opacity: 1;
   pointer-events: auto;
 }
@@ -234,6 +281,33 @@ header button:first-of-type {
   font-size: var(--yz-fs-sm);
   text-align: left;
   cursor: pointer;
+}
+.archived-group summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 4px;
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-xs);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.archived-group summary::-webkit-details-marker {
+  display: none;
+}
+.archived-group summary .count {
+  color: var(--yz-faint);
+}
+.archived-group .caret {
+  transition: transform 120ms var(--yz-ease);
+}
+.archived-group[open] .caret {
+  transform: rotate(90deg);
+}
+.archived-entry .task-row {
+  color: var(--yz-muted);
+  cursor: default;
 }
 .example-tag {
   flex: none;

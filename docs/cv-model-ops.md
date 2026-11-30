@@ -37,7 +37,7 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 - **CV Agent**：独立的 Runtime 配置，有专属指令和 `cv-model-ops` Skill，CV 工具集常驻。每个 Run 绑定一个建模任务 `cv_task`，并在指令中注入该任务的当前状态摘要。独立评估可以委派给只读子 Agent。
 - **主 Agent**：通过延迟加载的桥接工具查询模型库和任务状态、在当前项目上试用已注册模型（不改变默认值），或创建建模任务移交给 CV Agent。它不在主对话里执行标注、训练、评估和注册：对已有任务的这类请求，读取任务状态后给出任务链接，让用户在模型工坊继续；这不是能力缺口，不读取应用源码或发起后端修复。训练候选以「任务名 · 配方 轮数」命名。漂移检查在 P5 接入。
 - **审批点**：安装运行时、下载 gated 或大体积模型、设为默认、永久删除（D-67）。
-- **MCP**：暴露任务创建、数据集导入、快照、划分、训练、独立评估、注册和只读查询；运行时安装与默认模型切换仍保留应用内审批（D-46/48）。
+- **MCP**：暴露任务创建、数据集导入、快照、划分、训练、独立评估、注册、模型版本删除（`confirm=true`）和只读查询；运行时安装与默认模型切换仍保留应用内审批（D-46/48）。
 
 ## 数据与快照
 
@@ -66,6 +66,10 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 `model.json` 新增可选字段 `family`、`runtime`、`status`、`lineage`、`evaluation`、`applicability`、`reference_profile`，并增加通用任务，如 `object_detection`、`instance_segmentation`、`image_classification`、`semantic_segmentation`、`oriented_detection`、`keypoint_detection`、`feature_extraction`。现有 manifest 不改动也必须继续有效。随包模型仍然只读。表型计算、自动标注和旧模型入口都可以按 `model_id` 试用兼容的模型；历史 Job 固定使用当时模型的 SHA（D-32、D-50）。
 
 模型基础名称保留 `yolo-v8` 这类架构版本，库再分配发布后缀，例如 `rice-yolo-v8-v1`。目前保留 YOLO、ResNet 和 SAM 家族的 `-v<N>` 架构版本。
+
+用户模型版本可在工坊模型库、项目自动标注对话框、CV Agent（`delete_cv_model`，需审批）和 MCP（`confirm=true`）删除，四者共用 `cv/service.py` 的 `delete_model`：随包模型只读（403）；仍是某默认位置的模型拒绝删除（409，界面禁用并显示所在位置）；权重缺失的版本仍可删除。删除会解除候选的注册关联，并在原任务中记录 `model_release`（`remove`）。
+
+模型库文件和默认值不在工坊数据库中。注册、安装、删除和切换默认时，`library_changed` 在工坊事件日志写入 `domain.changed`（`kind: model_library`）；工坊记录的增删改本身也写入 `domain.changed`。工坊视图先读 `GET /api/v1/cv/events/cursor`，再加载状态，然后从该游标订阅 `/api/v1/cv/events`，不重放历史日志；变更合并后刷新任务、详情、Jobs、模型库与示例。事件流满批时不等待，直接追平。
 
 ## 项目内语义覆盖度
 

@@ -459,7 +459,88 @@ def register_candidate(ws: Workspace, body: RegisterRequest):
         ws.add("model_release", {"name": model.id, "action": "register", "model_id": model.id,
                                  "candidate_id": candidate["id"], "evaluation_id": evaluation["id"],
                                  "at": now()}, task["id"])
+    library_changed(ws, "register", model.id)
     return model
+
+
+def library_changed(ws: Workspace, action: str, model_id: str | None = None, *,
+                    slot: str | None = None) -> None:
+    """Persist a model-library change on the workshop event log.
+
+    Library files and defaults live outside the workshop database, so a change without a workshop
+    record (an imported model, a task already deleted) would otherwise reach no view. REST routes,
+    the CV Agent, MCP and project routes all publish through here. The library change has already
+    happened, so a failed notification is logged instead of failing the operation."""
+    from loguru import logger
+
+    from ..db import RunEvent
+
+    payload = {"operation": "model_library.changed", "kind": "model_library", "id": model_id,
+               "action": action} | ({"slot": slot} if slot else {})
+    try:
+        root(ws)
+        with ws.session() as session:
+            session.add(RunEvent(data={"schema_version": 1, "at": now(), "type": "domain.changed",
+                                       "workspace_id": ws.binding()["workspace_id"], "payload": payload}))
+    except Exception:
+        logger.exception("Unable to publish the model-library change {}", payload)
+
+
+def library_model(model_id: str):
+    """A library entry by id, including one whose weights are missing."""
+    from .. import model_library
+
+    model = next((item for item in model_library.scan(task=None) if item.id == model_id), None)
+    if model is None:
+        raise UserError("模型不在模型库中", "model_not_found", 404)
+    return model
+
+
+def install_model(ws: Workspace, path: Path):
+    """Copy a selected ONNX file into the user library (project auto-label entry)."""
+    from .. import model_library
+
+    model = model_library.install(path)
+    library_changed(ws, "install", model.id)
+    return model
+
+
+def delete_model(ws: Workspace, model_id: str, reason: str = "") -> dict:
+    """Delete a user-library model version and detach its workshop candidate.
+
+    The workshop, the project auto-label dialog, the CV Agent and MCP share this path. A version
+    whose weights are missing can still be deleted."""
+    from .. import model_library
+
+    root(ws)
+    model = library_model(model_id)
+    if model.scope != "user":
+        raise UserError("随软件提供的模型不可删除", "model_readonly", 403)
+    if model_id in model_library.read_defaults()["defaults"].values():
+        raise UserError("该模型仍是默认模型，请先切换默认模型", "model_in_use", 409)
+    lineage = model.lineage or {}
+    task_id = lineage.get("task_id")
+    candidate_id = lineage.get("candidate_id")
+    with ws.lock:
+        model_library.remove(model_id)
+        if candidate_id:
+            try:
+                candidate = ws.get("cv_candidate", candidate_id)
+            except UserError:
+                candidate = None
+            if candidate is not None and candidate["data"].get("registered_model_id") == model_id:
+                ws.update("cv_candidate", candidate_id,
+                          {"registered_model_id": None, "removed_model_id": model_id})
+        if task_id:
+            try:
+                ws.get("cv_task", task_id)
+            except UserError:
+                task_id = None
+        if task_id:
+            ws.add("model_release", {"name": model.name, "action": "remove", "model_id": model_id,
+                                     "reason": reason, "at": now()}, task_id)
+    library_changed(ws, "remove", model_id)
+    return {"deleted": True, "model_id": model_id, "name": model.name, "task_id": task_id}
 
 
 def slot_task(slot: str) -> str:
@@ -496,6 +577,7 @@ def set_default_model(ws: Workspace, body: DefaultModelRequest) -> dict:
                                  "slot": body.slot, "model_id": body.model_id,
                                  "previous": entry["previous"], "reason": body.reason, "at": entry["at"]},
                body.task_id, release_id)
+    library_changed(ws, "set_default", body.model_id, slot=body.slot)
     return entry
 
 

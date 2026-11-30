@@ -709,7 +709,8 @@ def test_cv_agent_runs_in_workshop_with_bound_task(workshop):
     # The conversation is linked to the task and only visible in the workshop scope.
     detail = workshop.get(f"/api/v1/cv/tasks/{task['id']}").json()
     assert detail["task"]["conversation_ids"] == [run["conversation_id"]]
-    assert workshop.get(f"/api/v1/agent/runs/{run_id}").status_code == 404
+    # Without the scope header the run id still resolves to the workshop runtime that holds it.
+    assert workshop.get(f"/api/v1/agent/runs/{run_id}").json()["conversation_id"] == run["conversation_id"]
     # A task id outside the workshop is rejected.
     response = workshop.post("/api/v1/agent/runs", json={
         "request_id": "cv-2", "prompt": "x", "task_id": task["id"]})
@@ -801,6 +802,17 @@ def test_cv_agent_can_load_managed_application_repair(workshop, monkeypatch):
     assert {"list_application_sources", "find_application_sources", "search_application_source",
             "open_backend_source", "stage_backend_repair", "read_backend_repair"} <= seen["tools"][-1]
     assert "list_files" not in seen["tools"][-1]
+    # Runs the renderer has not tagged yet (repair resumes, approval successors) still resolve to
+    # the workshop runtime that holds them; listings stay separate.
+    untagged = workshop.get(f"/api/v1/agent/runs/{run_id}")
+    assert untagged.status_code == 200, untagged.text
+    assert untagged.json()["conversation_id"] == run["conversation_id"]
+    assert workshop.get(f"/api/v1/agent/runs/{run_id}/tasks").status_code == 200
+    session = f"/api/v1/agent/sessions/{run['conversation_id']}/history"
+    assert workshop.get(session).status_code == 200
+    assert all(item["id"] != run["conversation_id"]
+               for item in workshop.get("/api/v1/agent/sessions").json())
+    assert workshop.get("/api/v1/agent/runs/01M8KZZZZZZZZZZZZZZZZZZZZZ").status_code == 404
 
 
 def test_project_agent_hands_over_a_modelling_task(client, tmp_path, monkeypatch):
@@ -1050,3 +1062,110 @@ def test_cv_openui_action_survives_workspace_reconnect_and_preserves_task(worksh
     )
     assert rejected.status_code == 409
     assert rejected.json()["code"] == "workspace_changed"
+
+
+def test_delete_user_model_version_detaches_candidate_and_refuses_defaults(workshop, tmp_path):
+    from app import model_library
+    from app.cv import service
+    from app.cv.schemas import DefaultModelRequest, RegisterRequest, SnapshotRequest, SplitRequest
+
+    ws = workshop.app.state.modelops_workspace.ensure()
+    task = create_task(workshop)
+    dataset = imported(workshop, task, yolo_dataset(tmp_path / "src"), group_by="pattern",
+                       group_pattern=r"(plot\w)_")
+    snapshot = service.create_snapshot(ws, SnapshotRequest(dataset_id=dataset["id"]))
+    split = service.create_split(ws, SplitRequest(snapshot_id=snapshot["id"]))
+    candidate_dir = ws.require() / "candidates" / "c1"
+    candidate_dir.mkdir(parents=True)
+    _tiny_end2end_onnx(candidate_dir / "model.onnx")
+    description = model_library.describe_onnx(candidate_dir / "model.onnx")
+    digest = cv_dataset.file_digest(candidate_dir / "model.onnx")
+    candidate = {
+        "id": "c1", "training_run_id": "r1", "job_id": "j1", "split_id": split["id"],
+        "snapshot_id": snapshot["id"], "family": "yolo", "task_type": "object_detection",
+        "classes": ["麦穗"], "dir_rel": "candidates/c1", "onnx_rel": "candidates/c1/model.onnx",
+        "weights_rel": "candidates/c1/weights.pt", "onnx_sha256": digest,
+        "size_bytes": (candidate_dir / "model.onnx").stat().st_size, "input_size": [64, 64],
+        "output_format": model_library.detection_output_format(description, 1),
+        "base": {"repo_id": "Ultralytics/YOLO26", "filename": "yolo26n.pt", "revision": "0" * 40},
+        "recipe": {"family": "yolo", "model_size": "n"}}
+    params = {"task_id": task["id"], "training_run_id": "r1",
+              "recipe": {"family": "yolo", "model_size": "n"}, "split_id": split["id"]}
+    with ws.session() as session:
+        service.publish_cv(ws, session, "j1", {"params": params}, {"op": "train", "candidate": candidate})
+    evaluation = {"id": "e1", "candidate_id": "c1", "split_id": split["id"], "test_images": 3,
+                  "test_groups": 1, "metrics": {"map50": 0.5}, "onnx_metrics": {"map50": 0.5},
+                  "counts": {"n": 3, "mae": 1.0}, "parity": {"passed": True}}
+    with ws.session() as session:
+        service.publish_cv(ws, session, "j2", {"params": {
+            "candidate": candidate, "split_id": split["id"], "task_id": task["id"]}},
+            {"op": "evaluate", "evaluation": evaluation})
+    model = service.register_candidate(ws, RegisterRequest(candidate_id="c1", name="麦穗 YOLO26n"))
+    assert model.id in {item.id for item in model_library.scan(task=None)}
+
+    service.set_default_model(ws, DefaultModelRequest(
+        slot="legacy:tiller_count", model_id=model.id, reason="测试", task_id=task["id"]))
+    with pytest.raises(UserError) as error:
+        service.delete_model(ws, model.id, "清理")
+    assert error.value.code == "model_in_use"
+    service.set_default_model(ws, DefaultModelRequest(slot="legacy:tiller_count", model_id=None))
+
+    removed = service.delete_model(ws, model.id, "用户确认删除")
+    assert removed["deleted"] is True and removed["model_id"] == model.id
+    assert model.id not in {item.id for item in model_library.scan(task=None)}
+    stored = ws.get("cv_candidate", "c1")["data"]
+    assert stored["registered_model_id"] is None and stored["removed_model_id"] == model.id
+    releases = workshop.get(f"/api/v1/cv/tasks/{task['id']}").json()["releases"]
+    assert [item["data"]["action"] for item in releases][-1] == "remove"
+    library_changes = [item["data"]["action"] for item in workshop.app.state.modelops_jobs.events.after(0)
+                       if item["data"].get("kind") == "model_library"]
+    assert library_changes == ["register", "set_default", "set_default", "remove"]
+
+
+def test_workshop_model_delete_route_publishes_library_changes(workshop):
+    from app import model_library
+
+    ws = workshop.app.state.modelops_workspace.ensure()
+    cursor = workshop.get("/api/v1/cv/events/cursor").json()["cursor"]
+    assert cursor == ws.event_cursor()
+
+    def user_model(identifier: str, *, weights: bool) -> None:
+        target = model_library.user_directory() / identifier
+        target.mkdir(parents=True)
+        if weights:
+            (target / "model.onnx").write_bytes(b"onnx")
+        manifest = model_library.ModelManifest(
+            id=identifier, name=f"{identifier} 模型", task="tiller_detection", file="model.onnx",
+            sha256="0" * 64, source="test")
+        (target / "model.json").write_text(manifest.model_dump_json(), "utf-8")
+
+    user_model("kept-model-v1", weights=True)
+    user_model("broken-model-v1", weights=False)
+    listed = {item["id"]: item for item in workshop.get("/api/v1/cv/models").json()}
+    assert listed["broken-model-v1"]["available"] is False
+    model_library.set_default("legacy:tiller_count", "kept-model-v1")
+
+    in_use = workshop.delete("/api/v1/cv/models/kept-model-v1")
+    assert in_use.status_code == 409 and in_use.json()["code"] == "model_in_use"
+    bundled = workshop.delete("/api/v1/cv/models/plot-yolo11x-seg-v1")
+    assert bundled.status_code == 403 and bundled.json()["code"] == "model_readonly"
+    # A version whose weights are missing can still be removed.
+    removed = workshop.delete("/api/v1/cv/models/broken-model-v1")
+    assert removed.status_code == 200, removed.text
+    assert removed.json() == {"deleted": True, "model_id": "broken-model-v1",
+                              "name": "broken-model-v1 模型", "task_id": None}
+    assert "broken-model-v1" not in {item["id"] for item in workshop.get("/api/v1/cv/models").json()}
+    assert workshop.delete("/api/v1/cv/models/broken-model-v1").status_code == 404
+
+    changes = [item["data"] for item in workshop.app.state.modelops_jobs.events.after(cursor)
+               if item["event"] == "domain.changed" and item["data"].get("kind") == "model_library"]
+    assert [(item["action"], item["id"]) for item in changes] == [("remove", "broken-model-v1")]
+    assert workshop.get("/api/v1/cv/events/cursor").json()["cursor"] > cursor
+
+
+def test_cv_agent_delete_tools_are_write_only(tmp_path):
+    from app.capabilities.cv_model_ops import cv_model_ops_tools
+
+    deletes = {"delete_cv_model", "delete_cv_dataset", "delete_modelling_task", "set_default_cv_model"}
+    assert deletes <= set(cv_model_ops_tools(Settings(tmp_path)).tools)
+    assert not deletes & set(cv_model_ops_tools(Settings(tmp_path), read_only=True).tools)
