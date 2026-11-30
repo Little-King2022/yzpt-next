@@ -169,7 +169,7 @@ test('real RGB data through the Classic batch and frozen selection controls', as
     if (agentConfigDirectory) {
       const modes = page.getByRole('group', { name: '工作模式' })
       await modes.getByRole('button', { name: 'Agentic', exact: true }).click()
-      await page.getByRole('button', { name: '新对话', exact: true }).first().click()
+      await page.getByRole('button', { name: '新任务', exact: true }).first().click()
       const composer = page.locator('.composer textarea')
       await composer.fill(
         `软件验收：加载 phenotype_analysis。先调用 read_trial_selection（selection_id=${selectionId}），再调用 submit_selection_report（selection_id=${selectionId}，title=盐城鉴选 Agentic 验收）。报告提交后回复已有的作业 ID。两步即可，保留现有清单和决定。`,
