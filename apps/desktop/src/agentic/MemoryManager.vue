@@ -19,7 +19,7 @@ type Kind = Memory['kind']
 const workbench = useWorkbench()
 const items = ref<Memory[]>([]),
   query = ref(''),
-  scope = ref<'all' | 'user' | 'workspace'>('all'),
+  scope = ref<'all' | 'user' | 'workspace' | 'all_projects'>('all'),
   status = ref<'active' | 'invalidated' | 'all'>('active'),
   selected = ref<Memory | null>(null),
   draft = ref(''),
@@ -40,9 +40,18 @@ const kinds: Record<Kind, TextKey> = {
 }
 let timer: ReturnType<typeof setTimeout> | undefined
 async function load() {
+  const crossProject = scope.value === 'all_projects'
   items.value = unwrap(
     await api().GET('/api/v1/agent/memories', {
-      params: { query: { q: query.value, scope: scope.value, status: status.value, limit: 200 } },
+      params: {
+        query: {
+          q: query.value,
+          scope: crossProject ? 'all' : scope.value,
+          status: status.value,
+          all_workspaces: crossProject,
+          limit: 200,
+        },
+      },
     }),
   )
   if (selected.value) selected.value = items.value.find((item) => item.id === selected.value!.id) || null
@@ -111,6 +120,7 @@ const scopes = computed(() => [
   { value: 'all', label: t('all') },
   { value: 'user', label: t('memoryScopeUser') },
   { value: 'workspace', label: t('memoryScopeWorkspace') },
+  { value: 'all_projects', label: t('memoryAllProjects') },
 ])
 const statuses = computed(() => [
   { value: 'active', label: t('memoryActive') },
@@ -205,7 +215,12 @@ const date = (value?: string | null) => (value ? new Date(value).toLocaleString(
         <li v-for="item in items" :key="item.id">
           <button role="option" :aria-selected="selected?.id === item.id" :class="{ active: selected?.id === item.id, invalid: item.status === 'invalidated' }" @click="select(item)" @contextmenu="itemMenu($event, item)" @keydown="itemKeys($event, item)">
             <span class="memory-content">{{ item.content }}</span>
-            <span class="memory-meta"><span class="status-tag">{{ t(kinds[item.kind]) }}</span><span class="status-tag">{{ t(item.scope === 'user' ? 'memoryScopeUser' : 'memoryScopeWorkspace') }}</span><span v-if="item.status === 'invalidated'" class="status-tag failed">{{ t('memoryInvalidated') }}</span></span>
+            <span class="memory-meta">
+              <span class="status-tag">{{ t(kinds[item.kind]) }}</span>
+              <span class="status-tag">{{ item.scope === 'user' ? t('memoryScopeUser') : (item.workspace_name || t('memoryScopeWorkspace')) }}</span>
+              <span v-if="item.experiment_name" class="status-tag">{{ item.experiment_name }}</span>
+              <span v-if="item.status === 'invalidated'" class="status-tag failed">{{ t('memoryInvalidated') }}</span>
+            </span>
           </button>
         </li>
         <li v-if="!items.length" class="panel-empty"><Icon name="brain_circuit" :size="22" /><span>{{ t('emptyMemories') }}</span></li>

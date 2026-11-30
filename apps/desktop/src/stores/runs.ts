@@ -1,8 +1,18 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { components } from '../api/schema'
-import { api, eventStream, homeScope, modelopsScope, SCOPE_HEADER, unwrap, type AgentScope } from '../api/client'
+import {
+  api,
+  BOT_MAIN_SESSION_ID,
+  eventStream,
+  homeScope,
+  modelopsScope,
+  SCOPE_HEADER,
+  unwrap,
+  type AgentScope,
+} from '../api/client'
 import { useWorkbench } from './workbench'
+import { useBot } from './bot'
 
 export const useRuns = defineStore('agent-runs', () => {
   type SessionRecord = components['schemas']['AgentSessionView']
@@ -119,6 +129,20 @@ export const useRuns = defineStore('agent-runs', () => {
       }, modelopsEvents.signal, String(snapshot.cursor), undefined, 'modelops')
     }
   }
+  function handleBotEvent(kind: string, data: unknown) {
+    const bot = useBot()
+    bot.scheduleRefresh()
+    void bot.loadDelegations().catch(() => undefined)
+    if (kind === 'bot.notification' && data && typeof data === 'object') {
+      const note = data as Partial<components['schemas']['BotNotificationView']>
+      if (document.hidden && note.title) {
+        void window.yzpt?.app.notify?.({
+          title: note.title,
+          body: note.preview || '',
+        })
+      }
+    }
+  }
   function scheduleHomeSync(generation: number) {
     clearTimeout(homeTimer)
     homeTimer = setTimeout(() => void syncHome(generation).catch(() => undefined), 150)
@@ -135,6 +159,7 @@ export const useRuns = defineStore('agent-runs', () => {
     homeBinding.value = { workspace_id: snapshot.workspace_id, workspace_epoch: snapshot.workspace_epoch }
     const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
     dropHome()
+    homeScope.sessions.add(BOT_MAIN_SESSION_ID)
     const incoming = snapshot.runs.filter((item) => !runs.value.some((run) => run.id === item.id))
     runs.value = [...runs.value, ...incoming]
     sessionRecords.value = [...sessionRecords.value, ...incomingSessions]
@@ -148,7 +173,10 @@ export const useRuns = defineStore('agent-runs', () => {
       homeEvents = new AbortController()
       void eventStream((event) => {
         if (generation !== lifecycle) return
-        if (event.event.startsWith('job.')) {
+        if (event.event.startsWith('bot.')) {
+          handleBotEvent(event.event, event.data)
+          scheduleHomeSync(generation)
+        } else if (event.event.startsWith('job.')) {
           const job = event.data as components['schemas']['JobView']
           const index = homeJobs.value.findIndex((item) => item.id === job.id)
           if (index < 0) homeJobs.value.push(job)
@@ -208,9 +236,19 @@ export const useRuns = defineStore('agent-runs', () => {
     cursor.value = snapshot.cursor
     workspaceId.value = snapshot.workspace_id
     workspaceEpoch.value = snapshot.workspace_epoch
+    if (!workbench.workspace.path) {
+      homeBinding.value = { workspace_id: snapshot.workspace_id, workspace_epoch: snapshot.workspace_epoch }
+      homeScope.sessions.add(BOT_MAIN_SESSION_ID)
+      for (const item of snapshot.sessions || []) homeScope.sessions.add(item.id)
+      for (const item of snapshot.runs || []) homeScope.runs.add(item.id)
+      homeSessionIds.value = [...homeScope.sessions]
+    }
     recommendationRevision.value++
     events.value = []
     versions.clear()
+    void useBot().refreshOverview().catch(() => undefined)
+    void useBot().loadDelegations().catch(() => undefined)
+    void useBot().loadSchedules().catch(() => undefined)
     await syncHome(generation).catch(() => undefined)
     if (generation !== lifecycle) return
     await syncModelops(generation).catch(() => undefined)
@@ -222,6 +260,9 @@ export const useRuns = defineStore('agent-runs', () => {
         if (event.event === 'workspace.changed') {
           void useWorkbench().perform(start)
           return
+        }
+        if (event.event.startsWith('bot.')) {
+          handleBotEvent(event.event, event.data)
         }
         const id = Number(event.id)
         if (!Number.isSafeInteger(id) || id <= cursor.value) return

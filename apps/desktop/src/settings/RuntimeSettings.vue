@@ -19,10 +19,12 @@ import YNumber from '../ui/YNumber.vue'
 import YSwitch from '../ui/YSwitch.vue'
 import { useDeveloper } from '../stores/developer'
 import { useSettingsDialog } from '../stores/settings'
+import { useBot } from '../stores/bot'
 
 const store = useWorkbench(),
   developer = useDeveloper(),
-  agent = useAgent()
+  agent = useAgent(),
+  bot = useBot()
 const voice = ref<components['schemas']['SettingsView']['deepseek_tts_voice']>('stella')
 const savingChat = ref(false)
 const voices = [
@@ -122,6 +124,15 @@ onMounted(() => store.perform(load))
         <span>{{ t('ttsVoice') }}</span>
         <YSelect :model-value="voice" :options="voices" :aria-label="t('ttsVoice')"
           :disabled="loading || savingChat" @update:model-value="saveChat({ deepseek_tts_voice: $event })" />
+      </div>
+      <div class="settings-row">
+        <span>{{ t('botCloseToTray') }}</span>
+        <YSwitch
+          :model-value="bot.overview?.config.close_to_tray ?? true"
+          :aria-label="t('botCloseToTray')"
+          :disabled="loading"
+          @update:model-value="store.perform(() => bot.saveConfig({ close_to_tray: $event }))"
+        />
       </div>
     </div>
     <h3>{{ t('runtimeEnvironment') }}</h3>

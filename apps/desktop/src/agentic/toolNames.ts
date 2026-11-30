@@ -165,6 +165,27 @@ const names: Record<string, TextKey> = {
   update_project: 'agentToolUpdateProject',
   delete_project: 'agentToolDeleteProject',
   open_project: 'agentToolOpenProject',
+  read_bot_soul: 'agentToolBotReadSoul',
+  update_bot_soul: 'agentToolBotUpdateSoul',
+  list_known_projects: 'agentToolBotKnownProjects',
+  inspect_project_overview: 'agentToolBotProjectOverview',
+  read_task_conversation: 'agentToolBotReadConversation',
+  list_bot_delegations: 'agentToolBotListDelegations',
+  delegate_project_task: 'agentToolBotDelegateProject',
+  delegate_cv_task: 'agentToolBotDelegateCv',
+  cancel_delegated_task: 'agentToolBotCancelDelegation',
+  list_bot_schedules: 'agentToolBotListSchedules',
+  create_bot_schedule: 'agentToolBotCreateSchedule',
+  update_bot_schedule: 'agentToolBotUpdateSchedule',
+  delete_bot_schedule: 'agentToolBotDeleteSchedule',
+  list_bot_channels: 'agentToolBotListChannels',
+  push_channel_message: 'agentToolBotPushChannel',
+  export_project_raster_preview: 'agentToolBotExportPreview',
+  view_project_image: 'agentToolBotViewImage',
+  publish_project_deliverable: 'agentToolPublishArtifact',
+  publish_file_artifact: 'agentToolPublishArtifact',
+  view_workspace_image: 'agentToolViewWorkspaceImage',
+  export_observation_preview: 'agentToolExportPreview',
 }
 
 const icons: Record<string, string> = {
@@ -305,6 +326,27 @@ const icons: Record<string, string> = {
   update_project: 'edit',
   delete_project: 'delete',
   open_project: 'folder_open',
+  read_bot_soul: 'sparkle',
+  update_bot_soul: 'sparkle',
+  list_known_projects: 'folder_open',
+  inspect_project_overview: 'database',
+  read_task_conversation: 'chat',
+  list_bot_delegations: 'branch_fork',
+  delegate_project_task: 'branch_fork',
+  delegate_cv_task: 'brain_circuit',
+  cancel_delegated_task: 'dismiss_circle',
+  list_bot_schedules: 'calendar_ltr',
+  create_bot_schedule: 'calendar_ltr',
+  update_bot_schedule: 'calendar_ltr',
+  delete_bot_schedule: 'delete',
+  list_bot_channels: 'plug_connected',
+  push_channel_message: 'chat_add',
+  export_project_raster_preview: 'image',
+  view_project_image: 'eye',
+  publish_project_deliverable: 'cube',
+  publish_file_artifact: 'cube',
+  view_workspace_image: 'eye',
+  export_observation_preview: 'image',
 }
 
 /** Icon for a tool row; the identifier decides, with a verb-prefix fallback for MCP and scripts. */
@@ -338,7 +380,7 @@ export function toolLabel(name: string, input?: unknown) {
 export function argumentHint(args: string) {
   try {
     const value = JSON.parse(args || '{}') as Record<string, unknown>
-    for (const key of ['path', 'query', 'name', 'repo_id'])
+    for (const key of ['path', 'query', 'name', 'title', 'project', 'channel', 'repo_id'])
       if (typeof value[key] === 'string' && value[key]) return String(value[key]).slice(0, 60)
     const nested = value.request as Record<string, unknown> | undefined
     if (nested && typeof nested === 'object') {

@@ -6,8 +6,10 @@ import { ElMessage } from 'element-plus'
 import { api, unwrap } from '../api/client'
 import type { components } from '../api/schema'
 
-import { useAgent, type SortMode } from '../stores/agent'
+import { useAgent, BOT_CONVERSATION_ID, type SortMode } from '../stores/agent'
 import { useRuns } from '../stores/runs'
+import { useBot } from '../stores/bot'
+import { useSettingsDialog } from '../stores/settings'
 import { useWorkbench } from '../stores/workbench'
 import { useWorkbenchMode } from '../stores/mode'
 import { t, format, type TextKey } from '../app/i18n'
@@ -22,6 +24,8 @@ import { mt } from '../modelops/zh-CN'
 const developer = useDeveloper()
 const agent = useAgent(),
   runState = useRuns(),
+  bot = useBot(),
+  settings = useSettingsDialog(),
   workbench = useWorkbench(),
   mode = useWorkbenchMode(),
   panel = useAgentic(),
@@ -94,9 +98,15 @@ function historyMenu(event: MouseEvent) {
   ], t('chatHistory'))
 }
 
-const isGlobal = (entry: (typeof agent.conversations)[number]) => runState.homeSessionIds.includes(entry.session.id)
-const globalEntries = computed(() => agent.conversations.filter(isGlobal))
+const isGlobal = (entry: (typeof agent.conversations)[number]) =>
+  entry.session.id === BOT_CONVERSATION_ID || runState.homeSessionIds.includes(entry.session.id)
 const projectEntries = computed(() => agent.conversations.filter((entry) => !isGlobal(entry)))
+const botRunning = computed(
+  () =>
+    runState.runs.some(
+      (run) => run.conversation_id === BOT_CONVERSATION_ID && ACTIVE.includes(run.status),
+    ) || (bot.overview?.active_delegations ?? 0) > 0,
+)
 const grouped = computed(() => {
   const byFolder = new Map<string, typeof agent.conversations>()
   for (const entry of projectEntries.value) {
@@ -114,11 +124,18 @@ function toggleFolder(id: string) {
     // Expansion state is a viewer preference only.
   }
 }
+async function openBot() {
+  mode.libraryOpen = false
+  mode.modelopsOpen = false
+  await agent.leaveWorkshop()
+  await workbench.perform(() => agent.openBot())
+}
 async function newConversation() {
   mode.modelopsOpen = false
   if (mode.libraryOpen) mode.libraryOpen = false
   await agent.leaveWorkshop()
-  await agent.newTask()
+  if (!workbench.workspace.path) await agent.openBot()
+  else await agent.newTask()
 }
 async function open(id: string) {
   mode.libraryOpen = false
@@ -305,8 +322,20 @@ const sorts: { value: SortMode; label: TextKey }[] = [
         <button class="agent-icon-button" :aria-label="t('collapseSidebar')" :title="t('collapseSidebar')" @click="panel.sidebarCollapsed = true"><Icon name="panel_left_contract" :size="16" /></button>
       </div>
       <nav class="primary-nav">
-        <button class="nav-item new" :class="{ active: !agent.conversationId && !mode.libraryOpen && !mode.modelopsOpen }" @click="newConversation"><Icon name="chat_add" :size="17" />{{ t('newConversation') }}</button>
+        <button
+          class="nav-item bot-nav"
+          :class="{ active: agent.isBotConversation && !mode.libraryOpen && !mode.modelopsOpen }"
+          data-testid="nav-personal-bot"
+          @click="openBot"
+        >
+          <Icon name="sparkle" :size="17" />
+          <span class="entry-title">{{ bot.botTitle }}</span>
+          <span v-if="bot.wechatOnline" class="bot-online-dot" :title="t('wechatChannel')" />
+          <span v-if="botRunning" class="entry-dot" data-active="true" />
+          <span v-if="bot.unreadCount > 0" class="bot-badge">{{ bot.unreadCount }}</span>
+        </button>
         <template v-if="workbench.workspace.path">
+          <button class="nav-item new" :class="{ active: !agent.conversationId && !mode.libraryOpen && !mode.modelopsOpen }" @click="newConversation"><Icon name="chat_add" :size="17" />{{ t('newConversation') }}</button>
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'map' }" @click="panel.showDocument('map')"><Icon name="map" :size="17" />{{ t('map') }}</button>
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'overview' }" @click="panel.showDocument('overview')"><Icon name="beaker" :size="17" />{{ t('overview') }}</button>
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'tasks' }" @click="panel.showDocument('tasks')"><Icon name="task_list_square_ltr" :size="17" />{{ t('navJobs') }}</button>
@@ -316,16 +345,35 @@ const sorts: { value: SortMode; label: TextKey }[] = [
         <template v-else>
           <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'projects' }" @click="panel.show('projects')"><Icon name="folder_open" :size="17" />{{ t('panelProjects') }}</button>
           <button class="nav-item" @click="commands.execute('project.new')"><Icon name="folder_add" :size="17" />{{ t('newProject') }}</button>
+          <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'bot' }" @click="panel.show('bot')"><Icon name="branch_fork" :size="17" />{{ t('botDelegations') }}</button>
+          <button class="nav-item" @click="settings.show('channels')"><Icon name="plug_connected" :size="17" />{{ t('botChannels') }}</button>
         </template>
         <button class="nav-item" :class="{ active: mode.modelopsOpen }" data-nav="modelops" @click="mode.modelopsOpen = !mode.modelopsOpen"><Icon name="brain_circuit" :size="17" />{{ mt('title') }}</button>
       </nav>
     </div>
     <input ref="historyInput" hidden type="file" accept=".json,application/json" @change="uploadHistory" />
     <WorkshopSidebar v-if="mode.modelopsOpen" />
-    <template v-else>
+    <template v-else-if="workbench.workspace.path">
+    <template v-if="agent.isBotConversation && bot.delegations.length">
+      <div class="history-head">
+        <Icon name="branch_fork" :size="13" />
+        <span>{{ t('botDelegations') }}</span>
+      </div>
+      <div
+        v-for="del in bot.delegations.slice(0, 5)"
+        :key="del.id"
+        class="conversation-entry"
+        :class="{ selected: del.conversation_id === agent.conversationId }"
+      >
+        <button class="entry-open row-focus" @click="workbench.perform(() => bot.openDelegation(del))">
+          <span class="entry-dot" :class="del.status" :data-active="ACTIVE.includes(del.status)" />
+          <span class="entry-title">{{ del.title || `${del.project_name} · ${del.goal}` }}</span>
+        </button>
+      </div>
+    </template>
     <div class="history-head">
-      <Icon :name="workbench.workspace.path ? 'folder_open' : 'globe'" :size="13" />
-      <span>{{ t(workbench.workspace.path ? 'projectConversations' : 'globalConversations') }}</span>
+      <Icon name="folder_open" :size="13" />
+      <span>{{ t('projectConversations') }}</span>
       <span class="spacer" />
       <button class="agent-icon-button small" :aria-label="t('chatHistory')" :title="t('chatHistory')" :disabled="historyBusy" @click="historyMenu"><Icon name="more_horizontal" :size="15" /></button>
       <button class="agent-icon-button small" :aria-label="t('sortBy')" :title="t('sortBy')" @click="sortMenu"><Icon name="arrow_sort" :size="14" /></button>
@@ -395,29 +443,38 @@ const sorts: { value: SortMode; label: TextKey }[] = [
           </button>
           <button class="agent-icon-button small entry-more" :aria-label="t('more')" :title="t('more')" tabindex="-1" @click="sessionMenu($event, entry)"><Icon name="more_horizontal" :size="14" /></button>
         </div>
-        <div v-if="!agent.conversations.length" class="sidebar-empty"><Icon name="chat" :size="18" />{{ t('emptyConversations') }}</div>
+        <div v-if="!projectEntries.length" class="sidebar-empty"><Icon name="chat" :size="18" />{{ t('emptyConversations') }}</div>
       </div>
-      <template v-if="globalEntries.length">
-        <div class="history-head global-head"><Icon name="globe" :size="13" /><span>{{ t('globalConversations') }}</span><span class="count">{{ globalEntries.length }}</span></div>
-        <div
-          v-for="entry in globalEntries"
-          :key="entry.session.id"
-          class="conversation-entry run-entry global-entry"
-          :class="{ selected: entry.session.id === agent.conversationId, pinned: entry.session.pinned }"
-          role="treeitem"
-          :aria-selected="entry.session.id === agent.conversationId"
-          @contextmenu="sessionMenu($event, entry)"
-        >
-          <input v-if="renaming === entry.session.id" v-model="draft" class="sidebar-rename" :aria-label="t('taskName')" maxlength="120" @keydown.enter.prevent="commitRename('session')" @keydown.escape.stop.prevent="cancelRename" @blur="commitRename('session')" />
-          <button v-else class="entry-open row-focus" :data-row="entry.session.id" @click="open(entry.session.id)" @keydown="entryKeys($event, entry)">
-            <span class="entry-dot" :class="entry.run.status" :data-active="ACTIVE.includes(entry.run.status)" />
-            <span class="entry-title">{{ entry.session.title }}</span>
-            <Icon v-if="entry.session.pinned" name="pin" :size="12" class="pin-mark" />
-          </button>
-          <button class="agent-icon-button small entry-more" :aria-label="t('more')" :title="t('more')" tabindex="-1" @click="sessionMenu($event, entry)"><Icon name="more_horizontal" :size="14" /></button>
-        </div>
-      </template>
     </div>
     </template>
+    <div v-else class="conversation-list bot-sidebar-list">
+      <div class="history-head">
+        <Icon name="branch_fork" :size="13" />
+        <span>{{ t('botDelegations') }}</span>
+        <span class="spacer" />
+        <button class="agent-icon-button small" :aria-label="t('botSoul')" :title="t('botSoul')" @click="settings.show('bot')"><Icon name="settings" :size="14" /></button>
+      </div>
+      <div v-for="del in bot.delegations.slice(0, 8)" :key="del.id" class="conversation-entry">
+        <button class="entry-open row-focus" @click="workbench.perform(() => bot.openDelegation(del))">
+          <span class="entry-dot" :class="del.status" :data-active="ACTIVE.includes(del.status)" />
+          <span class="entry-title">{{ del.title ? `${del.project_name || t('botTargetCv')} · ${del.title}` : `${del.project_name || t('botTargetCv')} · ${del.goal}` }}</span>
+        </button>
+      </div>
+      <div v-if="!bot.delegations.length" class="sidebar-empty"><Icon name="branch_fork" :size="16" />{{ t('botEmptyDelegations') }}</div>
+
+      <div class="history-head">
+        <Icon name="calendar_ltr" :size="13" />
+        <span>{{ t('botSchedules') }}</span>
+        <span class="spacer" />
+        <button class="agent-icon-button small" :aria-label="t('botNewSchedule')" :title="t('botNewSchedule')" @click="settings.show('bot')"><Icon name="add" :size="14" /></button>
+      </div>
+      <div v-for="sched in bot.schedules.filter((s) => s.enabled).slice(0, 5)" :key="sched.id" class="conversation-entry">
+        <button class="entry-open" @click="settings.show('bot')">
+          <Icon name="calendar_ltr" :size="13" />
+          <span class="entry-title">{{ sched.title }}</span>
+        </button>
+      </div>
+      <div v-if="!bot.schedules.some((s) => s.enabled)" class="sidebar-empty"><Icon name="calendar_ltr" :size="16" />{{ t('botEmptySchedules') }}</div>
+    </div>
   </aside>
 </template>

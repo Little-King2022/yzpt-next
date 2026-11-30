@@ -40,10 +40,11 @@ watch(
         await agent.reset()
       }
       if (!current) return
-      // Without a project the backend serves the Agentic home workspace.
+      // Without a project the backend serves the Personal Bot (home) workspace.
       if (!path) panel.show('projects')
       else if (panel.tab === 'projects') panel.show('progress')
       await workbench.perform(agent.refresh)
+      if (current && !path && !agent.conversationId) await workbench.perform(agent.openBot)
     })()
     return refreshTask
   },

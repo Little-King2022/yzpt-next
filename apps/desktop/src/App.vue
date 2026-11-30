@@ -26,6 +26,8 @@ import { useRepairs } from './stores/repairs'
 import { useBackendRestart } from './stores/backendRestart'
 import BackendRestart from './shell/BackendRestart.vue'
 import type WorkspaceContent from './workbench/WorkspaceContent.vue'
+import { useAgent } from './stores/agent'
+import { useBot } from './stores/bot'
 import { t } from './app/i18n'
 import { useCommands } from './app/commands'
 import {
@@ -43,6 +45,8 @@ const DeveloperPanel = defineAsyncComponent(() => import('./developer/DeveloperP
 const store = useWorkbench(),
   repairs = useRepairs(),
   mode = useWorkbenchMode(),
+  agent = useAgent(),
+  bot = useBot(),
   initializing = ref(true)
 const settings = useSettingsDialog(),
   developer = useDeveloper()
@@ -112,6 +116,10 @@ watch(
 )
 const commands = useCommands()
 let unsubscribe: (() => void) | undefined
+let unsubscribeBot: (() => void) | undefined
+function onVisibilityChange() {
+  if (!document.hidden && agent.isBotConversation) void bot.markAllRead().catch(() => undefined)
+}
 /** App-wide shortcuts that work in both modes, with or without a project. */
 function globalKeys(event: KeyboardEvent) {
   if (matchesShortcut(event, 'Ctrl+,')) {
@@ -183,6 +191,7 @@ onMounted(async () => {
   window.addEventListener('keydown', zoomKeys, true)
   window.addEventListener('keydown', commands.keydown, true)
   window.addEventListener('keydown', globalKeys)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   unsubscribe = window.yzpt?.app.onBackendChange((ready) => {
     if (restart.backendChanged(ready)) return
     if (ready) void store.initialize()
@@ -193,16 +202,24 @@ onMounted(async () => {
   startupDetails = (await store.initialize())?.details
   mode.initialize(store.layout)
   initializing.value = false
+  unsubscribeBot = window.yzpt?.app.onOpenBot?.(() => {
+    mode.change('agentic')
+    mode.libraryOpen = false
+    mode.modelopsOpen = false
+    void store.perform(() => agent.openBot())
+  })
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', zoomKeys, true)
   window.removeEventListener('keydown', commands.keydown, true)
   window.removeEventListener('keydown', globalKeys)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   store.dispose()
   mode.dispose()
   repairs.dispose()
   restart.dispose()
   unsubscribe?.()
+  unsubscribeBot?.()
 })
 </script>
 <template>

@@ -86,6 +86,13 @@ contextBridge.exposeInMainWorld('yzpt', {
     chrome: (colors: { overlay: string; symbol: string; background: string }) =>
       ipcRenderer.invoke('app:chrome', colors),
     zoom: (factor: number) => ipcRenderer.invoke('app:zoom', factor),
+    setCloseToTray: (enabled: boolean) => ipcRenderer.invoke('app:closeToTray', enabled),
+    notify: (payload: { title: string; body?: string }) => ipcRenderer.invoke('app:notify', payload),
+    onOpenBot: (listener: () => void) => {
+      const callback = () => listener()
+      ipcRenderer.on('bot:open', callback)
+      return () => ipcRenderer.removeListener('bot:open', callback)
+    },
     onBackendChange: (listener: (ready: boolean) => void) => {
       const callback = (_event: unknown, ready: boolean) => listener(ready)
       ipcRenderer.on('backend:changed', callback)

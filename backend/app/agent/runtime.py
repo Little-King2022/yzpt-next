@@ -10,7 +10,7 @@ from typing import Any
 
 from loguru import logger
 from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
-from pydantic_ai.capabilities import Hooks, Toolset
+from pydantic_ai.capabilities import Hooks, ProcessHistory, Toolset
 from pydantic_ai.exceptions import ModelHTTPError, RunCancelled, RunTimedOut, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
@@ -52,7 +52,13 @@ from .language import LANGUAGE_FIRST, VISIBLE_LANGUAGE
 from .live_model import LiveModelAttempt, LiveModelFrames, is_live_part
 from .model_retries import ModelRequestRetries, retry_reason
 from .models import AgentConfigView, AgentModelConfig, AgentModelSelection, AgentRunCreate
-from .persistence import ApplicationStepStore, portable_history, public_history, reconcile_history
+from .persistence import (
+    ApplicationStepStore,
+    portable_history,
+    public_history,
+    reconcile_history,
+    strip_vision_parts,
+)
 from .projects import project_tools
 from .protocol_context import load_protocol_context, same_model, save_protocol_context
 from .public_identifiers import hide_internal_identifiers, identifiers_requested
@@ -199,6 +205,8 @@ class AgentRuntimeService:
         self.active: dict[str, ActiveRun] = {}
         self.library_busy = False
         self.model_factory: Callable[[AgentModelConfig], Model] = self.config.model
+        self.bot_service: Any = None
+        self.on_run_settled: Callable[[AgentRuntimeService, dict, str | None], None] | None = None
         self.job_watches = JobWatches(self)
         if self.jobs:
             self.jobs.on_terminal = self.job_watches.notify
@@ -234,6 +242,10 @@ class AgentRuntimeService:
         with self.ws.lock:
             if self.library_busy:
                 raise UserError("工具正在验证，请稍后创建任务", "library_busy", 409)
+            if self.home and not body.conversation_id:
+                from .bot_service import BOT_MAIN_CONVERSATION_ID
+
+                body = body.model_copy(update={"conversation_id": BOT_MAIN_CONVERSATION_ID})
             binding = self._binding()
             view = self._run_model(body)
             if not view.configured:
@@ -419,7 +431,7 @@ class AgentRuntimeService:
                 return toolset.filtered(lambda ctx, tool: tool.name not in disabled_tools)
 
             def available_file_tools():
-                tools = file_tools()
+                tools = file_tools(vision=config.supports_vision)
                 if deps.read_only:
                     tools = tools.filtered(lambda _ctx, tool: tool.name in {
                         "list_files", "read_file", "stat_file", "glob_files", "search_file_text", "hash_file",
@@ -607,6 +619,13 @@ class AgentRuntimeService:
                 profile_tools = [enabled_tools(cv_model_ops_tools(self.settings, read_only=deps.read_only))]
             elif self.home:
                 profile_tools = [enabled_tools(home_tools(self.settings))]
+                if self.bot_service is not None:
+                    profile_tools.extend(
+                        enabled_tools(ts)
+                        for ts in self.bot_service.toolsets(
+                            read_only=deps.read_only, vision=config.supports_vision,
+                        )
+                    )
             else:
                 profile_tools = []
             agent = Agent(
@@ -630,10 +649,14 @@ class AgentRuntimeService:
                           *([web_tools(web_enabled_now, self.config.deepseek_key, run["prompt"])] if web_enabled else []),
                           enabled_tools(attachment_tools(vision=config.supports_vision)),
                           enabled_tools(openui_tools(SurfaceStore(self.repository), self._agui)),
-                          *([enabled_tools(memory_tools(self.memory, read_only=deps.read_only))]
-                            if memory_settings.enabled else []),
+                          *([enabled_tools(memory_tools(
+                              self.memory, read_only=deps.read_only, cross_project=self.home,
+                          ))] if memory_settings.enabled else []),
                           *mcp_client_toolsets(connections)], capabilities=[
                     hooks,
+                    # Non-vision endpoints reject image parts with HTTP 400; strip any that a tool or
+                    # MCP server returned during this run before each request (and in saved history).
+                    *([] if config.supports_vision else [ProcessHistory(strip_vision_parts)]),
                     ModelRequestRetries(self._model_retry, config.request_timeout, preview_attempt),
                     tool_error_hooks(),
                     *([Planning(tools=planning_tools)] if planning_tools else []),
@@ -656,12 +679,23 @@ class AgentRuntimeService:
                     from ..cv.tasks import task_instructions
 
                     return task_instructions(ctx.deps.workspace, ctx.deps.task_id)
-                return HOME_INSTRUCTIONS if self.home else live_bindings(ctx.deps)
+                if self.home:
+                    if self.bot_service is not None:
+                        prefix = (
+                            HOME_INSTRUCTIONS + "\n\n"
+                            if (self.project_workspace is None or self.project_workspace.path is None)
+                            else ""
+                        )
+                        return prefix + self.bot_service.soul_instructions()
+                    return HOME_INSTRUCTIONS
+                return live_bindings(ctx.deps)
 
             recalled_text = ""
             if memory_settings.enabled and memory_settings.auto_recall:
                 try:
-                    recalled = self.memory.recall(run["prompt"], binding[1])
+                    recalled = self.memory.recall(
+                        run["prompt"], None if self.home else binding[1], allow_all_workspaces=self.home,
+                    )
                     self.memory.mark_used(recalled)
                     recalled_text = recall_block(recalled)
                     if recalled:
@@ -675,7 +709,9 @@ class AgentRuntimeService:
 
             @agent.instructions
             def memory_context(ctx):
-                guide = memory_guide(memory_settings, read_only=deps.read_only, prompt=run["prompt"])
+                guide = memory_guide(
+                    memory_settings, read_only=deps.read_only, prompt=run["prompt"], cross_project=self.home,
+                )
                 return "\n".join(item for item in (guide, recalled_text) if item)
 
             @agent.instructions
@@ -756,6 +792,8 @@ class AgentRuntimeService:
                     )
                     if decisions is None and prior["status"] == "waiting_approval":
                         self.repository.update_run(predecessor, status="completed")
+                    if not config.supports_vision:
+                        history = strip_vision_parts(history)
                     from pydantic_ai.messages import ModelRequest, UserPromptPart
 
                     transcript = ModelMessagesTypeAdapter.dump_json(history).decode("utf-8")
@@ -874,7 +912,10 @@ class AgentRuntimeService:
         except Exception as error:
             # Do not log provider exception text: it can include endpoint headers or payloads.
             code, status, message = classify_model_error(error)
-            logger.warning("Agent run {} failed ({})", run_id, type(error).__name__)
+            logger.warning(
+                "Agent run {} failed ({}{}) -> {}", run_id, type(error).__name__,
+                f" HTTP {error.status_code}" if isinstance(error, ModelHTTPError) else "", code,
+            )
             self.repository.update_run(
                 run_id, status=status, error_code=code,
                 message=message, finished_at=now(),
@@ -894,12 +935,20 @@ class AgentRuntimeService:
             if current["status"] == "waiting_job":
                 # The Job may already have finished before the checkpoint committed.
                 self.job_watches.reconcile(run_id=run_id)
-            if current["status"] == "completed" and not current.get("parent_run_id"):
+            settled_answer: str | None = None
+            if not current.get("parent_run_id"):
                 result = result_holder.get("result")
-                answer = result.output if result is not None and isinstance(result.output, str) else None
-                if answer and not identifiers_requested(run["prompt"]):
-                    answer = hide_internal_identifiers(answer)
-                self.titles.schedule(current, answer)
+                if result is not None and isinstance(result.output, str):
+                    settled_answer = result.output
+                    if settled_answer and not identifiers_requested(run["prompt"]):
+                        settled_answer = hide_internal_identifiers(settled_answer)
+            if current["status"] == "completed" and not current.get("parent_run_id"):
+                self.titles.schedule(current, settled_answer)
+            if self.on_run_settled is not None and not current.get("parent_run_id"):
+                try:
+                    self.on_run_settled(self, current, settled_answer)
+                except Exception as error:
+                    logger.warning("on_run_settled hook failed ({})", type(error).__name__)
 
     def _save_result(self, run_id: str, result: Any) -> None:
         usage = asdict(result.usage)

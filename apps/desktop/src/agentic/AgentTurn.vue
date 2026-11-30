@@ -7,8 +7,12 @@ import Icon from '../app/Icon.vue'
 import AgentMarkdown from '../agent/components/AgentMarkdown.vue'
 import OpenUiSurface from './OpenUiSurface.vue'
 import { parseActionPrompt } from './openui/actions'
+import { parseChannelPrompt } from './channelPrompt'
+import { parseDelegationCallback } from './delegationCallback'
+import DelegationCallbackCard from './DelegationCallbackCard.vue'
 import UserMessageActions from './UserMessageActions.vue'
 import AttachmentChip from './AttachmentChip.vue'
+import AuthorizedImage from './AuthorizedImage.vue'
 import OfficeArtifact from './OfficeArtifact.vue'
 import { useRuns } from '../stores/runs'
 import { argumentHint, formatJson, toolIcon, toolLabel } from './toolNames'
@@ -80,6 +84,26 @@ const hasInlineJobCard = computed(
 const officeArtifacts = computed(() => runs.artifacts.filter((item) =>
   item.run_id === props.run.id && /\.(docx|xlsx|pdf)$/i.test(String(item.path_rel || item.name || '')),
 ))
+const surfaceEmbeddedArtifactIds = computed(() => {
+  const ids = new Set<string>()
+  for (const block of props.transcript.blocks) {
+    if (block.kind === 'surface' || block.kind === 'surface-draft') {
+      for (const m of block.content.program.matchAll(/artifact:([A-Za-z0-9_-]{1,64})/g)) {
+        ids.add(m[1])
+      }
+    }
+  }
+  return ids
+})
+const imageArtifacts = computed(() =>
+  runs.artifacts.filter(
+    (item) =>
+      item.run_id === props.run.id &&
+      (item.kind === 'image_preview' || item.kind === 'image') &&
+      /\.(png|jpe?g|webp|gif)$/i.test(String(item.path_rel || item.name || '')) &&
+      !surfaceEmbeddedArtifactIds.value.has(String(item.id)),
+  ),
+)
 
 type Segment = { kind: 'steps'; id: string; blocks: Block[] } | { kind: 'block'; block: Block }
 /** Consecutive reasoning/tool/sub-agent blocks form one step group on the run spine. */
@@ -238,7 +262,11 @@ const refTypes: Record<string, TextKey> = {
 const statusTerminal = computed(() =>
   ['failed', 'cancelled', 'interrupted', 'budget_exhausted', 'paused'].includes(props.run.status),
 )
-const userText = computed(() => props.run.prompt)
+const parsedPrompt = computed(() => parseChannelPrompt(props.run.prompt))
+const isWechatTurn = computed(() => parsedPrompt.value.channel === 'wechat')
+const userText = computed(() => parsedPrompt.value.text)
+/** Bot-internal delegation results arrive as model-facing prompts; render them as a result card. */
+const delegationCallback = computed(() => parseDelegationCallback(props.run.prompt))
 const awaitingApproval = computed(() => props.run.status === 'waiting_approval' &&
   !!props.run.pending_approvals?.length && agent.turns.at(-1)?.id === props.run.id)
 const working = computed(() => live.value || runActive.value)
@@ -285,8 +313,9 @@ const action = computed(() => {
 </script>
 <template>
   <article class="turn" :data-run="run.id">
-    <div v-if="!run.answer_continuation && (userText || run.archived_attachments?.length)" class="user-block" :class="{ editing, 'has-attachments': run.attachments?.length, 'single-attachment': run.attachments?.length === 1 }">
-    <div class="user-bubble agent-message user" :class="{ action: !!action, editing }">
+    <DelegationCallbackCard v-if="delegationCallback && !run.answer_continuation" :callback="delegationCallback" :time="run.created_at" />
+    <div v-else-if="!run.answer_continuation && (userText || isWechatTurn || run.archived_attachments?.length)" class="user-block" :class="{ editing, 'from-wechat': isWechatTurn, 'has-attachments': run.attachments?.length, 'single-attachment': run.attachments?.length === 1 }">
+    <div class="user-bubble agent-message user" :class="{ action: !!action, editing, 'from-wechat': isWechatTurn }">
       <div v-if="editing" class="user-edit">
         <el-input v-model="draft" type="textarea" :autosize="{ minRows: 2, maxRows: 10 }" :aria-label="t('edit')" @keydown.escape="editing = false" />
         <div class="user-edit-actions">
@@ -298,7 +327,12 @@ const action = computed(() => {
         <Icon name="checkmark_circle" :size="15" /><span>{{ t('surfaceAction') }}</span><strong>{{ action.name }}</strong>
         <span v-for="item in action.values" :key="item" class="action-value">{{ item }}</span>
       </p>
-      <p v-else class="user-text">{{ userText }}</p>
+      <template v-else>
+        <div v-if="isWechatTurn" class="channel-source-pill wechat" data-testid="wechat-message-badge">
+          <Icon name="wechat" :size="13" /><span>{{ t('wechatSource') }}</span>
+        </div>
+        <p v-if="userText" class="user-text">{{ userText }}</p>
+      </template>
       <ul v-if="run.references?.length" class="turn-context">
         <li v-for="item in run.references" :key="String(item.type) + item.id">
           <button type="button" class="context-token" @click="panel.openEntity(String(item.type), String(item.id))">
@@ -412,6 +446,23 @@ const action = computed(() => {
       <p v-if="transcript.error || (statusTerminal && run.message)" class="turn-error" role="alert">
         <Icon name="error_circle" :size="14" />{{ transcript.error || run.message }}
       </p>
+      <div v-if="imageArtifacts.length" class="image-deliverables">
+        <figure
+          v-for="item in imageArtifacts"
+          :key="String(item.id)"
+          class="image-deliverable-card"
+          @click="panel.openPreview({ kind: 'artifact', id: String(item.id) })"
+        >
+          <AuthorizedImage
+            :src="`/api/v1/agent/artifacts/${String(item.id)}/preview.png?max_side=1280`"
+            :alt="String(item.name || item.path_rel || '')"
+            :scope="agent.globalConversation ? 'home' : undefined"
+          />
+          <figcaption>
+            <span>{{ String(item.name || item.path_rel || '').split(/[\\/]/).pop() }}</span>
+          </figcaption>
+        </figure>
+      </div>
       <div v-if="officeArtifacts.length" class="office-deliverables">
         <OfficeArtifact v-for="item in officeArtifacts" :key="String(item.id)" :artifact="item" />
       </div>
@@ -494,5 +545,40 @@ const action = computed(() => {
   border-radius: 999px;
   background: var(--yz-accent);
   transition: width 300ms var(--yz-ease);
+}
+.image-deliverables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 340px));
+  gap: 10px;
+}
+.image-deliverable-card {
+  margin: 0;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius-lg);
+  background: var(--yz-panel);
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: var(--yz-shadow-sm);
+  transition: border-color 140ms var(--yz-ease), transform 140ms var(--yz-ease);
+}
+.image-deliverable-card:hover {
+  border-color: var(--yz-accent);
+  transform: translateY(-1px);
+}
+.image-deliverable-card :deep(img) {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  background: var(--yz-subtle);
+}
+.image-deliverable-card figcaption {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--yz-muted);
+  border-top: 1px solid var(--yz-border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

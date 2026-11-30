@@ -44,6 +44,60 @@ class ArtifactLocalFile(BaseModel):
     name: str
 
 
+PUBLIC_DELIVERABLE_TYPES: dict[str, str] = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".csv": "text/csv; charset=utf-8",
+    ".tsv": "text/tab-separated-values; charset=utf-8",
+    ".json": "application/json",
+    ".geojson": "application/geo+json",
+    ".md": "text/markdown; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".zip": "application/zip",
+}
+
+
+def public_artifact_path(workspace, artifact_id: str) -> tuple[Path, str]:
+    from ..core import inside
+
+    artifact = artifact_view(workspace, artifact_id)
+    if not artifact.path_rel:
+        raise UserError("产物文件不可用", "artifact_missing", 404)
+    path = inside(workspace.require(), artifact.path_rel)
+    if is_private_agent_path(path):
+        raise UserError("该文件不支持公开访问", "private_agent_file", 403)
+    media_type = PUBLIC_DELIVERABLE_TYPES.get(path.suffix.lower())
+    if not media_type:
+        raise UserError("暂不支持直接下载或预览该产物格式", "artifact_format_unsupported", 415)
+    if not path.is_file():
+        raise UserError("产物文件不存在", "artifact_missing", 404)
+    return path, media_type
+
+
+def artifact_image_preview(workspace, artifact_id: str, max_side: int = 1280) -> bytes:
+    from ..core import inside
+    from .attachments import render_preview
+
+    artifact = artifact_view(workspace, artifact_id)
+    if not artifact.path_rel:
+        raise UserError("图像产物不可用", "artifact_missing", 404)
+    path = inside(workspace.require(), artifact.path_rel)
+    if is_private_agent_path(path) or not path.is_file():
+        raise UserError("图像产物不存在", "artifact_missing", 404)
+    suffix = path.suffix.lower()
+    if suffix in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
+        return render_preview(path, "image", max_side)
+    if suffix in {".tif", ".tiff", ".img"}:
+        return render_preview(path, "raster", max_side)
+    raise UserError("该产物不是可预览的图像格式", "preview_unavailable", 415)
+
+
 def office_artifact_path(workspace, artifact_id: str) -> Path:
     from ..core import inside
     from .office import OFFICE_TYPES

@@ -3,8 +3,9 @@ import { computed, ref } from 'vue'
 import { useWorkbench } from '../../stores/workbench'
 import { useAgentic } from '../../agentic/workspace'
 import { t } from '../../app/i18n'
-import { api, unwrap } from '../../api/client'
+import { api, homeScope, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
+import AuthorizedImage from '../../agentic/AuthorizedImage.vue'
 import OfficeArtifact from '../../agentic/OfficeArtifact.vue'
 const props = defineProps<{ artifact: Record<string, unknown> }>()
 const workbench = useWorkbench(),
@@ -12,6 +13,18 @@ const workbench = useWorkbench(),
 const path = computed(() =>
   String(props.artifact.path_rel || props.artifact.external_path || props.artifact.id),
 )
+const isImage = computed(() => /\.(png|jpe?g|webp|gif)$/i.test(path.value))
+const artifactScope = computed(() =>
+  homeScope.runs.has(String(props.artifact.run_id || '')) ? 'home' : undefined,
+)
+const imagePreviewSrc = computed(() =>
+  `/api/v1/agent/artifacts/${String(props.artifact.id)}/preview.png?max_side=1280`,
+)
+async function shellAction(action: 'open' | 'show' | 'save') {
+  await workbench.perform(() =>
+    window.yzpt.shell.artifact(String(props.artifact.id), action, artifactScope.value || ''),
+  )
+}
 const datasetId = computed(() =>
   typeof props.artifact.dataset_id === 'string' ? props.artifact.dataset_id : '',
 )
@@ -47,6 +60,10 @@ async function open() {
       <strong>{{ path.split(/[\\/]/).pop() }}</strong
       ><button v-if="datasetId" class="button small" @click="workbench.perform(open)">
         {{ t('viewResult') }}</button
+      ><button v-if="isImage" class="button small" @click="shellAction('show')">
+        {{ t('officeShow') }}</button
+      ><button v-if="isImage" class="button small" @click="shellAction('save')">
+        {{ t('officeSave') }}</button
       ><button
         v-if="supportsPreview"
         class="button small"
@@ -55,6 +72,9 @@ async function open() {
         {{ t('textPreview') }}
       </button>
     </header>
+    <div v-if="isImage" class="artifact-img-preview">
+      <AuthorizedImage :src="imagePreviewSrc" :alt="path" :scope="artifactScope" />
+    </div>
     <div class="artifact-meta">
       <span class="status-tag">{{
         t(artifact.validation_state === 'validated' ? 'validated' : 'unverified')
@@ -100,6 +120,19 @@ strong {
 details {
   font-size: 11px;
   color: var(--yz-muted);
+}
+.artifact-img-preview {
+  margin: 6px 0 8px;
+  border-radius: var(--yz-radius);
+  overflow: hidden;
+  border: 1px solid var(--yz-border);
+  background: var(--yz-subtle);
+}
+.artifact-img-preview :deep(img) {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
 }
 pre {
   max-height: 220px;

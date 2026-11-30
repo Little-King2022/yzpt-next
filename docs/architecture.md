@@ -45,13 +45,13 @@ flowchart TD
 | [electron/main](../apps/desktop/electron/main/) | 应用生命周期、后端进程与 IPC |
 | [electron/preload](../apps/desktop/electron/preload/) | renderer 白名单桥接 |
 | [src/app](../apps/desktop/src/app/)、[src/stores](../apps/desktop/src/stores/) | 命令、导航、共享状态与偏好 |
-| [src/agentic](../apps/desktop/src/agentic/) | 会话、任务、成果、AG-UI 与 OpenUI |
+| [src/agentic](../apps/desktop/src/agentic/)、[src/bot](../apps/desktop/src/bot/) | 会话、个人助理与渠道配置、任务、成果、AG-UI 与 OpenUI |
 | [src/phenotyping](../apps/desktop/src/phenotyping/) | 双模式共用的试验／测量／质控／分析／鉴选界面 |
 | [src/map](../apps/desktop/src/map/)、[src/documents](../apps/desktop/src/documents/) | 地图、小区编辑和专业文档 |
 | [src/ui](../apps/desktop/src/ui/) | Reka 行为原语与统一控件样式 |
-| [app/api.py](../backend/app/api.py)、[app/workflow_api.py](../backend/app/workflow_api.py) | 基础与工作流 HTTP 适配；其他专用 `*_api.py` 按域拆分 |
+| [app/api.py](../backend/app/api.py)、[app/workflow_api.py](../backend/app/workflow_api.py)、[app/bot_api.py](../backend/app/bot_api.py) | 基础、工作流与个人助理／消息渠道 HTTP 适配；其他专用 `*_api.py` 按域拆分 |
 | [app/services](../backend/app/services/)、[app/capabilities](../backend/app/capabilities/) | 共享业务实现与 Agent/MCP 工具适配 |
-| [app/agent](../backend/app/agent/) | Harness、会话、模型配置、执行、文件、记忆和协议 |
+| [app/agent](../backend/app/agent/)、[app/agent/channels](../backend/app/agent/channels/) | Harness、个人助理（Soul／跨项目委派／主动调度）、消息渠道网关（微信 iLink）、会话、模型配置、执行、文件、记忆和协议 |
 | [app/jobs.py](../backend/app/jobs.py)、[app/db.py](../backend/app/db.py) | 调度／发布／恢复与工作区持久化 |
 | [app/preprocess](../backend/app/preprocess/)、[app/phenotyping](../backend/app/phenotyping/) | 栅格预处理与表型数值计算 |
 | [app/analysis](../backend/app/analysis/)、[app/legacy_models](../backend/app/legacy_models/)、[app/pointcloud](../backend/app/pointcloud/)、[app/raster_regression](../backend/app/raster_regression/) | 统计报告、旧模型、点云和栅格回归 |
