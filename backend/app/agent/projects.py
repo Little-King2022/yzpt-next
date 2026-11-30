@@ -49,7 +49,7 @@ def read_project(path: Path, *, open_path: Path | None = None) -> ProjectInfo:
     """Read project metadata from a project database in read-only mode."""
     database = path / "yzpt.db"
     if not database.is_file():
-        raise UserError("该文件夹不是育种表型项目", "not_workspace", 404)
+        raise UserError("该文件夹不是表型解析项目", "not_workspace", 404)
     try:
         with sqlite3.connect(sqlite_readonly_uri(database), uri=True) as connection:
             row = connection.execute(
@@ -63,7 +63,7 @@ def read_project(path: Path, *, open_path: Path | None = None) -> ProjectInfo:
     except sqlite3.DatabaseError:
         raise UserError("项目数据库无法读取", "workspace_unreadable", 409) from None
     if row is None:
-        raise UserError("该文件夹不是育种表型项目", "not_workspace", 404)
+        raise UserError("该文件夹不是表型解析项目", "not_workspace", 404)
     data = json.loads(row[2]) if isinstance(row[2], str) else (row[2] or {})
     return ProjectInfo(
         path=str(path), name=row[0], code=row[1] or "", region_code=str(data.get("region_code", "")),

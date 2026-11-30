@@ -1,6 +1,6 @@
 # AGENTS.md — yzpt-next
 
-本目录是“育种表型信息筛选平台”（Electron + Vue 3 + TS + Python FastAPI），由 Pydantic AI Harness 驱动 Agentic 工作区，并保留 Classic 专业操作。开发先读 [README](README.md)、[现行决策](docs/decisions.md)和[待办与验收](docs/backlog.md)，再按改动领域阅读对应专题。已有能力见[产品与功能](docs/product.md)；不按历史阶段重复开发，不把代码存在当作完整验收通过。
+本目录是“作物表型参数解析平台”（Electron + Vue 3 + TS + Python FastAPI），由 Pydantic AI Harness 驱动 Agentic 工作区，并保留 Classic 专业操作。开发先读 [README](README.md)、[现行决策](docs/decisions.md)和[待办与验收](docs/backlog.md)，再按改动领域阅读对应专题。已有能力见[产品与功能](docs/product.md)；不按历史阶段重复开发，不把代码存在当作完整验收通过。
 本文件是给所有协作者与 AI 代理的**权威约定**；`CLAUDE.md` 只是对它的引用。
 
 ## 已确定的 Agent 方向

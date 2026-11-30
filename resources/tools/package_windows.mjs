@@ -87,7 +87,7 @@ await writeFile(join(appDir, 'package.json'), JSON.stringify({
 }, null, 2))
 const config = {
   appId: 'org.yzpt.desktop',
-  productName: '育种表型信息筛选平台',
+  productName: '作物表型参数解析平台',
   electronVersion: desktopPackage.devDependencies.electron,
   npmRebuild: false,
   directories: { output },

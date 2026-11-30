@@ -60,7 +60,7 @@ def create_report(path: Path, title: str, project: str, analyses: list[AnalysisV
     for run in header.runs:
         run.font.size = Pt(9)
     footer = section.footer.paragraphs[0]
-    footer.add_run("育种表型信息筛选平台  ·  ")
+    footer.add_run("作物表型参数解析平台  ·  ")
     field = OxmlElement("w:fldSimple")
     field.set(qn("w:instr"), "PAGE")
     footer._p.append(field)
@@ -238,5 +238,5 @@ def create_report(path: Path, title: str, project: str, analyses: list[AnalysisV
         paragraph("selection.csv 保存完整鉴选清单，plots.geojson 保存对应的冻结边界和测量来源。")
     document.core_properties.title = title
     document.core_properties.subject = project
-    document.core_properties.author = "育种表型信息筛选平台"
+    document.core_properties.author = "作物表型参数解析平台"
     document.save(path)

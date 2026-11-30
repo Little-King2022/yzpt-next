@@ -54,7 +54,7 @@ def _read(path: Path) -> tuple[Path, dict, dict, dict]:
                 entities[row["id"]] = dict(row) | {"data": json.loads(row["data"])}
             project = next((row for row in entities.values() if row["kind"] == "project"), None)
             if not project or project["data"].get("home") or project["data"].get("modelops"):
-                raise UserError("所选目录不是育种表型项目", "not_workspace", 404)
+                raise UserError("所选目录不是表型解析项目", "not_workspace", 404)
             plots = defaultdict(list)
             for row in db.execute("SELECT * FROM plot ORDER BY plot_code, id"):
                 plots[row["observation_id"]].append(dict(row) | {
