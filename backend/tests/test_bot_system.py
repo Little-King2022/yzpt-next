@@ -13,7 +13,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
-from pydantic_ai.messages import ModelResponse, TextPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from test_agent_runtime import configure
 
@@ -37,11 +43,12 @@ from app.core import UserError
 
 
 def _user_texts(messages) -> list[str]:
+    # The request-scoped clock and appended instruction changes reach this model as `<system>` blocks.
     return [
         str(part.content)
         for msg in messages
         for part in msg.parts
-        if isinstance(part, UserPromptPart)
+        if isinstance(part, UserPromptPart) and not str(part.content).startswith("<system")
     ]
 
 
@@ -79,6 +86,56 @@ def _wait_scoped_run(client, run_id: str, scope: str = "home", timeout: float = 
             return data
         time.sleep(0.05)
     raise AssertionError(f"Run {run_id} did not settle in time")
+
+
+def _rendered_parts(messages) -> list[str]:
+    rendered = []
+    for message in messages:
+        for part in message.parts:
+            if isinstance(part, ToolCallPart):
+                rendered.append(f"call:{part.tool_name}:{part.args_as_json_str()}")
+            elif hasattr(part, "content"):
+                rendered.append(f"{part.part_kind}:{part.content}")
+    return rendered
+
+
+def test_bot_turns_keep_cached_prompt_prefix(client, monkeypatch):
+    configure(client)
+    ticks = iter(range(100))
+    monkeypatch.setattr("app.agent.runtime.clock_instruction", lambda: f"Current date and time: tick {next(ticks)}")
+    requests: list[tuple[str, list[str]]] = []
+
+    async def script(messages, info):
+        requests.append((info.instructions or "", _rendered_parts(messages)))
+        if len(requests) == 1:
+            yield {0: DeltaToolCall(name="read_bot_soul", json_args="{}", tool_call_id="call-cache-soul")}
+        else:
+            yield "好的"
+
+    _install_runtime_model(client.app.state.home_runtime, script)
+    home = {"X-Agent-Scope": "home"}
+    first = client.post("/api/v1/agent/runs", headers=home,
+                        json={"request_id": "cache-turn-1", "prompt": "看看你的设定"})
+    assert first.status_code == 202, first.text
+    assert _wait_scoped_run(client, first.json()["id"])["status"] == "completed"
+    assert client.put("/api/v1/bot/soul", json={"soul": "# SOUL\n你是注重缓存稳定的测试助理。\n"}).status_code == 200
+    second = client.post("/api/v1/agent/runs", headers=home,
+                         json={"request_id": "cache-turn-2", "prompt": "继续"})
+    assert second.status_code == 202, second.text
+    assert second.json()["conversation_id"] == first.json()["conversation_id"] == "bot-main"
+    assert _wait_scoped_run(client, second.json()["id"])["status"] == "completed"
+
+    assert len(requests) == 3
+    prefixes = {instructions for instructions, _ in requests}
+    assert len(prefixes) == 1, "every request and turn must share one byte-identical instruction prefix"
+    prefix = prefixes.pop()
+    assert "Current date and time" not in prefix and "注重缓存稳定" not in prefix
+    for index, (_, parts) in enumerate(requests):
+        clocks = [part for part in parts if "Current date and time: tick" in part]
+        assert len(clocks) == 1 and f"tick {index}" in clocks[0]
+    previous = [part for part in requests[1][1] if "Current date and time: tick" not in part]
+    assert requests[2][1][:len(previous)] == previous, "the next turn must extend the cached conversation"
+    assert any("注重缓存稳定" in part and "agent:bindings" in part for part in requests[2][1][len(previous):])
 
 
 def test_bot_soul_and_config_lifecycle(client):

@@ -276,6 +276,11 @@ class BotService:
         ]
 
     def soul_instructions(self) -> str:
+        """The Bot's changeable context: name, desktop project and SOUL.md.
+
+        `BOT_INSTRUCTIONS` is constant and belongs in the agent's literal instructions, ahead of this
+        block, so every Bot conversation shares that cached prefix.
+        """
         view = self.soul.view()
         open_note = (
             f"Desktop currently has project open at: {self.project_runtime.ws.path}"
@@ -283,7 +288,6 @@ class BotService:
             else "No project is open on the desktop right now (you can still inspect or delegate to any known project in the background)."
         )
         return (
-            f"{BOT_INSTRUCTIONS}\n\n"
             f"Your configured assistant name is 「{view.config.bot_name}」.\n"
             f"{open_note}\n\n"
             f"<bot_soul>\n{view.soul.strip()}\n</bot_soul>"

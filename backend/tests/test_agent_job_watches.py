@@ -47,7 +47,8 @@ def install_script(client, runtime, identifiers, mode="all"):
             else:
                 assert content["status"] == "job_watch_ended"
                 seen["new_message"] = [part.content for msg in messages for part in msg.parts
-                                       if isinstance(part, UserPromptPart)][-1]
+                                       if isinstance(part, UserPromptPart)
+                                       and not str(part.content).startswith("<system")][-1]
             yield "已处理作业状态"
         else:
             yield call("await_jobs", "await-controlled-jobs", {"job_ids": identifiers, "mode": mode})

@@ -656,6 +656,10 @@ def _scripted(client, runtime, script, seen):
             yield "建模任务"
             return
         seen.setdefault("instructions", []).append(info.instructions or "")
+        # Changed instruction blocks are appended to the request rather than rewriting the prefix.
+        seen.setdefault("requests", []).append("\n".join([info.instructions or "", *(
+            str(part.content) for message in messages for part in message.parts
+            if getattr(part, "part_kind", None) == "user-prompt")]))
         seen.setdefault("tools", []).append({tool.name for tool in info.function_tools})
         async for item in script(messages, info):
             yield item

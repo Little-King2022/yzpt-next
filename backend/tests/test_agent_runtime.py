@@ -6,7 +6,7 @@ import os
 import time
 from pathlib import Path
 
-from pydantic_ai.messages import ToolReturnPart
+from pydantic_ai.messages import ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 
@@ -113,7 +113,11 @@ def test_deleted_bound_observation_remains_visible_as_missing_to_agent(client, o
             runtime.ws.delete("observation", identifier, cascade=True)
             yield {0: DeltaToolCall(name="read_workspace_context", json_args="{}", tool_call_id="refresh")}
         else:
-            assert '"missing_binding"' in info.instructions
+            # The bindings change mid-run, so it arrives appended to the request, not in the cached prefix.
+            delivered = [str(part.content) for message in messages for part in message.parts
+                         if isinstance(part, UserPromptPart)]
+            assert '"missing_binding"' not in info.instructions
+            assert any('"missing_binding"' in text and "agent:bindings" in text for text in delivered)
             contexts.append(results[-1].content)
             yield "绑定观测已删除，请选择观测"
 

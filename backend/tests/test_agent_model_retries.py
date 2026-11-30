@@ -108,7 +108,7 @@ def test_exhausted_model_retries_resume_with_completed_tool_history(client, monk
     resumed = wait_run(client, resumed_id)
     assert resumed["status"] == "completed"
     assert client.get(f"{RUNS}/{run_id}").json()["continuation_run_id"] == resumed_id
-    assert "Use the underlying user's language" in seen["instructions"][-1]
+    assert "Use the underlying user's language" in seen["requests"][-1]
     assert not any(item["type"] == "tool.started" for item in events(client, resumed_id))
 
 

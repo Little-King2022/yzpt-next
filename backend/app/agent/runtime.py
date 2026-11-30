@@ -12,7 +12,12 @@ from loguru import logger
 from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
 from pydantic_ai.capabilities import Hooks, ProcessHistory, Toolset
 from pydantic_ai.exceptions import ModelHTTPError, RunCancelled, RunTimedOut, UsageLimitExceeded
-from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.messages import (
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    SystemPromptPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
@@ -172,6 +177,12 @@ other-time-zone reading. Never guess dates or times.
 Use this request's freshly injected project facts for current data, including follow-ups:
 counts from earlier turns can be stale. If supplied counts answer the question, do not additionally
 inspect observation datasets, crop files or geometry. Dataset counts never imply another owner.
+"""
+
+INTERFACE_GUIDE = """You operate the application on the user's behalf in an Agentic workspace.
+Explicit <references> carry stable entity IDs; prefer them over names and ask when a request is
+ambiguous instead of guessing an entity. Attachments are references only; inspect them with
+attachment tools when needed. Keep detailed logs out of the answer.
 """
 
 
@@ -468,6 +479,15 @@ class AgentRuntimeService:
                             active.enqueued_inputs.add(item["request_id"])
                 return request_context
 
+            @hooks.on.before_model_request
+            async def current_time(ctx, request_context):
+                # The clock changes every minute, so it never enters the cached instruction prefix. A
+                # request-scoped tail prompt reaches only this request and is left out of later ones.
+                messages = request_context.messages
+                if messages and isinstance(messages[-1], ModelRequest):
+                    ctx.enqueue(SystemPromptPart(clock_instruction(), scope="request"))
+                return request_context
+
             child = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
                 name="independent_task", description="Perform a self-contained check or analysis when useful",
@@ -610,11 +630,21 @@ class AgentRuntimeService:
                     "fails, switch to a different source or mark the claim unverified. Search snippets "
                     "alone do not establish a release, benchmark or pricing claim."
                 )
-                if web_mode == "deep_search":
-                    web_instruction += (
-                        " Research the question with distinct queries and read the most relevant primary pages. "
-                        "Cross-check important claims and state unresolved discrepancies."
-                    )
+            bot_instructions = ""
+            if self.home and self.bot_service is not None:
+                from .bot_service import BOT_INSTRUCTIONS
+
+                bot_instructions = "\n\n" + BOT_INSTRUCTIONS
+            # Per-run directives live in the appending `turn` block so the literal prefix stays stable.
+            turn_notes = []
+            if web_enabled and web_mode == "deep_search":
+                turn_notes.append(
+                    "Research the question with distinct queries and read the most relevant primary pages. "
+                    "Cross-check important claims and state unresolved discrepancies."
+                )
+            if (run.get("system_continuation") or run.get("job_completion")
+                    or run.get("approval_decisions") is not None):
+                turn_notes.append("This turn was triggered by the application. Use the underlying user's language.")
             if self.profile == "modelops":
                 profile_tools = [enabled_tools(cv_model_ops_tools(self.settings, read_only=deps.read_only))]
             elif self.home:
@@ -631,7 +661,8 @@ class AgentRuntimeService:
             agent = Agent(
                 self.model_factory(config), deps_type=AgentDependencies,
                 instructions=(base_instructions + repair_instruction + web_instruction + "\n\n"
-                              + JOB_WAIT_GUIDE + "\n\n" + VISIBLE_LANGUAGE),
+                              + JOB_WAIT_GUIDE + "\n\n" + VISIBLE_LANGUAGE + "\n\n" + INTERFACE_GUIDE
+                              + RESULT_UI_GUIDE + "\n" + NAVIGATION_GUIDE + bot_instructions),
                 toolsets=[*profile_tools,
                           *([enabled_tools(self.job_watches.tools(run["prompt"], run.get("references") or []))]
                             if self.jobs else []),
@@ -673,7 +704,9 @@ class AgentRuntimeService:
             )
             listen_for_code_changes(agent)
 
-            @agent.instructions
+            # Dynamic blocks append their changes to history (`on_change="append"`) instead of rewriting
+            # the instruction prefix, so tools, instructions and earlier turns stay in the provider cache.
+            @agent.instructions(name="bindings", on_change="append")
             def current_bindings(ctx):
                 if self.profile == "modelops":
                     from ..cv.tasks import task_instructions
@@ -703,30 +736,16 @@ class AgentRuntimeService:
                 except Exception as error:  # Memory is advisory; a broken store never blocks a run.
                     logger.warning("Memory recall skipped ({})", type(error).__name__)
 
-            @agent.instructions
-            def clock_context(ctx):
-                return clock_instruction()
-
-            @agent.instructions
+            @agent.instructions(name="memory", on_change="append")
             def memory_context(ctx):
                 guide = memory_guide(
                     memory_settings, read_only=deps.read_only, prompt=run["prompt"], cross_project=self.home,
                 )
                 return "\n".join(item for item in (guide, recalled_text) if item)
 
-            @agent.instructions
-            def interface_context(ctx):
-                system_continuation = (
-                    "\nThis turn was triggered by the application. Use the underlying user's language."
-                    if run.get("system_continuation") or run.get("job_completion")
-                    or run.get("approval_decisions") is not None else ""
-                )
-                return ("You operate the application on the user's behalf in an Agentic workspace. "
-                        "Explicit <references> carry stable entity IDs; prefer them over names and "
-                        "ask when a request is ambiguous instead of guessing an entity. Attachments "
-                        "are references only; inspect them with attachment tools when needed. "
-                        "Keep detailed logs out of the answer.\n" + RESULT_UI_GUIDE + "\n" + NAVIGATION_GUIDE
-                        + system_continuation)
+            @agent.instructions(name="turn", on_change="append")
+            def turn_context(ctx):
+                return "\n".join(turn_notes)
             plan_items = {}
             plan_version = 0
 
@@ -794,8 +813,6 @@ class AgentRuntimeService:
                         self.repository.update_run(predecessor, status="completed")
                     if not config.supports_vision:
                         history = strip_vision_parts(history)
-                    from pydantic_ai.messages import ModelRequest, UserPromptPart
-
                     transcript = ModelMessagesTypeAdapter.dump_json(history).decode("utf-8")
                     history_ids = {predecessor}
                     parent = prior.get("predecessor_run_id")

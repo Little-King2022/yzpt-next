@@ -16,8 +16,10 @@ from test_agent_runtime import configure, wait_run
 
 
 def _user_texts(messages) -> list[str]:
+    # Models without a native mid-conversation system role get the request-scoped clock and appended
+    # instruction changes as `<system>` blocks in user parts; those are not the user's words.
     return [str(part.content) for message in messages for part in message.parts
-            if isinstance(part, UserPromptPart)]
+            if isinstance(part, UserPromptPart) and not str(part.content).startswith("<system")]
 
 
 def install_model(client, script, title="田间小区计数核查", seen=None):
