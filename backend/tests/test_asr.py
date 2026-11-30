@@ -2,6 +2,8 @@
 
 import base64
 import os
+import threading
+import time
 import wave
 from pathlib import Path
 
@@ -58,3 +60,55 @@ def test_asr_accepts_valid_48khz_segment_size():
 
     pcm = base64.b64encode(b'\0\0' * (48000 * 25)).decode()
     assert AsrRequest(pcm16_base64=pcm, sample_rate=48000).sample_rate == 48000
+
+
+def test_model_install_failure_and_retry(client, monkeypatch, tmp_path):
+    from app.asr_install import FILES
+
+    entered, release = threading.Event(), threading.Event()
+    attempts = []
+
+    def install(target, progress):
+        attempts.append(target)
+        progress(16, 32, False)
+        entered.set()
+        assert release.wait(5)
+        if len(attempts) == 1:
+            raise ValueError("语音模型校验失败")
+        target.mkdir(parents=True)
+        for name in FILES:
+            (target / name).write_bytes(b"checked")
+
+    def wait_state(state):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            result = client.get("/api/v1/asr/status").json()
+            if result["state"] == state:
+                return result
+            time.sleep(0.02)
+        pytest.fail(f"Expected {state}, got {result}")
+
+    monkeypatch.setenv("YZPT_ASR_MODEL_DIR", str(tmp_path / "absent"))
+    monkeypatch.setattr("app.asr.install_model", install)
+    assert client.post("/api/v1/asr/model").json()["state"] == "downloading"
+    assert entered.wait(5)
+    assert client.post("/api/v1/asr/model").json()["downloaded_bytes"] == 16
+    assert client.delete("/api/v1/asr/model").status_code == 409
+    release.set()
+    assert wait_state("failed")["reason"] == "语音模型校验失败"
+    assert not attempts[0].exists()
+    client.post("/api/v1/asr/model")
+    assert wait_state("installed")["source"] == "managed"
+    assert len(attempts) == 2
+
+
+def test_external_model_stays_on_disk_when_disabled(client, monkeypatch, tmp_path):
+    from app.asr_install import FILES
+
+    for name in FILES:
+        (tmp_path / name).write_bytes(b"external")
+    monkeypatch.setenv("YZPT_ASR_MODEL_DIR", str(tmp_path))
+    assert client.get("/api/v1/asr/status").json()["source"] == "external"
+    assert client.delete("/api/v1/asr/model").json()["state"] == "disabled"
+    assert all((tmp_path / name).is_file() for name in FILES)
+    assert client.post("/api/v1/asr/model").json()["state"] == "installed"

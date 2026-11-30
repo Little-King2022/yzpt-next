@@ -5,6 +5,9 @@ import { api, unwrap } from '../api/client'
 import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import SystemMonitor from './SystemMonitor.vue'
+import BotDockMenu from '../bot/BotDockMenu.vue'
+import { useAgentic } from '../agentic/workspace'
+import { useWorkbenchMode } from '../stores/mode'
 import { useRepairs, type RepairStep } from '../stores/repairs'
 import { useBackendRestart } from '../stores/backendRestart'
 
@@ -16,9 +19,14 @@ const REPAIR_PHASE_LABELS: Record<RepairStep, TextKey> = {
 }
 const repairs = useRepairs(),
   restart = useBackendRestart()
+const mode = useWorkbenchMode()
 const store = useWorkbench(),
   open = ref(false),
   root = ref<HTMLElement>()
+const panel = useAgentic()
+const showPet = computed(() => mode.mode === 'classic'
+  ? !!store.workspace.path && !store.panels.explorer
+  : mode.libraryOpen || mode.modelopsOpen || (panel.panelOpen && panel.panelMaximized))
 const recentJobs = computed(() => [...store.jobs].reverse().slice(0, 8))
 const crsName = computed(() => {
   const definition = store.collection.crs
@@ -64,6 +72,7 @@ onUnmounted(() => window.removeEventListener('pointerdown', outside))
       <span class="status-item status-crs mono" :title="store.collection.crs">{{ crsName }}</span>
     </template>
     <div class="status-spacer" />
+    <BotDockMenu v-if="store.appearance.showPet && showPet" compact />
     <SystemMonitor />
     <div ref="root" class="status-tasks">
       <button

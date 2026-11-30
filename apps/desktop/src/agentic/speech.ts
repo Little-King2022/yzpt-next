@@ -69,6 +69,10 @@ export class Dictation {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
       })
+      if (this.stopped) {
+        this.stream.getTracks().forEach(track => track.stop())
+        return
+      }
       this.context = new AudioContext({ sampleRate: RATE })
       this.sampleRate = this.context.sampleRate
       if (this.sampleRate < 8000 || this.sampleRate > 48000) throw new Error('不支持当前麦克风采样率')
@@ -85,7 +89,7 @@ export class Dictation {
     } catch (error) {
       this.node?.disconnect()
       this.stream?.getTracks().forEach((track) => track.stop())
-      await this.context?.close()
+      if (this.context && this.context.state !== 'closed') await this.context.close()
       if (error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name))
         throw new Error('无法使用麦克风，请检查系统麦克风权限')
       if (error instanceof DOMException && ['NotFoundError', 'NotReadableError'].includes(error.name))

@@ -9,6 +9,7 @@ import {
 } from 'dockview-vue'
 import Splitter from '../shell/Splitter.vue'
 import ExplorerPanel from '../explorer/ExplorerPanel.vue'
+import BotDockMenu from '../bot/BotDockMenu.vue'
 import InspectorPanel from '../inspector/InspectorPanel.vue'
 import OverviewDocument from '../documents/OverviewDocument.vue'
 import TaskCenter from '../documents/TaskCenter.vue'
@@ -192,6 +193,7 @@ onUnmounted(() => {
       :style="{ width: `${store.panels.explorerWidth}px` }"
     >
       <ExplorerPanel />
+      <BotDockMenu v-if="store.appearance.showPet && !compact && store.panels.explorer" />
     </aside>
     <Splitter v-show="!compact && store.panels.explorer" side="left" />
     <section ref="host" class="document-area">

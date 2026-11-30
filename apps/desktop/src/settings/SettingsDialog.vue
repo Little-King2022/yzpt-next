@@ -17,6 +17,7 @@ import { keepForFloatingUi, useDialogLayer } from '../ui/layers'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import ModelSettings from './ModelSettings.vue'
+import SpeechSettings from './SpeechSettings.vue'
 import BotSettings from '../bot/BotSettings.vue'
 import WeChatChannelCard from '../bot/WeChatChannelCard.vue'
 import MemoryManager from '../agentic/MemoryManager.vue'
@@ -30,6 +31,7 @@ const pages: { id: SettingsTab; label: TextKey; icon: string }[] = [
   { id: 'bot', label: 'personalBot', icon: 'sparkle' },
   { id: 'channels', label: 'botChannels', icon: 'wechat' },
   { id: 'model', label: 'settingsModel', icon: 'wand' },
+  { id: 'speech', label: 'voiceInput', icon: 'mic' },
   { id: 'memory', label: 'agenticMemory', icon: 'brain_circuit' },
   { id: 'appearance', label: 'appearance', icon: 'paint_brush' },
   { id: 'general', label: 'settingsGeneral', icon: 'settings' },
@@ -87,6 +89,7 @@ function select(value: string | number) {
               <BotSettings v-if="page.id === 'bot'" />
               <WeChatChannelCard v-else-if="page.id === 'channels'" />
               <ModelSettings v-else-if="page.id === 'model'" />
+              <SpeechSettings v-else-if="page.id === 'speech'" />
               <MemoryManager v-else-if="page.id === 'memory'" />
               <AppearanceSettings v-else-if="page.id === 'appearance'" />
               <RuntimeSettings v-else-if="page.id === 'general'" />

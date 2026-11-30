@@ -17,7 +17,7 @@ import OfficeArtifact from './OfficeArtifact.vue'
 import { useRuns } from '../stores/runs'
 import { argumentHint, formatJson, toolIcon, toolLabel } from './toolNames'
 import { formatDuration, parseTime, useNow } from './time'
-import { useAgent } from '../stores/agent'
+import { BOT_CONVERSATION_ID, useAgent } from '../stores/agent'
 import { useWorkbench } from '../stores/workbench'
 import { useModelops } from '../stores/modelops'
 import { useAgentic } from './workspace'
@@ -105,22 +105,31 @@ const imageArtifacts = computed(() =>
   ),
 )
 
-type Segment = { kind: 'steps'; id: string; blocks: Block[] } | { kind: 'block'; block: Block }
+type StepGroup = { kind: 'steps'; id: string; blocks: Block[] }
+type Segment = StepGroup | { kind: 'block'; block: Block }
+const botTurn = computed(() => props.run.conversation_id === BOT_CONVERSATION_ID)
 /** Consecutive reasoning/tool/sub-agent blocks form one step group on the run spine. */
 const segments = computed<Segment[]>(() => {
   const result: Segment[] = []
+  let botSteps: StepGroup | undefined
   for (const block of props.transcript.blocks) {
     if (block.kind === 'text' && !block.text) continue
     if (block.kind === 'surface-draft' && !['queued', 'running', 'waiting_job'].includes(props.run.status)) continue
     const step = block.kind === 'tool' || block.kind === 'reasoning' || block.kind === 'subagent' ||
       (block.kind === 'activity' && block.activityType !== 'yzpt.model_retry')
     const last = result.at(-1)
-    if (step && last?.kind === 'steps') last.blocks.push(block)
+    if (step && botTurn.value) {
+      if (!botSteps) {
+        botSteps = { kind: 'steps', id: 'bot-progress', blocks: [] }
+        result.push(botSteps)
+      }
+      botSteps.blocks.push(block)
+    } else if (step && last?.kind === 'steps') last.blocks.push(block)
     else if (step) result.push({ kind: 'steps', id: block.id, blocks: [block] })
     else result.push({ kind: 'block', block })
   }
   return result.filter(
-    (segment) => !(hasInlineJobCard.value && segment.kind === 'steps' && isSoloAwaitJobsSegment(segment.blocks)),
+    (segment) => botTurn.value || !(hasInlineJobCard.value && segment.kind === 'steps' && isSoloAwaitJobsSegment(segment.blocks)),
   )
 })
 /** One progress card per staged repair, after the last file it changes. */
@@ -176,7 +185,7 @@ onBeforeUnmount(stopSpeech)
 
 const open = ref<Record<string, boolean>>({})
 const expanded = (id: string, blocks: Block[]) =>
-  open.value[id] ?? (live.value && blocks.some((block) => isActive(block)))
+  open.value[id] ?? (!botTurn.value && live.value && blocks.some(isActive))
 function isActive(block: Block) {
   return (
     live.value &&
@@ -215,6 +224,7 @@ function stepIcon(block: Block) {
 }
 function headIcon(blocks: Block[]) {
   const current = activeBlock(blocks)
+  if (botTurn.value && current) return 'thinking_orbit'
   if (current) return stepIcon(current)
   const awaiting = blocks.find((block) => block.kind === 'tool' && block.status === 'approval')
   if (awaiting) return stepIcon(awaiting)
@@ -225,6 +235,12 @@ function headIcon(blocks: Block[]) {
 }
 /** The group title follows the step in progress; finished groups fall back to the summary. */
 function headTitle(blocks: Block[]) {
+  if (botTurn.value) {
+    const thoughts = blocks.filter(block => block.kind === 'reasoning').length
+    const tools = blocks.filter(block => block.kind === 'tool').length
+    return [thoughts && format('botThoughtCount', thoughts), tools && format('botToolCount', tools)]
+      .filter(Boolean).join(' · ') || t('botActivityLog')
+  }
   const current = activeBlock(blocks)
   if (current?.kind === 'tool') return format('doingStep', toolLabel(current.name, current.args))
   if (current?.kind === 'reasoning') return t('thinkingNow')
@@ -366,16 +382,16 @@ const action = computed(() => {
           >
             <span class="head-icon" :class="{ live: segment.blocks.some(isActive), failed: failedSteps(segment.blocks) }"><Icon :name="headIcon(segment.blocks)" :size="14" /></span>
             <span class="spine-title">{{ headTitle(segment.blocks) }}</span>
-            <span v-if="headHint(segment.blocks)" class="spine-hint">{{ headHint(segment.blocks) }}</span>
+            <span v-if="!botTurn && headHint(segment.blocks)" class="spine-hint">{{ headHint(segment.blocks) }}</span>
             <Icon name="chevron_down" :size="13" class="spine-chevron" />
           </button>
-          <div class="spine-steps-wrap">
+          <div v-if="!botTurn || expanded(segment.id, segment.blocks)" class="spine-steps-wrap">
             <div class="spine-steps-inner">
               <ol class="spine-steps">
                 <li v-for="block in segment.blocks" :key="block.kind + block.id" :class="['step', block.kind, 'status' in block ? block.status : '', { active: isActive(block) }]">
                   <span class="step-icon"><Icon :name="stepIcon(block)" :size="13" /></span>
                   <div v-if="block.kind === 'tool'" class="tool-step" :class="{ 'has-inspector': !agent.workshopTaskId }">
-                    <details class="tool-activity" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
+                    <details class="tool-activity" :open="botTurn" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
                       <summary>
                         <span class="step-name">{{ toolLabel(block.name, block.args) }}</span>
                         <span class="step-hint">{{ argumentHint(block.args) }}</span>
@@ -389,7 +405,7 @@ const action = computed(() => {
                     </details>
                     <button v-if="!agent.workshopTaskId" type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
                   </div>
-                  <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="isActive(block)">
+                  <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="botTurn || isActive(block)">
                     <summary><span class="step-name">{{ t('thinking') }}</span></summary>
                     <p>{{ block.text }}</p>
                   </details>

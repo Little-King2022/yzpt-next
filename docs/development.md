@@ -27,7 +27,7 @@ npm run dev
 uv run --project backend python resources/tools/setup_asr.py
 ```
 
-模型下载后按 SHA 校验，位于应用配置目录的 `models/asr/sense-voice-small`，不入 Git；应用可刷新识别状态。Windows 打包只在模型已安装且校验通过时包含它。
+用户可从「设置 → 语音输入」下载或移除模型。命令行与桌面端共用安装逻辑，按 SHA-256 校验归档后将模型安装到应用配置目录的 `models/asr/sense-voice-small`，不入 Git。Windows 打包只在模型已安装且校验通过时包含它。
 
 Windows CUDA 与诊断：
 

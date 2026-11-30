@@ -19,9 +19,14 @@ watch(
     const element = menu.value
     if (!element) return
     const { width, height } = element.getBoundingClientRect()
+    const anchor = contextMenu.anchor
+    const x = anchor ? anchor.center - width / 2 : contextMenu.x
+    const y = anchor
+      ? (anchor.bottom + height + 10 <= window.innerHeight ? anchor.bottom + 6 : anchor.top - height - 6)
+      : contextMenu.y
     position.value = {
-      left: Math.max(4, Math.min(contextMenu.x, window.innerWidth - width - 4)),
-      top: Math.max(4, Math.min(contextMenu.y, window.innerHeight - height - 4)),
+      left: Math.max(4, Math.min(x, window.innerWidth - width - 4)),
+      top: Math.max(4, Math.min(y, window.innerHeight - height - 4)),
     }
     element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({
       preventScroll: true,
@@ -44,12 +49,13 @@ function keydown(event: KeyboardEvent) {
     closeContextMenu()
     return
   }
-  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+  const horizontal = contextMenu.layout === 'toolbar' && ['ArrowLeft', 'ArrowRight'].includes(event.key)
+  if (horizontal || ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
     event.preventDefault()
     event.stopImmediatePropagation()
     const list = buttons(),
       index = list.indexOf(document.activeElement as HTMLButtonElement),
-      step = event.key === 'ArrowDown' ? 1 : -1
+      step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1
     const next =
       event.key === 'Home'
         ? 0
@@ -93,17 +99,21 @@ onUnmounted(() => {
       v-if="contextMenu.open"
       ref="menu"
       class="context-menu"
+      :class="{ 'context-toolbar': contextMenu.layout === 'toolbar' }"
       role="menu"
+      :aria-orientation="contextMenu.layout === 'toolbar' ? 'horizontal' : 'vertical'"
       :aria-label="contextMenu.title || undefined"
       :style="{ left: `${position.left}px`, top: `${position.top}px` }"
       @contextmenu.prevent
     >
-      <div v-if="contextMenu.title" class="context-title">{{ contextMenu.title }}</div>
+      <div v-if="contextMenu.title && contextMenu.layout === 'list'" class="context-title">{{ contextMenu.title }}</div>
       <template v-for="(item, index) in contextMenu.items" :key="index">
         <hr v-if="item.divided && index > 0" />
         <button
           :role="item.checked === undefined ? 'menuitem' : 'menuitemradio'"
           :aria-checked="item.checked"
+          :aria-label="contextMenu.layout === 'toolbar' ? item.label : undefined"
+          :title="contextMenu.layout === 'toolbar' ? item.label : undefined"
           :class="{ danger: item.danger, checked: item.checked }"
           :disabled="item.disabled"
           @click="choose(item)"
@@ -111,10 +121,52 @@ onUnmounted(() => {
           <Icon v-if="item.icon" :name="item.icon" :size="16" />
           <Icon v-else-if="item.checked" name="checkmark" :size="16" class="context-check" />
           <span v-else class="context-gap" />
-          <span>{{ item.label }}</span>
+          <span v-if="contextMenu.layout === 'list' || !item.icon">{{ item.label }}</span>
           <kbd v-if="item.shortcut">{{ formatShortcut(item.shortcut) }}</kbd>
         </button>
       </template>
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.context-menu.context-toolbar {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: stretch;
+  width: max-content;
+  min-width: 0;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--yz-border) 65%, transparent);
+  border-radius: 15px;
+  background: var(--yz-panel);
+  box-shadow: var(--yz-shadow);
+}
+.context-toolbar button {
+  position: relative;
+  justify-content: center;
+  min-width: 30px;
+  min-height: 28px;
+  padding: 5px 7px;
+  border-radius: 9px;
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-xs);
+  line-height: 1.15;
+}
+.context-toolbar button + button::before {
+  content: '';
+  position: absolute;
+  left: -1.5px;
+  height: 14px;
+  width: 1px;
+  background: var(--yz-border);
+}
+.context-toolbar button .icon { color: var(--yz-text); }
+.context-toolbar button:is(:hover, :focus-visible):not(:disabled) {
+  background: color-mix(in srgb, var(--yz-accent-soft) 70%, var(--yz-panel));
+  color: var(--yz-accent);
+}
+.context-toolbar button:is(:hover, :focus-visible) .icon { color: var(--yz-accent); }
+</style>

@@ -28,13 +28,12 @@ import BackendRestart from './shell/BackendRestart.vue'
 import type WorkspaceContent from './workbench/WorkspaceContent.vue'
 import { useAgent } from './stores/agent'
 import { useBot } from './stores/bot'
+import { useAgentConnection } from './workbench/agentConnection'
 import { t } from './app/i18n'
 import { useCommands } from './app/commands'
 import {
   applyAppearance,
-  cachedAppearance,
   chromeColors,
-  normalizeAppearance,
   stepZoom,
   zoomShortcut,
 } from './app/appearance'
@@ -51,6 +50,7 @@ const store = useWorkbench(),
 const settings = useSettingsDialog(),
   developer = useDeveloper()
 const restart = useBackendRestart()
+const whenAgentRefreshed = useAgentConnection()
 const workspaceContent = shallowRef<Component>()
 const workspaceView = ref<InstanceType<typeof WorkspaceContent>>()
 const viewsFailed = ref(false)
@@ -91,9 +91,6 @@ const showLoading = computed(
   () => !restart.covering && (!!loadingPhase.value || !!loadingError.value),
 )
 const launchReported = ref(false)
-const appearance = computed(() =>
-  normalizeAppearance(store.preferences.appearance ?? cachedAppearance()),
-)
 const mountedWorkspace = ref(false)
 watch([wantsWorkspace, showLoading, workspaceContent], ([wanted, busy, content]) => {
   if (!wanted) mountedWorkspace.value = false
@@ -118,7 +115,8 @@ const commands = useCommands()
 let unsubscribe: (() => void) | undefined
 let unsubscribeBot: (() => void) | undefined
 function onVisibilityChange() {
-  if (!document.hidden && agent.isBotConversation) void bot.markAllRead().catch(() => undefined)
+  if (!document.hidden && mode.mode === 'agentic' && agent.isBotConversation)
+    void bot.markAllRead().catch(() => undefined)
 }
 /** App-wide shortcuts that work in both modes, with or without a project. */
 function globalKeys(event: KeyboardEvent) {
@@ -136,14 +134,14 @@ function zoomKeys(event: KeyboardEvent) {
   if (direction === undefined) return
   event.preventDefault()
   event.stopPropagation()
-  const current = appearance.value.zoom
+  const current = store.appearance.zoom
   const zoom = stepZoom(current, direction)
   if (zoom !== current) void store.perform(() => store.setAppearance({ zoom }))
 }
 let startupDetails: Promise<unknown> | undefined
 let appearanceApplied: Promise<void> | undefined
 watch(
-  [() => store.theme, appearance],
+  [() => store.theme, () => store.appearance],
   ([theme, appearance]) => {
     document.documentElement.dataset.theme = theme
     document.documentElement.classList.toggle('dark', theme === 'dark')
@@ -155,7 +153,7 @@ watch(
   { immediate: true, deep: true },
 )
 watch(
-  [loadingPhase, loadingName, loadingError, () => appearance.value.motion, () => mode.mode],
+  [loadingPhase, loadingName, loadingError, () => store.appearance.motion, () => mode.mode],
   async ([phase, name, error, motion], _, onCleanup) => {
     if (launchReported.value) return
     const report = window.yzpt?.app.reportLaunch
@@ -174,6 +172,7 @@ watch(
     if (controller.signal.aborted) return
     // The native window is hidden, but its content has its final size and can render.
     await store.perform(async () => {
+      if (mode.mode === 'agentic') await whenAgentRefreshed()
       await workspaceView.value?.prepareStartup(controller.signal)
     })
     await afterPaint()
@@ -203,10 +202,7 @@ onMounted(async () => {
   mode.initialize(store.layout)
   initializing.value = false
   unsubscribeBot = window.yzpt?.app.onOpenBot?.(() => {
-    mode.change('agentic')
-    mode.libraryOpen = false
-    mode.modelopsOpen = false
-    void store.perform(() => agent.openBot())
+    void store.perform(bot.showConversation)
   })
 })
 onUnmounted(() => {

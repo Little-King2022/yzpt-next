@@ -9,11 +9,9 @@ import ClassicWorkbench from './ClassicWorkbench.vue'
 
 const store = useWorkbench(),
   mode = useWorkbenchMode()
-const agentic = ref<InstanceType<typeof AgenticWorkspace>>()
 const classic = ref<InstanceType<typeof ClassicWorkbench>>()
 
 async function prepareStartup(signal: AbortSignal) {
-  if (mode.mode === 'agentic') await agentic.value?.whenRefreshed()
   if (signal.aborted) return
   // Dockview and teleported views need layout before we can tell which panels are visible.
   await afterPaint()
@@ -26,7 +24,7 @@ defineExpose({ prepareStartup })
   <div class="workspace-content">
     <Ribbon v-if="store.workspace.path" v-show="mode.mode === 'classic'" />
     <div class="shared-workbench" :class="{ 'agentic-mode': mode.mode === 'agentic' }">
-      <AgenticWorkspace v-show="mode.mode === 'agentic'" ref="agentic" />
+      <AgenticWorkspace v-show="mode.mode === 'agentic'" />
       <Teleport
         v-if="store.workspace.path"
         defer

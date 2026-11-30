@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-export type SettingsTab = 'bot' | 'channels' | 'model' | 'memory' | 'appearance' | 'general' | 'about'
+export type SettingsTab = 'bot' | 'channels' | 'model' | 'speech' | 'memory' | 'appearance' | 'general' | 'about'
 
 /** One settings window for both workbench modes; opened from the title bar or Ctrl+,. */
 export const useSettingsDialog = defineStore('settingsDialog', () => {

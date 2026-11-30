@@ -16,6 +16,7 @@ export type AgentRun = components['schemas']['AgentRunView']
 export type AgentConfig = components['schemas']['AgentConfigView']
 type ProfilesView = components['schemas']['AgentProfilesView']
 type ModelSelection = components['schemas']['AgentModelSelection']
+type Submission = components['schemas']['AgentRunCreate']
 export type AgentSession = components['schemas']['AgentSessionView']
 export type Folder = components['schemas']['FolderView']
 export type Reference = components['schemas']['ReferenceView']
@@ -180,10 +181,10 @@ export const useAgent = defineStore('agent', () => {
         : null,
   )
   const selected = computed(() => runs.value.find((run) => run.id === selectedId.value))
-  const turns = computed(() => {
+  function conversationTurns(id: string) {
     const branch: AgentRun[] = []
     const ordered = runs.value
-      .filter((run) => !run.parent_run_id && run.conversation_id === conversationId.value)
+      .filter((run) => !run.parent_run_id && run.conversation_id === id)
       .sort((a, b) => a.created_at.localeCompare(b.created_at) ||
         (a.archive_index ?? 0) - (b.archive_index ?? 0))
     for (const run of ordered) {
@@ -192,7 +193,12 @@ export const useAgent = defineStore('agent', () => {
       branch.push(run)
     }
     return branch
-  })
+  }
+  const turns = computed(() => conversationTurns(conversationId.value))
+  const botTurns = computed(() => conversationTurns(BOT_CONVERSATION_ID))
+  const quickDraft = ref('')
+  const quickSending = ref(false)
+  let quickRequest: { body: Submission; target?: string } | undefined
   const active = computed(() => !!selected.value && ACTIVE.includes(selected.value.status))
   const canContinue = computed(() => !!selected.value && RESUMABLE.includes(selected.value.status))
   function canContinueAnswer(run: AgentRun) {
@@ -246,7 +252,8 @@ export const useAgent = defineStore('agent', () => {
   /** Follows a run's AG-UI stream; idempotent and resumable from the durable cursor. */
   function follow(runId: string) {
     if (following.has(runId)) return
-    const live = ACTIVE.includes(runs.value.find((item) => item.id === runId)?.status ?? '')
+    const run = runs.value.find((item) => item.id === runId)
+    const live = ACTIVE.includes(run?.status ?? '')
     const controller = new AbortController()
     following.set(runId, controller)
     const epoch = generation
@@ -254,11 +261,11 @@ export const useAgent = defineStore('agent', () => {
     void (async () => {
       try {
         await followRun(value, controller.signal)
-        streamError.value = null
+        if (run?.conversation_id === conversationId.value) streamError.value = null
         if (live && value.status === 'finished' && !controller.signal.aborted)
           openRequestedProject(value)
       } catch (error) {
-        if (!controller.signal.aborted && epoch === generation && !isRestartNoise(error))
+        if (run?.conversation_id === conversationId.value && !controller.signal.aborted && epoch === generation && !isRestartNoise(error))
           streamError.value = error instanceof Error ? error : new Error(String(error))
       } finally {
         if (following.get(runId) === controller) following.delete(runId)
@@ -331,6 +338,46 @@ export const useAgent = defineStore('agent', () => {
     return {
       observation_id: workbench.observationId || null,
       experiment_id: workbench.experimentId || null,
+    }
+  }
+  async function postMessage(body: Submission, scope: AgentScope | null, inputTarget?: string) {
+    if (inputTarget) return unwrap(await api().POST('/api/v1/agent/runs/{run_id}/inputs', {
+      params: { path: { run_id: inputTarget } }, headers: scopeHeader(scope),
+      body: { request_id: body.request_id, prompt: body.prompt, new_intent: false },
+    }))
+    return unwrap(await api().POST('/api/v1/agent/runs', { body, headers: scopeHeader(scope) }))
+  }
+
+  // The Classic composer targets bot-main independently of the selected project chat and its draft.
+  async function sendQuickMessage() {
+    const prompt = quickDraft.value.trim()
+    if (!prompt || quickSending.value) return
+    quickSending.value = true
+    const epoch = generation
+    try {
+      if (quickRequest?.body.prompt !== prompt) {
+        const previous = botTurns.value.at(-1)
+        let target: string | undefined
+        if (previous && (ACTIVE.includes(previous.status) || RESUMABLE.includes(previous.status))) {
+          const latest = unwrap(await api().GET('/api/v1/agent/runs/{run_id}', {
+            params: { path: { run_id: previous.id } }, headers: scopeHeader('home'),
+          }))
+          if (ACTIVE.includes(latest.status) || RESUMABLE.includes(latest.status)) target = latest.id
+        }
+        quickRequest = { body: {
+          request_id: crypto.randomUUID(), prompt, conversation_id: BOT_CONVERSATION_ID,
+          web_mode: webSearchEnabled.value ? 'search' : 'off',
+        }, target }
+      }
+      const run = await postMessage(quickRequest.body, 'home', quickRequest.target)
+      quickRequest = undefined
+      if (quickDraft.value.trim() === prompt) quickDraft.value = ''
+      if (epoch === generation) {
+        runState.upsert(run, 'home')
+        follow(run.id)
+      }
+    } finally {
+      quickSending.value = false
     }
   }
   async function submit(prompt: string, replay?: AgentRun, intent: SubmitIntent = 'message') {
@@ -427,20 +474,7 @@ export const useAgent = defineStore('agent', () => {
           pendingInputTarget = inputTarget
         }
       }
-      const run = inputTarget
-        ? unwrap(
-            await api().POST('/api/v1/agent/runs/{run_id}/inputs', {
-              params: { path: { run_id: inputTarget } },
-              body: {
-                request_id: submission.request_id,
-                prompt: submission.prompt,
-                new_intent: false,
-              },
-            }),
-          )
-        : unwrap(await api().POST('/api/v1/agent/runs', {
-            body: submission, headers: scopeHeader(scope),
-          }))
+      const run = await postMessage(submission, scope, inputTarget)
       if (epoch !== generation) return
       runState.upsert(run, scope)
       if (!runState.sessionRecords.some((item) => item.id === run.conversation_id))
@@ -747,6 +781,11 @@ export const useAgent = defineStore('agent', () => {
     sessions,
     conversations,
     turns,
+    botTurns,
+    quickDraft,
+    quickSending,
+    sendQuickMessage,
+    follow,
     transcripts,
     transcript,
     title,

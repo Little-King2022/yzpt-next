@@ -28,6 +28,7 @@ export interface Appearance {
   uiFont: FontId
   chatFont: ChatFontId
   motion: MotionPreference
+  showPet: boolean
   /** Percent; scales neutral token contrast against their surface. */
   contrast: number
   /** Percent; whole-window zoom like a browser's Ctrl +/-. */
@@ -58,6 +59,7 @@ export const defaultAppearance: Appearance = {
   uiFont: 'system',
   chatFont: 'inherit',
   motion: defaultMotionPreference,
+  showPet: true,
   contrast: 120,
   zoom: 100,
   composerGlass: { ...defaultComposerGlass },
@@ -250,6 +252,7 @@ export function normalizeAppearance(value: unknown): Appearance {
     uiFont,
     chatFont,
     motion: normalizeMotion(source.motion),
+    showPet: typeof source.showPet === 'boolean' ? source.showPet : defaultAppearance.showPet,
     contrast: normalizeContrast(source.contrast),
     zoom: normalizeZoom(source.zoom),
     composerGlass: normalizeComposerGlass(source.composerGlass),

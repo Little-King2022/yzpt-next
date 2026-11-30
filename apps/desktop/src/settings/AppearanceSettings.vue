@@ -5,14 +5,13 @@ import { useCommands } from '../app/commands'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import YSegmented from '../ui/YSegmented.vue'
+import YSwitch from '../ui/YSwitch.vue'
 import DisplayScaleSettings from './DisplayScaleSettings.vue'
 import ComposerGlassSettings from './ComposerGlassSettings.vue'
 import type { MotionPreference } from '../app/motion'
 import {
-  cachedAppearance,
   fonts,
   preloadFonts,
-  normalizeAppearance,
   styles,
   type Appearance,
   type ChatFontId,
@@ -21,9 +20,7 @@ import {
 
 const store = useWorkbench(),
   commands = useCommands()
-const current = computed(() =>
-  normalizeAppearance(store.preferences.appearance ?? cachedAppearance()),
-)
+const current = computed(() => store.appearance)
 const kinds: Record<string, TextKey> = {
   sans: 'fontKindSans',
   serif: 'fontKindSerif',
@@ -88,6 +85,13 @@ function setTheme(theme: 'light' | 'dark') {
         :options="motionOptions"
         :aria-label="t('motionEffects')"
         @change="(value) => set({ motion: value as MotionPreference })"
+      />
+    </section>
+    <section>
+      <YSwitch
+        :model-value="current.showPet"
+        :label="t('showPet')"
+        @change="(showPet) => set({ showPet })"
       />
     </section>
     <section>

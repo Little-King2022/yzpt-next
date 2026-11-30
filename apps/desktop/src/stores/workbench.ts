@@ -124,6 +124,7 @@ export const useWorkbench = defineStore('workbench', () => {
     recent = ref<string[]>([])
   const layout = ref<Record<string, unknown> | null>(null)
   const preferences = ref<Record<string, any>>({})
+  const appearance = computed(() => normalizeAppearance(preferences.value.appearance ?? cachedAppearance()))
   const panels = reactive({
     explorer: true,
     inspector: true,
@@ -1145,7 +1146,7 @@ export const useWorkbench = defineStore('workbench', () => {
     unwrap(await api().PUT('/api/v1/settings', { body: { theme: theme.value } }))
   }
   async function setAppearance(patch: Partial<Appearance>) {
-    const base = normalizeAppearance(preferences.value.appearance ?? cachedAppearance())
+    const base = appearance.value
     const next = normalizeAppearance({
       ...base,
       ...patch,
@@ -1195,6 +1196,7 @@ export const useWorkbench = defineStore('workbench', () => {
     recent,
     layout,
     preferences,
+    appearance,
     panels,
     dialog,
     mapPick,

@@ -46,6 +46,24 @@ export const useRuns = defineStore('agent-runs', () => {
   let homeRevision = 0
   let modelopsRevision = 0
   const versions = new Map<string, number>()
+  const activeToolCalls = ref(new Map<string, Set<string>>())
+  function trackTools(event: { event: string; data: unknown }) {
+    if (!event.event.startsWith('tool.') && !event.event.startsWith('agent.')) return
+    const { run_id, toolCallId, status } = event.data as Record<string, unknown>
+    if (typeof run_id !== 'string') return
+    if (event.event.startsWith('agent.') && typeof status === 'string' && status !== 'running') {
+      activeToolCalls.value.delete(run_id)
+    } else if (typeof toolCallId === 'string') {
+      const calls = activeToolCalls.value.get(run_id)
+      if (event.event === 'tool.started') {
+        if (calls) calls.add(toolCallId)
+        else activeToolCalls.value.set(run_id, new Set([toolCallId]))
+      } else if (event.event === 'tool.finished' || event.event === 'tool.failed') {
+        calls?.delete(toolCallId)
+        if (!calls?.size) activeToolCalls.value.delete(run_id)
+      }
+    }
+  }
   function upsert(run: components['schemas']['AgentRunView'], scope: boolean | AgentScope | null = false) {
     if (scope === true || scope === 'home' || homeScope.sessions.has(run.conversation_id)) {
       homeRevision++
@@ -124,7 +142,9 @@ export const useRuns = defineStore('agent-runs', () => {
     if (!modelopsEvents) {
       modelopsEvents = new AbortController()
       void eventStream((event) => {
-        if (generation === lifecycle && /^(agent\.|session\.|subrun\.|control\.)/.test(event.event))
+        if (generation !== lifecycle) return
+        trackTools(event)
+        if (/^(agent\.|session\.|subrun\.|control\.)/.test(event.event))
           scheduleModelopsSync(generation)
       }, modelopsEvents.signal, String(snapshot.cursor), undefined, 'modelops')
     }
@@ -173,6 +193,7 @@ export const useRuns = defineStore('agent-runs', () => {
       homeEvents = new AbortController()
       void eventStream((event) => {
         if (generation !== lifecycle) return
+        trackTools(event)
         if (event.event.startsWith('bot.')) {
           handleBotEvent(event.event, event.data)
           scheduleHomeSync(generation)
@@ -189,6 +210,7 @@ export const useRuns = defineStore('agent-runs', () => {
   }
   function stop() {
     lifecycle++
+    activeToolCalls.value.clear()
     clearTimeout(homeTimer)
     clearTimeout(modelopsTimer)
     controller?.abort()
@@ -269,6 +291,7 @@ export const useRuns = defineStore('agent-runs', () => {
         cursor.value = id
         const payload = event.data as Record<string, unknown>
         if (payload.workspace_id && payload.workspace_id !== workspaceId.value) return
+        trackTools(event)
         if (home && event.event.startsWith('job.'))
           workbench.acceptJobEvent(event.event, event.data as components['schemas']['JobView'])
         const runId = typeof payload.run_id === 'string' ? payload.run_id : ''
@@ -396,6 +419,7 @@ export const useRuns = defineStore('agent-runs', () => {
   }
   return {
     runs,
+    activeToolCalls,
     controls,
     artifacts,
     sessionRecords,
