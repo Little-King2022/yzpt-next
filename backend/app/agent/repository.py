@@ -234,6 +234,21 @@ class AgentRepository:
         with self.ws.session() as session:
             return self._run(session, run_id).data
 
+    def owns(self, run_id: str | None = None, session_id: str | None = None) -> bool:
+        """Whether this workspace holds the run or conversation (no error when it does not)."""
+        if self.ws.path is None:
+            return False
+        with self.ws.session() as session:
+            if run_id and session.get(AgentRun, run_id) is not None:
+                return True
+            if not session_id:
+                return False
+            row = session.get(Entity, session_id)
+            if row is not None and row.kind == "agent_session" and not row.deleted_at:
+                return True
+            return session.scalar(select(AgentRun.id).where(
+                AgentRun.data["conversation_id"].as_string() == session_id).limit(1)) is not None
+
     def list_runs(self) -> list[dict]:
         with self.ws.session() as session:
             return [row.data for row in session.scalars(select(AgentRun))]

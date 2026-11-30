@@ -95,12 +95,20 @@ class BearerProtectedApp:
 
 
 def agent_router(runtime: AgentRuntimeService) -> APIRouter:
-    async def request_scope(x_agent_scope: str = Header(default="")) -> None:
+    async def request_scope(request: Request, x_agent_scope: str = Header(default="")) -> None:
         # Async on purpose: the context variable must be set in the request task so that the
         # endpoint (and its worker thread) sees it.
+        from starlette.concurrency import run_in_threadpool
+
         from .home import REQUEST_SCOPE
 
-        REQUEST_SCOPE.set(x_agent_scope if x_agent_scope in ("home", "modelops") else None)
+        scope = x_agent_scope if x_agent_scope in ("home", "modelops") else None
+        owner_scope = getattr(runtime, "owner_scope", None)
+        if scope is None and owner_scope is not None:
+            # An untagged run/conversation path is routed to the runtime that holds it.
+            scope = await run_in_threadpool(owner_scope, request.path_params.get("run_id"),
+                                            request.path_params.get("session_id"))
+        REQUEST_SCOPE.set(scope)
 
     router = APIRouter(prefix="/api/v1/agent", tags=["agent"], dependencies=[Depends(request_scope)])
     def proposals():

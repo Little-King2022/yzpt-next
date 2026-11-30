@@ -121,6 +121,30 @@ class ActiveRuntime:
         self._home.ws.ensure()
         return self._home
 
+    def owner_scope(self, run_id: str | None, session_id: str | None) -> str | None:
+        """Scope of the runtime that holds a run or conversation addressed without a header.
+
+        Runs created outside the renderer (supervised repair resumes, approval successors) can be
+        addressed before the renderer has tagged them; their records stay authoritative.
+        """
+        if not (run_id or session_id):
+            return None
+        project = self._project.ws.path is not None
+        default = self._project if project else self._home
+        if not project:
+            self._home.ws.ensure()
+        if default.repository.owns(run_id, session_id):
+            return None
+        if self._modelops is not None:
+            self._modelops.ws.ensure()
+            if self._modelops.repository.owns(run_id, session_id):
+                return "modelops"
+        if project:
+            self._home.ws.ensure()
+            if self._home.repository.owns(run_id, session_id):
+                return "home"
+        return None
+
     def __getattr__(self, name):
         return getattr(self.current(), name)
 

@@ -485,7 +485,8 @@ def test_agentic_home_without_open_project(client, observation):
     assert [item["id"] for item in client.get("/api/v1/agent/sessions", headers=scoped).json()] == [
         run["conversation_id"]]
     assert client.get(f"/api/v1/agent/runs/{run['id']}", headers=scoped).json()["status"] == "completed"
-    assert client.get(f"/api/v1/agent/runs/{run['id']}").status_code == 404
+    # A run addressed by id without the header resolves to the home runtime that holds it.
+    assert client.get(f"/api/v1/agent/runs/{run['id']}").json()["status"] == "completed"
 
 
 def test_agent_creates_and_requests_open_project(client, tmp_path):
