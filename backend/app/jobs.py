@@ -113,11 +113,20 @@ def worker(kind: str, root: str, params: dict, messages, native_cancel=None) -> 
         messages.put(("result", result))
     except UserError as error:
         messages.put(("error", {"error_code": error.code, "message": error.title}))
-    except BaseException:
+    except BaseException as error:
         logger.exception("Job worker failed")
         messages.put(
-            ("error", {"error_code": "worker_error", "message": "任务执行失败，请查看日志"})
+            ("error", {"error_code": "worker_error", "message": "任务执行失败，请查看日志",
+                       "error_detail": failure_detail(error)})
         )
+
+
+def failure_detail(error: BaseException) -> str:
+    """Technical evidence of a worker failure: the worker's own log may not reach the app log."""
+    import traceback
+
+    lines = traceback.format_exception(type(error), error, error.__traceback__)
+    return "".join(lines)[-4000:]
 
 
 class Events:
@@ -432,6 +441,8 @@ class Jobs:
                                 "state": "failed",
                                 "error_code": "worker_crashed",
                                 "message": "任务进程异常退出",
+                                "error_detail": f"Worker process exited with code {process.exitcode}"
+                                " before reporting a result (native crash or out of memory).",
                                 "finished_at": now(),
                             }
                             terminal = True

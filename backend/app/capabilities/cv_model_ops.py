@@ -351,7 +351,9 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
 
     @tools.tool
     def read_cv_job(ctx: RunContext[AgentDependencies], job_id: str) -> JobView:
-        """Read the actual state, progress and result references of a workshop Job."""
+        """Read the actual state, progress and result references of a workshop Job. A failed Job
+        carries error_detail (worker traceback or exit code): diagnose from it before retrying, and
+        do not resubmit an identical Job that failed the same way twice."""
         ctx.deps.check_binding()
         try:
             return agent_job_view(ctx.deps.workspace.get("job", job_id)["data"])
