@@ -138,6 +138,39 @@ def test_bot_turns_keep_cached_prompt_prefix(client, monkeypatch):
     assert any("注重缓存稳定" in part and "agent:bindings" in part for part in requests[2][1][len(previous):])
 
 
+@pytest.mark.parametrize(("limit", "expected_count"), [(1, 1), (12, 2), (20, 2)])
+def test_bot_recent_projects_accepts_model_limit(client, tmp_path, limit, expected_count):
+    configure(client)
+    runtime = client.app.state.home_runtime
+    project_path = client.get("/api/v1/workspace").json()["path"]
+    older_path = str(tmp_path / "离线项目")
+    runtime.settings.write({"recent": [project_path, older_path]})
+    seen = []
+
+    async def script(messages, info):
+        returns = _tool_returns(messages)
+        if not returns:
+            schema = next(tool.parameters_json_schema for tool in info.function_tools
+                          if tool.name == "list_recent_projects")
+            assert schema["properties"]["limit"]["type"] == "integer"
+            yield {0: DeltaToolCall(name="list_recent_projects", json_args=json.dumps({"limit": limit}),
+                                    tool_call_id="list-recent")}
+        else:
+            seen.append(returns[-1])
+            yield "已列出最近使用的项目"
+
+    _install_runtime_model(runtime, script)
+    response = client.post("/api/v1/agent/runs", headers={"X-Agent-Scope": "home"},
+                           json={"request_id": "bot-recent", "prompt": "列出最近使用的项目"})
+    assert response.status_code == 202 and response.json()["conversation_id"] == "bot-main", response.text
+    run = _wait_scoped_run(client, response.json()["id"])
+    assert run["status"] == "completed", run
+    assert run["usage"]["tool_calls"] == 1
+    assert len(seen) == 1 and seen[0].outcome == "success"
+    assert [item["path"] for item in seen[0].content] == [project_path, older_path][:expected_count]
+    assert seen[0].content[0]["name"] == "测试项目"
+
+
 def test_bot_soul_and_config_lifecycle(client):
     configure(client)
     ov = client.get("/api/v1/bot/overview")

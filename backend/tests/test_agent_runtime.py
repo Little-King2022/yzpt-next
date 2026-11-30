@@ -6,6 +6,7 @@ import os
 import time
 from pathlib import Path
 
+import pytest
 from pydantic_ai.messages import ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
@@ -156,6 +157,50 @@ def test_exhausted_explicit_tool_retry_returns_a_failed_call(client):
     assert run["status"] == "completed", run
     assert [item.outcome for item in seen] == ["retried", "failed"]
     assert json.loads(seen[-1].content)["code"] == "tool_retry_exhausted"
+
+
+@pytest.mark.parametrize("keep_repeating", [False, True])
+def test_schema_retry_exhaustion_returns_a_bounded_failed_call(client, observation, keep_repeating):
+    configure(client)
+    runtime = client.app.state.agent_runtime
+    observation_id = observation["observation"]["id"]
+    seen = []
+
+    async def fixture_stream(messages, info):
+        if "Name this conversation" in (info.instructions or ""):
+            yield "核对观测"
+            return
+        returns = [part for message in messages for part in message.parts if isinstance(part, ToolReturnPart)]
+        if returns and returns[-1].outcome == "success":
+            yield "观测已核对"
+            return
+        args = {"observation_id": observation_id, "extra_field": "raw-value"}
+        if returns and returns[-1].outcome == "failed":
+            seen.extend(returns)
+            if not keep_repeating:
+                args.pop("extra_field")
+        calls = {0: DeltaToolCall(name="read_observation", json_args=json.dumps(args),
+                                  tool_call_id=f"read-observation-{len(returns)}")}
+        if not keep_repeating and len(returns) == 1:
+            calls[1] = DeltaToolCall(name="read_observation", json_args=json.dumps(args),
+                                     tool_call_id="read-observation-parallel")
+        yield calls
+
+    runtime.model_factory = lambda _config: FunctionModel(stream_function=fixture_stream)
+    response = client.post("/api/v1/agent/runs", json={"request_id": "schema-retry", "prompt": "核对观测"})
+    assert response.status_code == 202, response.text
+    run = wait_run(client, response.json()["id"])
+    assert [item.outcome for item in seen] == ["retried", "failed"] + ([] if keep_repeating else ["failed"])
+    detail = json.loads(seen[-1].content)
+    assert detail["code"] == "tool_arguments_invalid"
+    assert detail["issues"] == [{"field": "extra_field", "type": "extra_forbidden"}]
+    assert "raw-value" not in seen[-1].content
+    if keep_repeating:
+        assert run["status"] == "failed" and run["error_code"] == "model_behavior_invalid", run
+        assert run["usage"]["tool_calls"] == 0
+    else:
+        assert run["status"] == "completed", run
+        assert run["usage"]["tool_calls"] == 1
 
 
 def test_file_disappearing_during_tool_read_returns_failure_to_agent(client, monkeypatch):

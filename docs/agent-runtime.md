@@ -93,6 +93,7 @@ Python 使用后端受管解释器绝对路径，不依赖未知 PATH，不激�
 个人助理（[bot_service.py](../backend/app/agent/bot_service.py)、[bot_soul.py](../backend/app/agent/bot_soul.py)、[bot_projects.py](../backend/app/agent/bot_projects.py)、[bot_scheduler.py](../backend/app/agent/bot_scheduler.py)）位于所有项目与模型工坊之上：
 - **Soul 与跨项目记忆**：`<YZPT_CONFIG>/bot/SOUL.md` 与 `HEARTBEAT.md` 定义人格、沟通风格与周期巡检清单，修订自动留存历史备份；`MemoryStore` 支持跨工作区检索与写入（记录 `workspace_name`、`experiment_name`），并同步生成可读 `<YZPT_CONFIG>/bot/MEMORY.md` 镜像。
 - **跨项目读取与静默委派（D-81）**：`list_known_projects`、`inspect_project_overview`、`read_task_conversation` 以只读方式盘点任意项目与历史问答；`delegate_project_task` 与 `delegate_cv_task` 异步委派任务并在终态或需人工介入时自动回调唤醒 `bot-main`。若目标项目未在桌面打开，后台挂载独立运行时并共享全局 `Jobs` 信号量；桌面切换到该项目或进入后端维护时安全释放后台挂载。
+- **最近使用的项目**：个人助理和项目 Agent 共用 `list_recent_projects(limit=10)`。按最近打开顺序返回已登记路径，最多 10 条，并标明项目当前是否可读。
 - **主动调度与消息渠道（D-82/D-83）**：`BotScheduler` 驱动单次、周期、5 段 Cron 计划与 `HEARTBEAT.md` 巡检；无异常返回 `HEARTBEAT_OK` 时在内部隐藏会话执行，不写入用户主对话或推送通知。`ChannelGateway` 首期接入微信 iLink 协议（[wechat_ilink.py](../backend/app/agent/channels/wechat_ilink.py)），凭据存于 `<YZPT_CONFIG>/bot/channels/wechat/` 且绝不进入 API 响应、日志或工作区；陌生发送者默认拦截且只能由桌面设置审批，不能由模型工具放行。
 
 训练相关的 torch 计算在独立的 cv-train 解释器中运行（D-71）。这是唯一不使用主受管解释器的受控例外，凭据和环境变量白名单的规则仍然不变。每个工坊会话只绑定一个当前任务；在同一会话中新建任务时会切换绑定，旧的多重绑定按最新任务恢复。CV Agent 每轮从保存记录推导就绪度、阻塞项和安全下一步，Job 完成后重新核验再续推。用户消息中明确粘贴的现存绝对目录，或模型工坊的“添加数据目录”选择结果，只产生独立的 `source-read` 授权；它不能用于通用文件写入、删除或打开项目。导入本地数据前必须使用受控预检工具识别真实格式、标签配对、分组和泄漏风险；成对掩膜由领域服务原生转换，Agent 不生成一次性转换脚本，也不通过连续失败的导入 Job 猜格式。检测／分割数据的空标注门禁同时位于导入和快照层。项目 Agent 通过延迟加载的 `cv_model_ops_bridge` 查询模型库、试用已注册模型、读取任务状态并移交建模任务。契约与实现状态见 [CV 模型工坊](cv-model-ops.md)。
@@ -114,6 +115,8 @@ Agent 的 `request_timeout` 用于传输超时。OpenAI 兼容流在读取连续
 AG-UI 实时显示思考和回复增量，响应成功后才写入持久对话。流中断时，AG-UI 撤回该次尝试的临时消息并显示重试状态。旧版 `/stream` 仅供兼容，回复在响应成功后发送，无需撤回。`/events` 只返回持久记录，不含未定稿的临时文本；实时文本只经 AG-UI 流发送。完整响应通过参数校验后调度工具，已执行的工具不会重放。兼容供应商省略终止标记且工具 JSON 无效时，按不完整响应重试。正常结束的响应中无效的参数由工具校验返回给模型。等待 Job 期间使用独立的 Job 进度。
 
 压缩保留目标、近期要求、调用／结果配对和已加载能力；摘要失败使用确定性裁剪，不能宣称无损。明确上下文超限最多压缩重试一次；401、限流与普通服务错误不混作上下文问题。已受理 Job 不因重试／压缩重复提交。
+
+工具参数无效时，先按原工具重试次数反馈校验错误。重试用尽后，每个 Run 中同一工具可对一个模型响应里的失败调用返回结构化结果，让模型修正参数、换用其他工具或向用户说明。校验失败的调用不会执行；模型继续重复提交无效调用时，仍由工具重试上限结束本轮。日志记录错误类型和分类，不写入原始异常文本。
 
 项目 Agent 和 CV Agent 的进度、计划、提问和回答都跟随用户语言，默认简体中文。压缩摘要保留用户的语言偏好，工具参数、路径和标识符沿用原值。
 

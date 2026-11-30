@@ -12,6 +12,7 @@ import re
 import shutil
 import sqlite3
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import BaseModel, Field
 from pydantic_ai import ModelRetry, RunContext
@@ -20,7 +21,7 @@ from pydantic_ai.toolsets import FunctionToolset
 from .. import schemas as s
 from ..core import Settings, UserError, same_file, sqlite_readonly_uri
 from ..db import Workspace
-from .home import recent_projects
+from .home import RECENT_PROJECT_LIMIT, recent_projects
 
 DEFAULT_ROOT_NAME = "YZPT Projects"
 FORBIDDEN_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -148,12 +149,17 @@ def project_tools(
             raise ModelRetry("No project is open; pass the project path (see list_recent_projects).")
         return current.resolve()
 
-    if not home:
-        @tools.tool
-        def list_recent_projects(ctx: RunContext) -> list[dict]:
-            """List recently opened projects (name, path, experiment and observation counts)."""
-            ctx.deps.check_binding()
-            return recent_projects(settings)
+    @tools.tool(retries=1 if home else None)
+    def list_recent_projects(
+        ctx: RunContext, limit: Annotated[int, Field(ge=1)] = RECENT_PROJECT_LIMIT,
+    ) -> list[dict]:
+        """List recently opened projects, newest first, with names, paths and counts.
+
+        Args:
+            limit: Maximum number of projects to return. The recent history holds up to 10.
+        """
+        ctx.deps.check_binding()
+        return recent_projects(settings, limit)
 
     @tools.tool
     def get_project(ctx: RunContext, path: str | None = None) -> ProjectInfo:

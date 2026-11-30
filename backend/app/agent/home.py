@@ -13,13 +13,11 @@ import sqlite3
 from contextvars import ContextVar
 from pathlib import Path
 
-from pydantic_ai import RunContext
-from pydantic_ai.toolsets import FunctionToolset
-
 from ..core import Settings, sqlite_readonly_uri
 from ..db import Workspace
 
 HOME_NAME = "个人助理"
+RECENT_PROJECT_LIMIT = 10
 # Set per request from the `X-Agent-Scope` header (`home`/`bot` or `modelops`): global Bot
 # conversations stay reachable while a project is open.
 REQUEST_SCOPE: ContextVar[str | None] = ContextVar("agent_request_scope", default=None)
@@ -47,10 +45,10 @@ class HomeWorkspace(Workspace):
             return self
 
 
-def recent_projects(settings: Settings, limit: int = 10) -> list[dict]:
+def recent_projects(settings: Settings, limit: int = RECENT_PROJECT_LIMIT) -> list[dict]:
     """Recent projects with names read from each database in read-only mode."""
     result = []
-    for path in settings.read().get("recent", [])[:limit]:
+    for path in settings.read().get("recent", [])[:min(limit, RECENT_PROJECT_LIMIT)]:
         database = Path(path) / "yzpt.db"
         entry = {"path": str(path), "available": database.is_file(), "name": Path(path).name}
         if entry["available"]:
@@ -86,18 +84,6 @@ its exact name. The application opens a requested project when your answer finis
 "will open", never that it is already open. To let the user choose among several projects, call
 render_ui with a program of EntityLink("project", <project path>, <project name>) buttons.
 Editing a project's name, owner or description requires the project to be open first."""
-
-
-def home_tools(settings: Settings) -> FunctionToolset:
-    tools = FunctionToolset()
-
-    @tools.tool
-    def list_recent_projects(ctx: RunContext) -> list[dict]:
-        """List recently opened projects (name, path, experiment and observation counts)."""
-        ctx.deps.check_binding()
-        return recent_projects(settings)
-
-    return tools
 
 
 class ActiveRuntime:

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from loguru import logger
+from pydantic import ValidationError
 from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
 from pydantic_ai.capabilities import Hooks, ProcessHistory, Toolset
 from pydantic_ai.exceptions import ModelHTTPError, RunCancelled, RunTimedOut, UsageLimitExceeded
@@ -429,7 +430,7 @@ class AgentRuntimeService:
             from ..capabilities.observation_rasters import observation_raster_tools
             from ..capabilities.ordering import ordering_tools
             from .attachments import attachment_tools
-            from .home import HOME_INSTRUCTIONS, home_tools
+            from .home import HOME_INSTRUCTIONS
             from .memory import MemorySettings, memory_guide, memory_tools, recall_block
             from .openui import RESULT_UI_GUIDE, SurfaceStore, openui_tools
             from .references import reference_block
@@ -647,15 +648,13 @@ class AgentRuntimeService:
                 turn_notes.append("This turn was triggered by the application. Use the underlying user's language.")
             if self.profile == "modelops":
                 profile_tools = [enabled_tools(cv_model_ops_tools(self.settings, read_only=deps.read_only))]
-            elif self.home:
-                profile_tools = [enabled_tools(home_tools(self.settings))]
-                if self.bot_service is not None:
-                    profile_tools.extend(
-                        enabled_tools(ts)
-                        for ts in self.bot_service.toolsets(
-                            read_only=deps.read_only, vision=config.supports_vision,
-                        )
+            elif self.home and self.bot_service is not None:
+                profile_tools = [
+                    enabled_tools(ts)
+                    for ts in self.bot_service.toolsets(
+                        read_only=deps.read_only, vision=config.supports_vision,
                     )
+                ]
             else:
                 profile_tools = []
             agent = Agent(
@@ -911,12 +910,7 @@ class AgentRuntimeService:
                     self._save_result(run_id, result_holder["result"])
                 else:
                     # A transformed error stream is not a successful model result.
-                    error = result_holder.get("error")
-                    code, status, message = classify_model_error(error)
-                    self.repository.update_run(
-                        run_id, status=status, error_code=code,
-                        message=message, finished_at=now(),
-                    )
+                    self._fail_run(run_id, result_holder.get("error"))
         except asyncio.CancelledError:
             active = self.active.get(run_id)
             if active and active.action:
@@ -927,16 +921,7 @@ class AgentRuntimeService:
                 )
             close_agui("运行因应用退出而中断")
         except Exception as error:
-            # Do not log provider exception text: it can include endpoint headers or payloads.
-            code, status, message = classify_model_error(error)
-            logger.warning(
-                "Agent run {} failed ({}{}) -> {}", run_id, type(error).__name__,
-                f" HTTP {error.status_code}" if isinstance(error, ModelHTTPError) else "", code,
-            )
-            self.repository.update_run(
-                run_id, status=status, error_code=code,
-                message=message, finished_at=now(),
-            )
+            message = self._fail_run(run_id, error)
             self._ui(run_id, {"type": "error", "errorText": "Agent 运行未完成"})
             self._ui(run_id, {"type": "finish", "finishReason": "error"})
             close_agui(message)
@@ -999,6 +984,20 @@ class AgentRuntimeService:
             usage=usage, finished_at=now(),
         )
         self._emit(run_id, "budget.updated", usage)
+
+    def _fail_run(self, run_id: str, error: BaseException | None) -> str:
+        code, status, message = classify_model_error(error)
+        # Exception text can contain provider credentials or raw user/tool inputs.
+        cause = error.__cause__ if error is not None else None
+        logger.warning(
+            "Agent run {} ended ({}{}, cause={}) -> {}", run_id, type(error).__name__,
+            f" HTTP {error.status_code}" if isinstance(error, ModelHTTPError) else "",
+            type(cause).__name__, code,
+        )
+        self.repository.update_run(
+            run_id, status=status, error_code=code, message=message, finished_at=now(),
+        )
+        return message
 
     def _persist_history(self, run_id: str, messages, *, run_fields: dict | None = None) -> None:
         public = public_history(messages)
@@ -1304,5 +1303,7 @@ def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
 
     if isinstance(error, UnexpectedModelBehavior):
         # e.g. a tool's retry budget was exhausted; the connection and credentials are fine.
+        if isinstance(error.__cause__, ValidationError):
+            return "model_behavior_invalid", "failed", "模型重复提交无效的工具参数，已停止本轮，可继续运行"
         return "model_behavior_invalid", "failed", "模型多次给出无效的工具调用，已停止本轮，可继续运行"
     return "model_request_failed", "failed", "模型请求失败，请检查模型配置与连接"
