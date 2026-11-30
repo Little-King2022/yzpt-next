@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPAIR_ID = re.compile(r"[0-7][0-9A-HJKMNP-TV-Z]{25}\Z")
@@ -29,7 +30,9 @@ SKILL_SOURCE_PATH = re.compile(
     r"resources/agent-skills/(?:[\w.-]+/)+[\w.-]+\.(?:md|py|json)\Z",
     re.ASCII,
 )
-TEST_PATH = re.compile(r"tests/test_\w+\.py(?:::\w+)?\Z", re.ASCII)
+TEST_PATH = re.compile(r"tests/test_\w+\.py(?:::\w+){0,2}\Z", re.ASCII)
+TEST_SELECTOR_EXAMPLE = "tests/test_modelops.py or tests/test_modelops.py::test_name"
+CHECK_TIMEOUT = 240
 HASH = re.compile(r"[a-f0-9]{64}\Z")
 RECOVERY_STATES = {"applying", "rollback_failed"}
 
@@ -102,13 +105,25 @@ class RepairJournal:
         path = path.replace("\\", "/")
         return path if path.startswith(("apps/", "resources/")) else f"backend/{path.removeprefix('backend/')}"
 
+    @staticmethod
+    def test_selector(item: str) -> str:
+        """Accept the spellings an Agent naturally uses for one backend pytest selector."""
+        selector = item.strip().replace("\\", "/")
+        path, separator, name = selector.partition("::")
+        path = path.removeprefix("./").removeprefix("backend/")
+        if "/" not in path:
+            path = f"tests/{path}"
+        return path + separator + name
+
     def tests(self, tests: list[str], staged: set[str] | None = None) -> list[str]:
-        selectors = list(dict.fromkeys(tests))
+        selectors = list(dict.fromkeys(self.test_selector(item) for item in tests))
         staged = staged or set()
         for item in selectors:
             path = item.split("::")[0]
-            if not TEST_PATH.fullmatch(item) or (not self.source(path).is_file() and path not in staged):
-                raise RepairError("Select existing or staged backend pytest files or named tests.")
+            if not TEST_PATH.fullmatch(item):
+                raise RepairError(f"Invalid pytest selector {item!r}; use {TEST_SELECTOR_EXAMPLE}.")
+            if not self.source(path).is_file() and path not in staged:
+                raise RepairError(f"Test file {path} neither exists nor is staged in this repair.")
         return selectors
 
     def validate_source(self, path: str, value: bytes) -> None:
@@ -240,41 +255,70 @@ class RepairJournal:
             raise RepairError("The repair is not ready for verification.")
         tests = self.tests(record["tests"])
         changed = {item["path"] for item in record["files"]}
+        with tempfile.TemporaryDirectory(prefix="yzpt-repair-check-") as config:
+            self._run_checks(identifier, self.checks(tests, changed, self.backend, self.root, config))
+
+    @staticmethod
+    def checks(tests: list[str], changed: set[str], backend: Path, root: Path,
+               config: str) -> list[tuple[str, list[str], Path, dict[str, str]]]:
+        """The verification commands; Agent pre-staging checks run the same ones on an overlay."""
         checks: list[tuple[str, list[str], Path, dict[str, str]]] = []
         if tests:
-            with tempfile.TemporaryDirectory(prefix="yzpt-repair-check-") as config:
-                environment = {name: value for name, value in os.environ.items()
-                               if not name.startswith(("YZPT_", "PYTEST_"))}
-                checks.append((
-                    "Targeted tests",
-                    [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests],
-                    self.backend,
-                    environment | {"YZPT_CONFIG": config, "PYTHONUTF8": "1"},
-                ))
-                self._run_checks(identifier, checks)
-                checks.clear()
+            environment = {name: value for name, value in os.environ.items()
+                           if not name.startswith(("YZPT_", "PYTEST_"))}
+            checks.append((
+                "Targeted tests",
+                [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests],
+                backend,
+                environment | {"YZPT_CONFIG": config, "PYTHONUTF8": "1"},
+            ))
         if any(path.startswith("apps/desktop/") for path in changed):
             checks.append((
                 "Desktop typecheck",
                 ["pnpm.cmd" if os.name == "nt" else "pnpm", "--filter", "@yzpt/desktop", "typecheck"],
-                self.root,
+                root,
                 dict(os.environ),
             ))
-        self._run_checks(identifier, checks)
+        return checks
 
     def _run_checks(
         self, identifier: str, checks: list[tuple[str, list[str], Path, dict[str, str]]],
     ) -> None:
-        for label, command, cwd, environment in checks:
+        """Run independent checks concurrently: the application stays offline while they run."""
+        if not checks:
+            return
+        labels = ", ".join(label for label, *_ in checks)
+        print(f"YZPT_REPAIR_CHECKS={labels}", flush=True)
+        with ThreadPoolExecutor(max_workers=len(checks)) as pool:
+            results = list(pool.map(self._run_check, checks))
+        failures = [message for message in results if message]
+        if failures:
+            message = "\n\n".join(failures)
+            self.status(identifier, "applying", message)
+            raise RepairError(message)
+
+    @classmethod
+    def _run_check(cls, check: tuple[str, list[str], Path, dict[str, str]]) -> str | None:
+        passed, output = cls.execute(check)
+        return None if passed else output
+
+    @staticmethod
+    def execute(check: tuple[str, list[str], Path, dict[str, str]], tail: int = 4000) -> tuple[bool, str]:
+        """Run one check; return whether it passed and the tail of its combined output."""
+        label, command, cwd, environment = check
+        try:
             result = subprocess.run(
-                command, cwd=cwd, env=environment, timeout=120,
+                command, cwd=cwd, env=environment, timeout=CHECK_TIMEOUT,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 encoding="utf-8", errors="replace", check=False,
             )
-            if result.returncode:
-                message = f"{label} failed.\n" + result.stdout[-4000:]
-                self.status(identifier, "applying", message)
-                raise RepairError(message)
+        except subprocess.TimeoutExpired:
+            return False, f"{label} timed out after {CHECK_TIMEOUT} s."
+        except OSError as error:
+            return False, f"{label} could not start: {error}"
+        if result.returncode:
+            return False, f"{label} failed.\n" + result.stdout[-tail:]
+        return True, result.stdout[-min(tail, 600):]
 
     def commit(self, identifier: str) -> None:
         record = self.record(identifier)
@@ -285,7 +329,7 @@ class RepairJournal:
                 raise RepairError(f"Source changed before verification completed: {path}")
         self.status(identifier, "applied")
 
-    def rollback(self, identifier: str) -> None:
+    def rollback(self, identifier: str, message: str = "") -> None:
         record = self.record(identifier)
         if record["state"] in {"rolled_back", "rejected"}:
             return
@@ -308,11 +352,13 @@ class RepairJournal:
         except (RepairError, OSError) as error:
             self.status(identifier, "rollback_failed", str(error))
             raise
-        self.status(identifier, "rolled_back", record.get("message") or "Candidate failed verification or was interrupted.")
+        self.status(identifier, "rolled_back", record.get("message") or message.strip()[:4000]
+                    or "Candidate failed verification or was interrupted.")
 
-    def reject(self, identifier: str) -> None:
+    def reject(self, identifier: str, message: str = "") -> None:
         if self.record(identifier)["state"] == "queued":
-            self.status(identifier, "rejected", "The supervisor could not start a safe maintenance window.")
+            self.status(identifier, "rejected",
+                        message.strip()[:2000] or "The supervisor could not start a safe maintenance window.")
 
     def recover(self) -> None:
         for identifier in self.ids():
@@ -330,7 +376,9 @@ def main() -> int:
                     print(identifier)
         elif command == "recover":
             journal.recover()
-        elif command in {"apply", "verify", "commit", "rollback", "reject"} and len(args) == 1:
+        elif command in {"reject", "rollback"} and len(args) in {1, 2}:
+            getattr(journal, command)(*args)
+        elif command in {"apply", "verify", "commit"} and len(args) == 1:
             getattr(journal, command)(args[0])
         else:
             raise RepairError("Unsupported repair supervisor command.")

@@ -33,6 +33,37 @@ TEMP_PREFIX = ".yzpt-draft-"
 HARNESS_HASH_LENGTH = 12
 DRAFT_HASH = Annotated[str, Field(pattern=r"^(?:[a-f0-9]{12}|[a-f0-9]{64})$")]
 INVALID_COMPONENT = re.compile(r'[<>:"\\|?*\x00-\x1f]')
+DRAFT_LOOKUP_TOOLS = ("code_read_file", "code_search_files", "code_find_files", "code_list_directory",
+                      "code_file_info")
+EMPTY_DRAFT_RESULTS = ("No matches found", "No files found", "Path not found", "File not found")
+APPLICATION_SOURCE_PREFIXES = ("backend/", "apps/desktop/", "resources/agent-skills/")
+
+
+def _draft_relative(path: str) -> str:
+    normalized = path.replace("\\", "/")
+    for prefix in (f"{VIRTUAL_ROOT}/", "./"):
+        normalized = normalized.removeprefix(prefix)
+    return normalized.strip("/")
+
+
+def _missing_draft(deps: AgentDependencies, path: object) -> bool:
+    """True for an application source path that this conversation has not opened as a draft."""
+    if not isinstance(path, str):
+        return False
+    relative = _draft_relative(path)
+    if not relative.startswith(APPLICATION_SOURCE_PREFIXES):
+        return False
+    try:
+        return not _drafts(deps).resolve(relative, directory=True).exists()
+    except (UserError, OSError):
+        return False
+
+
+def unopened_draft_hint(path: str) -> str:
+    return (f"{_draft_relative(path)} is not open in this conversation's code drafts, so code_workspace "
+            "cannot see it. Read the checkout with read_application_source or search it with "
+            "search_application_source (literal or regex=true); open the exact file with "
+            "open_backend_source only when you will edit it.")
 
 
 class CodeDiagnostic(BaseModel):
@@ -431,6 +462,21 @@ def code_change_hooks(publish: Callable[[dict], None]):
     @hooks.on.after_tool_execute(tools=["code_copy_file", "code_move_file", "code_delete_file"])
     async def changed(_ctx: RunContext[AgentDependencies], *, result: dict, **_kwargs):
         show(result, operation="write")
+        return result
+
+    @hooks.on.tool_execute(tools=list(DRAFT_LOOKUP_TOOLS))
+    async def unopened(ctx: RunContext[AgentDependencies], *, args: Any, handler, **_kwargs):
+        # Draft tools only see opened drafts. An empty answer for an unopened checkout file reads as
+        # "the text is not in the application", so name the tools that can actually see it.
+        path = args.get("path") if isinstance(args, dict) else None
+        try:
+            result = await handler(args)
+        except Exception as error:
+            if _missing_draft(ctx.deps, path):
+                raise ModelRetry(unopened_draft_hint(path)) from error
+            raise
+        if isinstance(result, str) and result.startswith(EMPTY_DRAFT_RESULTS) and _missing_draft(ctx.deps, path):
+            return f"{result}\n{unopened_draft_hint(path)}"
         return result
 
     def listen(agent: Agent[AgentDependencies, Any]) -> None:

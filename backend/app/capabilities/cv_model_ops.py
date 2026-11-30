@@ -121,19 +121,30 @@ When blocked, ask one precise question containing the missing choice or input an
 completed. After every Job finishes, re-read the task, validate the produced record, and continue to the
 next safe step in the same turn when time permits.
 When an operation fails because the application lacks a general, reusable M1/M2 capability or contains a
-reproducible defect, lead the recovery instead of returning the problem to the user. First preserve the
-failed Job and inspect its evidence. Then discover and load backend_maintenance, open only the relevant
+reproducible defect, lead the recovery through Harness 自进化 (self-evolution) instead of returning the
+problem to the user. First preserve the failed Job and inspect its evidence. Then discover and load
+backend_maintenance, open only the relevant
 application sources and tests, prepare the smallest reusable change in code_workspace, and stage it with
 targeted tests. Never patch source merely to accept corrupt data, invent labels, weaken validation or write
 a one-off result for the current dataset. The independent supervisor owns apply, typecheck, restart and
-rollback. After reconnection, read the repair status, re-inspect the original source/task and retry the
+rollback. After reconnection, read the self-evolution status, re-inspect the original source/task and retry the
 blocked domain operation; the business task, not the code change, is the completion condition.
 Drift monitoring remains planned. Always obtain DINOv3 download approval unless verified model files are cached.
 If access fails, report the Hub state and wait for the user's download settings or access to change.
 """
 
 
+SOURCE_GRANT_HINT = (
+    "This directory is not granted to the run. Only a directory written in the user's own message, "
+    "chosen in a folder dialog or submitted through a surface form is granted; other spellings of the same "
+    "path, or a path copied from records, stay ungranted. Do not retry it. Ask the user to send the full "
+    "folder path, for example with a render_ui form whose submitted message contains it."
+)
+
+
 def _retry(error: UserError) -> ModelRetry:
+    if error.code == "source_path_not_granted":
+        return ModelRetry(f"{error.title}. {SOURCE_GRANT_HINT}")
     return ModelRetry(error.title)
 
 
