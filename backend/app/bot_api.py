@@ -45,7 +45,7 @@ class SoulResetRequest(BaseModel):
 class ProactiveTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(
-        default="👋 这是来自育种表型个人助理的微信渠道连接测试消息。",
+        default="👋 这是来自表型解析个人助理的微信渠道连接测试消息。",
         min_length=1,
         max_length=2000,
     )

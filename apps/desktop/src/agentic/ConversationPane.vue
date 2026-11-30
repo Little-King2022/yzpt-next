@@ -10,6 +10,8 @@ import { t, type TextKey } from '../app/i18n'
 import type { components } from '../api/schema'
 import Icon from '../app/Icon.vue'
 import Composer from './Composer.vue'
+import BotSprite from '../bot/BotSprite.vue'
+import { useBotActivity } from '../bot/activity'
 import TaskRecommendations from './TaskRecommendations.vue'
 import UserMessageActions from './UserMessageActions.vue'
 import AgentProposal from '../agent/components/AgentProposal.vue'
@@ -144,18 +146,13 @@ function requestContinue() {
   void workbench.perform(() => agent.continueRun())
 }
 const composer = ref<InstanceType<typeof Composer>>()
+const pet = useBotActivity()
 const projectName = computed(() => workbench.workspace.project?.name)
 const activeDelegation = computed(() =>
   !agent.isBotConversation && agent.conversationId
     ? bot.delegations.find((item) => item.conversation_id === agent.conversationId)
     : undefined,
 )
-async function returnToBot() {
-  const { useWorkbenchMode } = await import('../stores/mode')
-  useWorkbenchMode().modelopsOpen = false
-  await agent.leaveWorkshop()
-  await workbench.perform(() => agent.openBot())
-}
 watch(
   () => modelops.pendingAgentPrompt,
   (pending) => {
@@ -263,7 +260,7 @@ const cvStarters = computed(() => {
         type="button"
         class="wechat-chip back-bot-chip"
         data-testid="back-to-bot"
-        @click="returnToBot"
+        @click="workbench.perform(bot.showConversation)"
       >
         <Icon name="arrow_left" :size="13" />{{ bot.botTitle }}
       </button>
@@ -312,7 +309,9 @@ const cvStarters = computed(() => {
     <div ref="scroller" class="messages selectable-text" @scroll="scroll">
       <div v-show="available" class="conversation-column">
         <div v-if="!agent.turns.length" class="agentic-empty">
-          <div class="empty-emblem"><Icon :name="workshop ? 'brain_circuit' : agent.isBotConversation ? 'sparkle' : 'leaf_two'" :size="30" /></div>
+          <BotSprite v-if="!workshop && workbench.appearance.showPet" class="welcome-pet" :motion="pet.motion"
+            :aria-label="bot.botTitle" :title="bot.botTitle" @click="composer?.focus()" />
+          <div v-else-if="workshop" class="empty-emblem"><Icon name="brain_circuit" :size="30" /></div>
           <h1>{{ workshop ? mt('cvAgent') : agent.isBotConversation ? bot.botTitle : t('agenticEmptyTitle') }}</h1>
           <span v-if="workshop && modelops.selectedTask" class="status-tag">
             {{ modelops.selectedTask.name }} · {{ mt(modelops.selectedTask.task_type as ModelopsKey) }}
@@ -360,7 +359,15 @@ const cvStarters = computed(() => {
       <button v-if="available && unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
     </Transition>
     <div v-if="available" ref="composerDock" class="composer-dock">
+      <div v-if="!workshop && workbench.appearance.showPet && agent.turns.length" class="composer-pet-rail">
+        <BotSprite rail :motion="pet.motion" :aria-label="bot.botTitle" :title="bot.botTitle" @click="composer?.focus()" />
+      </div>
       <Composer ref="composer" />
     </div>
   </section>
 </template>
+
+<style scoped>
+.welcome-pet { --pet-width: 90px; }
+.composer-pet-rail { container-type: inline-size; max-width: 780px; width: calc(100% - 76px); margin: 0 auto -2px; padding-left: 10px; pointer-events: none; }
+</style>

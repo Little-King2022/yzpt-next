@@ -154,6 +154,20 @@ export const useBot = defineStore('personal-bot', () => {
     return updated
   }
 
+  async function showConversation() {
+    const [{ useWorkbenchMode }, { useAgent }, { useAgentic }] = await Promise.all([
+      import('./mode'), import('./agent'), import('../agentic/workspace'),
+    ])
+    const mode = useWorkbenchMode(), agent = useAgent()
+    mode.change('agentic')
+    mode.modelopsOpen = false
+    mode.libraryOpen = false
+    mode.narrowTab = 'conversation'
+    useAgentic().panelMaximized = false
+    await agent.leaveWorkshop()
+    await agent.openBot()
+  }
+
   async function openDelegation(item: BotDelegationView) {
     const [{ useWorkbench }, { useWorkbenchMode }, { useAgent }, { useRuns }, { modelopsScope }] =
       await Promise.all([
@@ -353,6 +367,7 @@ export const useBot = defineStore('personal-bot', () => {
     loadDelegations,
     cancelDelegation,
     openDelegation,
+    showConversation,
     loadNotifications,
     markAllRead,
     loadWechat,

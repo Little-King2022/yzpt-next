@@ -934,6 +934,14 @@ def create_app(
     def asr_status() -> AsrStatus:
         return speech.status()
 
+    @api.post(PREFIX + "/asr/model", response_model=AsrStatus)
+    def install_asr_model() -> AsrStatus:
+        return speech.install()
+
+    @api.delete(PREFIX + "/asr/model", response_model=AsrStatus)
+    def remove_asr_model() -> AsrStatus:
+        return speech.remove()
+
     @api.post(PREFIX + "/asr/transcribe", response_model=AsrResult)
     def asr_transcribe(body: AsrRequest) -> AsrResult:
         return speech.transcribe(body)

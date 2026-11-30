@@ -1,0 +1,146 @@
+/* Discrete expressions use atlas cells. Body motion eases independently around the planted feet. */
+.pet-button:is([data-pose='doze'], [data-pose='sneeze'], [data-pose='hum'], [data-pose='stretch'], [data-pose='firefly']) .bot-sprite {
+  background-position: calc(-1 * var(--pet-col, 0) * var(--cell)) calc(var(--pet-row, 0) * 10%);
+  transform-origin: 50% 93%;
+  animation-duration: var(--pet-gesture-duration);
+  animation-timing-function: steps(1, end), ease-in-out;
+  animation-fill-mode: both;
+}
+[data-pose='doze'] .bot-sprite { animation-name: pet-sleepy-eyes, pet-nod-off; }
+@keyframes pet-sleepy-eyes {
+  0%, 92%, 100% { --pet-col: 0; }
+  12%, 84% { --pet-col: 1; }
+  26% { --pet-col: 2; }
+  55% { --pet-col: 5; }
+}
+@keyframes pet-nod-off {
+  0%, 100% { transform: none; }
+  31% { transform: rotate(4deg) scaleY(.97); }
+  48% { transform: rotate(2deg) scaleY(.98); }
+  75% { transform: rotate(8deg) scaleY(.93); }
+  87% { transform: rotate(-2deg) scaleY(1.02); }
+}
+
+[data-pose='sneeze'] .bot-sprite { animation-name: pet-sneeze-face, pet-sneeze-recoil; }
+@keyframes pet-sneeze-face {
+  0%, 94%, 100% { --pet-row: 0; --pet-col: 0; }
+  16% { --pet-row: 9; --pet-col: 1; }
+  37% { --pet-row: 5; --pet-col: 3; }
+  53% { --pet-row: 5; --pet-col: 1; }
+  66% { --pet-row: 5; --pet-col: 5; }
+  83% { --pet-row: 0; --pet-col: 1; }
+}
+@keyframes pet-sneeze-recoil {
+  0%, 100% { transform: none; }
+  38%, 49% { transform: rotate(-7deg) scale(.98, 1.04); }
+  57% { transform: rotate(11deg) scale(1.07, .91); }
+  71% { transform: rotate(-3deg) scale(.98, 1.02); }
+}
+[data-pose='sneeze']::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: 76%; top: 59%;
+  width: 3px; height: 3px;
+  background: #a6b7ac;
+  box-shadow: 4px -4px #a6b7ac, 5px 3px #bdd0c0;
+  animation: pet-puff var(--pet-gesture-duration) both;
+}
+@keyframes pet-puff {
+  0%, 51% { opacity: 0; transform: scale(.5); }
+  57% { opacity: 1; }
+  79%, 100% { opacity: 0; transform: translate(9px, 3px) scale(1.2); }
+}
+
+[data-pose='hum'] .bot-sprite { animation-name: pet-humming-face, pet-keep-time; }
+@keyframes pet-humming-face {
+  0%, 96%, 100% { --pet-row: 0; --pet-col: 0; }
+  9%, 43%, 77% { --pet-row: 8; --pet-col: 1; }
+  24%, 60% { --pet-row: 8; --pet-col: 4; }
+}
+@keyframes pet-keep-time {
+  0%, 100% { transform: none; }
+  17%, 52% { transform: rotate(-6deg) scaleY(.98); }
+  34%, 70% { transform: rotate(5deg); }
+  87% { transform: rotate(-2deg); }
+}
+[data-pose='hum']::after {
+  content: '♪';
+  position: absolute;
+  pointer-events: none;
+  left: 76%; top: 40%;
+  color: var(--yz-accent);
+  font: bold calc(var(--pet-width, 64px) * .23) / 1 sans-serif;
+  animation: pet-note calc(var(--pet-gesture-duration) / 2) ease-out 2 both;
+}
+@keyframes pet-note {
+  0%, 12% { opacity: 0; transform: scale(.6) rotate(-12deg); }
+  28% { opacity: .95; }
+  80%, 100% { opacity: 0; transform: translate(5px, -14px) rotate(9deg); }
+}
+
+[data-pose='stretch'] .bot-sprite { animation-name: pet-stretch-face, pet-stretch-up; }
+@keyframes pet-stretch-face {
+  0%, 95%, 100% { --pet-row: 0; --pet-col: 0; }
+  12%, 83% { --pet-row: 0; --pet-col: 2; }
+  26%, 71% { --pet-row: 3; --pet-col: 1; }
+  41% { --pet-row: 9; --pet-col: 0; }
+}
+@keyframes pet-stretch-up {
+  0%, 100% { transform: none; }
+  16% { transform: scale(1.04, .94); }
+  42%, 60% { transform: rotate(-4deg) scale(.96, 1.09); }
+  83% { transform: scale(1.02, .97); }
+}
+
+/* The stem meets the head at (99, 80) in the 192 × 208 idle cell. */
+[data-pose='sprout'] .bot-sprite { clip-path: inset(38.46% 0 0); }
+[data-pose='sprout']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--pet-sheet) 0 0 / 800% 1100% no-repeat;
+  image-rendering: pixelated;
+  clip-path: inset(0 0 61.54%);
+  transform-origin: 51.56% 38.46%;
+  animation: pet-sprout-wiggle var(--pet-gesture-duration) ease-in-out both;
+}
+@keyframes pet-sprout-wiggle {
+  0%, 100% { transform: rotate(0); }
+  19% { transform: rotate(-16deg); }
+  37% { transform: rotate(19deg); }
+  53% { transform: rotate(-12deg); }
+  68% { transform: rotate(8deg); }
+  83% { transform: rotate(-3deg); }
+}
+
+[data-pose='firefly'] .bot-sprite { animation-name: pet-follow-firefly; }
+@keyframes pet-follow-firefly {
+  0%, 96%, 100% { --pet-row: 0; --pet-col: 0; }
+  10% { --pet-row: 10; --pet-col: 4; }
+  26% { --pet-row: 10; --pet-col: 6; }
+  41% { --pet-row: 10; --pet-col: 7; }
+  49% { --pet-row: 9; --pet-col: 0; }
+  60% { --pet-row: 9; --pet-col: 2; }
+  76% { --pet-row: 9; --pet-col: 4; }
+  87% { --pet-row: 9; --pet-col: 3; }
+}
+[data-pose='firefly']::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  width: 4px; height: 4px;
+  background: #e8d66a;
+  box-shadow: inset -1px -1px #ba913f, 0 0 4px 1px #e9d57399;
+  animation: pet-firefly var(--pet-gesture-duration) ease-in-out both;
+}
+@keyframes pet-firefly {
+  0% { left: 8%; top: 63%; opacity: 0; }
+  12% { left: 4%; top: 52%; opacity: 1; }
+  30% { left: 15%; top: 18%; }
+  48% { left: 46%; top: 5%; opacity: .8; }
+  61% { left: 76%; top: 17%; }
+  78% { left: 89%; top: 53%; opacity: 1; }
+  94%, 100% { left: 96%; top: 31%; opacity: 0; }
+}

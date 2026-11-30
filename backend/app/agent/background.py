@@ -7,7 +7,7 @@ import json
 from ..capabilities.context import AgentDependencies
 
 PROJECT_BACKGROUND = """
-Project: 育种表型信息筛选平台 (YZPT), a private desktop breeding phenotype workbench.
+Project: 作物表型参数解析平台 (YZPT), a private desktop breeding phenotype workbench.
 Agent and Classic share one workspace, saved domain data, map, plot editor and Job service.
 Use show_classic_results for exact saved results or Jobs in the answer. Use show_classic_page
 to offer a clickable Classic entry after creating/importing data or when

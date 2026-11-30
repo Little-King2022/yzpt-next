@@ -1073,6 +1073,8 @@ kbd {
   overflow: auto;
 }
 .start-panel {
+  position: relative;
+  top: 0;
   width: min(620px, 92vw);
   padding: 36px 40px;
   background: var(--yz-panel);
@@ -1084,7 +1086,8 @@ kbd {
 @keyframes start-enter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    /* Keep the floating pet's fixed positioning relative to the window during entry. */
+    top: 10px;
   }
 }
 .start-panel header {

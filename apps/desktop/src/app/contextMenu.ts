@@ -15,12 +15,15 @@ export interface MenuEntry {
   run: () => unknown
 }
 type Maybe = MenuEntry | false | null | undefined
+type MenuLayout = 'list' | 'toolbar'
 
 export const contextMenu = reactive({
   open: false,
   x: 0,
   y: 0,
   title: '',
+  layout: 'list' as MenuLayout,
+  anchor: null as { center: number; top: number; bottom: number } | null,
   items: [] as MenuEntry[],
 })
 
@@ -28,7 +31,7 @@ export const contextMenu = reactive({
  * Open the shared context menu. Right clicks open at the pointer; clicks on a "more" button
  * open under the button.
  */
-export function showContextMenu(event: MouseEvent, items: Maybe[], title = '') {
+export function showContextMenu(event: MouseEvent, items: Maybe[], title = '', layout: MenuLayout = 'list') {
   event.preventDefault()
   event.stopPropagation()
   const list = items.filter(Boolean) as MenuEntry[]
@@ -39,7 +42,10 @@ export function showContextMenu(event: MouseEvent, items: Maybe[], title = '') {
     x = rect.left
     y = rect.bottom + 2
   }
-  Object.assign(contextMenu, { open: true, x, y, title, items: list })
+  const bounds = layout === 'toolbar' && event.currentTarget instanceof HTMLElement
+    ? event.currentTarget.getBoundingClientRect() : null
+  const anchor = bounds ? { center: bounds.left + bounds.width / 2, top: bounds.top, bottom: bounds.bottom } : null
+  Object.assign(contextMenu, { open: true, x, y, title, items: list, layout, anchor })
 }
 
 export function closeContextMenu() {

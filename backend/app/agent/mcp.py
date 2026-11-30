@@ -188,7 +188,7 @@ def create_mcp_server(
     server = MCPServer(
         "yzpt-next",
         version="0.3.0",
-        title="育种表型领域能力",
+        title="表型解析领域能力",
         instructions="Use saved object revisions and persistent Job references. "
         "Metadata is bounded; raster pixels remain local. Tools share Classic services.",
     )

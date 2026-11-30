@@ -124,12 +124,6 @@ function toggleFolder(id: string) {
     // Expansion state is a viewer preference only.
   }
 }
-async function openBot() {
-  mode.libraryOpen = false
-  mode.modelopsOpen = false
-  await agent.leaveWorkshop()
-  await workbench.perform(() => agent.openBot())
-}
 async function newConversation() {
   mode.modelopsOpen = false
   if (mode.libraryOpen) mode.libraryOpen = false
@@ -326,7 +320,7 @@ const sorts: { value: SortMode; label: TextKey }[] = [
           class="nav-item bot-nav"
           :class="{ active: agent.isBotConversation && !mode.libraryOpen && !mode.modelopsOpen }"
           data-testid="nav-personal-bot"
-          @click="openBot"
+          @click="workbench.perform(bot.showConversation)"
         >
           <Icon name="sparkle" :size="17" />
           <span class="entry-title">{{ bot.botTitle }}</span>

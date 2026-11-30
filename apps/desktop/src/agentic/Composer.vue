@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { showErrorToast } from '../ui/errorToast'
-import { api, unwrap } from '../api/client'
-import { Dictation, joinText } from './speech'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useDictation } from './useDictation'
 import { modelKey, useAgent, type Reference } from '../stores/agent'
 import { useWorkbench } from '../stores/workbench'
+import { useWorkbenchMode } from '../stores/mode'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import YSelect from '../ui/YSelect.vue'
@@ -225,74 +224,15 @@ function focusInput() {
   })
 }
 onMounted(focusInput)
-// Live dictation through the local SenseVoice-Small service; text lands at the caret.
-const speech = ref<{ available: boolean; reason?: string | null } | null>(null)
-const dictation = shallowRef<Dictation | null>(null),
-  finishing = ref(false)
-let composerUnmounted = false
+const { dictation, finishing, toggleVoice, cancel: cancelVoice } = useDictation(input, prompt)
+const mode = useWorkbenchMode()
+watch(() => mode.mode, cancelVoice)
 watch(() => agent.composerFocus, () => {
   editingRecommendation.value = false
-  const recording = dictation.value
-  dictation.value = null
-  if (recording) void workbench.perform(() => recording.stop())
+  cancelVoice()
   focusInput()
 })
-async function refreshSpeech() {
-  try {
-    speech.value = unwrap(await api().GET('/api/v1/asr/status'))
-  } catch {
-    speech.value = { available: false }
-  }
-}
-let speechTimer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  void refreshSpeech()
-  speechTimer = setInterval(() => { if (!speech.value?.available) void refreshSpeech() }, 15000)
-  window.addEventListener('focus', refreshSpeech)
-})
-async function toggleVoice() {
-  if (dictation.value) {
-    finishing.value = true
-    try {
-      await dictation.value.stop()
-    } finally {
-      dictation.value = null
-      finishing.value = false
-      input.value?.focus()
-    }
-    return
-  }
-  const focus = agent.composerFocus
-  const element = input.value
-  const caret = element?.selectionStart ?? prompt.value.length
-  const before = prompt.value.slice(0, caret),
-    after = prompt.value.slice(element?.selectionEnd ?? caret)
-  const session = new Dictation({
-    onText: (committed, partial) => {
-      if (composerUnmounted || focus !== agent.composerFocus) return
-      prompt.value = before + joinText(committed, partial) + after
-    },
-    onError: (error) => showErrorToast(error.message),
-  })
-  finishing.value = true
-  try {
-    await session.start()
-    if (composerUnmounted || focus !== agent.composerFocus) {
-      await session.stop()
-      return
-    }
-    dictation.value = session
-  } finally {
-    finishing.value = false
-  }
-}
-onBeforeUnmount(() => {
-  composerUnmounted = true
-  void dictation.value?.stop()
-  clearTimeout(searchTimer)
-  clearInterval(speechTimer)
-  window.removeEventListener('focus', refreshSpeech)
-})
+onBeforeUnmount(() => clearTimeout(searchTimer))
 function sendRecommendation(text: string) {
   if (recommendationReady.value) void workbench.perform(() => agent.submit(text, undefined, 'recommendation'))
 }
@@ -390,7 +330,7 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
       rows="2"
       :aria-label="t('agentPrompt')"
       :placeholder="workshop ? mt('cvPromptExample') : agent.isBotConversation ? t('botPromptPlaceholder') : t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
-      :disabled="!configured"
+      :disabled="!configured && !dictation && !prompt"
       :readonly="!!dictation || finishing"
       @keydown="keydown"
       @input="detectMention"
@@ -403,7 +343,7 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
       <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured" @click="pickFiles"><Icon name="attach" :size="17" /></button>
       <button v-if="agent.workshopTaskId" type="button" class="agent-icon-button" :aria-label="t('addDataFolder')" :title="t('addDataFolder')" @click="pickDataFolder"><Icon name="folder_open" :size="17" /></button>
       <button v-if="!workshop" type="button" class="agent-icon-button at" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured || agent.globalConversation" @click="openMention">@</button>
-      <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="speech?.available === false ? speech.reason || t('voiceInput') : t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="!configured || speech?.available === false || finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else :name="dictation ? 'stop' : 'mic'" :size="16" /></button>
+      <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else :name="dictation ? 'stop' : 'mic'" :size="16" /></button>
       <Transition name="voice-scope"><VoiceScope v-if="dictation" :analyser="dictation.analyser" /></Transition>
       <button v-if="configured && agent.webSearchEnabled" type="button" class="agent-icon-button deep-search"
         :aria-label="t('webDeepSearch')" :title="t('webDeepSearch')" :aria-pressed="agent.deepSearch"

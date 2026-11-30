@@ -211,7 +211,7 @@ class Workspace:
     def open(self, path: Path) -> dict:
         database = path / "yzpt.db"
         if not database.is_file():
-            raise UserError("该文件夹不是育种表型项目", "not_workspace")
+            raise UserError("该文件夹不是表型解析项目", "not_workspace")
 
         def validate(connection: sqlite3.Connection) -> None:
             connection.execute("SELECT version_num FROM alembic_version").fetchone()

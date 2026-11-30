@@ -590,7 +590,7 @@ def test_wechat_ilink_qr_bind_security_burst_media_and_proactive_push(client, tm
         st = client.get("/api/v1/bot/channels/wechat").json()
         assert st["owner_id"] == "owner_alice@im.wechat"
         assert st["bind_window_open"] is False
-        assert any("已成功绑定育种表型个人助理" in json.dumps(m, ensure_ascii=False) for m in sent_messages)
+        assert any("已成功绑定表型解析个人助理" in json.dumps(m, ensure_ascii=False) for m in sent_messages)
         sent_messages.clear()
 
         # Step C: Unknown stranger is rejected by default & logged in `unknown_senders`

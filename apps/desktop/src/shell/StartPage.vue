@@ -2,6 +2,10 @@
 import { t } from '../app/i18n'
 import ProjectLauncher from './ProjectLauncher.vue'
 import BrandMark from './BrandMark.vue'
+import BotDockMenu from '../bot/BotDockMenu.vue'
+import { useWorkbench } from '../stores/workbench'
+
+const store = useWorkbench()
 </script>
 <template>
   <div class="start-page">
@@ -14,6 +18,7 @@ import BrandMark from './BrandMark.vue'
         </div>
       </header>
       <ProjectLauncher />
+      <BotDockMenu v-if="store.appearance.showPet" />
     </div>
   </div>
 </template>

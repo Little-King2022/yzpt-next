@@ -98,7 +98,7 @@ else {
       const splash = createWindow({
         width: 840,
         height: 430,
-        title: '育种表型信息筛选平台',
+        title: '作物表型参数解析平台',
         center: true,
         frame: false,
         resizable: false,
@@ -139,7 +139,7 @@ else {
         minWidth: 1050,
         minHeight: 680,
         show: false,
-        title: '育种表型信息筛选平台',
+        title: '作物表型参数解析平台',
         titleBarStyle: 'hidden',
         ...(process.platform === 'darwin' && { trafficLightPosition: { x: 12, y: 10 } }),
         ...(process.platform !== 'darwin' && {
@@ -293,7 +293,7 @@ else {
           const image = nativeImage.createFromPath(iconPath)
           if (!image.isEmpty()) {
             tray = new Tray(image)
-            tray.setToolTip('育种表型信息筛选平台')
+            tray.setToolTip('作物表型参数解析平台')
             tray.setContextMenu(
               Menu.buildFromTemplate([
                 { label: '打开主窗口', click: () => showMainWindow() },
@@ -342,7 +342,7 @@ else {
           minHeight: 340,
           maxWidth: 680,
           maxHeight: 740,
-          title: '系统监控 — 育种表型信息筛选平台',
+          title: '系统监控 — 作物表型参数解析平台',
           frame: false,
           maximizable: false,
           alwaysOnTop: monitorAlwaysOnTop,
@@ -422,7 +422,7 @@ else {
           height: 820,
           minWidth: 720,
           minHeight: 480,
-          title: '开发者 — 育种表型信息筛选平台',
+          title: '开发者 — 作物表型参数解析平台',
           backgroundColor: '#f4f6f5',
           autoHideMenuBar: true,
           webPreferences: {

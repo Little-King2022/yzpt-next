@@ -16,7 +16,7 @@ test('transcribes microphone speech into the selected text', async () => {
   const app = await electron.launch({
     args: [resolve('.'), '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
       `--use-file-for-fake-audio-capture=${resolve('../../backend/tests/asr-zh.wav')}`],
-    env: { ...process.env, ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173',
+    env: { ...process.env, ELECTRON_RENDERER_URL: 'http://127.0.0.1:' + (process.env.YZPT_E2E_PORT || 5173),
       YZPT_USER_DATA: directory, YZPT_ASR_MODEL_DIR: model },
   })
   try {
@@ -59,6 +59,91 @@ test('transcribes microphone speech into the selected text', async () => {
     await expect(mic).toBeEnabled({ timeout: 25000 })
     await expect(input).toHaveValue(/^前.*早上.*后$/)
     await expect(input).not.toHaveAttribute('readonly')
+    await page.getByRole('button', { name: 'Classic', exact: true }).click()
+    const pet = page.locator('.pet-button:visible')
+    await pet.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '语音输入' }).click()
+    const quick = page.locator('.quick-chat')
+    const draft = quick.getByRole('textbox')
+    await expect(draft).toHaveValue(/早上/, { timeout: 25000 })
+    await quick.getByRole('button', { name: '停止录音' }).click()
+    const quickMic = quick.getByRole('button', { name: '语音输入' })
+    await expect(quickMic).toBeEnabled()
+    await draft.fill('前替换后')
+    await draft.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(1, 3))
+    await quickMic.click()
+    await expect(draft).toHaveValue(/^前.*早上.*后$/, { timeout: 25000 })
+    await quick.getByRole('button', { name: '停止录音' }).click()
+    await expect(draft).not.toHaveAttribute('readonly')
+    await expect(quick.getByRole('button', { name: '发送', exact: true })).toBeEnabled()
+    // The user may close quick chat while the native microphone permission dialog is still open.
+    await page.evaluate(() => {
+      const getStream = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        document.body.dataset.micPending = 'true'
+        await new Promise(resolve => window.addEventListener('grant-test-mic', resolve, { once: true }))
+        const stream = await getStream(constraints)
+        const track = stream.getAudioTracks()[0]
+        const stop = track.stop.bind(track)
+        track.stop = () => { stop(); document.body.dataset.micState = track.readyState }
+        return stream
+      }
+    })
+    await quickMic.click()
+    await expect(page.locator('body')).toHaveAttribute('data-mic-pending', 'true')
+    await page.keyboard.press('Escape')
+    await expect(quick).toHaveCount(0)
+    await page.evaluate(() => window.dispatchEvent(new Event('grant-test-mic')))
+    await expect(page.locator('body')).toHaveAttribute('data-mic-state', 'ended')
+  } finally {
+    await app.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('missing speech model prompts before microphone access in both workspaces', async () => {
+  test.setTimeout(240_000)
+  const directory = await mkdtemp(join(tmpdir(), 'yzpt-speech-settings-'))
+  const app = await electron.launch({
+    args: [resolve('.')], env: { ...process.env, YZPT_USER_DATA: directory,
+      YZPT_ASR_MODEL_DIR: join(directory, 'models/asr/sense-voice-small'),
+      ELECTRON_RENDERER_URL: 'http://127.0.0.1:' + (process.env.YZPT_E2E_PORT || 5173) },
+  })
+  try {
+    const page = await workbenchWindow(app)
+    await page.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        document.body.dataset.unexpectedMic = 'true'
+        throw new Error('Unexpected capture')
+      }
+    })
+    const prompt = page.getByRole('alertdialog')
+    await page.getByRole('button', { name: '语音输入', exact: true }).click()
+    await expect(prompt).toContainText('SenseVoice-Small')
+    await prompt.getByRole('button', { name: '取消' }).click()
+    await page.getByRole('button', { name: 'Classic', exact: true }).click()
+    await page.locator('.pet-button:visible').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '语音输入' }).click()
+    await expect(prompt).toContainText('现在下载')
+    await expect(page.locator('body')).not.toHaveAttribute('data-unexpected-mic', 'true')
+    if (process.env.YZPT_E2E_ASR_DOWNLOAD === '1') {
+      await prompt.getByRole('button', { name: '下载模型' }).click()
+      const settings = page.locator('.speech-settings')
+      await expect(settings).toBeVisible()
+      await expect(settings).toContainText('已安装', { timeout: 180_000 })
+      await settings.getByRole('button', { name: '删除' }).click()
+      await expect(prompt).toContainText('回收站')
+      await prompt.getByRole('button', { name: '删除' }).click()
+      await expect(settings).toContainText('未安装')
+      expect(existsSync(join(directory, 'models/asr/sense-voice-small/model.int8.onnx'))).toBe(false)
+    } else {
+      await prompt.getByRole('button', { name: '取消' }).click()
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('ControlOrMeta+,')
+      await page.getByRole('tab', { name: '语音输入' }).click()
+      await expect(page.locator('.speech-settings')).toContainText('未安装')
+    }
+    await expect(page.locator('body')).not.toHaveAttribute('data-unexpected-mic', 'true')
   } finally {
     await app.close()
     await rm(directory, { recursive: true, force: true })
