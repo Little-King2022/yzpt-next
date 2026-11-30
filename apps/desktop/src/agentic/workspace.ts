@@ -7,7 +7,7 @@ import { openEntityPage } from '../app/classicNavigation'
 import { api, unwrap } from '../api/client'
 
 export type PanelTab =
-  'artifacts' | 'progress' | 'files' | 'subagents' | 'map' | 'preview' | 'projects'
+  'artifacts' | 'progress' | 'files' | 'subagents' | 'map' | 'preview' | 'projects' | 'bot'
 /** Shared Classic documents hosted inside the Agentic panel's workbench view. */
 export type DockDocument = DocumentType
 export type PreviewTarget =
@@ -68,7 +68,7 @@ export const useAgentic = defineStore('agentic-workspace', () => {
           panel: panelWidth.value,
           sidebarCollapsed: sidebarCollapsed.value,
           panelOpen: panelOpen.value,
-          tab: tab.value === 'preview' || tab.value === 'projects' ? 'progress' : tab.value,
+          tab: ['preview', 'projects', 'bot'].includes(tab.value) ? 'progress' : tab.value,
         }),
       )
     } catch {

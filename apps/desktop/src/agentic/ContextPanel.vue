@@ -3,6 +3,8 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import type { components } from '../api/schema'
 import { api, unwrap } from '../api/client'
 import { useAgent } from '../stores/agent'
+import { useBot } from '../stores/bot'
+import { useSettingsDialog } from '../stores/settings'
 import { useRuns } from '../stores/runs'
 import { useWorkbench } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
@@ -21,12 +23,15 @@ import { codeChangeDraftPath } from './agui'
 
 type Task = components['schemas']['TaskView']
 const agent = useAgent(),
+  bot = useBot(),
+  settings = useSettingsDialog(),
   runState = useRuns(),
   workbench = useWorkbench(),
   panel = useAgentic()
 const CodeDraftPanel = defineAsyncComponent(() => import('./CodeDraftPanel.vue'))
 const allTabs: { id: PanelTab; label: TextKey; icon: string }[] = [
   { id: 'projects', label: 'panelProjects', icon: 'folder_open' },
+  { id: 'bot', label: 'botDelegations', icon: 'sparkle' },
   { id: 'progress', label: 'panelProgress', icon: 'task_list_square_ltr' },
   { id: 'artifacts', label: 'panelArtifacts', icon: 'cube' },
   { id: 'files', label: 'panelFiles', icon: 'document' },
@@ -34,10 +39,15 @@ const allTabs: { id: PanelTab; label: TextKey; icon: string }[] = [
   { id: 'map', label: 'panelMap', icon: 'map' },
   { id: 'preview', label: 'panelPreview', icon: 'eye' },
 ]
-const HOME_TABS: PanelTab[] = ['projects', 'files', 'preview']
+const HOME_TABS: PanelTab[] = ['projects', 'bot', 'files', 'preview']
 const home = computed(() => !workbench.workspace.path)
 const tabs = computed(() =>
-  allTabs.filter((item) => (home.value ? HOME_TABS.includes(item.id) : item.id !== 'projects')),
+  allTabs.filter((item) => {
+    if (home.value) return HOME_TABS.includes(item.id)
+    if (item.id === 'projects') return false
+    if (item.id === 'bot') return agent.isBotConversation
+    return true
+  }),
 )
 const documentLabel = computed<TextKey>(() =>
   panel.document === 'tasks' ? 'navJobs' : panel.document === 'map' ? 'panelMap'
@@ -205,6 +215,60 @@ function taskStateLabel(task: Task) {
     <div class="panel-body">
       <section v-if="home" v-show="panel.tab === 'projects'" class="panel-view projects-view">
         <ProjectLauncher />
+      </section>
+      <section v-show="panel.tab === 'bot'" class="panel-view bot-panel-view">
+        <div class="bot-panel-head">
+          <strong>{{ t('botDelegations') }}</strong>
+          <button type="button" class="agent-icon-button small" :title="t('refresh')" :aria-label="t('refresh')" @click="workbench.perform(() => bot.loadDelegations())">
+            <Icon name="arrow_sync" :size="14" />
+          </button>
+        </div>
+        <ul v-if="bot.delegations.length" class="subagent-list">
+          <li v-for="del in bot.delegations" :key="del.id" class="subagent-card bot-delegation-card">
+            <header>
+              <Icon :name="del.target_kind === 'modelops' ? 'brain_circuit' : 'folder_open'" :size="14" />
+              <span class="subagent-prompt">{{ del.project_name || t('botTargetCv') }}</span>
+              <span class="status-tag" :class="del.status">{{ t((statusKey[del.status] || del.status) as TextKey) }}</span>
+            </header>
+            <p>{{ del.title || del.summary || del.goal }}</p>
+            <div class="bot-delegation-actions">
+              <button
+                type="button"
+                class="button small primary"
+                @click="workbench.perform(() => bot.openDelegation(del))"
+              >
+                <Icon name="chat" :size="13" />{{ t('openConversation') }}
+              </button>
+              <button
+                v-if="['queued', 'running', 'waiting_job', 'waiting_approval', 'waiting_input'].includes(del.status)"
+                type="button"
+                class="button small"
+                @click="workbench.perform(() => bot.cancelDelegation(del.id))"
+              >
+                {{ t('cancel') }}
+              </button>
+            </div>
+          </li>
+        </ul>
+        <div v-else class="panel-empty compact"><Icon name="branch_fork" :size="20" /><span>{{ t('botEmptyDelegations') }}</span></div>
+
+        <div class="bot-panel-head">
+          <strong>{{ t('botSchedules') }}</strong>
+          <button type="button" class="agent-icon-button small" :title="t('botNewSchedule')" :aria-label="t('botNewSchedule')" @click="settings.show('bot')">
+            <Icon name="add" :size="14" />
+          </button>
+        </div>
+        <ul v-if="bot.schedules.length" class="subagent-list">
+          <li v-for="sched in bot.schedules" :key="sched.id" class="subagent-card">
+            <header>
+              <Icon name="calendar_ltr" :size="14" />
+              <span class="subagent-prompt">{{ sched.title }}</span>
+              <span class="status-tag">{{ t(sched.enabled ? 'libraryEnabled' : 'libraryDisabled') }}</span>
+            </header>
+            <p v-if="sched.next_run_at">{{ t('botScheduleNext') }} {{ new Date(sched.next_run_at).toLocaleString('zh-CN') }}</p>
+          </li>
+        </ul>
+        <div v-else class="panel-empty compact"><Icon name="calendar_ltr" :size="20" /><span>{{ t('botEmptySchedules') }}</span></div>
       </section>
       <section v-show="panel.tab === 'progress'" class="panel-view">
         <TaskDetail v-if="selectedTask" :task="selectedTask" @close="panel.selectedTask = null" />

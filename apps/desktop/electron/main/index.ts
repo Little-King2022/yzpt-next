@@ -3,7 +3,10 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  nativeImage,
+  Notification,
   shell,
+  Tray,
   Menu,
   type BrowserWindowConstructorOptions,
 } from 'electron'
@@ -18,16 +21,24 @@ app.setPath('userData', join(app.getPath('appData'), 'YZPT'))
 if (!app.isPackaged && process.env.YZPT_USER_DATA)
   app.setPath('userData', process.env.YZPT_USER_DATA)
 let window: BrowserWindow | undefined
+let tray: Tray | undefined
+let closeToTray = false
+let quittingApp = false
 let exiting = false
 let developer = false
 log.initialize()
 const appId = app.isPackaged ? 'org.yzpt.desktop' : 'org.yzpt.desktop.dev'
 app.setAppUserModelId(appId)
+const showMainWindow = () => {
+  if (!window || window.isDestroyed()) return
+  if (!window.isVisible()) window.show()
+  if (window.isMinimized()) window.restore()
+  window.focus()
+}
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => {
-    if (window?.isMinimized()) window.restore()
-    window?.focus()
+    showMainWindow()
   })
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
@@ -115,10 +126,55 @@ else {
       } = {}
       const sendMonitorDetached = () =>
         window?.webContents.send('monitor:detached', !!monitorWindow)
+      window.on('close', (event) => {
+        if (!quittingApp && !exiting && closeToTray && tray) {
+          event.preventDefault()
+          window?.hide()
+        }
+      })
       window.on('closed', () => {
         devWindow?.close()
         monitorWindow?.close()
       })
+      if (!process.env.ELECTRON_RENDERER_URL || process.env.YZPT_ENABLE_TRAY === '1') {
+        try {
+          const iconPath =
+            windowIcon ??
+            join(
+              app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'),
+              'app-icon.ico',
+            )
+          const image = nativeImage.createFromPath(iconPath)
+          if (!image.isEmpty()) {
+            tray = new Tray(image)
+            tray.setToolTip('育种表型信息筛选平台')
+            tray.setContextMenu(
+              Menu.buildFromTemplate([
+                { label: '打开主窗口', click: () => showMainWindow() },
+                {
+                  label: '个人助理',
+                  click: () => {
+                    showMainWindow()
+                    window?.webContents.send('bot:open')
+                  },
+                },
+                { type: 'separator' },
+                {
+                  label: '退出',
+                  click: () => {
+                    quittingApp = true
+                    app.quit()
+                  },
+                },
+              ]),
+            )
+            tray.on('click', () => showMainWindow())
+            tray.on('double-click', () => showMainWindow())
+          }
+        } catch (trayErr) {
+          log.warn('System tray initialization skipped:', trayErr)
+        }
+      }
       const openMonitorWindow = async () => {
         if (monitorWindow) {
           if (monitorWindow.isMinimized()) monitorWindow.restore()
@@ -487,7 +543,11 @@ else {
         if (!response.ok) throw new Error('文档文件不存在或不可访问')
         const file = await response.json() as { path: string; name: string }
         const path = await realpath(file.path)
-        if (!/\.(docx|xlsx|pdf)$/i.test(path) || !(await stat(path)).isFile()) throw new Error('文档格式无效')
+        if (
+          !/\.(docx|xlsx|pdf|png|jpe?g|webp|gif|csv|tsv|json|geojson|md|txt|zip)$/i.test(path) ||
+          !(await stat(path)).isFile()
+        )
+          throw new Error('产物格式无效')
         if (action === 'show') shell.showItemInFolder(path)
         else if (action === 'open') {
           const error = await shell.openPath(path)
@@ -548,6 +608,26 @@ else {
           window?.setWindowButtonPosition({ x: 12, y: Math.round(10 + (36 * zoom - 36) / 2) })
         else window?.setTitleBarOverlay({ height: Math.round(36 * zoom) })
       })
+      ipcMain.handle('app:closeToTray', (_event, enabled: unknown) => {
+        closeToTray = enabled === true
+        return closeToTray
+      })
+      ipcMain.handle('app:notify', (_event, payload: unknown) => {
+        if (!payload || typeof payload !== 'object' || !Notification.isSupported()) return false
+        const { title, body } = payload as Record<string, unknown>
+        if (typeof title !== 'string' || !title.trim()) return false
+        const notification = new Notification({
+          title: title.slice(0, 120),
+          body: typeof body === 'string' ? body.slice(0, 280) : '',
+          ...(windowIcon ? { icon: windowIcon } : {}),
+        })
+        notification.on('click', () => {
+          showMainWindow()
+          window?.webContents.send('bot:open')
+        })
+        notification.show()
+        return true
+      })
       if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)
       else await window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
     } catch (error) {
@@ -556,8 +636,13 @@ else {
       app.quit()
     }
   })
-  app.on('window-all-closed', () => app.quit())
+  app.on('window-all-closed', () => {
+    if (!closeToTray || !tray || quittingApp) app.quit()
+  })
   app.on('before-quit', (event) => {
+    quittingApp = true
+    tray?.destroy()
+    tray = undefined
     if (exiting) return
     event.preventDefault()
     exiting = true

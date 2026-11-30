@@ -18,10 +18,11 @@ import {
 } from '@openuidev/vue-lang'
 import { ElDialog } from 'element-plus'
 import type { z } from 'zod'
-import { computed, defineComponent, h, onBeforeUnmount, ref, type Component, type VNodeChild } from 'vue'
+import { computed, defineComponent, h, inject, onBeforeUnmount, ref, type Component, type VNodeChild } from 'vue'
 import AgentMarkdown from '../../agent/components/AgentMarkdown.vue'
 import type { ClassicEntityTarget, ClassicTarget } from '../../app/classicNavigation'
 import { t } from '../../app/i18n'
+import BotDelegationCard from '../../bot/BotDelegationCard.vue'
 import { useWorkbench } from '../../stores/workbench'
 import AuthorizedImage from '../AuthorizedImage.vue'
 import ClassicLink from '../ClassicLink.vue'
@@ -29,7 +30,7 @@ import ModelOpsTaskCard from '../../modelops/ModelOpsTaskCard.vue'
 import ModelCandidateCard from '../../modelops/ModelCandidateCard.vue'
 import { webUrl } from '../webSources'
 import { useAgentic } from '../workspace'
-import { actionPlan, mediaUrl } from './actions'
+import { actionPlan, mediaUrl, OPENUI_SCOPE_KEY } from './actions'
 import { ROOT, componentGroups, definitions, type ComponentName } from './schema'
 
 type Props = Record<string, unknown>
@@ -280,10 +281,20 @@ const renderers: Record<ComponentName, Component<ComponentRenderProps<Props>>> =
   Option: stateless('Option', () => null),
   Slider: Slider as unknown as Component<ComponentRenderProps<Props>>,
   DateInput: DateInput as unknown as Component<ComponentRenderProps<Props>>,
-  Image: stateless('Image', (props) => {
-    const src = mediaUrl(props.src)
-    return src ? h('figure', { class: 'ou-image' }, h(AuthorizedImage, { src, alt: str(props.description) })) : null
-  }),
+  Image: defineComponent({
+    name: 'OpenUiImage',
+    props: { props: { type: Object, required: true }, renderNode: { type: Function, required: true } },
+    setup(input) {
+      const surfaceScope = inject(OPENUI_SCOPE_KEY, undefined)
+      return () => {
+        const props = input.props as Props
+        const src = mediaUrl(props.src)
+        return src
+          ? h('figure', { class: 'ou-image' }, h(AuthorizedImage, { src, alt: str(props.description), scope: surfaceScope?.value }))
+          : null
+      }
+    },
+  }) as unknown as Component<ComponentRenderProps<Props>>,
   EntityLink: stateless('EntityLink', (props) =>
     h('button', {
       type: 'button', class: 'ou-entity',
@@ -308,6 +319,12 @@ const renderers: Record<ComponentName, Component<ComponentRenderProps<Props>>> =
     name: str(props.name), family: str(props.family), status: str(props.status),
     metricLabel: str(props.metricLabel), metricValue: str(props.metricValue), taskId: str(props.taskId),
   })),
+  BotDelegations: stateless('BotDelegations', (props) =>
+    h(BotDelegationCard, {
+      delegationIds: list(props.delegationIds).map(str).filter(Boolean),
+      title: str(props.title) || undefined,
+    }),
+  ),
 }
 
 export const library: Library = createLibrary({
@@ -323,5 +340,5 @@ export const library: Library = createLibrary({
   ),
 })
 
-/** Components whose surfaces render as bare navigation buttons, without a card frame. */
-export const NAVIGATION_COMPONENTS = new Set(['ClassicLink', 'ClassicResultLink'])
+/** Components whose surfaces render as bare navigation buttons or custom cards, without an extra outer card frame. */
+export const NAVIGATION_COMPONENTS = new Set(['ClassicLink', 'ClassicResultLink', 'BotDelegations'])

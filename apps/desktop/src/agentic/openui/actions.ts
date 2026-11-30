@@ -1,12 +1,17 @@
 /** Framework-free helpers for OpenUI actions, media and the prompts they become (D-69). */
 import type { ActionConfig } from '@openuidev/vue-lang'
+import type { ComputedRef, InjectionKey } from 'vue'
+
+export const OPENUI_SCOPE_KEY: InjectionKey<ComputedRef<string | undefined>> = Symbol('openui-scope')
 
 /** Only application media references and inline images; no remote URLs. */
 export function mediaUrl(src: unknown): string | null {
   if (typeof src !== 'string') return null
   if (/^data:image\/(png|jpeg|webp|gif);base64,/.test(src)) return src
   const attachment = /^attachment:([A-Za-z0-9_-]{1,64})$/.exec(src)
-  return attachment ? `/api/v1/agent/attachments/${attachment[1]}/preview.png?max_side=1024` : null
+  if (attachment) return `/api/v1/agent/attachments/${attachment[1]}/preview.png?max_side=1280`
+  const artifact = /^artifact:([A-Za-z0-9_-]{1,64})$/.exec(src)
+  return artifact ? `/api/v1/agent/artifacts/${artifact[1]}/preview.png?max_side=1280` : null
 }
 
 /** Wrap a lone `@ToAssistant` / `@OpenUrl` step so its own message is sent, not the label. */

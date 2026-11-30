@@ -546,6 +546,33 @@
     var(--yz-shadow-sm);
   animation: agent-enter 260ms var(--yz-ease-spring);
 }
+.user-bubble.from-wechat:not(.editing) {
+  background: color-mix(in srgb, #07c160 8%, var(--yz-panel));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, #07c160 22%, transparent),
+    var(--yz-shadow-sm);
+}
+.channel-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  margin-bottom: 5px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+}
+.channel-source-pill.wechat {
+  background: color-mix(in srgb, #07c160 13%, var(--yz-panel));
+  color: #069e4f;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #07c160 26%, transparent);
+}
+.channel-source-pill.wechat .icon {
+  color: #07c160;
+}
 .user-bubble.action {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--yz-border-strong);
@@ -584,6 +611,9 @@
 .supplemental-input .status-tag {
   float: right;
   margin-left: 8px;
+}
+.supplemental-input.from-wechat .user-text {
+  clear: right;
 }
 .turn-attachments {
   display: grid;
@@ -1071,6 +1101,14 @@
   border-radius: 0;
   padding: 0;
   background: transparent;
+}
+.openui-surface.delegation-surface {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .openui-surface > header strong {
   color: var(--yz-text);
@@ -2298,3 +2336,89 @@
 .web-source-icons { display: flex; padding-left: 3px; }
 .web-source-icons .web-site-icon { margin-left: -3px; border: 1px solid var(--yz-panel); border-radius: 50%; }
 .deep-search[aria-pressed="true"] { background: var(--yz-hover); color: var(--yz-accent); }
+
+/* ---------- Personal Bot & Channel Status ---------- */
+.nav-item.bot-nav {
+  font-weight: 600;
+}
+.nav-item.bot-nav .icon {
+  color: var(--yz-accent);
+}
+.nav-item.bot-nav.active .icon {
+  color: var(--yz-rail-selected-text);
+}
+.bot-online-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2aae67;
+  flex: none;
+}
+.bot-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--yz-accent);
+  color: var(--yz-on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.bot-pane-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bot-pane-title .icon {
+  color: var(--yz-accent);
+}
+.wechat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--yz-border);
+  border-radius: 999px;
+  background: var(--yz-subtle);
+  color: var(--yz-muted);
+  font: inherit;
+  font-size: 11.5px;
+  padding: 3px 10px;
+  cursor: pointer;
+  transition: border-color 140ms var(--yz-ease), color 140ms var(--yz-ease);
+}
+.wechat-chip:hover {
+  border-color: var(--yz-accent);
+  color: var(--yz-text);
+}
+.wechat-chip .wechat-chip-icon {
+  color: var(--yz-faint);
+  transition: color 140ms var(--yz-ease);
+}
+.wechat-chip.online {
+  color: var(--yz-text);
+  border-color: color-mix(in srgb, #07c160 45%, var(--yz-border));
+}
+.wechat-chip.online .wechat-chip-icon {
+  color: #07c160;
+}
+.bot-panel-view .bot-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 8px;
+}
+.bot-panel-view .bot-panel-head:not(:first-child) {
+  margin-top: 18px;
+}
+.bot-delegation-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.panel-empty.compact {
+  padding: 20px 10px;
+}

@@ -98,6 +98,10 @@ const ModelCandidate = z.object({
   name: z.string(), family: z.string(), status: z.string(), metricLabel: z.string().optional(),
   metricValue: z.string().optional(), taskId: z.string().optional(),
 })
+const BotDelegations = z.object({
+  delegationIds: z.array(z.string()),
+  title: z.string().optional(),
+})
 
 Field = z.union([TextField, Checkbox, Choice, Slider, DateInput])
 Node = z.union([
@@ -105,6 +109,7 @@ Node = z.union([
   TextField, Checkbox, Choice, Slider, DateInput, Image, EntityLink, ClassicLink, ClassicResultLink,
   ModelOpsTask,
   ModelCandidate,
+  BotDelegations,
 ])
 
 /** Name → description and props, in prompt order. Descriptions state units, ranges and choices. */
@@ -169,6 +174,10 @@ export const definitions = {
     props: ModelCandidate,
     description: 'Registered or evaluated CV model candidate. Use only tool-returned status and metrics; taskId opens its workshop task.',
   },
+  BotDelegations: {
+    props: BotDelegations,
+    description: 'Live sub-agent delegation status card with click-to-open conversation links; published automatically by delegate_project_task / delegate_cv_task.',
+  },
 } as const
 
 export type ComponentName = keyof typeof definitions
@@ -181,7 +190,10 @@ export const componentGroups = [
     components: ['Button', 'Form', 'TextField', 'Checkbox', 'Choice', 'Option', 'Slider', 'DateInput'],
     notes: ['Field values travel with every click inside the same Form. Use fields only when you need an answer.'],
   },
-  { name: 'Navigation', components: ['EntityLink', 'ClassicLink', 'ClassicResultLink', 'ModelOpsTask', 'ModelCandidate'] },
+  {
+    name: 'Navigation',
+    components: ['EntityLink', 'ClassicLink', 'ClassicResultLink', 'ModelOpsTask', 'ModelCandidate', 'BotDelegations'],
+  },
 ]
 
 export const promptOptions = {

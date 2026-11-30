@@ -4,7 +4,7 @@ import { api, SCOPE_HEADER, unwrap } from '../api/client'
 import type { components } from '../api/schema'
 import Icon from '../app/Icon.vue'
 import { t } from '../app/i18n'
-import { useAgent } from '../stores/agent'
+import { BOT_CONVERSATION_ID, useAgent } from '../stores/agent'
 import { useRuns } from '../stores/runs'
 import { useWorkbenchMode } from '../stores/mode'
 import { useWorkbench } from '../stores/workbench'
@@ -47,8 +47,9 @@ const request = computed(() => {
   if (!workbench.connected || !model || mode.mode !== 'agentic' || mode.libraryOpen ||
     mode.modelopsOpen || agent.conversationScope === 'modelops') return
   const run = agent.turns.at(-1)
-  if (agent.conversationId && (!run || !['completed', 'failed'].includes(run.status))) return
-  const global = agent.globalConversation
+  if (agent.conversationId && agent.conversationId !== BOT_CONVERSATION_ID && !run) return
+  if (run && !['completed', 'failed'].includes(run.status)) return
+  const global = agent.globalConversation || !workbench.workspace.path
   const selection = !global && !!workbench.workspace.path && agent.useSelection
   const binding = global
     ? runs.homeBinding
@@ -58,7 +59,7 @@ const request = computed(() => {
     ...binding,
     scene: run ? 'follow_up' : 'home',
     model_selection: { profile_id: model.profile_id, model_id: model.model_id },
-    conversation_id: agent.conversationId || null,
+    conversation_id: run ? agent.conversationId || null : null,
     run_id: run?.id || null,
     experiment_id: selection ? workbench.experimentId || null : null,
     observation_id: selection ? workbench.observationId || null : null,
@@ -117,7 +118,7 @@ watch(
   <div
     ref="host"
     class="recommendation-slot"
-    :class="{ 'recommendation-home': !agent.conversationId }"
+    :class="{ 'recommendation-home': !agent.conversationId || (!agent.turns.length && agent.isBotConversation) }"
   >
     <div
       v-if="items.length"

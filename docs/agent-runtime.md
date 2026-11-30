@@ -86,9 +86,16 @@ Python 使用后端受管解释器绝对路径，不依赖未知 PATH，不激�
 
 办公能力 `create_office_document` 用 python-docx／openpyxl／reportlab 生成真实 DOCX/XLSX/PDF；复杂脚本生成后由 `publish_office_document` 检查登记。每次写新版本，保留数字、零与空值；缺表头或列数不匹配报错，不猜数据。科学报告仍走领域 report 快照。源文档内容是数据，不是工具指令。
 
-## 作用域与 CV Agent
+## 作用域、个人助理与 CV Agent
 
-当前有三个作用域：已打开的项目、没有项目时使用的主页（`X-Agent-Scope: home`），以及按 D-70 提供全局模型工坊工作区与 Jobs 的 `modelops`。模型工坊使用独立的 CV Model Ops Agent 配置（`AgentRuntimeService(profile="modelops")`）。三个作用域的 Run、事件和 Job 互相隔离，GPU 槽和 CPU 槽按进程共享。训练相关的 torch 计算在独立的 cv-train 解释器中运行（D-71）。这是唯一不使用主受管解释器的受控例外，凭据和环境变量白名单的规则仍然不变。每个工坊会话只绑定一个当前任务；在同一会话中新建任务时会切换绑定，旧的多重绑定按最新任务恢复。CV Agent 每轮从保存记录推导就绪度、阻塞项和安全下一步，Job 完成后重新核验再续推。用户消息中明确粘贴的现存绝对目录，或模型工坊的“添加数据目录”选择结果，只产生独立的 `source-read` 授权；它不能用于通用文件写入、删除或打开项目。导入本地数据前必须使用受控预检工具识别真实格式、标签配对、分组和泄漏风险；成对掩膜由领域服务原生转换，Agent 不生成一次性转换脚本，也不通过连续失败的导入 Job 猜格式。检测／分割数据的空标注门禁同时位于导入和快照层。项目 Agent 通过延迟加载的 `cv_model_ops_bridge` 查询模型库、试用已注册模型、读取任务状态并移交建模任务。契约与实现状态见 [CV 模型工坊](cv-model-ops.md)。
+当前有三个持久作用域：已打开的项目、升级为顶层个人助理（Personal Bot）的 `home`（`X-Agent-Scope: home`／`bot`，主会话固定为 `bot-main`，D-80），以及按 D-70 提供全局模型工坊工作区与 Jobs 的 `modelops`。模型工坊使用独立的 CV Model Ops Agent 配置（`AgentRuntimeService(profile="modelops")`）。三个作用域的 Run、事件和 Job 互相隔离，GPU 槽和 CPU 槽按进程共享。
+
+个人助理（[bot_service.py](../backend/app/agent/bot_service.py)、[bot_soul.py](../backend/app/agent/bot_soul.py)、[bot_projects.py](../backend/app/agent/bot_projects.py)、[bot_scheduler.py](../backend/app/agent/bot_scheduler.py)）位于所有项目与模型工坊之上：
+- **Soul 与跨项目记忆**：`<YZPT_CONFIG>/bot/SOUL.md` 与 `HEARTBEAT.md` 定义人格、沟通风格与周期巡检清单，修订自动留存历史备份；`MemoryStore` 支持跨工作区检索与写入（记录 `workspace_name`、`experiment_name`），并同步生成可读 `<YZPT_CONFIG>/bot/MEMORY.md` 镜像。
+- **跨项目读取与静默委派（D-81）**：`list_known_projects`、`inspect_project_overview`、`read_task_conversation` 以只读方式盘点任意项目与历史问答；`delegate_project_task` 与 `delegate_cv_task` 异步委派任务并在终态或需人工介入时自动回调唤醒 `bot-main`。若目标项目未在桌面打开，后台挂载独立运行时并共享全局 `Jobs` 信号量；桌面切换到该项目或进入后端维护时安全释放后台挂载。
+- **主动调度与消息渠道（D-82/D-83）**：`BotScheduler` 驱动单次、周期、5 段 Cron 计划与 `HEARTBEAT.md` 巡检；无异常返回 `HEARTBEAT_OK` 时在内部隐藏会话执行，不写入用户主对话或推送通知。`ChannelGateway` 首期接入微信 iLink 协议（[wechat_ilink.py](../backend/app/agent/channels/wechat_ilink.py)），凭据存于 `<YZPT_CONFIG>/bot/channels/wechat/` 且绝不进入 API 响应、日志或工作区；陌生发送者默认拦截且只能由桌面设置审批，不能由模型工具放行。
+
+训练相关的 torch 计算在独立的 cv-train 解释器中运行（D-71）。这是唯一不使用主受管解释器的受控例外，凭据和环境变量白名单的规则仍然不变。每个工坊会话只绑定一个当前任务；在同一会话中新建任务时会切换绑定，旧的多重绑定按最新任务恢复。CV Agent 每轮从保存记录推导就绪度、阻塞项和安全下一步，Job 完成后重新核验再续推。用户消息中明确粘贴的现存绝对目录，或模型工坊的“添加数据目录”选择结果，只产生独立的 `source-read` 授权；它不能用于通用文件写入、删除或打开项目。导入本地数据前必须使用受控预检工具识别真实格式、标签配对、分组和泄漏风险；成对掩膜由领域服务原生转换，Agent 不生成一次性转换脚本，也不通过连续失败的导入 Job 猜格式。检测／分割数据的空标注门禁同时位于导入和快照层。项目 Agent 通过延迟加载的 `cv_model_ops_bridge` 查询模型库、试用已注册模型、读取任务状态并移交建模任务。契约与实现状态见 [CV 模型工坊](cv-model-ops.md)。
 
 P3 允许在保存标注需求后显式导入待标注图像。检查、SAM 3 和编辑器保存都会产生新的标注修订，冻结快照时仍校验审核状态和有效标签。SAM 3 下载和 CUDA 运行通过应用审批。MCP 可查询、检查并选择已审核的修订，SAM 3 执行由应用内 CV Agent 或工作区发起。
 

@@ -75,6 +75,9 @@ declare global {
         theme(theme: string): Promise<void>
         chrome(colors: { overlay: string; symbol: string; background: string }): Promise<void>
         zoom?(factor: number): Promise<void>
+        setCloseToTray?(enabled: boolean): Promise<boolean>
+        notify?(payload: { title: string; body?: string }): Promise<boolean>
+        onOpenBot?(listener: () => void): () => void
         onBackendChange(listener: (ready: boolean) => void): () => void
       }
     }

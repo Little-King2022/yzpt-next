@@ -11,9 +11,10 @@ from .artifacts import (
     ArtifactLocalFile,
     ArtifactPreview,
     ArtifactView,
+    artifact_image_preview,
     artifact_preview,
     artifact_view,
-    office_artifact_path,
+    public_artifact_path,
 )
 from .attachments import AttachmentRegister, Attachments, AttachmentUpload, AttachmentView
 from .code_workspace import CodeDraft, CodeDraftStore, CodeDraftUpdate
@@ -100,7 +101,8 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
         # endpoint (and its worker thread) sees it.
         from .home import REQUEST_SCOPE
 
-        REQUEST_SCOPE.set(x_agent_scope if x_agent_scope in ("home", "modelops") else None)
+        normalized = "home" if x_agent_scope == "bot" else x_agent_scope
+        REQUEST_SCOPE.set(normalized if normalized in ("home", "modelops") else None)
 
     router = APIRouter(prefix="/api/v1/agent", tags=["agent"], dependencies=[Depends(request_scope)])
     def proposals():
@@ -116,7 +118,25 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
         return SurfaceStore(runtime.repository)
 
     def workspace_id() -> str | None:
+        if getattr(runtime, "home", False):
+            return None
         return runtime.ws.binding()["workspace_id"] if runtime.ws.path else None
+
+    def workspace_name() -> str | None:
+        if getattr(runtime, "home", False) or not runtime.ws.path:
+            return None
+        from sqlalchemy import select
+
+        from ..db import Entity
+
+        with runtime.ws.session() as session:
+            row = session.scalar(
+                select(Entity).where(Entity.kind == "project", Entity.deleted_at.is_(None)),
+            )
+            return row.name if row else runtime.ws.path.name
+
+    def cross_project_memory(all_workspaces: bool = False) -> bool:
+        return bool(all_workspaces or getattr(runtime, "home", False))
 
     @router.post("/recommendations", response_model=Recommendations)
     async def recommend(body: RecommendationRequest):
@@ -300,25 +320,37 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
     @router.get("/memories", response_model=list[MemoryView])
     def memories(q: str = "", scope: str = "all", status: str = "all", kind: str = "all",
-                 limit: int = 100, offset: int = 0):
-        return runtime.memory.search(q, workspace_id(), scope=scope, status=status, kind=kind,
-                                     limit=limit, offset=offset)
+                 limit: int = 100, offset: int = 0, all_workspaces: bool = False):
+        return runtime.memory.search(
+            q, workspace_id(), scope=scope, status=status, kind=kind,
+            limit=limit, offset=offset, allow_all_workspaces=cross_project_memory(all_workspaces),
+        )
 
     @router.post("/memories", response_model=MemoryView, status_code=201)
     def create_memory(body: MemoryCreate):
+        if body.scope == "workspace" and not body.workspace_name:
+            if name := workspace_name():
+                body = body.model_copy(update={"workspace_name": name})
         return runtime.memory.create(body, workspace_id(), {"actor": "user"})
 
     @router.get("/memories/{memory_id}", response_model=MemoryView)
-    def memory(memory_id: str):
-        return runtime.memory.get(memory_id, workspace_id())
+    def memory(memory_id: str, all_workspaces: bool = False):
+        return runtime.memory.get(
+            memory_id, workspace_id(), allow_all_workspaces=cross_project_memory(all_workspaces),
+        )
 
     @router.patch("/memories/{memory_id}", response_model=MemoryView)
-    def update_memory(memory_id: str, body: MemoryUpdate):
-        return runtime.memory.update(memory_id, body, workspace_id(), reason="用户停用")
+    def update_memory(memory_id: str, body: MemoryUpdate, all_workspaces: bool = False):
+        return runtime.memory.update(
+            memory_id, body, workspace_id(), reason="用户停用",
+            allow_all_workspaces=cross_project_memory(all_workspaces),
+        )
 
     @router.delete("/memories/{memory_id}")
-    def delete_memory(memory_id: str):
-        return runtime.memory.delete(memory_id, workspace_id())
+    def delete_memory(memory_id: str, all_workspaces: bool = False):
+        return runtime.memory.delete(
+            memory_id, workspace_id(), allow_all_workspaces=cross_project_memory(all_workspaces),
+        )
 
     @router.get("/runs/{run_id}/tasks", response_model=list[TaskView])
     def tasks(run_id: str):
@@ -466,20 +498,64 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     def artifact(artifact_id: str):
         return artifact_view(runtime.ws, artifact_id)
 
+    def _resolve_bot_fallback(artifact_id: str):
+        bot_svc = getattr(runtime, "bot_service", None)
+        if bot_svc is None:
+            return None
+        path = bot_svc.resolve_sendable_file(artifact_id)
+        import mimetypes
+
+        media_type, _ = mimetypes.guess_type(path.name)
+        return path, media_type or "application/octet-stream"
+
     @router.get("/artifacts/{artifact_id}/local-file", response_model=ArtifactLocalFile)
     def artifact_local_file(artifact_id: str):
-        path = office_artifact_path(runtime.ws, artifact_id)
+        from ..core import UserError
+
+        try:
+            path, _ = public_artifact_path(runtime.ws, artifact_id)
+        except UserError:
+            fb = _resolve_bot_fallback(artifact_id)
+            if fb is None:
+                raise
+            path, _ = fb
         return ArtifactLocalFile(path=str(path), name=path.name)
+
+    @router.get("/artifacts/{artifact_id}/preview.png")
+    def artifact_png_preview(artifact_id: str, max_side: int = 1280):
+        from ..core import UserError
+
+        try:
+            png = artifact_image_preview(runtime.ws, artifact_id, max_side)
+        except UserError:
+            fb = _resolve_bot_fallback(artifact_id)
+            if fb is None:
+                raise
+            from .attachments import render_preview
+
+            path, _ = fb
+            pkind = "raster" if path.suffix.lower() in {".tif", ".tiff", ".img"} else "image"
+            png = render_preview(path, pkind, max(128, min(max_side, 2560)))
+        return Response(
+            png,
+            media_type="image/png",
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
 
     @router.get("/artifacts/{artifact_id}/content")
     def artifact_content(artifact_id: str):
         from ..core import UserError
-        from .office import OFFICE_TYPES
 
-        path = office_artifact_path(runtime.ws, artifact_id)
+        try:
+            path, media_type = public_artifact_path(runtime.ws, artifact_id)
+        except UserError:
+            fb = _resolve_bot_fallback(artifact_id)
+            if fb is None:
+                raise
+            path, media_type = fb
         if path.stat().st_size > 25 * 1024 * 1024:
-            raise UserError("文档超过 25 MB，无法预览", "preview_too_large", 413)
-        return FileResponse(path, media_type=OFFICE_TYPES[path.suffix.lower()], filename=path.name,
+            raise UserError("产物超过 25 MB，无法直接内嵌预览", "preview_too_large", 413)
+        return FileResponse(path, media_type=media_type, filename=path.name,
                             headers={"Cache-Control": "no-store"})
 
     @router.get("/artifacts/{artifact_id}/preview", response_model=ArtifactPreview)

@@ -78,7 +78,9 @@ class AgentRepository:
             raise UserError("会话编号冲突", "conversation_conflict", 409)
         stamp = now()
         if row is None:
-            title = " ".join(data["prompt"].split())[:32]
+            is_bot_main = data["conversation_id"] == "bot-main"
+            is_internal = data["conversation_id"] == "bot-heartbeat-internal"
+            title = "个人助理" if is_bot_main else " ".join(data["prompt"].split())[:32]
             row = Entity(
                 id=data["conversation_id"],
                 kind="agent_session",
@@ -87,9 +89,10 @@ class AgentRepository:
                     "id": data["conversation_id"],
                     "title": title,
                     "current_run_id": data["id"],
-                    "title_source": "prompt",
+                    "title_source": "manual" if (is_bot_main or is_internal) else "prompt",
                     "folder_id": None,
-                    "pinned": False,
+                    "pinned": is_bot_main,
+                    "internal": is_internal,
                     "model_selection": data.get("model_selection"),
                     "created_at": stamp,
                     "updated_at": stamp,
@@ -236,7 +239,10 @@ class AgentRepository:
 
     def list_runs(self) -> list[dict]:
         with self.ws.session() as session:
-            return [row.data for row in session.scalars(select(AgentRun))]
+            return [
+                row.data for row in session.scalars(select(AgentRun))
+                if row.data.get("conversation_id") != "bot-heartbeat-internal"
+            ]
 
     def job_watch_runs(self) -> list[dict]:
         with self.ws.session() as session:
@@ -245,7 +251,10 @@ class AgentRepository:
             ))]
 
     def list_sessions(self) -> list[dict]:
-        return [row["data"] for row in self.ws.list("agent_session")]
+        return [
+            row["data"] for row in self.ws.list("agent_session")
+            if not row["data"].get("internal")
+        ]
 
     def conversation_model(self, conversation_id: str) -> dict | None:
         with self.ws.session() as session:

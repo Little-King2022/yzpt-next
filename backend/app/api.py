@@ -71,7 +71,14 @@ def create_app(
     modelops_runtime = AgentRuntimeService(
         modelops_workspace, settings, modelops_jobs, access, None, profile="modelops",
     )
-    active_runtime = ActiveRuntime(agent_runtime, home_runtime, modelops_runtime)
+    from .agent.bot_service import BotService
+    from .bot_api import bot_router
+
+    bot_service = BotService(
+        settings, home_runtime, home_events, agent_runtime, modelops_runtime, jobs, access,
+    )
+    home_runtime.bot_service = bot_service
+    active_runtime = ActiveRuntime(agent_runtime, home_runtime, modelops_runtime, bot_service.delegations)
     mcp_server = create_mcp_server(ws, jobs, access, plots)
     mcp_app = mcp_server.streamable_http_app(
         streamable_http_path="/", json_response=True, stateless_http=True,
@@ -94,10 +101,12 @@ def create_app(
                     logger.exception("Unable to restore {} Agent workspace", runtime.profile)
             runtime.job_watches.start()
         agent_runtime.job_watches.start()
+        bot_service.start()
         async with mcp_app.router.lifespan_context(mcp_app):
             try:
                 yield
             finally:
+                await bot_service.shutdown()
                 await agent_runtime.shutdown()
                 await home_runtime.shutdown()
                 await modelops_runtime.shutdown()
@@ -128,6 +137,7 @@ def create_app(
     )
     api.state.agent_runtime = agent_runtime
     api.state.home_runtime = home_runtime
+    api.state.bot_service = bot_service
     api.state.modelops_runtime = modelops_runtime
     api.state.modelops_workspace, api.state.modelops_jobs = modelops_workspace, modelops_jobs
     api.state.telemetry = telemetry_sampler
@@ -137,6 +147,7 @@ def create_app(
     api.include_router(science_router(ws, jobs, plots, access))
     api.include_router(demo_router(ws, settings, jobs, agent_runtime, home_runtime))
     api.include_router(agent_router(active_runtime))
+    api.include_router(bot_router(bot_service))
     from .cv_api import cv_router
 
     api.include_router(cv_router(modelops_workspace, modelops_jobs, modelops_events, access, settings))
@@ -180,6 +191,7 @@ def create_app(
             agent_runtime.require_idle()
             home_runtime.require_idle()
             modelops_runtime.require_idle()
+            bot_service.delegations.require_all_idle()
             jobs.require_idle()
             home_jobs.require_idle()
             modelops_jobs.require_idle()
@@ -307,6 +319,7 @@ def create_app(
 
     @api.post("/shutdown")
     async def shutdown() -> dict:
+        await bot_service.shutdown()
         await agent_runtime.shutdown()
         await home_runtime.shutdown()
         await modelops_runtime.shutdown()
@@ -358,7 +371,9 @@ def create_app(
             with ws.lock:
                 agent_runtime.require_idle()
                 jobs.require_idle()
-                return ws.open(access.selected(body.path))
+                target = access.selected(body.path)
+                bot_service.delegations.release_background_project(target)
+                return ws.open(target)
 
         result = await asyncio.to_thread(open_selected)
         agent_runtime.job_watches.reconcile()
@@ -805,7 +820,7 @@ def create_app(
     async def stream_events(request: Request, last_event_id: str = Header(default="0")):
         request_scope = request.headers.get("X-Agent-Scope")
         selected_events = events
-        if request_scope == "home":
+        if request_scope in ("home", "bot"):
             home_workspace.ensure()
             selected_events = home_events
         elif request_scope == "modelops":

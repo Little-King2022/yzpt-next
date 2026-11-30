@@ -17,6 +17,8 @@ import ClassicWorkbench from './workbench/ClassicWorkbench.vue'
 import AgenticWorkspace from './agentic/AgenticWorkspace.vue'
 import { useWorkbench } from './stores/workbench'
 import { useWorkbenchMode } from './stores/mode'
+import { useAgent } from './stores/agent'
+import { useBot } from './stores/bot'
 import { t } from './app/i18n'
 import { useCommands } from './app/commands'
 import {
@@ -29,6 +31,8 @@ import {
 } from './app/appearance'
 const store = useWorkbench(),
   mode = useWorkbenchMode(),
+  agent = useAgent(),
+  bot = useBot(),
   initializing = ref(true)
 const settings = useSettingsDialog(),
   developer = useDeveloper()
@@ -40,6 +44,10 @@ watch(
 )
 const commands = useCommands()
 let unsubscribe: (() => void) | undefined
+let unsubscribeBot: (() => void) | undefined
+function onVisibilityChange() {
+  if (!document.hidden && agent.isBotConversation) void bot.markAllRead().catch(() => undefined)
+}
 /** App-wide shortcuts that work in both modes, with or without a project. */
 function globalKeys(event: KeyboardEvent) {
   if (matchesShortcut(event, 'Ctrl+,')) {
@@ -75,6 +83,7 @@ onMounted(async () => {
   window.addEventListener('keydown', zoomKeys, true)
   window.addEventListener('keydown', commands.keydown, true)
   window.addEventListener('keydown', globalKeys)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   await store.perform(store.initialize)
   mode.initialize(store.layout)
   initializing.value = false
@@ -82,14 +91,22 @@ onMounted(async () => {
     store.connected = ready
     if (ready) void store.perform(store.initialize)
   })
+  unsubscribeBot = window.yzpt?.app.onOpenBot?.(() => {
+    mode.change('agentic')
+    mode.libraryOpen = false
+    mode.modelopsOpen = false
+    void store.perform(() => agent.openBot())
+  })
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', zoomKeys, true)
   window.removeEventListener('keydown', commands.keydown, true)
   window.removeEventListener('keydown', globalKeys)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   store.dispose()
   mode.dispose()
   unsubscribe?.()
+  unsubscribeBot?.()
 })
 </script>
 <template>

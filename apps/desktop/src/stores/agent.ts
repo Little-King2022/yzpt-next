@@ -1,12 +1,15 @@
 import { defineStore, storeToRefs } from 'pinia'
 import { computed, reactive, ref, watch } from 'vue'
 import type { components } from '../api/schema'
-import { api, scopeHeader, unwrap, type AgentScope } from '../api/client'
+import { api, BOT_MAIN_SESSION_ID, homeScope, scopeHeader, unwrap, type AgentScope } from '../api/client'
 import { t } from '../app/i18n'
 import { useWorkbench } from './workbench'
 import { useRuns } from './runs'
+import { useBot } from './bot'
 import { useWorkbenchMode } from './mode'
 import { emptyTranscript, followRun, type Block, type Transcript } from '../agentic/agui'
+
+export const BOT_CONVERSATION_ID = BOT_MAIN_SESSION_ID
 
 export type AgentRun = components['schemas']['AgentRunView']
 export type AgentConfig = components['schemas']['AgentConfigView']
@@ -154,8 +157,12 @@ export const useAgent = defineStore('agent', () => {
             : b.run.created_at.localeCompare(a.run.created_at)),
     )
   })
-  /** The open conversation belongs to the home workspace, not to the open project. */
-  const globalConversation = computed(() => runState.homeSessionIds.includes(conversationId.value))
+  /** True when viewing the single persistent Personal Bot stream (`bot-main`). */
+  const isBotConversation = computed(() => conversationId.value === BOT_CONVERSATION_ID)
+  /** The open conversation belongs to the home/bot workspace, not to the open project. */
+  const globalConversation = computed(
+    () => isBotConversation.value || runState.homeSessionIds.includes(conversationId.value),
+  )
   /** Model workshop: the task whose CV Agent conversation the dock shows, if the workshop is open. */
   const workshopTaskId = ref('')
   let mainConversationId = ''
@@ -290,6 +297,7 @@ export const useAgent = defineStore('agent', () => {
     webSearchEnabled.value = unwrap(settings).agent_web_search ?? true
   }
   async function openConversation(id: string) {
+    if (id === BOT_CONVERSATION_ID) homeScope.sessions.add(BOT_CONVERSATION_ID)
     if (conversationId.value !== id) {
       reasoningEffort.value = 'default'
       deepSearch.value = false
@@ -304,7 +312,12 @@ export const useAgent = defineStore('agent', () => {
     const list = turns.value
     selectedId.value = list.at(-1)?.id || ''
     for (const run of list) follow(run.id)
+    if (id === BOT_CONVERSATION_ID) void useBot().markAllRead().catch(() => undefined)
     composerFocus.value++
+  }
+  async function openBot() {
+    if (workshopTaskId.value) workshopTaskId.value = ''
+    await openConversation(BOT_CONVERSATION_ID)
   }
   async function select(run: AgentRun) {
     await openConversation(run.conversation_id)
@@ -607,6 +620,7 @@ export const useAgent = defineStore('agent', () => {
     if (id && name.trim()) await patchSession(id, { title: name.trim().slice(0, 120), move: false })
   }
   async function deleteConversation(id: string) {
+    if (id === BOT_CONVERSATION_ID) return
     unwrap(
       await api().DELETE('/api/v1/agent/sessions/{session_id}', {
         params: { path: { session_id: id } },
@@ -745,6 +759,7 @@ export const useAgent = defineStore('agent', () => {
     canContinue,
     canContinueAnswer,
     active,
+    isBotConversation,
     globalConversation,
     workshopConversation,
     workshopTaskId,
@@ -765,6 +780,7 @@ export const useAgent = defineStore('agent', () => {
     refresh,
     select,
     openConversation,
+    openBot,
     submit,
     cancel,
     pause,

@@ -38,7 +38,7 @@ const modelOptions = computed(() => agent.modelChoices.map((item) => ({
   group: { key: item.profile_id, label: item.profile_name },
 })))
 const workshop = computed(() => agent.conversationScope === 'modelops')
-const selection = computed(() => workshop.value ? undefined : workbench.activeObservation)
+const selection = computed(() => workshop.value || agent.globalConversation ? undefined : workbench.activeObservation)
 const editingRecommendation = ref(false)
 const recommendationReady = computed(() => configured.value && !agent.submitting && !agent.savingModel &&
   uploading.value === 0 && !dictation.value && !finishing.value && !composing.value)
@@ -369,7 +369,7 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
       v-model="prompt"
       rows="2"
       :aria-label="t('agentPrompt')"
-      :placeholder="workshop ? mt('cvPromptExample') : t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
+      :placeholder="workshop ? mt('cvPromptExample') : agent.isBotConversation ? t('botPromptPlaceholder') : t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
       :disabled="!configured"
       :readonly="!!dictation || finishing"
       @keydown="keydown"

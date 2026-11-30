@@ -23,10 +23,11 @@ watch(
   async ([path, connected], previous) => {
     if (!previous || path !== previous[0]) await agent.reset()
     if (!connected) return useRuns().stop()
-    // Without a project the backend serves the Agentic home workspace.
+    // Without a project the backend serves the Personal Bot (home) workspace.
     if (!path) panel.show('projects')
     else if (panel.tab === 'projects') panel.show('progress')
     await workbench.perform(agent.refresh)
+    if (!path && !agent.conversationId) await agent.openBot()
   },
   { immediate: true },
 )

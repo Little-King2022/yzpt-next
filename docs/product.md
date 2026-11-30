@@ -26,7 +26,7 @@
 | 表型计算 | 覆盖度、ExG、VARI、NDVI、GNDVI、NDRE、波段公式、分区统计、穗数检测、旧学习模型、株高 P95、点云结构候选、栅格回归 | [GIS 与算法](gis-and-algorithms.md) |
 | 多期工作流 | 主布局、小区映射、设计表、跨期证据、预检、冻结批次、失败项重试、结果集合、质量处置、实测导入与配对 | [表型工作流](phenotyping.md) |
 | 分析与交付 | 相关、线性／岭回归、描述性地理探测器、趋势、分布、区间筛选；小区／材料清单、人工决定、DOCX 与证据文件；Recipe 保存与重放 | [表型工作流](phenotyping.md) |
-| Agentic | 持久会话、能力发现、Skills、按需子任务、原生脚本、工具库、MCP、记忆、附件与引用、OpenUI、模型选择、上下文压缩、恢复和审批 | [Agent 运行时](agent-runtime.md) |
+| Agentic 与个人助理 | 顶层个人助理（`SOUL.md`、跨项目记忆、后台静默委派、Cron／`HEARTBEAT.md` 主动巡检、微信 iLink 双向消息渠道与托盘驻留）；项目内持久多会话、能力发现、Skills、按需子任务、原生脚本、工具库、MCP、附件与引用、OpenUI、模型选择、上下文压缩、恢复和审批 | [Agent 运行时](agent-runtime.md) |
 | 办公与开发辅助 | DOCX／XLSX／PDF 生成和预览、文件操作、代码草稿与差异；开发版受管应用修订、验证回滚与 Agent 任务续接、日志面板 | [界面与交互](interface.md) |
 | 桌面配套 | 统一设置、主题／字体、本地听写、真实数据演示、Windows 打包脚本 | [开发指南](development.md)、[打包与发布](release.md) |
 
