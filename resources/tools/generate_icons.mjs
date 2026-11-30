@@ -123,6 +123,7 @@ const names = [
   'speaker_2',
   'arrow_download',
 ]
+const customIcons = ['wechat']
 const imports = [],
   items = []
 for (const name of names) {
@@ -130,6 +131,13 @@ for (const name of names) {
   if (!existsSync(path)) continue
   const id = 'icon' + imports.length
   imports.push(`import ${id} from '@fluentui/svg-icons/icons/${name}_24_regular.svg?raw'`)
+  items.push(`  '${name}': ${id},`)
+}
+for (const name of customIcons) {
+  const path = `${root}/apps/desktop/src/assets/icons/${name}.svg`
+  if (!existsSync(path)) continue
+  const id = 'icon' + imports.length
+  imports.push(`import ${id} from '../assets/icons/${name}.svg?raw'`)
   items.push(`  '${name}': ${id},`)
 }
 writeFileSync(

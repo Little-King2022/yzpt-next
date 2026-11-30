@@ -1,31 +1,57 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useAgent } from '../stores/agent'
+import { useBot } from '../stores/bot'
+import { useSettingsDialog } from '../stores/settings'
 import { useModelops } from '../stores/modelops'
 import { useRuns } from '../stores/runs'
 import { useWorkbench } from '../stores/workbench'
 import { t, type TextKey } from '../app/i18n'
 import type { components } from '../api/schema'
 import Icon from '../app/Icon.vue'
-import AgentTurn from './AgentTurn.vue'
 import Composer from './Composer.vue'
 import TaskRecommendations from './TaskRecommendations.vue'
 import UserMessageActions from './UserMessageActions.vue'
 import AgentProposal from '../agent/components/AgentProposal.vue'
+import { parseChannelPrompt } from './channelPrompt'
 import { useAgentic } from './workspace'
 import { mt, type ModelopsKey } from '../modelops/zh-CN'
 
+const AgentTurn = defineAsyncComponent(() => import('./AgentTurn.vue'))
 const props = withDefaults(defineProps<{ workshop?: boolean; available?: boolean }>(), {
   available: true,
 })
 const agent = useAgent(),
+  bot = useBot(),
+  settings = useSettingsDialog(),
   modelops = useModelops(),
   runState = useRuns(),
   workbench = useWorkbench(),
   panel = useAgentic()
 const scroller = ref<HTMLElement>(),
+  composerDock = ref<HTMLElement>(),
+  composerDockHeight = ref(136),
   atBottom = ref(true),
   unread = ref(false)
+const observedLive = shallowRef(new Set<string>())
+// The turn view loads on demand. Record live runs before that chunk can finish loading.
+watch(
+  () => [
+    agent.submittedRunId,
+    props.available ? agent.turns.map(({ id, status }) => ({ id, status })) : [],
+  ] as const,
+  ([submitted, turns]) => {
+    const previous = observedLive.value
+    observedLive.value = new Set(
+      turns
+        .filter(({ id, status }) =>
+          id === submitted || previous.has(id) || ['queued', 'running', 'waiting_job'].includes(status),
+        )
+        .map(({ id }) => id),
+    )
+  },
+  { immediate: true, flush: 'sync' },
+)
 const session = computed(() => props.available
   ? runState.sessionRecords.find((item) => item.id === agent.conversationId)
   : undefined)
@@ -79,6 +105,24 @@ onMounted(() => {
   if (content) observer.observe(content)
 })
 onBeforeUnmount(() => observer?.disconnect())
+watch(
+  composerDock,
+  (node, _, onCleanup) => {
+    if (!node) return
+    const syncHeight = () => {
+      const next = Math.ceil(node.getBoundingClientRect().height)
+      if (!next || next === composerDockHeight.value) return
+      const keepBottom = atBottom.value
+      composerDockHeight.value = next
+      if (keepBottom) void bottom()
+    }
+    syncHeight()
+    const dockObserver = new ResizeObserver(syncHeight)
+    dockObserver.observe(node)
+    onCleanup(() => dockObserver.disconnect())
+  },
+  { flush: 'post' },
+)
 
 const editing = ref(false),
   draft = ref(''),
@@ -101,6 +145,17 @@ function requestContinue() {
 }
 const composer = ref<InstanceType<typeof Composer>>()
 const projectName = computed(() => workbench.workspace.project?.name)
+const activeDelegation = computed(() =>
+  !agent.isBotConversation && agent.conversationId
+    ? bot.delegations.find((item) => item.conversation_id === agent.conversationId)
+    : undefined,
+)
+async function returnToBot() {
+  const { useWorkbenchMode } = await import('../stores/mode')
+  useWorkbenchMode().modelopsOpen = false
+  await agent.leaveWorkshop()
+  await workbench.perform(() => agent.openBot())
+}
 watch(
   () => modelops.pendingAgentPrompt,
   (pending) => {
@@ -195,16 +250,55 @@ const cvStarters = computed(() => {
 })
 </script>
 <template>
-  <section class="conversation" :aria-label="t('conversation')">
+  <section
+    class="conversation"
+    :class="{ 'has-composer': available }"
+    :style="{ '--composer-dock-height': `${composerDockHeight}px` }"
+    :aria-label="t('conversation')"
+  >
     <header class="pane-header">
       <button v-if="panel.sidebarCollapsed" class="agent-icon-button" :aria-label="t('expandSidebar')" :title="t('expandSidebar')" @click="panel.sidebarCollapsed = false"><Icon name="panel_left" :size="17" /></button>
-      <template v-if="session">
+      <button
+        v-if="activeDelegation"
+        type="button"
+        class="wechat-chip back-bot-chip"
+        data-testid="back-to-bot"
+        @click="returnToBot"
+      >
+        <Icon name="arrow_left" :size="13" />{{ bot.botTitle }}
+      </button>
+      <template v-if="!workshop && agent.isBotConversation">
+        <strong class="pane-title bot-pane-title"><Icon name="sparkle" :size="16" />{{ bot.botTitle }}</strong>
+        <span v-if="agent.selected" class="status-tag" :class="agent.selected.status">{{ t(agent.selected.status as TextKey) }}</span>
+      </template>
+      <template v-else-if="session">
         <input v-if="editing" ref="titleInput" v-model="draft" class="title-input" :aria-label="t('taskName')" maxlength="120" @keydown.enter="commitRename" @keydown.escape="editing = false" @blur="commitRename" />
         <button v-else class="title-button" :title="t('rename')" @dblclick="startRename" @click="startRename">{{ session.title }}</button>
         <span v-if="agent.selected" class="status-tag" :class="agent.selected.status">{{ t(agent.selected.status as TextKey) }}</span>
       </template>
       <strong v-else class="pane-title">{{ workshop ? mt('cvAgent') : t('newConversation') }}</strong>
       <span class="spacer" />
+      <template v-if="!workshop && agent.isBotConversation">
+        <button
+          type="button"
+          class="wechat-chip"
+          :class="{ online: bot.wechatOnline }"
+          data-testid="bot-wechat-chip"
+          @click="settings.show('channels')"
+        >
+          <Icon name="wechat" :size="14" class="wechat-chip-icon" />{{ t('wechatChannel') }} · {{ t(bot.wechatOnline ? 'wechatOnline' : 'wechatOffline') }}
+        </button>
+        <button
+          type="button"
+          class="agent-icon-button"
+          :aria-label="t('botSoul')"
+          :title="t('botSoul')"
+          data-testid="bot-settings-open"
+          @click="settings.show('bot')"
+        >
+          <Icon name="settings" :size="16" />
+        </button>
+      </template>
       <template v-if="available">
         <button v-if="agent.canContinue" class="header-action" :disabled="agent.submitting" @click="requestContinue">{{ t('continueRun') }}</button>
         <button v-if="agent.active" class="header-action" :disabled="agent.pausing || agent.cancelling" @click="workbench.perform(agent.pause)">{{ t(agent.pausing ? 'pausing' : 'pauseRun') }}</button>
@@ -218,12 +312,12 @@ const cvStarters = computed(() => {
     <div ref="scroller" class="messages selectable-text" @scroll="scroll">
       <div v-show="available" class="conversation-column">
         <div v-if="!agent.turns.length" class="agentic-empty">
-          <div class="empty-emblem"><Icon :name="workshop ? 'brain_circuit' : 'leaf_two'" :size="30" /></div>
-          <h1>{{ workshop ? mt('cvAgent') : t('agenticEmptyTitle') }}</h1>
+          <div class="empty-emblem"><Icon :name="workshop ? 'brain_circuit' : agent.isBotConversation ? 'sparkle' : 'leaf_two'" :size="30" /></div>
+          <h1>{{ workshop ? mt('cvAgent') : agent.isBotConversation ? bot.botTitle : t('agenticEmptyTitle') }}</h1>
           <span v-if="workshop && modelops.selectedTask" class="status-tag">
             {{ modelops.selectedTask.name }} · {{ mt(modelops.selectedTask.task_type as ModelopsKey) }}
           </span>
-          <span v-else-if="!workshop && projectName" class="muted">{{ projectName }}</span>
+          <span v-else-if="!workshop && !agent.isBotConversation && projectName" class="muted">{{ projectName }}</span>
           <div v-if="workshop" class="cv-starters">
             <button
               v-for="item in cvStarters"
@@ -238,14 +332,21 @@ const cvStarters = computed(() => {
           </div>
         </div>
         <template v-for="run in available ? agent.turns : []" :key="run.id">
-          <AgentTurn :run="run" :transcript="agent.transcript(run.id)" />
+          <AgentTurn
+            :run="run"
+            :transcript="agent.transcript(run.id)"
+            :observed-live="observedLive.has(run.id)"
+          />
           <article v-for="input in inputsFor(run.id)" :key="input.request_id" class="turn">
-            <div class="user-block">
-              <div class="user-bubble agent-message user supplemental-input">
+            <div class="user-block" :class="{ 'from-wechat': parseChannelPrompt(String(input.payload?.prompt || '')).channel === 'wechat' }">
+              <div class="user-bubble agent-message user supplemental-input" :class="{ 'from-wechat': parseChannelPrompt(String(input.payload?.prompt || '')).channel === 'wechat' }">
                 <span class="status-tag">{{ t(inputState(input)) }}</span>
-                <p class="user-text message-text">{{ input.payload?.prompt }}</p>
+                <div v-if="parseChannelPrompt(String(input.payload?.prompt || '')).channel === 'wechat'" class="channel-source-pill wechat">
+                  <Icon name="wechat" :size="13" /><span>{{ t('wechatSource') }}</span>
+                </div>
+                <p class="user-text message-text">{{ parseChannelPrompt(String(input.payload?.prompt || '')).text }}</p>
               </div>
-              <UserMessageActions :time="input.received_at" :text="String(input.payload?.prompt || '')" />
+              <UserMessageActions :time="input.received_at" :text="parseChannelPrompt(String(input.payload?.prompt || '')).text" />
             </div>
           </article>
           <AgentProposal v-for="proposal in proposalsFor(run.id)" :key="proposal.id" :proposal="proposal" />
@@ -258,6 +359,8 @@ const cvStarters = computed(() => {
     <Transition name="jump-pill">
       <button v-if="available && unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
     </Transition>
-    <Composer v-if="available" ref="composer" />
+    <div v-if="available" ref="composerDock" class="composer-dock">
+      <Composer ref="composer" />
+    </div>
   </section>
 </template>

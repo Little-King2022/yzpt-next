@@ -18,7 +18,9 @@ const agent = useAgent(),
   workbench = useWorkbench(),
   panel = useAgentic()
 const prompt = ref(''),
+  form = ref<HTMLFormElement>(),
   input = ref<HTMLTextAreaElement>(),
+  pointerLight = ref({ x: 50, y: 0, active: false }),
   composing = ref(false),
   dragDepth = ref(0),
   /** Files still uploading, shown as placeholder cards until their attachment arrives. */
@@ -38,7 +40,7 @@ const modelOptions = computed(() => agent.modelChoices.map((item) => ({
   group: { key: item.profile_id, label: item.profile_name },
 })))
 const workshop = computed(() => agent.conversationScope === 'modelops')
-const selection = computed(() => workshop.value ? undefined : workbench.activeObservation)
+const selection = computed(() => workshop.value || agent.globalConversation ? undefined : workbench.activeObservation)
 const editingRecommendation = ref(false)
 const recommendationReady = computed(() => configured.value && !agent.submitting && !agent.savingModel &&
   uploading.value === 0 && !dictation.value && !finishing.value && !composing.value)
@@ -305,13 +307,31 @@ async function editRecommendation(text: string) {
   element.focus({ preventScroll: true })
   element.setSelectionRange(start + text.length, start + text.length)
 }
+function updatePointerLight(event: PointerEvent) {
+  const element = form.value
+  if (!element) return
+  const rect = element.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  pointerLight.value = {
+    x: Math.round(((event.clientX - rect.left) / rect.width) * 1000) / 10,
+    y: Math.round(((event.clientY - rect.top) / rect.height) * 1000) / 10,
+    active: true,
+  }
+}
+function clearPointerLight() {
+  if (pointerLight.value.active) pointerLight.value = { ...pointerLight.value, active: false }
+}
 defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecommendation, editRecommendation })
 </script>
 <template>
   <form
+    ref="form"
     class="composer"
-    :class="{ dragging, thinking: agent.active }"
+    :class="{ dragging, thinking: agent.active, 'glass-lit': pointerLight.active }"
+    :style="{ '--glass-x': `${pointerLight.x}%`, '--glass-y': `${pointerLight.y}%` }"
     @submit.prevent="send"
+    @pointermove="updatePointerLight"
+    @pointerleave="clearPointerLight"
     @dragenter.prevent="dragDepth++"
     @dragover.prevent
     @dragleave="dragDepth = Math.max(0, dragDepth - 1)"
@@ -369,7 +389,7 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
       v-model="prompt"
       rows="2"
       :aria-label="t('agentPrompt')"
-      :placeholder="workshop ? mt('cvPromptExample') : t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
+      :placeholder="workshop ? mt('cvPromptExample') : agent.isBotConversation ? t('botPromptPlaceholder') : t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
       :disabled="!configured"
       :readonly="!!dictation || finishing"
       @keydown="keydown"

@@ -2,16 +2,17 @@
 import { matchesShortcut } from '../app/shortcuts'
 import { confirmAction } from '../app/confirm'
 import { computed, nextTick, ref } from 'vue'
-import { useWorkbench, dataValue, type RecordView } from '../stores/workbench'
+import { useWorkbench, dataValue, PLOT_LAYER, type RecordView } from '../stores/workbench'
 import { useCommands } from '../app/commands'
 import { t } from '../app/i18n'
 import { shortDate } from '../app/time'
 import Icon from '../app/Icon.vue'
-import { showContextMenu, commandEntry } from '../app/contextMenu'
+import { showContextMenu, commandEntry, type MenuEntry } from '../app/contextMenu'
 import { acceptPending } from '../app/pending'
 import { fitPlots } from '../app/plotActions'
 import { revealDataset } from '../app/datasetActions'
 import { bandPresets } from '../map/raster'
+import { moved, startSort } from '../app/sortable'
 
 const store = useWorkbench(),
   commands = useCommands()
@@ -19,24 +20,32 @@ const collapsed = ref<Record<string, boolean>>({})
 const renaming = ref(''),
   renameValue = ref(''),
   renameInput = ref<HTMLInputElement[]>()
+const observationsByExperiment = computed(
+  () => new Map(store.experiments.map((item) => [item.id, store.orderedObservations(item.id)])),
+)
 const observationsOf = (experimentId: string) =>
-  store.observations
-    .filter((item) => item.parent_id === experimentId)
-    .sort((a, b) =>
-      String(dataValue(a, 'observed_at')).localeCompare(String(dataValue(b, 'observed_at'))),
-    )
+  observationsByExperiment.value.get(experimentId) ?? []
+type LayerItem = { id: string; plot: true } | { id: string; plot: false; record: RecordView }
+/** Layer list rows in stack order; the plot layer sits wherever it was arranged. */
+const layerItems = computed<LayerItem[]>(() => {
+  const records = new Map(store.listedDatasets.map((item) => [item.id, item]))
+  return store.layerStack.flatMap((id): LayerItem[] => {
+    if (id === PLOT_LAYER) return [{ id, plot: true }]
+    const record = records.get(id)
+    return record ? [{ id, plot: false, record }] : []
+  })
+})
 const importing = computed(() =>
   store.running.filter(
     (job) => job.type === 'import' && job.params.observation_id === store.observationId,
   ),
 )
-const rasters = computed(() => store.datasets.filter((item) => item.data.kind === 'raster'))
-const others = computed(() =>
-  store.datasets.filter((item) => item.data.kind !== 'raster' && item.data.kind !== 'plot_crop'),
-)
 const plotCrops = computed(() => store.datasets.filter((item) => item.data.kind === 'plot_crop'))
 const cropCount = (record: RecordView) =>
   record.data.meta?.count || (record.data.meta?.items as unknown[] | undefined)?.length || 0
+const plotLayerActive = computed(
+  () => store.selectedIds.length > 0 || store.inspectorView === 'plotLayer',
+)
 function expanded(id: string) {
   return !collapsed.value[id]
 }
@@ -47,6 +56,62 @@ async function newObservation(experiment: RecordView) {
   if (store.experimentId !== experiment.id) await store.selectExperiment(experiment.id)
   if (store.experimentId === experiment.id) store.dialog = 'observation'
 }
+
+// ---------- Ordering ----------
+type Step = -1 | 1 | 'top' | 'bottom'
+const experimentIds = () => store.experiments.map((item) => item.id)
+const observationIds = (experimentId: string) => observationsOf(experimentId).map((item) => item.id)
+function arrangeExperiments(ids: string[] | null) {
+  return store.perform(() => store.arrangeExperiments(ids))
+}
+function arrangeObservations(experimentId: string, ids: string[] | null) {
+  return store.perform(() => store.arrangeObservations(experimentId, ids))
+}
+function arrangeLayers(ids: string[]) {
+  return store.perform(() => store.arrangeLayers(ids))
+}
+function step(ids: string[], id: string, to: Step, apply: (next: string[]) => unknown) {
+  const next = moved(ids, id, to)
+  return next ? apply(next) : undefined
+}
+/** Move up/down/top/bottom entries shared by every sortable menu. */
+function orderEntries(ids: string[], id: string, apply: (next: string[]) => unknown): MenuEntry[] {
+  const index = ids.indexOf(id),
+    last = ids.length - 1
+  return [
+    {
+      label: t('moveUp'),
+      icon: 'chevron_up',
+      shortcut: 'Alt+↑',
+      divided: true,
+      disabled: index <= 0,
+      run: () => step(ids, id, -1, apply),
+    },
+    {
+      label: t('moveDown'),
+      icon: 'chevron_down',
+      shortcut: 'Alt+↓',
+      disabled: index < 0 || index >= last,
+      run: () => step(ids, id, 1, apply),
+    },
+    {
+      label: t('moveToTop'),
+      icon: 'arrow_upload',
+      disabled: index <= 0,
+      run: () => step(ids, id, 'top', apply),
+    },
+    {
+      label: t('moveToBottom'),
+      icon: 'arrow_download',
+      disabled: index < 0 || index >= last,
+      run: () => step(ids, id, 'bottom', apply),
+    },
+  ]
+}
+const hasCustomOrder = (experimentId: string) =>
+  observationsOf(experimentId).some((item) => typeof item.data.position === 'number')
+
+// ---------- Layers ----------
 function selectLayer(record: RecordView) {
   store.datasetId = record.id
   store.selectedIds = []
@@ -54,14 +119,10 @@ function selectLayer(record: RecordView) {
   if (record.data.kind === 'table') store.openDocument('table')
   if (record.data.kind === 'plot_crop' && !store.panels.inspector) store.togglePanel('inspector')
 }
-async function move(record: RecordView, delta: number) {
-  const items = store.datasets.slice(),
-    index = items.findIndex((item) => item.id === record.id),
-    target = index + delta
-  if (target < 0 || target >= items.length) return
-  items.splice(target, 0, items.splice(index, 1)[0])
-  for (const [position, item] of items.entries())
-    await store.updateDataset(item, { style: { order: items.length - position } })
+function selectPlotLayer() {
+  store.selectedIds = []
+  store.inspectorFocus = 'plotLayer'
+  if (!store.panels.inspector) store.togglePanel('inspector')
 }
 async function startRename(record: RecordView) {
   renaming.value = record.id
@@ -105,9 +166,9 @@ function zoomTo(record: RecordView) {
 }
 function layerMenu(event: MouseEvent, record: RecordView) {
   const raster = record.data.kind === 'raster',
+    crop = record.data.kind === 'plot_crop',
     visible = record.data.style?.visible !== false,
-    presets = bandPresets(record),
-    index = store.datasets.findIndex((item) => item.id === record.id)
+    presets = bandPresets(record)
   showContextMenu(
     event,
     [
@@ -145,13 +206,14 @@ function layerMenu(event: MouseEvent, record: RecordView) {
           run: () =>
             store.updateDataset(record, { style: { bands: presets.falseColor, colormap: '' } }),
         },
-      { label: t('moveUp'), divided: true, disabled: index <= 0, run: () => move(record, -1) },
+      ...(crop ? [] : orderEntries(store.layerStack, record.id, arrangeLayers)),
       {
-        label: t('moveDown'),
-        disabled: index < 0 || index >= store.datasets.length - 1,
-        run: () => move(record, 1),
+        label: t('rename'),
+        icon: 'rename',
+        shortcut: 'F2',
+        divided: crop,
+        run: () => startRename(record),
       },
-      { label: t('rename'), icon: 'rename', shortcut: 'F2', run: () => startRename(record) },
       {
         label: t('remove'),
         icon: 'delete',
@@ -170,15 +232,7 @@ function plotLayerMenu(event: MouseEvent) {
     [
       commandEntry('view.attributes'),
       { label: t('zoomToPlots'), icon: 'zoom_fit', disabled: empty, run: () => fitPlots('all') },
-      {
-        label: t('layerProperties'),
-        icon: 'paint_brush',
-        run: () => {
-          store.selectedIds = []
-          store.inspectorFocus = 'plotLayer'
-          if (!store.panels.inspector) store.togglePanel('inspector')
-        },
-      },
+      { label: t('layerProperties'), icon: 'paint_brush', run: selectPlotLayer },
       {
         label: store.overlays.plots ? t('hide') : t('show'),
         icon: store.overlays.plots ? 'eye_off' : 'eye',
@@ -186,6 +240,7 @@ function plotLayerMenu(event: MouseEvent) {
           store.overlays.plots = !store.overlays.plots
         },
       },
+      ...orderEntries(store.layerStack, PLOT_LAYER, arrangeLayers),
       commandEntry('plot.save', { divided: true }),
       commandEntry('plot.export'),
       commandEntry('plot.fields'),
@@ -226,6 +281,8 @@ function pendingMenu(event: MouseEvent) {
     t('candidates'),
   )
 }
+
+// ---------- Keyboard ----------
 interface RowKeys {
   open?: () => unknown
   rename?: () => unknown
@@ -233,6 +290,8 @@ interface RowKeys {
   menu?: (event: MouseEvent) => unknown
   expand?: (open: boolean) => unknown
   toggle?: () => unknown
+  /** Alt+↑ / Alt+↓ reorder the row within its list. */
+  move?: (step: -1 | 1) => unknown
 }
 /** Shared tree keyboard: Enter open, F2 rename, Delete remove, menu key, arrows move/expand. */
 function rowKeys(event: KeyboardEvent, keys: RowKeys) {
@@ -243,7 +302,16 @@ function rowKeys(event: KeyboardEvent, keys: RowKeys) {
     event.preventDefault()
     void store.perform(async () => action())
   }
-  if (event.key === 'Enter') run(keys.open)
+  if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    if (!keys.move) return
+    const direction = event.key === 'ArrowUp' ? -1 : 1
+    run(async () => {
+      await keys.move!(direction)
+      // The list re-renders in the new order; keep the keyboard on the moved row.
+      await nextTick()
+      row.focus()
+    })
+  } else if (event.key === 'Enter') run(keys.open)
   else if (event.key === 'F2') run(keys.rename)
   else if (matchesShortcut(event, 'Delete')) run(keys.remove)
   else if (event.key === ' ') run(keys.toggle)
@@ -270,6 +338,7 @@ function rowKeys(event: KeyboardEvent, keys: RowKeys) {
   }
 }
 function observationMenu(event: MouseEvent, record: RecordView) {
+  const experimentId = record.parent_id || ''
   showContextMenu(
     event,
     [
@@ -286,6 +355,15 @@ function observationMenu(event: MouseEvent, record: RecordView) {
           if (store.observationId !== record.id) await store.openObservation(record.id)
           if (store.observationId === record.id) await store.importData('raster')
         },
+      },
+      ...orderEntries(observationIds(experimentId), record.id, (ids) =>
+        arrangeObservations(experimentId, ids),
+      ),
+      {
+        label: t('sortByDate'),
+        icon: 'calendar_ltr',
+        disabled: !hasCustomOrder(experimentId),
+        run: () => arrangeObservations(experimentId, null),
       },
       {
         label: t('deleteObservation'),
@@ -305,6 +383,7 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
     [
       { label: t('overview'), icon: 'board', run: () => store.selectExperiment(record.id) },
       { label: t('newObservation'), icon: 'camera_add', run: () => newObservation(record) },
+      ...orderEntries(experimentIds(), record.id, arrangeExperiments),
       {
         label: t('deleteExperiment'),
         icon: 'delete',
@@ -320,137 +399,196 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
 </script>
 <template>
   <div class="explorer" data-own-keys>
-    <header class="pane-header">
-      <span>{{ t('experiments') }}</span>
-      <button
-        class="icon-button"
-        :title="t('newExperiment')"
-        :aria-label="t('newExperiment')"
-        @click="commands.execute('experiment.new')"
-      >
-        <Icon name="add" :size="16" />
-      </button>
-    </header>
-    <div class="tree" role="tree">
-      <div v-if="!store.experiments.length" class="pane-empty">
-        <Icon name="beaker" :size="28" />
-        <span>{{ t('emptyExperiments') }}</span>
-        <button class="button primary" @click="commands.execute('experiment.new')">
-          {{ t('newExperiment') }}
-        </button>
-      </div>
-      <div v-for="experiment in store.experiments" :key="experiment.id" role="treeitem">
-        <div
-          class="tree-row experiment-row"
-          :class="{ active: store.experimentId === experiment.id && !store.observationId }"
-          tabindex="0"
-          data-row
-          @click="store.perform(() => store.selectExperiment(experiment.id))"
-          @contextmenu="experimentMenu($event, experiment)"
-          @keydown="
-            rowKeys($event, {
-              open: () => store.selectExperiment(experiment.id),
-              remove: () => store.confirmDelete('experiment', experiment),
-              menu: (menu) => experimentMenu(menu, experiment),
-              expand: (open) => open !== expanded(experiment.id) && toggle(experiment.id),
-            })
-          "
+    <section class="explorer-section experiments-section" :aria-label="t('experiments')">
+      <header class="pane-header">
+        <span
+          >{{ t('experiments')
+          }}<em v-if="store.experiments.length" class="pane-count">{{
+            store.experiments.length
+          }}</em></span
         >
-          <button
-            class="tree-toggle"
-            :aria-label="experiment.name"
-            @click.stop="toggle(experiment.id)"
-          >
-            <Icon :name="expanded(experiment.id) ? 'chevron_down' : 'chevron_right'" :size="12" />
-          </button>
-          <Icon name="beaker" :size="16" class="tree-icon" />
-          <span class="tree-label">{{ experiment.name }}</span>
-          <span class="tree-badge">{{ experiment.code }}</span>
-          <button
-            class="tree-more"
-            :aria-label="t('more')"
-            @click.stop="experimentMenu($event, experiment)"
-          >
-            <Icon name="more_horizontal" :size="14" />
+        <button
+          class="icon-button"
+          :title="t('newExperiment')"
+          :aria-label="t('newExperiment')"
+          @click="commands.execute('experiment.new')"
+        >
+          <Icon name="add" :size="16" />
+        </button>
+      </header>
+      <div class="tree" role="tree" data-sort-scroll>
+        <div v-if="!store.experiments.length" class="pane-empty">
+          <Icon name="beaker" :size="28" />
+          <span>{{ t('emptyExperiments') }}</span>
+          <button class="button primary" @click="commands.execute('experiment.new')">
+            {{ t('newExperiment') }}
           </button>
         </div>
-        <template v-if="expanded(experiment.id)">
-          <template v-for="observation in observationsOf(experiment.id)" :key="observation.id">
-            <div
-              class="tree-row observation-row"
-              :class="{ active: store.observationId === observation.id }"
-              role="treeitem"
-              tabindex="0"
-              data-row
-              @click="store.perform(() => store.openObservation(observation.id))"
-              @contextmenu="observationMenu($event, observation)"
-              @keydown="
-                rowKeys($event, {
-                  open: () => store.openObservation(observation.id),
-                  remove: () => store.confirmDelete('observation', observation),
-                  menu: (menu) => observationMenu(menu, observation),
-                })
-              "
+        <div
+          v-for="experiment in store.experiments"
+          :key="experiment.id"
+          class="tree-node experiment-node"
+          role="treeitem"
+          :aria-expanded="expanded(experiment.id)"
+          data-sort-group="experiments"
+          :data-sort-id="experiment.id"
+        >
+          <div
+            class="tree-row experiment-row"
+            :class="{ active: store.experimentId === experiment.id && !store.observationId }"
+            tabindex="0"
+            data-row
+            data-sort-anchor
+            :title="`${experiment.name} · ${experiment.code}`"
+            @pointerdown="startSort($event, arrangeExperiments)"
+            @click="store.perform(() => store.selectExperiment(experiment.id))"
+            @contextmenu="experimentMenu($event, experiment)"
+            @keydown="
+              rowKeys($event, {
+                open: () => store.selectExperiment(experiment.id),
+                remove: () => store.confirmDelete('experiment', experiment),
+                menu: (menu) => experimentMenu(menu, experiment),
+                expand: (open) => open !== expanded(experiment.id) && toggle(experiment.id),
+                move: (direction) =>
+                  step(experimentIds(), experiment.id, direction, arrangeExperiments),
+              })
+            "
+          >
+            <button
+              class="tree-toggle"
+              :aria-label="experiment.name"
+              @click.stop="toggle(experiment.id)"
             >
-              <span class="tree-date mono">{{
-                shortDate(dataValue(observation, 'observed_at'))
-              }}</span>
-              <span class="tree-label">{{ observation.name }}</span>
-              <span class="tree-status">
-                <Icon
-                  name="image"
-                  :size="12"
-                  :class="{ on: (store.stats[observation.id]?.rasters || 0) > 0 }"
-                />
-                <Icon
-                  name="grid_dots"
-                  :size="12"
-                  :class="{ on: (store.stats[observation.id]?.plots || 0) > 0 }"
-                />
-              </span>
+              <Icon :name="expanded(experiment.id) ? 'chevron_down' : 'chevron_right'" :size="12" />
+            </button>
+            <Icon name="beaker" :size="16" class="tree-icon" />
+            <span class="tree-label">{{ experiment.name }}</span>
+            <span class="tree-code mono">{{ experiment.code }}</span>
+            <span
+              v-if="!expanded(experiment.id) && observationsOf(experiment.id).length"
+              class="tree-count mono"
+              >{{ observationsOf(experiment.id).length }}</span
+            >
+            <span class="tree-actions">
+              <button
+                class="tree-more"
+                :title="t('newObservation')"
+                :aria-label="t('newObservation')"
+                @click.stop="store.perform(() => newObservation(experiment))"
+              >
+                <Icon name="camera_add" :size="14" />
+              </button>
               <button
                 class="tree-more"
                 :aria-label="t('more')"
-                @click.stop="observationMenu($event, observation)"
+                @click.stop="experimentMenu($event, experiment)"
               >
                 <Icon name="more_horizontal" :size="14" />
               </button>
-            </div>
-            <template v-if="store.observationId === observation.id">
+            </span>
+          </div>
+          <div v-if="expanded(experiment.id)" class="tree-children" role="group">
+            <div
+              v-for="observation in observationsOf(experiment.id)"
+              :key="observation.id"
+              class="tree-node"
+              :data-sort-group="`observations:${experiment.id}`"
+              :data-sort-id="observation.id"
+            >
               <div
-                v-for="crop in plotCrops"
-                :key="crop.id"
-                class="tree-row crop-row"
-                :class="{ active: store.datasetId === crop.id }"
+                class="tree-row observation-row"
+                :class="{ active: store.observationId === observation.id }"
                 role="treeitem"
-                @click="selectLayer(crop)"
-                @contextmenu="layerMenu($event, crop)"
+                tabindex="0"
+                data-row
+                data-sort-anchor
+                :title="observation.name"
+                @pointerdown="startSort($event, (ids) => arrangeObservations(experiment.id, ids))"
+                @click="store.perform(() => store.openObservation(observation.id))"
+                @contextmenu="observationMenu($event, observation)"
+                @keydown="
+                  rowKeys($event, {
+                    open: () => store.openObservation(observation.id),
+                    remove: () => store.confirmDelete('observation', observation),
+                    menu: (menu) => observationMenu(menu, observation),
+                    move: (direction) =>
+                      step(observationIds(experiment.id), observation.id, direction, (ids) =>
+                        arrangeObservations(experiment.id, ids),
+                      ),
+                  })
+                "
               >
-                <Icon name="image" :size="14" class="tree-icon" />
-                <span class="tree-label" :title="crop.name">{{ crop.name }}</span>
-                <span class="tree-badge">{{ cropCount(crop) }}</span>
-                <button
-                  class="tree-more"
-                  :aria-label="t('more')"
-                  @click.stop="layerMenu($event, crop)"
-                >
-                  <Icon name="more_horizontal" :size="14" />
-                </button>
+                <span class="tree-date mono">{{
+                  shortDate(dataValue(observation, 'observed_at'))
+                }}</span>
+                <span class="tree-label">{{ observation.name }}</span>
+                <span class="tree-status">
+                  <Icon
+                    v-if="(store.stats[observation.id]?.rasters || 0) > 0"
+                    name="image"
+                    :size="12"
+                  />
+                  <Icon
+                    v-if="(store.stats[observation.id]?.plots || 0) > 0"
+                    name="grid_dots"
+                    :size="12"
+                  />
+                </span>
+                <span class="tree-actions">
+                  <button
+                    class="tree-more"
+                    :aria-label="t('more')"
+                    @click.stop="observationMenu($event, observation)"
+                  >
+                    <Icon name="more_horizontal" :size="14" />
+                  </button>
+                </span>
               </div>
-            </template>
-          </template>
-          <button
-            class="tree-row tree-add"
-            @click="store.perform(() => newObservation(experiment))"
-          >
-            <Icon name="add" :size="12" />{{ t('newObservation') }}
-          </button>
-        </template>
+              <template v-if="store.observationId === observation.id">
+                <div
+                  v-for="crop in plotCrops"
+                  :key="crop.id"
+                  class="tree-row crop-row"
+                  :class="{ active: store.datasetId === crop.id }"
+                  role="treeitem"
+                  @click="selectLayer(crop)"
+                  @contextmenu="layerMenu($event, crop)"
+                >
+                  <Icon name="image_multiple" :size="14" class="tree-icon" />
+                  <span class="tree-label" :title="crop.name">{{ crop.name }}</span>
+                  <span class="tree-badge">{{ cropCount(crop) }}</span>
+                  <span class="tree-actions">
+                    <button
+                      class="tree-more"
+                      :aria-label="t('more')"
+                      @click.stop="layerMenu($event, crop)"
+                    >
+                      <Icon name="more_horizontal" :size="14" />
+                    </button>
+                  </span>
+                </div>
+              </template>
+            </div>
+            <button
+              v-if="!observationsOf(experiment.id).length"
+              class="tree-row tree-add"
+              @click="store.perform(() => newObservation(experiment))"
+            >
+              <Icon name="add" :size="12" />{{ t('newObservation') }}
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
-    <template v-if="store.observationId">
+    </section>
+    <section
+      v-if="store.observationId"
+      class="explorer-section layers-section"
+      :aria-label="t('layers')"
+    >
       <header class="pane-header">
-        <span>{{ t('layers') }}</span>
+        <span
+          >{{ t('layers') }}<em class="pane-count">{{ store.layerStack.length }}</em></span
+        >
         <button
           class="icon-button"
           :title="t('importRaster')"
@@ -460,7 +598,7 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
           <Icon name="image_add" :size="16" />
         </button>
       </header>
-      <div class="layer-list">
+      <div class="layer-list" data-sort-scroll>
         <div v-if="store.pending" class="layer-row pending" @contextmenu="pendingMenu">
           <button
             class="layer-eye"
@@ -473,91 +611,131 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
           <span class="layer-name">{{ t('candidates') }}</span>
           <span class="tree-badge warning">{{ store.pending.features.length }}</span>
         </div>
-        <div
-          class="layer-row plot-layer-row"
-          :class="{ active: store.selectedIds.length > 0 }"
-          @contextmenu="plotLayerMenu"
-          @dblclick="store.perform(() => fitPlots('all'))"
-        >
-          <button
-            class="layer-eye"
-            :aria-label="t('visible')"
-            @click="store.overlays.plots = !store.overlays.plots"
-          >
-            <Icon :name="store.overlays.plots ? 'eye' : 'eye_off'" :size="14" />
-          </button>
-          <Icon name="grid_dots" :size="16" class="layer-icon plots" />
-          <span class="layer-name">{{ t('plot') }}</span>
-          <span v-if="store.dirty" class="dirty-dot" :title="t('unsaved')" />
-          <span class="tree-badge">{{ store.collection.features.length }}</span>
-        </div>
         <div v-for="job in importing" :key="job.id" class="layer-row importing">
           <span class="spinner small" />
           <span class="layer-name">{{ job.message }}</span>
           <span class="tree-badge">{{ Math.round(job.progress * 100) }}%</span>
         </div>
-        <div
-          v-for="record in [...rasters, ...others]"
-          :key="record.id"
-          class="layer-row"
-          :class="{ active: store.datasetId === record.id }"
-          tabindex="0"
-          data-row
-          @click="selectLayer(record)"
-          @dblclick="zoomTo(record)"
-          @contextmenu="layerMenu($event, record)"
-          @keydown="
-            rowKeys($event, {
-              open: () => selectLayer(record),
-              rename: () => startRename(record),
-              remove: () => removeLayer(record),
-              menu: (menu) => layerMenu(menu, record),
-              toggle:
-                record.data.kind === 'raster'
-                  ? () => setVisible(record, record.data.style?.visible === false)
-                  : undefined,
-            })
-          "
-        >
-          <button
-            v-if="record.data.kind === 'raster'"
-            class="layer-eye"
-            :aria-label="t('visible')"
-            @click.stop="
-              store.perform(() => setVisible(record, record.data.style?.visible === false))
+        <template v-for="item in layerItems" :key="item.id">
+          <div
+            v-if="item.plot"
+            class="layer-row plot-layer-row"
+            :class="{ active: plotLayerActive, hidden: !store.overlays.plots }"
+            tabindex="0"
+            data-row
+            data-sort-group="layers"
+            :data-sort-id="PLOT_LAYER"
+            @pointerdown="startSort($event, arrangeLayers)"
+            @click="selectPlotLayer"
+            @contextmenu="plotLayerMenu"
+            @dblclick="store.perform(() => fitPlots('all'))"
+            @keydown="
+              rowKeys($event, {
+                open: selectPlotLayer,
+                menu: plotLayerMenu,
+                toggle: () => (store.overlays.plots = !store.overlays.plots),
+                move: (direction) => step(store.layerStack, PLOT_LAYER, direction, arrangeLayers),
+              })
             "
           >
-            <Icon :name="record.data.style?.visible === false ? 'eye_off' : 'eye'" :size="14" />
-          </button>
-          <span v-else class="layer-eye" />
-          <Icon
-            :name="
-              record.data.kind === 'raster'
-                ? 'image'
-                : record.data.kind === 'table'
-                  ? 'document_table'
-                  : 'cube'
+            <button
+              class="layer-eye"
+              :aria-label="t('visible')"
+              @click.stop="store.overlays.plots = !store.overlays.plots"
+            >
+              <Icon :name="store.overlays.plots ? 'eye' : 'eye_off'" :size="14" />
+            </button>
+            <Icon name="grid_dots" :size="16" class="layer-icon plots" />
+            <span class="layer-name">{{ t('plot') }}</span>
+            <span v-if="store.dirty" class="dirty-dot" :title="t('unsaved')" />
+            <span class="tree-badge">{{ store.collection.features.length }}</span>
+            <span class="tree-actions">
+              <button class="tree-more" :aria-label="t('more')" @click.stop="plotLayerMenu">
+                <Icon name="more_horizontal" :size="14" />
+              </button>
+            </span>
+          </div>
+          <div
+            v-else
+            class="layer-row"
+            :class="{
+              active: store.datasetId === item.id && !plotLayerActive,
+              hidden:
+                item.record.data.kind === 'raster' && item.record.data.style?.visible === false,
+            }"
+            tabindex="0"
+            data-row
+            data-sort-group="layers"
+            :data-sort-id="item.id"
+            @pointerdown="startSort($event, arrangeLayers)"
+            @click="selectLayer(item.record)"
+            @dblclick="zoomTo(item.record)"
+            @contextmenu="layerMenu($event, item.record)"
+            @keydown="
+              rowKeys($event, {
+                open: () => selectLayer(item.record),
+                rename: () => startRename(item.record),
+                remove: () => removeLayer(item.record),
+                menu: (menu) => layerMenu(menu, item.record),
+                toggle:
+                  item.record.data.kind === 'raster'
+                    ? () => setVisible(item.record, item.record.data.style?.visible === false)
+                    : undefined,
+                move: (direction) => step(store.layerStack, item.id, direction, arrangeLayers),
+              })
             "
-            :size="16"
-            class="layer-icon"
-          />
-          <input
-            v-if="renaming === record.id"
-            ref="renameInput"
-            v-model="renameValue"
-            class="rename-input"
-            :aria-label="t('rename')"
-            @click.stop
-            @keydown.enter="store.perform(() => finishRename(record))"
-            @keydown.escape.stop="renaming = ''"
-            @blur="store.perform(() => finishRename(record))"
-          />
-          <span v-else class="layer-name" :title="record.name">{{ record.name }}</span>
-          <button class="tree-more" :aria-label="t('more')" @click.stop="layerMenu($event, record)">
-            <Icon name="more_horizontal" :size="14" />
-          </button>
-        </div>
-        <div v-if="!store.datasets.length && !importing.length" class="pane-empty compact">
+          >
+            <button
+              v-if="item.record.data.kind === 'raster'"
+              class="layer-eye"
+              :aria-label="t('visible')"
+              @click.stop="
+                store.perform(() =>
+                  setVisible(item.record, item.record.data.style?.visible === false),
+                )
+              "
+            >
+              <Icon
+                :name="item.record.data.style?.visible === false ? 'eye_off' : 'eye'"
+                :size="14"
+              />
+            </button>
+            <span v-else class="layer-eye" />
+            <Icon
+              :name="
+                item.record.data.kind === 'raster'
+                  ? 'image'
+                  : item.record.data.kind === 'table'
+                    ? 'document_table'
+                    : 'cube'
+              "
+              :size="16"
+              class="layer-icon"
+            />
+            <input
+              v-if="renaming === item.id"
+              ref="renameInput"
+              v-model="renameValue"
+              class="rename-input"
+              :aria-label="t('rename')"
+              @click.stop
+              @keydown.enter="store.perform(() => finishRename(item.record))"
+              @keydown.escape.stop="renaming = ''"
+              @blur="store.perform(() => finishRename(item.record))"
+            />
+            <span v-else class="layer-name" :title="item.record.name">{{ item.record.name }}</span>
+            <span class="tree-actions">
+              <button
+                class="tree-more"
+                :aria-label="t('more')"
+                @click.stop="layerMenu($event, item.record)"
+              >
+                <Icon name="more_horizontal" :size="14" />
+              </button>
+            </span>
+          </div>
+        </template>
+        <div v-if="!store.listedDatasets.length && !importing.length" class="pane-empty compact">
           <Icon name="image" :size="24" />
           <span>{{ t('emptyRaster') }}</span>
           <button class="button primary" @click="commands.execute('data.raster')">
@@ -565,6 +743,6 @@ function experimentMenu(event: MouseEvent, record: RecordView) {
           </button>
         </div>
       </div>
-    </template>
+    </section>
   </div>
 </template>

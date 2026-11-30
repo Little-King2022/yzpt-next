@@ -324,8 +324,9 @@ class _Parser:
                 self.take()
                 continue
             if self.peek().kind in (IDENT, TYPE) and self.index + 1 < len(self.tokens) and \
-                    self.tokens[self.index + 1].kind == PUNCT and self.tokens[self.index + 1].value == ":":
-                raise self.fail(f"named argument `{self.peek().value}:` is not supported; arguments are positional")
+                    self.tokens[self.index + 1].kind == PUNCT and self.tokens[self.index + 1].value in (":", "="):
+                sep = self.tokens[self.index + 1].value
+                raise self.fail(f"named argument `{self.peek().value}{sep}` is not supported; arguments are positional")
             items.append(self.value())
         self.take()
         return items

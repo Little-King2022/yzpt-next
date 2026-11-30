@@ -17,6 +17,8 @@ import { keepForFloatingUi, useDialogLayer } from '../ui/layers'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import ModelSettings from './ModelSettings.vue'
+import BotSettings from '../bot/BotSettings.vue'
+import WeChatChannelCard from '../bot/WeChatChannelCard.vue'
 import MemoryManager from '../agentic/MemoryManager.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import RuntimeSettings from './RuntimeSettings.vue'
@@ -25,7 +27,9 @@ import AboutSettings from './AboutSettings.vue'
 const dialog = useSettingsDialog()
 const { layer, onEscapeKeyDown } = useDialogLayer(() => dialog.open)
 const pages: { id: SettingsTab; label: TextKey; icon: string }[] = [
-  { id: 'model', label: 'settingsModel', icon: 'sparkle' },
+  { id: 'bot', label: 'personalBot', icon: 'sparkle' },
+  { id: 'channels', label: 'botChannels', icon: 'wechat' },
+  { id: 'model', label: 'settingsModel', icon: 'wand' },
   { id: 'memory', label: 'agenticMemory', icon: 'brain_circuit' },
   { id: 'appearance', label: 'appearance', icon: 'paint_brush' },
   { id: 'general', label: 'settingsGeneral', icon: 'settings' },
@@ -80,7 +84,9 @@ function select(value: string | number) {
               class="settings-scroll"
               :class="{ 'settings-model-pane': page.id === 'model' }"
             >
-              <ModelSettings v-if="page.id === 'model'" />
+              <BotSettings v-if="page.id === 'bot'" />
+              <WeChatChannelCard v-else-if="page.id === 'channels'" />
+              <ModelSettings v-else-if="page.id === 'model'" />
               <MemoryManager v-else-if="page.id === 'memory'" />
               <AppearanceSettings v-else-if="page.id === 'appearance'" />
               <RuntimeSettings v-else-if="page.id === 'general'" />

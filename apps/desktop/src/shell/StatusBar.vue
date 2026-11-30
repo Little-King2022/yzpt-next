@@ -5,7 +5,17 @@ import { api, unwrap } from '../api/client'
 import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import SystemMonitor from './SystemMonitor.vue'
+import { useRepairs, type RepairStep } from '../stores/repairs'
+import { useBackendRestart } from '../stores/backendRestart'
 
+const REPAIR_PHASE_LABELS: Record<RepairStep, TextKey> = {
+  waiting: 'repairStepWaiting',
+  applying: 'repairStepApplying',
+  verifying: 'repairStepVerifying',
+  restarting: 'repairStepRestarting',
+}
+const repairs = useRepairs(),
+  restart = useBackendRestart()
 const store = useWorkbench(),
   open = ref(false),
   root = ref<HTMLElement>()
@@ -35,7 +45,12 @@ onUnmounted(() => window.removeEventListener('pointerdown', outside))
 </script>
 <template>
   <footer class="statusbar">
-    <span class="status-item">
+    <span v-if="repairs.active || restart.covering" class="status-item status-repair" role="status">
+      <span class="spinner small" />{{ t('repairProgress') }} · {{
+        repairs.active ? t(REPAIR_PHASE_LABELS[repairs.active.phase as RepairStep]) : t('restartStepRestore')
+      }}
+    </span>
+    <span v-else class="status-item">
       <span class="status-dot" :class="{ online: store.connected }" />{{
         store.connected ? t('ready') : t('offline')
       }}

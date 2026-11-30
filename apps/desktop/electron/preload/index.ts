@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { LaunchUpdate } from '../../src/shell/launch'
 contextBridge.exposeInMainWorld('yzpt', {
   backend: () => ipcRenderer.invoke('backend:credentials'),
   dialogs: {
@@ -78,14 +79,37 @@ contextBridge.exposeInMainWorld('yzpt', {
   },
   app: {
     platform: process.platform,
+    reportLaunch: (update: LaunchUpdate) => ipcRenderer.send('launch:update', update),
+    restoreStartupDraft: (title: string, message: string, restore: string, discard: string) =>
+      ipcRenderer.invoke('launch:restore-draft', title, message, restore, discard),
     theme: (theme: string) => ipcRenderer.invoke('app:theme', theme),
     chrome: (colors: { overlay: string; symbol: string; background: string }) =>
       ipcRenderer.invoke('app:chrome', colors),
     zoom: (factor: number) => ipcRenderer.invoke('app:zoom', factor),
+    setCloseToTray: (enabled: boolean) => ipcRenderer.invoke('app:closeToTray', enabled),
+    notify: (payload: { title: string; body?: string }) => ipcRenderer.invoke('app:notify', payload),
+    onOpenBot: (listener: () => void) => {
+      const callback = () => listener()
+      ipcRenderer.on('bot:open', callback)
+      return () => ipcRenderer.removeListener('bot:open', callback)
+    },
     onBackendChange: (listener: (ready: boolean) => void) => {
       const callback = (_event: unknown, ready: boolean) => listener(ready)
       ipcRenderer.on('backend:changed', callback)
       return () => ipcRenderer.removeListener('backend:changed', callback)
+    },
+    repairs: () => ipcRenderer.invoke('backend:repairs'),
+    cancelRepair: (id: string) => ipcRenderer.invoke('backend:repair-cancel', id),
+    onRepair: (listener: (progress: unknown) => void) => {
+      const callback = (_event: unknown, progress: unknown) => listener(progress)
+      ipcRenderer.on('backend:repair', callback)
+      return () => ipcRenderer.removeListener('backend:repair', callback)
+    },
+    restart: () => ipcRenderer.invoke('backend:restart'),
+    onRestart: (listener: (restart: unknown) => void) => {
+      const callback = (_event: unknown, restart: unknown) => listener(restart)
+      ipcRenderer.on('backend:restart', callback)
+      return () => ipcRenderer.removeListener('backend:restart', callback)
     },
   },
 })

@@ -137,6 +137,46 @@ def portable_history(messages):
     return history
 
 
+def strip_vision_parts(messages):
+    """Strip multimodal BinaryContent parts from restored history when the active model has
+    `supports_vision=False`, preventing non-vision OpenAI-compatible servers from failing with HTTP 400."""
+    from pydantic_ai.messages import BinaryContent, ImageUrl
+
+    note = "[图像二进制输入已省略：当前模型未开启视觉输入]"
+
+    def multimodal(item) -> bool:
+        return isinstance(item, (BinaryContent, ImageUrl))
+
+    cleaned = []
+    for message in messages:
+        if not isinstance(message, ModelRequest):
+            cleaned.append(message)
+            continue
+        changed = False
+        new_parts = []
+        for part in message.parts:
+            if isinstance(part, UserPromptPart) and isinstance(part.content, (list, tuple)):
+                if any(multimodal(item) for item in part.content):
+                    changed = True
+                    kept_text = [item for item in part.content if isinstance(item, str) and item.strip()]
+                    merged = "\n".join([*kept_text, note]) if kept_text else note
+                    new_parts.append(replace(part, content=merged))
+                    continue
+            elif isinstance(part, ToolReturnPart):
+                content = part.content
+                if multimodal(content):
+                    changed = True
+                    new_parts.append(replace(part, content=note))
+                    continue
+                if isinstance(content, (list, tuple)) and any(multimodal(item) for item in content):
+                    changed = True
+                    new_parts.append(replace(part, content=[note if multimodal(item) else item for item in content]))
+                    continue
+            new_parts.append(part)
+        cleaned.append(replace(message, parts=new_parts) if changed else message)
+    return cleaned
+
+
 def reconcile_history(messages, jobs: list[dict], predecessor_ids: set[str], *,
                       awaiting: set[str] = frozenset(), declined: set[str] = frozenset(),
                       superseded: set[str] = frozenset()):

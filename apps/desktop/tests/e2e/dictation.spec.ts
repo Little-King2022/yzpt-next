@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -19,7 +20,7 @@ test('transcribes microphone speech into the selected text', async () => {
       YZPT_USER_DATA: directory, YZPT_ASR_MODEL_DIR: model },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible()
     const { baseUrl, token } = await page.evaluate(() => window.yzpt.backend())
     const response = await fetch(`${baseUrl}/api/v1/agent/profiles`, {

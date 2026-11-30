@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron, type Page } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { mkdtemp, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
@@ -32,13 +33,14 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
       YZPT_USER_DATA: join(directory, 'settings'),
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const root = page.locator('html')
   try {
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30000 })
     await expect(root).toHaveAttribute('data-style', 'mineral')
+    await expect(root).toHaveAttribute('data-composer-glass', 'on')
     // Ctrl+, toggles the one settings window; text fields get the edit menu on right-click.
     await page.keyboard.press('ControlOrMeta+,')
     await expect(page.locator('.settings-dialog')).toBeVisible()
@@ -86,6 +88,25 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
     await expect(root).toHaveAttribute('data-theme', 'dark')
     await settings.getByRole('button', { name: '浅色', exact: true }).click()
     await expect(root).toHaveAttribute('data-theme', 'light')
+    // Composer frosted glass: toggle off/on and adjust transparency; persists across reload.
+    const glassCard = settings.getByTestId('appearance-composer-glass')
+    await expect(glassCard).toBeVisible()
+    const glassSwitch = glassCard.getByRole('switch', { name: '透明毛玻璃', exact: true })
+    await expect(glassSwitch).toHaveAttribute('aria-checked', 'true')
+    await glassSwitch.click()
+    await expect(root).toHaveAttribute('data-composer-glass', 'off')
+    await glassSwitch.click()
+    await expect(root).toHaveAttribute('data-composer-glass', 'on')
+    const transparencySlider = glassCard.getByRole('slider', { name: '透明度', exact: true })
+    await transparencySlider.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.documentElement.style.getPropertyValue('--yz-composer-fill').trim(),
+        ),
+      )
+      .toBe('65%')
     await page.keyboard.press('Escape')
 
     // Persisted in backend preferences, not only in the per-window cache.
@@ -95,6 +116,14 @@ test('appearance: style, theme and fonts switch, persist and reach every workspa
     await expect(root).toHaveAttribute('data-style', 'ink')
     await expect(root).toHaveAttribute('data-ui-font', 'serif')
     await expect(root).toHaveAttribute('data-chat-font', 'script')
+    await expect(root).toHaveAttribute('data-composer-glass', 'on')
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.documentElement.style.getPropertyValue('--yz-composer-fill').trim(),
+        ),
+      )
+      .toBe('65%')
 
     // Seed a project with imagery and plots for the workspace views.
     await app.evaluate(({ dialog }, path) => {

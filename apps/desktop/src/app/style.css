@@ -473,6 +473,9 @@ kbd {
   height: 12px;
   border-width: 2px;
 }
+:root[data-motion='reduced'] .spinner {
+  animation: none;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -727,12 +730,6 @@ kbd {
   display: flex;
   flex-direction: column;
   height: 100%;
-}
-.startup {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 .titlebar {
   height: 36px;
@@ -1569,19 +1566,43 @@ kbd {
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  overflow: auto;
+  overflow: hidden;
 }
-.explorer > .pane-header + .tree,
-.explorer > .pane-header + .layer-list {
-  padding-bottom: 8px;
+.explorer-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
-.explorer > .pane-header:not(:first-child) {
+.experiments-section {
+  flex: 1 1 auto;
+  min-height: 112px;
+}
+/* Layers keep a stable place at the bottom and scroll on their own. */
+.layers-section {
+  flex: 0 1 auto;
+  max-height: 55%;
   border-top: 1px solid var(--yz-border);
-  margin-top: 4px;
+}
+.pane-count {
+  font-style: normal;
+  font-weight: 500;
+  font-family: var(--yz-mono);
+  font-size: 11px;
+  color: var(--yz-faint);
 }
 .tree,
 .layer-list {
-  padding: 0 6px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 6px 8px;
+  user-select: none;
+}
+.tree-node {
+  position: relative;
+}
+.experiment-node + .experiment-node {
+  margin-top: 2px;
 }
 .tree-row,
 .layer-row {
@@ -1625,6 +1646,7 @@ kbd {
 .tree-toggle {
   width: 16px;
   height: 16px;
+  flex: none;
   border: 0;
   padding: 0;
   background: transparent;
@@ -1636,6 +1658,7 @@ kbd {
 }
 .tree-icon,
 .layer-icon {
+  flex: none;
   color: var(--yz-accent);
 }
 .layer-icon.plots {
@@ -1649,20 +1672,61 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The name keeps its width; the code gives way first. */
 .experiment-row .tree-label {
+  flex: 1 1 auto;
   font-weight: 600;
+}
+.tree-code {
+  flex: 0 100 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--yz-faint);
+}
+.tree-count {
+  flex: none;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--yz-subtle);
+  color: var(--yz-muted);
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}
+/* Children hang from the parent's chevron on a guide line. */
+.tree-children {
+  position: relative;
+  padding-bottom: 2px;
+}
+.tree-children::before {
+  content: '';
+  position: absolute;
+  left: 13.5px;
+  top: 0;
+  bottom: 6px;
+  width: 1px;
+  background: var(--yz-border);
+  pointer-events: none;
 }
 .observation-row {
   padding-left: 28px;
 }
 .crop-row {
-  padding-left: 44px;
+  padding-left: 46px;
 }
 .tree-date {
   color: var(--yz-muted);
   font-size: 11px;
   width: 38px;
   flex: none;
+}
+.observation-row.active .tree-date {
+  color: var(--yz-accent);
 }
 .tree-badge {
   flex: none;
@@ -1682,16 +1746,44 @@ kbd {
 }
 .tree-status {
   display: flex;
-  gap: 2px;
-  color: var(--yz-border-strong);
-}
-.tree-status .on {
+  flex: none;
+  gap: 3px;
   color: var(--yz-accent);
+  opacity: 0.75;
+}
+.tree-status:empty {
+  display: none;
+}
+/* Row actions replace secondary details while the row is hovered or keyboard-focused. */
+.tree-actions {
+  display: none;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+}
+.tree-row:hover > .tree-actions,
+.layer-row:hover > .tree-actions,
+.tree-row:focus-visible > .tree-actions,
+.layer-row:focus-visible > .tree-actions,
+.tree-actions:focus-within {
+  display: flex;
+}
+.experiment-row:hover > .tree-code,
+.experiment-row:hover > .tree-count,
+.experiment-row:focus-visible > .tree-code,
+.observation-row:hover > .tree-status,
+.observation-row:focus-visible > .tree-status {
+  display: none;
+}
+html.sorting .tree-actions {
+  display: none !important;
 }
 .tree-more {
   width: 20px;
   height: 20px;
+  flex: none;
   border: 0;
+  padding: 0;
   border-radius: var(--yz-radius-sm);
   background: transparent;
   cursor: pointer;
@@ -1699,15 +1791,10 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  opacity: 0;
-}
-.tree-row:hover .tree-more,
-.layer-row:hover .tree-more,
-.tree-more:focus-visible {
-  opacity: 1;
 }
 .tree-more:hover {
   background: var(--yz-pressed);
+  color: var(--yz-text);
 }
 .tree-add {
   padding-left: 28px;
@@ -1735,6 +1822,10 @@ kbd {
   background: var(--yz-pressed);
   color: var(--yz-text);
 }
+.layer-row.hidden .layer-name,
+.layer-row.hidden .layer-icon {
+  opacity: 0.45;
+}
 .layer-row.pending .layer-icon {
   color: var(--yz-warning);
 }
@@ -1744,6 +1835,35 @@ kbd {
 }
 .layer-row.importing .spinner {
   margin: 0 4px;
+}
+/* Drag reordering: the dragged item dims and a line marks where it lands. */
+html.sorting,
+html.sorting * {
+  cursor: grabbing !important;
+}
+.sort-source {
+  opacity: 0.45;
+}
+html.sorting .tree-row:not(.active):hover,
+html.sorting .layer-row:not(.active):hover {
+  background: transparent;
+}
+[data-drop]::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--yz-accent);
+  pointer-events: none;
+  z-index: 3;
+}
+[data-drop='before']::after {
+  top: -1px;
+}
+[data-drop='after']::after {
+  bottom: -1px;
 }
 .rename-input {
   flex: 1;
@@ -1755,6 +1875,7 @@ kbd {
   font: inherit;
   background: var(--yz-panel);
   color: var(--yz-text);
+  user-select: text;
 }
 
 /* ---------- Dockview ---------- */
@@ -2682,11 +2803,23 @@ button.stat-tile:hover {
 .map-document.tool-identify .map-canvas {
   cursor: crosshair;
 }
-.map-basemap {
+/* Basemap picker and save prompt share one stack so they never overlap. */
+.map-top-right {
   position: absolute;
   top: 12px;
   right: 12px;
   z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+.map-top-right > * {
+  pointer-events: auto;
+}
+.map-basemap {
   width: 158px;
 }
 .map-basemap-credit {
@@ -2766,10 +2899,6 @@ button.stat-tile:hover {
   background: var(--yz-pressed);
 }
 .map-save {
-  position: absolute;
-  right: 12px;
-  top: 10px;
-  z-index: 5;
   display: flex;
   align-items: center;
   gap: 8px;

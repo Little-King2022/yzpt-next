@@ -1,4 +1,5 @@
 import { expect, test, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -21,7 +22,7 @@ test('Classic extracts signed plot heights from a flight and Agentic opens the s
     },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     await page.getByTestId('demo-title-enter').click()
     await expect(page.getByTestId('demo-bar')).toBeVisible()
     await page.getByRole('button', { name: 'Classic', exact: true }).click()

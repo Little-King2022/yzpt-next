@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -29,7 +30,7 @@ test('table requests stay with their dataset and metadata drafts survive externa
       YZPT_USER_DATA: fixture.settings,
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const observations = page.locator('.explorer .observation-row')
   const grid = page.locator('.grid-document:visible')
   const form = page.locator('.inspector-panel:visible')

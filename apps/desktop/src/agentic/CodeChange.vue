@@ -7,6 +7,7 @@ import Icon from '../app/Icon.vue'
 import { codeChangeDraftPath, type CodeChangeContent } from './agui'
 import { useAgentic } from './workspace'
 import { useWorkbench } from '../stores/workbench'
+import { useRepairs } from '../stores/repairs'
 import { toolIcon } from './toolNames'
 
 const props = defineProps<{ change: CodeChangeContent; conversationId: string }>()
@@ -17,9 +18,13 @@ const repair = ref<components['schemas']['RepairStatus']>()
 const loadingRepair = ref(false)
 const repairError = ref('')
 const DiffViewer = defineAsyncComponent(() => import('./CodeDiffViewer.vue'))
+const repairs = useRepairs()
 const repairLabels: Record<string, TextKey> = {
   queued: 'codeRepairQueued',
+  waiting: 'codeRepairQueued',
   applying: 'codeRepairApplying',
+  verifying: 'codeRepairVerifying',
+  restarting: 'codeRepairRestarting',
   applied: 'codeRepairApplied',
   rolled_back: 'codeRepairRolledBack',
   rejected: 'codeRepairRejected',
@@ -36,7 +41,9 @@ const fileLabel = computed<TextKey | undefined>(() => {
   if (fileAction === 'delete' && fileMode === 'permanent') return 'codeFileDeleted'
   return undefined
 })
-const stateLabel = computed(() => repairLabels[repair.value?.state || props.change.repairState || ''] || fileLabel.value)
+const repairPhase = computed(() => props.change.repairId ? repairs.phase(props.change.repairId) : undefined)
+const stateLabel = computed(() =>
+  repairLabels[repairPhase.value || repair.value?.state || props.change.repairState || ''] || fileLabel.value)
 const fileIcon = computed(() => props.change.fileAction ? toolIcon(`code_${props.change.fileAction}_file`) : 'code')
 
 watch([() => props.change.repairId, () => props.change.path], () => {
@@ -47,7 +54,8 @@ watch(
   async ([open, connected, id, path], _, onCleanup) => {
     repairError.value = ''
     loadingRepair.value = !!(open && connected && id)
-    if (!connected || !id) return
+    // The repair state comes from the shared repair store; only an expanded card needs its diff.
+    if (!open || !connected || !id) return
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     try {

@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { cp, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -47,6 +48,16 @@ test('development backend repair verifies, reconnects, and restores source on fa
   ].join('\n'))
 
   const repairs = new Map<string, string>()
+  // The staging turn's last answer waits for the test, so the UI can be set up before the restart.
+  const gates = new Map<string, { opened: Promise<void>; open: () => void }>()
+  const gate = (variant: string) => {
+    if (!gates.has(variant)) {
+      let open = () => {}
+      const opened = new Promise<void>((done) => (open = done))
+      gates.set(variant, { opened, open })
+    }
+    return gates.get(variant)!
+  }
   const model = createServer(async (request, response) => {
     const buffers: Buffer[] = []
     for await (const chunk of request) buffers.push(Buffer.from(chunk))
@@ -65,6 +76,7 @@ test('development backend repair verifies, reconnects, and restores source on fa
     const returned = (id: string) => messages.find((item) => item.role === 'tool' && item.tool_call_id === id)
     if (returned('stage')) {
       repairs.set(variant, JSON.parse(returned('stage')!.content).repair_id)
+      await gate(variant).opened
       return answer(response)
     }
     if (returned('write')) return answer(response, { id: 'stage', name: 'stage_backend_repair', args: {
@@ -91,7 +103,7 @@ test('development backend repair verifies, reconnects, and restores source on fa
         YZPT_USER_DATA: settings,
       },
     })
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible({ timeout: 30_000 })
     const credentials = () => page.evaluate(() => window.yzpt.backend())
     async function request(path: string, method = 'GET', body?: object) {
@@ -117,16 +129,76 @@ test('development backend repair verifies, reconnects, and restores source on fa
     expect(configured.ok, await configured.text()).toBe(true)
     await page.reload()
 
+    // Everything the restart must neither show nor lose is recorded inside the window.
+    await page.evaluate(() => {
+      const record = window as unknown as { restartErrors: string[]; restartStages: string[] }
+      record.restartErrors = []
+      record.restartStages = []
+      new MutationObserver(() => {
+        for (const node of document.querySelectorAll('.el-message--error, .turn-error, .workspace-loading')) {
+          if (node.hasAttribute('data-recorded')) continue
+          node.setAttribute('data-recorded', '')
+          record.restartErrors.push(node.textContent?.trim() || node.className)
+        }
+        const stage = document.querySelector('[data-testid="backend-restart"]')?.getAttribute('data-stage')
+        if (stage && record.restartStages.at(-1) !== stage) record.restartStages.push(stage)
+      }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-stage'] })
+    })
+    const composer = page.getByRole('textbox', { name: '任务目标' })
+    const overlay = page.getByTestId('backend-restart')
+    const filesTab = page.locator('[role="tab"][title="文件"]')
+    const conversation = () => page.evaluate(async () => {
+      const { useAgent } = await import('/src/stores/agent.ts' as string)
+      return useAgent().conversationId as string
+    })
+
     async function revise(variant: string, prompt: string, state: string) {
       const before = await credentials()
-      const submitted = await request('/api/v1/agent/runs', 'POST', { request_id: variant, prompt })
-      expect(submitted.status, await submitted.text()).toBe(202)
+      await page.locator('.nav-item.new').click()
+      await composer.fill(prompt)
+      await page.getByRole('button', { name: '发送', exact: true }).click()
       await expect.poll(() => repairs.get(variant), { timeout: 45_000 }).toBeTruthy()
       const id = repairs.get(variant)!
+      const opened = await conversation()
+      expect(opened).toBeTruthy()
+      await composer.fill(`下一步 ${variant}`)
+      await filesTab.click()
+      await expect(filesTab).toHaveAttribute('aria-selected', 'true')
+      await page.evaluate(() => {
+        const record = window as unknown as { restartErrors: string[]; restartStages: string[] }
+        record.restartErrors.length = record.restartStages.length = 0
+      })
+      gate(variant).open()
+      await expect(overlay).toBeVisible({ timeout: 45_000 })
+      await expect(overlay.getByRole('heading', { name: '正在自进化' })).toBeVisible()
       await expect.poll(async () => (await credentials()).token, { timeout: 90_000 }).not.toBe(before.token)
+      if (state === 'applied') {
+        await expect(overlay).toBeHidden({ timeout: 30_000 })
+      } else {
+        await expect(overlay).toHaveAttribute('data-stage', 'result', { timeout: 30_000 })
+        await expect(overlay.getByRole('heading', { name: '自进化已回滚' })).toBeVisible()
+        await overlay.getByRole('button', { name: '返回工作区' }).click()
+        await expect(overlay).toBeHidden()
+      }
+      // The same conversation, panel and draft come back without an error in between.
+      const record = await page.evaluate(() => {
+        const { restartErrors, restartStages } = window as unknown as { restartErrors: string[]; restartStages: string[] }
+        return { restartErrors, restartStages }
+      })
+      expect(record.restartErrors).toEqual([])
+      expect(record.restartStages[0]).toBe('down')
+      expect(record.restartStages).toContain('restoring')
+      expect(await conversation()).toBe(opened)
+      await expect(composer).toHaveValue(`下一步 ${variant}`)
+      await expect(filesTab).toHaveAttribute('aria-selected', 'true')
+      await expect(page.locator('.agentic-workspace')).toBeVisible()
       const status = await request(`/api/v1/agent/backend-repairs/${id}`)
       expect(status.ok).toBe(true)
       expect((await status.json()).state).toBe(state)
+      // The supervisor reported each phase over IPC while the backend was offline.
+      await expect.poll(() => page.evaluate(async (repairId) =>
+        (await window.yzpt.app.repairs?.())?.find((item) => item.id === repairId)?.phase, id),
+      { timeout: 10_000 }).toBe(state)
       expect((await (await request('/health')).json()).workspace).toBe(workspace)
       await expect(page.getByText('后端未连接', { exact: true })).toHaveCount(0)
     }

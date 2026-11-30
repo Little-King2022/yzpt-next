@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { createServer } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp } from 'node:fs/promises'
@@ -103,7 +104,7 @@ test('metadata writes sync into Classic; Agent buttons navigate without another 
       YZPT_USER_DATA: fixture.settings,
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   try {

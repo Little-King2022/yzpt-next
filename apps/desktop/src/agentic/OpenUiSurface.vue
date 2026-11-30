@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, provide, ref } from 'vue'
 import { BuiltinActionType, provideFormName, Renderer, type ActionEvent, type OpenUIError } from '@openuidev/vue-lang'
 import type { SurfaceContent } from './agui'
 import { library, NAVIGATION_COMPONENTS } from './openui/library'
-import { formValues } from './openui/actions'
+import { formValues, OPENUI_SCOPE_KEY } from './openui/actions'
 import { webUrl } from './webSources'
 import { api, homeScope, modelopsScope, scopeHeader, unwrap, type AgentScope } from '../api/client'
 import { useAgent } from '../stores/agent'
@@ -20,10 +20,16 @@ const busy = ref(false)
 const workbench = useWorkbench()
 
 /** Pure navigation menus render as bare buttons instead of a framed card. */
+const calls = computed(() => [...props.surface.program.matchAll(/\b([A-Z]\w*)\(/g)].map((match) => match[1]))
+const delegationSurface = computed(
+  () =>
+    calls.value.includes('BotDelegations') &&
+    calls.value.every((name) => name === 'Stack' || name === 'BotDelegations'),
+)
 const navigation = computed(() => {
-  const calls = [...props.surface.program.matchAll(/\b([A-Z]\w*)\(/g)].map((match) => match[1])
-  const links = calls.filter((name) => NAVIGATION_COMPONENTS.has(name))
-  return !props.draft && links.length > 0 && calls.every((name) => name === 'Stack' || NAVIGATION_COMPONENTS.has(name))
+  if (delegationSurface.value) return false
+  const links = calls.value.filter((name) => NAVIGATION_COMPONENTS.has(name))
+  return !props.draft && links.length > 0 && calls.value.every((name) => name === 'Stack' || NAVIGATION_COMPONENTS.has(name))
 })
 
 function surfaceScope(): AgentScope | null {
@@ -37,6 +43,10 @@ function surfaceScope(): AgentScope | null {
     return 'modelops'
   return useAgent().conversationScope
 }
+provide(
+  OPENUI_SCOPE_KEY,
+  computed(() => surfaceScope() ?? undefined),
+)
 
 async function send(event: ActionEvent) {
   busy.value = true
@@ -81,12 +91,12 @@ function onError(errors: OpenUIError[]) {
   <section
     v-if="!surface.deleted"
     class="openui-surface"
-    :class="{ 'surface-draft': draft, 'navigation-surface': navigation }"
+    :class="{ 'surface-draft': draft, 'navigation-surface': navigation, 'delegation-surface': delegationSurface }"
     :data-surface="surface.surface_id"
     :aria-label="surface.title || (draft ? t('surfaceGenerating') : undefined)"
     :aria-busy="draft || busy"
   >
-    <header v-if="surface.title || draft">
+    <header v-if="(surface.title || draft) && !delegationSurface">
       <Icon name="board" :size="15" /><strong>{{ surface.title || t('surfaceGenerating') }}</strong>
       <span v-if="draft" class="spinner small" role="status" :aria-label="t('surfaceGenerating')" />
       <span v-if="submitted" class="status-tag completed">{{ t('surfaceSubmitted') }}</span>

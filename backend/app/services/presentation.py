@@ -105,26 +105,18 @@ def initial_layer_order(existing: list[dict], dataset: dict, observation_id: str
 
 
 def arrange_raster_layers(ws, observation_id: str, dataset_ids: list[str], *, run_id: str | None = None) -> list[dict]:
-    """Apply an explicit top-to-bottom order without changing pixel data or plot geometry."""
-    with ws.session() as session:
-        from ..core import now
-        from ..db import Entity, RunEvent
+    """Apply an explicit top-to-bottom raster order without changing pixel data or plot geometry.
 
-        ws.get("observation", observation_id)
-        records = [item for item in ws.list("dataset", observation_id)
-                   if item["data"].get("kind") == "raster"]
-        if len(dataset_ids) != len(set(dataset_ids)) or set(dataset_ids) != {item["id"] for item in records}:
-            raise UserError("图层顺序须包含该观测的全部影像且不能重复", "invalid_layer_order", 409)
-        for index, identifier in enumerate(dataset_ids):
-            row = session.get(Entity, identifier)
-            row.data = row.data | {"style": row.data.get("style", {}) | {"order": len(dataset_ids) - index}}
-            row.updated_at = now()
-            ws.audit(session, "dataset.order", identifier, {"observation_id": observation_id,
-                                                           "order": len(dataset_ids) - index})
-        session.add(RunEvent(run_id=run_id, data={
-            "schema_version": 1, "at": now(), "type": "domain.changed",
-            "run_id": run_id, "workspace_id": ws.binding()["workspace_id"],
-            "payload": {"run_id": run_id, "observation_id": observation_id,
-                        "operation": "dataset.order", "dataset_ids": dataset_ids},
-        }))
+    Non-raster layers and the digital plot layer keep their slots; only raster slots are refilled.
+    """
+    from .ordering import arrange_layers, layer_order
+
+    current = layer_order(ws, observation_id)
+    rasters = {item.id for item in current if item.kind == "raster"}
+    if len(dataset_ids) != len(set(dataset_ids)) or set(dataset_ids) != rasters:
+        raise UserError("图层顺序须包含该观测的全部影像且不能重复", "invalid_layer_order", 409)
+    queue = iter(dataset_ids)
+    arrange_layers(ws, observation_id,
+                   [next(queue) if item.kind == "raster" else item.id for item in current],
+                   run_id=run_id)
     return [ws.get("dataset", identifier) for identifier in dataset_ids]

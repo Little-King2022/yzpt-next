@@ -129,12 +129,10 @@
     background-position: -50% 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .agent-workbench *,
-  .agent-workbench *::before,
-  .agent-workbench *::after {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
-  }
+:root[data-motion='reduced'] .agent-workbench *,
+:root[data-motion='reduced'] .agent-workbench *::before,
+:root[data-motion='reduced'] .agent-workbench *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }

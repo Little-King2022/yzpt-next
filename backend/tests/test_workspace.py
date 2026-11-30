@@ -10,6 +10,7 @@ from app.agent.home import recent_projects
 from app.agent.projects import project_tools, read_project
 from app.core import (
     Access,
+    Settings,
     UserError,
     explicit_source_directories,
     inside,
@@ -17,6 +18,7 @@ from app.core import (
     sqlite_readonly_uri,
     uid,
 )
+from app.db import Workspace
 
 
 def test_security(client, tmp_path):
@@ -216,6 +218,73 @@ def test_non_workspace_preserves_current(client, tmp_path):
     assert client.get("/api/v1/workspace").json() == original
 
 
+def test_workspace_bootstrap_only_restores_the_saved_observation(client, observation):
+    ws = client.app.state.workspace
+    active = observation["observation"]["id"]
+    other = ws.add("observation", {"name": "另一观测"}, observation["experiment"]["id"])
+    ws.add("dataset", {"kind": "table"}, other["id"])
+    raster = ws.add("dataset", {"kind": "raster", "thumbnail_rel": "thumbnails/preview.png"}, active)
+    state = {"observation_id": active, "dataset_id": raster["id"], "map_view": {
+        "center": [10, 20], "resolution": 2, "rotation": 0.4,
+    }}
+    client.put("/api/v1/view-state", json=state).raise_for_status()
+
+    result = client.get("/api/v1/workspace/bootstrap")
+    result.raise_for_status()
+    context = result.json()
+    assert context["project"] == client.get("/api/v1/workspace").json()["project"]
+    assert context["observations"] == client.get("/api/v1/observations").json()
+    assert [item["id"] for item in context["fields"]] == [observation["field"]["id"]]
+    assert [item["id"] for item in context["datasets"]] == [raster["id"]]
+    assert context["preview_dataset_id"] == raster["id"]
+    assert context["view_state"]["map_view"] == state["map_view"]
+    assert context["cursor"] > 0
+    snapshot = client.get("/api/v1/jobs/snapshot").json()
+    assert snapshot == {
+        "path": context["path"], "workspace_epoch": ws.epoch, "cursor": context["cursor"], "jobs": [],
+    }
+
+    client.post("/api/v1/workspace/close").raise_for_status()
+    empty = client.get("/api/v1/workspace/bootstrap").json()
+    assert empty["path"] is None and empty["cursor"] == 0
+    assert empty["experiments"] == empty["observations"] == empty["datasets"] == []
+
+
+def test_failed_workspace_recovery_keeps_previous_binding(client, tmp_path, monkeypatch):
+    current = client.app.state.workspace
+    original = current.binding()
+    candidate = Workspace(Settings(tmp_path / "target-config"))
+    target = tmp_path / "另一 项目"
+    candidate.create(target, {"name": "目标项目", "region_code": "320682"})
+    candidate.close()
+
+    def fail_recovery(_workspace):
+        raise UserError("测试恢复失败", "restore_failed", 409)
+
+    monkeypatch.setattr(Workspace, "reconcile_interrupted", fail_recovery)
+    client.app.state.access.grant(str(target))
+    response = client.post("/api/v1/workspace/open", json={"path": str(target)})
+    assert response.json()["code"] == "restore_failed"
+    assert current.binding() == original
+    assert current.settings.read()["last_workspace"] == original["path"]
+
+
+def test_readiness_check_does_not_run_hardware_probe(client, monkeypatch):
+    calls = []
+
+    def probe():
+        calls.append(True)
+        return {"device": "test"}
+
+    monkeypatch.setattr("app.api.gpu_info", probe)
+    result = client.get("/health", params={"probe_gpu": "false"}).json()
+    assert result["workspace"] == str(client.app.state.workspace.path)
+    assert result["status"] == "ready" and result["gpu"] == {}
+    assert not calls
+    assert client.get("/health").json()["gpu"]["device"] == "test"
+    assert calls == [True]
+
+
 def test_crud_and_inheritance(client, observation):
     obs = observation["observation"]
     effective = client.get(f"/api/v1/effective-params/observation/{obs['id']}").json()
@@ -265,9 +334,6 @@ def test_independent_databases_migrate_concurrently(tmp_path):
     import threading
 
     from sqlalchemy import inspect
-
-    from app.core import Settings
-    from app.db import Workspace
 
     settings = Settings(tmp_path / "config")
     workspaces = [Workspace(settings) for _ in range(4)]

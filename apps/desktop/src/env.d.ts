@@ -18,6 +18,10 @@ declare global {
     backendPid: number | null
   }
   interface Window {
+    yzptLaunch?: {
+      listen(update: (progress: import('./shell/launch').LaunchProgress | 'ready') => void): void
+      painted(): void
+    }
     yzpt: {
       backend(): Promise<{ baseUrl: string; token: string }>
       dialogs: {
@@ -72,10 +76,22 @@ declare global {
       }
       app: {
         platform: string
+        reportLaunch?(update: import('./shell/launch').LaunchUpdate): void
+        restoreStartupDraft?(title: string, message: string, restore: string, discard: string): Promise<boolean | null>
         theme(theme: string): Promise<void>
         chrome(colors: { overlay: string; symbol: string; background: string }): Promise<void>
         zoom?(factor: number): Promise<void>
+        setCloseToTray?(enabled: boolean): Promise<boolean>
+        notify?(payload: { title: string; body?: string }): Promise<boolean>
+        onOpenBot?(listener: () => void): () => void
         onBackendChange(listener: (ready: boolean) => void): () => void
+        repairs?(): Promise<import('./stores/repairs').RepairProgress[]>
+        cancelRepair?(id: string): Promise<boolean>
+        onRepair?(listener: (progress: import('./stores/repairs').RepairProgress) => void): () => void
+        restart?(): Promise<import('./stores/backendRestart').BackendRestartSignal | null>
+        onRestart?(
+          listener: (restart: import('./stores/backendRestart').BackendRestartSignal) => void,
+        ): () => void
       }
     }
   }

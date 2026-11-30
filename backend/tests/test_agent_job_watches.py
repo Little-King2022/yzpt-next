@@ -193,3 +193,24 @@ def test_home_job_can_resume_its_own_conversation(client):
     until(lambda: read_run(client, successor, headers)["status"] == "completed")
     assert read_run(client, successor, headers)["conversation_id"] == original["conversation_id"]
     assert seen["completion"]["jobs"][0]["state"] == "succeeded"
+
+
+def test_worker_failure_keeps_traceback_evidence_for_the_agent(tmp_path, monkeypatch):
+    import queue
+
+    from app import jobs
+    from app.agent.job_watches import _compact_job
+    from app.cv import jobs as cv_jobs
+
+    def crash(*_args):
+        raise RuntimeError("boom at image 2280")
+
+    monkeypatch.setattr(cv_jobs, "run", crash)
+    messages: queue.Queue = queue.Queue()
+    jobs.worker("cv", str(tmp_path), {}, messages)
+    kind, payload = messages.get_nowait()
+    assert kind == "error" and payload["error_code"] == "worker_error"
+    assert "RuntimeError: boom at image 2280" in payload["error_detail"]
+    compact = _compact_job({"id": "j", "title": "检查标注", "state": "failed", "message": payload["message"],
+                            "error_code": "worker_error", "error_detail": payload["error_detail"]})
+    assert "boom at image 2280" in compact["error_detail"]

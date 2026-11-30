@@ -24,6 +24,8 @@ const KINDS: Record<string, { title: TextKey; approve: TextKey; decline: TextKey
   cv_sam3_annotation: { title: 'cvSam3Approval', approve: 'cvSam3Approve', decline: 'declineAction', icon: 'arrow_download', danger: false },
   cv_set_default: { title: 'cvSetDefaultApproval', approve: 'approveSwitch', decline: 'declineAction', icon: 'arrow_swap', danger: false },
   cv_delete_task: { title: 'cvDeleteTaskApproval', approve: 'approvePermanentDelete', decline: 'keepFiles', icon: 'delete', danger: true },
+  cv_delete_model: { title: 'cvDeleteModelApproval', approve: 'approvePermanentDelete', decline: 'keepFiles', icon: 'delete', danger: true },
+  cv_delete_dataset: { title: 'cvDeleteDatasetApproval', approve: 'approvePermanentDelete', decline: 'keepFiles', icon: 'delete', danger: true },
 }
 const kind = computed(() => {
   const action = String(props.run.pending_approvals?.[0]?.metadata?.action ?? 'permanent_delete')

@@ -86,6 +86,24 @@ async function restore(slot: string) {
   const entry = await workbench.perform(() => store.setDefault({ slot, model_id: null, reason: '' }))
   if (entry) ElMessage.success(`${mt('defaultChanged')}：${slotLabel(slot)}`)
 }
+const deleting = ref('')
+async function remove(model: CvModel) {
+  if (model.scope !== 'user' || defaultsFor(model).length) return
+  try {
+    await confirmAction(`${mt('deleteModel')}「${model.name}」？`, '', {
+      confirmButtonText: mt('remove'),
+      cancelButtonText: mt('cancel'),
+      type: 'warning',
+      danger: true,
+    })
+  } catch {
+    return
+  }
+  deleting.value = model.id
+  const removed = await workbench.perform(() => store.deleteModel(model.id))
+  deleting.value = ''
+  if (removed) ElMessage.success(`${mt('modelDeleted')}：${model.name}`)
+}
 const history = computed(() => [...store.defaults.history].reverse().slice(0, 30))
 const modelName = (id: string | null | undefined, slot: string) =>
   id ? (store.models.find((item) => item.id === id)?.name ?? id) : emptyDefault(slot)
@@ -145,21 +163,38 @@ const modelName = (id: string | null | undefined, slot: string) =>
             }}</span>
             <span v-if="applicability(model)" class="scope">{{ applicability(model) }}</span>
           </div>
-          <div v-if="model.scope === 'user' && slotsFor(model).length" class="model-actions">
-            <YSelect
-              :model-value="choice[model.id] || slotsFor(model)[0].value"
-              :options="slotsFor(model)"
-              variant="ghost"
-              :aria-label="mt('defaultSlot')"
-              @update:model-value="(value: string) => (choice[model.id] = value)"
-            />
+          <div v-if="model.scope === 'user'" class="model-actions">
+            <template v-if="slotsFor(model).length">
+              <YSelect
+                :model-value="choice[model.id] || slotsFor(model)[0].value"
+                :options="slotsFor(model)"
+                variant="ghost"
+                :aria-label="mt('defaultSlot')"
+                @update:model-value="(value: string) => (choice[model.id] = value)"
+              />
+              <button
+                type="button"
+                class="button small"
+                :disabled="!model.available"
+                @click="makeDefault(model)"
+              >
+                {{ mt('setDefault') }}
+              </button>
+            </template>
             <button
               type="button"
-              class="button small"
-              :disabled="!model.available"
-              @click="makeDefault(model)"
+              class="agent-icon-button small model-delete"
+              :data-model="model.id"
+              :disabled="defaultsFor(model).length > 0 || deleting === model.id"
+              :aria-label="`${mt('deleteModel')} ${model.name}`"
+              :title="
+                defaultsFor(model).length
+                  ? `${mt('defaultFor')}：${defaultsFor(model).join('、')}`
+                  : mt('deleteModel')
+              "
+              @click="remove(model)"
             >
-              {{ mt('setDefault') }}
+              <Icon name="delete" :size="14" />
             </button>
           </div>
         </article>
@@ -304,6 +339,13 @@ const modelName = (id: string | null | undefined, slot: string) =>
   justify-content: flex-end;
   padding-top: 4px;
   border-top: 1px solid var(--yz-border);
+}
+.model-delete:hover:not(:disabled) {
+  color: var(--yz-danger);
+}
+.model-delete:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .history-details {
   font-size: var(--yz-fs-xs);

@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
@@ -19,7 +20,7 @@ test('developer mode: toggle, panel tabs, logs and DevTools', async () => {
       YZPT_USER_DATA: join(directory, '中文 设置'),
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   try {
@@ -147,7 +148,7 @@ test('developer mode: session id, turn usage, run log and detached window', asyn
       YZPT_USER_DATA: join(directory, 'settings'),
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const clipboard = () => app.evaluate(({ clipboard }) => clipboard.readText())

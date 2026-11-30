@@ -113,6 +113,8 @@ function createRegistry(store: Store) {
     store.mapAction(name)
     store.openDocument('map')
   }
+  /** Checked map tools toggle: activating the current one again returns to selection. */
+  const toggleTool = (name: string) => () => tool(store.tool === name ? 'select' : name)()
   // Project and trial structure
   add({
     id: 'project.new',
@@ -293,7 +295,7 @@ function createRegistry(store: Store) {
       featureId,
       when: 'observation.open',
       checked: toggle ? () => store.tool === id : undefined,
-      run: toggle ? tool(id) : () => store.mapAction(id),
+      run: toggle ? toggleTool(id) : () => store.mapAction(id),
     })
   add({
     id: 'map.swipe',
@@ -599,7 +601,13 @@ function createRegistry(store: Store) {
   const byId = Object.fromEntries(definitions.map((command) => [command.id, command]))
   byId['data.raster'].menu = ['data.raster', 'data.table', 'data.pointcloud']
   function enabled(command: Command) {
-    return store.connected && command.flag !== 'hidden' && when(command.when, context.value)
+    return (
+      store.connected &&
+      !store.workspaceLoad &&
+      !store.workspaceLoadError &&
+      command.flag !== 'hidden' &&
+      when(command.when, context.value)
+    )
   }
   async function execute(id: string) {
     const command = byId[id]

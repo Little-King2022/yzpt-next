@@ -214,3 +214,9 @@ class DefaultModelRequest(BaseModel):
     model_id: str | None = Field(default=None, max_length=64, description="None restores the built-in default")
     reason: str = Field(default="", max_length=300)
     task_id: str | None = Field(default=None, max_length=128)
+
+
+class DeleteModelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model_id: str = Field(min_length=1, max_length=64)
+    reason: str = Field(default="", max_length=300)

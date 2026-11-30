@@ -3,7 +3,10 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  nativeImage,
+  Notification,
   shell,
+  Tray,
   Menu,
   type BrowserWindowConstructorOptions,
 } from 'electron'
@@ -11,6 +14,7 @@ import { dirname, join } from 'node:path'
 import { readFile, copyFile, realpath, stat, writeFile } from 'node:fs/promises'
 import log from 'electron-log/main'
 import { Backend } from './backend'
+import type { LaunchProgress, LaunchUpdate } from '../../src/shell/launch'
 
 const backend = new Backend()
 app.setName('YZPT')
@@ -18,16 +22,32 @@ app.setPath('userData', join(app.getPath('appData'), 'YZPT'))
 if (!app.isPackaged && process.env.YZPT_USER_DATA)
   app.setPath('userData', process.env.YZPT_USER_DATA)
 let window: BrowserWindow | undefined
+let launchWindow: BrowserWindow | undefined
+let workbenchShown = false
+let tray: Tray | undefined
+let closeToTray = false
+let quittingApp = false
 let exiting = false
 let developer = false
 log.initialize()
 const appId = app.isPackaged ? 'org.yzpt.desktop' : 'org.yzpt.desktop.dev'
 app.setAppUserModelId(appId)
+const showMainWindow = () => {
+  // The workbench stays hidden until startup hands over from the launch window.
+  if (!workbenchShown) {
+    if (launchWindow?.isMinimized()) launchWindow.restore()
+    if (launchWindow?.isVisible()) launchWindow.focus()
+    return
+  }
+  if (!window || window.isDestroyed()) return
+  if (!window.isVisible()) window.show()
+  if (window.isMinimized()) window.restore()
+  window.focus()
+}
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => {
-    if (window?.isMinimized()) window.restore()
-    window?.focus()
+    showMainWindow()
   })
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
@@ -51,13 +71,74 @@ else {
       }
       return target
     }
+    let launchProgress: LaunchProgress | 'ready' | undefined
+    let launchHandoff: ReturnType<typeof setTimeout> | undefined
+    const closeLaunchWindow = () => {
+      const splash = launchWindow
+      launchWindow = undefined
+      splash?.destroy()
+    }
+    const showWorkbench = () => {
+      if (exiting || workbenchShown || !window || window.isDestroyed()) return
+      clearTimeout(launchHandoff)
+      workbenchShown = true
+      window.show()
+      window.webContents.setBackgroundThrottling(true)
+      closeLaunchWindow()
+    }
+    const failStartup = (error: unknown) => {
+      if (exiting) return
+      log.error(error)
+      dialog.showErrorBox('启动失败', String(error))
+      app.quit()
+    }
     try {
-      await backend.start()
+      const rendererUrl = process.env.ELECTRON_RENDERER_URL
+      const rendererDir = join(import.meta.dirname, '../renderer')
+      const splash = createWindow({
+        width: 840,
+        height: 430,
+        title: '育种表型信息筛选平台',
+        center: true,
+        frame: false,
+        resizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        show: false,
+        backgroundColor: '#fcfdfb',
+        webPreferences: {
+          preload: join(import.meta.dirname, '../preload/launch.cjs'),
+          partition: 'yzpt-launch',
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+        },
+      })
+      launchWindow = splash
+      splash.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      splash.webContents.on('will-navigate', (event) => event.preventDefault())
+      splash.once('ready-to-show', () => {
+        if (!exiting && launchWindow === splash) splash.show()
+      })
+      splash.on('closed', () => {
+        if (launchWindow !== splash) return
+        launchWindow = undefined
+        app.quit()
+      })
+      const splashRenderer = rendererUrl
+        ? splash.loadURL(new URL('launch.html', rendererUrl).href)
+        : splash.loadFile(join(rendererDir, 'launch.html'))
+      void splashRenderer.catch((error: unknown) => {
+        if (launchWindow !== splash) return
+        log.warn('无法加载开屏', error)
+        closeLaunchWindow()
+      })
       window = createWindow({
         width: 1440,
         height: 940,
         minWidth: 1050,
         minHeight: 680,
+        show: false,
         title: '育种表型信息筛选平台',
         titleBarStyle: 'hidden',
         ...(process.platform === 'darwin' && { trafficLightPosition: { x: 12, y: 10 } }),
@@ -67,19 +148,93 @@ else {
         backgroundColor: '#f4f6f5',
         webPreferences: {
           preload: join(import.meta.dirname, '../preload/index.cjs'),
+          backgroundThrottling: false,
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
         },
       })
+      window.webContents.on('render-process-gone', (_event, details) => {
+        if (!workbenchShown) failStartup(new Error(`工作台进程已退出（${details.reason}）`))
+      })
+      window.webContents.on('preload-error', (_event, _path, error) => {
+        if (!workbenchShown) failStartup(error)
+      })
+      ipcMain.on('launch:listen', ({ sender }) => {
+        if (sender === launchWindow?.webContents && launchProgress)
+          sender.send('launch:progress', launchProgress)
+      })
+      ipcMain.on('launch:painted', ({ sender }) => {
+        if (sender === launchWindow?.webContents && launchProgress === 'ready') showWorkbench()
+      })
+      ipcMain.handle(
+        'launch:restore-draft',
+        async ({ sender }, title: string, message: string, restore: string, discard: string) => {
+          if (sender !== window?.webContents || workbenchShown || exiting) return null
+          if (![title, message, restore, discard].every((text) => typeof text === 'string' && text.length <= 512))
+            throw new Error('Invalid startup prompt')
+          const options = {
+            type: 'question' as const,
+            title,
+            message,
+            buttons: [restore, discard],
+            defaultId: 0,
+            cancelId: 1,
+          }
+          const result = launchWindow?.isVisible()
+            ? await dialog.showMessageBox(launchWindow, options)
+            : await dialog.showMessageBox(options)
+          return result.response === 0
+        },
+      )
+      ipcMain.on('launch:update', ({ sender }, update: LaunchUpdate) => {
+        if (sender !== window?.webContents || workbenchShown || exiting) return
+        if (update === 'unavailable') {
+          failStartup(new Error('工作台加载失败'))
+          return
+        }
+        if (update === 'retryable-error') {
+          showWorkbench()
+          return
+        }
+        if (launchProgress === 'ready') return
+        if (update === 'ready') {
+          if (!launchWindow?.isVisible()) {
+            showWorkbench()
+            return
+          }
+          launchProgress = 'ready'
+          launchWindow.webContents.send('launch:progress', launchProgress)
+          // Allow the last progress frame to paint without depending on the splash renderer.
+          launchHandoff = setTimeout(showWorkbench, 180)
+          return
+        }
+        if (
+          !update ||
+          !['connect', 'open', 'close', 'structure', 'observation', 'view'].includes(update.phase) ||
+          typeof update.name !== 'string' ||
+          !['full', 'system', 'reduced'].includes(update.motion)
+        ) return
+        launchProgress = { phase: update.phase, name: update.name, motion: update.motion }
+        launchWindow?.webContents.send('launch:progress', launchProgress)
+      })
       backend.onChange = (ready) => {
         window?.webContents.send('backend:changed', ready)
       }
+      backend.onRepair = (progress) => {
+        window?.webContents.send('backend:repair', progress)
+      }
+      backend.onRestart = (restart) => {
+        window?.webContents.send('backend:restart', restart)
+      }
+      ipcMain.handle('backend:repairs', () => backend.repairProgress)
+      ipcMain.handle('backend:restart', () => backend.restart ?? null)
+      ipcMain.handle('backend:repair-cancel', (_event, id: unknown) =>
+        typeof id === 'string' && backend.cancelRepair(id))
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       window.webContents.on('will-navigate', (event, url) => {
         if (url !== window?.webContents.getURL()) event.preventDefault()
       })
-      ipcMain.handle('backend:credentials', () => backend.credentials)
       const devShortcuts = (target: BrowserWindow) =>
         target.webContents.on('before-input-event', (event, input) => {
           if (!developer || input.type !== 'keyDown' || input.isAutoRepeat) return
@@ -115,10 +270,57 @@ else {
       } = {}
       const sendMonitorDetached = () =>
         window?.webContents.send('monitor:detached', !!monitorWindow)
+      window.on('close', (event) => {
+        if (!quittingApp && !exiting && closeToTray && tray) {
+          event.preventDefault()
+          window?.hide()
+        }
+      })
       window.on('closed', () => {
+        window = undefined
         devWindow?.close()
         monitorWindow?.close()
+        if (!workbenchShown) app.quit()
       })
+      if (!process.env.ELECTRON_RENDERER_URL || process.env.YZPT_ENABLE_TRAY === '1') {
+        try {
+          const iconPath =
+            windowIcon ??
+            join(
+              app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'),
+              'app-icon.ico',
+            )
+          const image = nativeImage.createFromPath(iconPath)
+          if (!image.isEmpty()) {
+            tray = new Tray(image)
+            tray.setToolTip('育种表型信息筛选平台')
+            tray.setContextMenu(
+              Menu.buildFromTemplate([
+                { label: '打开主窗口', click: () => showMainWindow() },
+                {
+                  label: '个人助理',
+                  click: () => {
+                    showMainWindow()
+                    window?.webContents.send('bot:open')
+                  },
+                },
+                { type: 'separator' },
+                {
+                  label: '退出',
+                  click: () => {
+                    quittingApp = true
+                    app.quit()
+                  },
+                },
+              ]),
+            )
+            tray.on('click', () => showMainWindow())
+            tray.on('double-click', () => showMainWindow())
+          }
+        } catch (trayErr) {
+          log.warn('System tray initialization skipped:', trayErr)
+        }
+      }
       const openMonitorWindow = async () => {
         if (monitorWindow) {
           if (monitorWindow.isMinimized()) monitorWindow.restore()
@@ -487,7 +689,11 @@ else {
         if (!response.ok) throw new Error('文档文件不存在或不可访问')
         const file = await response.json() as { path: string; name: string }
         const path = await realpath(file.path)
-        if (!/\.(docx|xlsx|pdf)$/i.test(path) || !(await stat(path)).isFile()) throw new Error('文档格式无效')
+        if (
+          !/\.(docx|xlsx|pdf|png|jpe?g|webp|gif|csv|tsv|json|geojson|md|txt|zip)$/i.test(path) ||
+          !(await stat(path)).isFile()
+        )
+          throw new Error('产物格式无效')
         if (action === 'show') shell.showItemInFolder(path)
         else if (action === 'open') {
           const error = await shell.openPath(path)
@@ -548,16 +754,52 @@ else {
           window?.setWindowButtonPosition({ x: 12, y: Math.round(10 + (36 * zoom - 36) / 2) })
         else window?.setTitleBarOverlay({ height: Math.round(36 * zoom) })
       })
-      if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)
-      else await window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+      ipcMain.handle('app:closeToTray', (_event, enabled: unknown) => {
+        closeToTray = enabled === true
+        return closeToTray
+      })
+      ipcMain.handle('app:notify', (_event, payload: unknown) => {
+        if (!payload || typeof payload !== 'object' || !Notification.isSupported()) return false
+        const { title, body } = payload as Record<string, unknown>
+        if (typeof title !== 'string' || !title.trim()) return false
+        const notification = new Notification({
+          title: title.slice(0, 120),
+          body: typeof body === 'string' ? body.slice(0, 280) : '',
+          ...(windowIcon ? { icon: windowIcon } : {}),
+        })
+        notification.on('click', () => {
+          showMainWindow()
+          window?.webContents.send('bot:open')
+        })
+        notification.show()
+        return true
+      })
+      const startup = backend.start()
+      ipcMain.handle('backend:credentials', async () => {
+        await startup
+        return backend.credentials
+      })
+      const renderer = rendererUrl
+        ? window.loadURL(rendererUrl)
+        : window.loadFile(join(rendererDir, 'index.html'))
+      await Promise.all([
+        startup,
+        renderer.catch((error: NodeJS.ErrnoException) => {
+          // Reloading during startup can supersede the initial navigation.
+          if (error.code !== 'ERR_ABORTED') throw error
+        }),
+      ])
     } catch (error) {
-      log.error(error)
-      dialog.showErrorBox('启动失败', String(error))
-      app.quit()
+      failStartup(error)
     }
   })
-  app.on('window-all-closed', () => app.quit())
+  app.on('window-all-closed', () => {
+    if (!closeToTray || !tray || quittingApp) app.quit()
+  })
   app.on('before-quit', (event) => {
+    quittingApp = true
+    tray?.destroy()
+    tray = undefined
     if (exiting) return
     event.preventDefault()
     exiting = true

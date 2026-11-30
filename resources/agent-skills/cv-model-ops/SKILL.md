@@ -39,17 +39,19 @@ Do not stop at “unsupported format” when a real M1/M2 task exposes a reusabl
 3. If the issue is a reproducible application defect or a generally useful missing M1/M2 adapter,
    discover and load `backend_maintenance`. Use `list_application_sources`,
    `find_application_sources` or `search_application_source` to locate exact managed files; never
-   guess module paths. Open only the relevant sources and tests, then load `code_workspace`, add the
-   smallest reusable implementation, and stage it with targeted pytest selectors. Desktop changes
-   are typechecked automatically; never build Vue for verification.
-4. The repair supervisor applies the candidate only after the current run and Jobs are idle. It
+   guess module paths; read code you will not change with `read_application_source`. Open only the
+   sources and tests you will change, then load `code_workspace`, add the smallest reusable
+   implementation, run `check_backend_repair` with targeted pytest selectors until it passes, and
+   stage the same hashes. Desktop changes are typechecked by the check; never build Vue for
+   verification. Follow the `application-revision` Skill (Harness 自进化) for multi-file changes.
+4. The self-evolution supervisor applies the candidate only after the current run and Jobs are idle. It
    checks source revisions, verifies the candidate, restarts the backend and rolls back failures.
-5. After reconnection, read the repair result, inspect the original modelling task/source again and
-   retry the blocked domain operation. A successful repair is an intermediate result; the dataset
+5. After reconnection, read the self-evolution result, inspect the original modelling task/source again
+   and retry the blocked domain operation. A successful self-evolution is an intermediate result; the dataset
    import, validation or training task remains the completion condition.
 
-Managed repair covers backend application/tests, desktop renderer/Electron source and Agent Skills.
-The independent repair supervisor/launcher, repository controls, secrets, generated dependencies and the
+Harness 自进化 covers backend application/tests, desktop renderer/Electron source and Agent Skills.
+The independent self-evolution supervisor/launcher, repository controls, secrets, generated dependencies and the
 read-only legacy `../CODE` tree are not editable by the Agent.
 
 ## Search before training
@@ -148,6 +150,13 @@ actually be scored against. See [dinov3.md](dinov3.md).
   and does not change defaults. `set_default_cv_model` switches an algorithm slot
   (`legacy:tiller_count`, `legacy:disease_detection`, `task:semantic_segmentation`, ...) after user approval; history is kept
   and old Jobs keep their model.
+- `delete_cv_model` removes a user-library model version only when the user asks for it; it needs
+  approval, refuses bundled models and models that are still a default, and leaves the modelling task
+  records and the candidate evaluation untouched. To delete a model that is still a default, first
+  switch or restore that slot with `set_default_cv_model` (also approved).
+- `delete_cv_dataset` removes a dataset from its task only when the user asks for it; it needs
+  approval and keeps frozen snapshots, splits and files on disk. Archive or restore a task with
+  `update_modelling_task(status="archived" | "active")`; `delete_modelling_task` deletes it.
 - Supply a base slug such as `rice-panicle-segformer-b0`. The model library assigns the version suffix.
 - For semantic models, pass `training_gsd_cm` when the user has supplied the fixed GSD at model input
   size. Otherwise call `read_cv_training_gsd`. A value from the frozen training subset is recorded

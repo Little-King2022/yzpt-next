@@ -230,10 +230,8 @@ const size = computed(() => {
     translate: 250% 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .attachment-ring,
-  .attachment-progress span {
-    animation-duration: 3s;
-  }
+:root[data-motion='reduced'] .attachment-ring,
+:root[data-motion='reduced'] .attachment-progress span {
+  animation: none;
 }
 </style>

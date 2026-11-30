@@ -102,6 +102,18 @@ def main():
             })
             saved.raise_for_status()
             result["result_set"] = saved.json()["id"]
+        if "--classic-startup" in sys.argv:
+            target = result["observations"][0]
+            client.put("/api/v1/settings", json={"layout": {"version": 2}}).raise_for_status()
+            client.put("/api/v1/view-state", json={
+                "observation_id": target["id"], "dataset_id": target["rgb"],
+            }).raise_for_status()
+            plots = client.get("/api/v1/plots", params={"observation_id": target["id"]})
+            plots.raise_for_status()
+            collection = plots.json()
+            collection.pop("warnings", None)
+            collection["features"] = []
+            client.put(f"/api/v1/drafts/{target['id']}", json={"collection": collection}).raise_for_status()
     print(json.dumps(result, ensure_ascii=False))
 
 

@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { serveRecommendations } from './recommendationFixture'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -87,7 +88,7 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
     },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     await expect(page.locator('.launcher-tile.primary')).toBeVisible()
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
@@ -194,6 +195,10 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
     await followUpSlot.scrollIntoViewIfNeeded()
     const followUp = followUpSlot.locator('.recommendation-entry')
     await expect(followUp.first()).toBeVisible()
+    await page.evaluate(async () => {
+      const { useWorkbench } = await import('/src/stores/workbench.ts' as string)
+      await useWorkbench().setAppearance({ motion: 'system' })
+    })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await expect(followUp.first()).toHaveCSS('animation-name', 'none')
     await page.emulateMedia({ reducedMotion: 'no-preference' })

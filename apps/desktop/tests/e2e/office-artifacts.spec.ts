@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -86,7 +87,7 @@ test('office tools deliver real files with preview and desktop actions in conver
     },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await workbenchWindow(app)
     const errors: string[] = []
     page.on('console', (message) => {
       if (message.type() === 'warning' || message.type() === 'error')

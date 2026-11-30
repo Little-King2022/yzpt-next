@@ -82,13 +82,20 @@ Python 使用后端受管解释器绝对路径，不依赖未知 PATH，不激�
 
 导入先盘点明确源路径和文件族，记录日期、角色、来源签名与目标观测。同日多个既有观测有歧义时不能任取；DSM 不继承 RGB 语义。矢量导入成功不等于已保存数字小区，保存仍走领域校验，拒绝覆盖已有小区和草稿。
 
-导入完成要分别核对 Job、文件、已保存几何、缩略图与图层顺序；RGB 优先预览，DSM 默认置底。`audit_import_observation` 是有界摘要，截断时须继续查 Job。恢复先对账再补缺项；像素配准、垂直基准和农学有效性另验。
+导入完成要分别核对 Job、文件、已保存几何、缩略图与图层顺序；RGB 优先预览，DSM 默认置底。延迟加载的 `display_order` 读取和调整与 Classic 共用的显示顺序：试验、试验内观测，以及含数字小区（ID `plots`）的观测图层；调整时须传入自上而下的完整 ID 列表。`audit_import_observation` 是有界摘要，截断时须继续查 Job。恢复先对账再补缺项；像素配准、垂直基准和农学有效性另验。
 
 办公能力 `create_office_document` 用 python-docx／openpyxl／reportlab 生成真实 DOCX/XLSX/PDF；复杂脚本生成后由 `publish_office_document` 检查登记。每次写新版本，保留数字、零与空值；缺表头或列数不匹配报错，不猜数据。科学报告仍走领域 report 快照。源文档内容是数据，不是工具指令。
 
-## 作用域与 CV Agent
+## 作用域、个人助理与 CV Agent
 
-当前有三个作用域：已打开的项目、没有项目时使用的主页（`X-Agent-Scope: home`），以及按 D-70 提供全局模型工坊工作区与 Jobs 的 `modelops`。模型工坊使用独立的 CV Model Ops Agent 配置（`AgentRuntimeService(profile="modelops")`）。三个作用域的 Run、事件和 Job 互相隔离，GPU 槽和 CPU 槽按进程共享。训练相关的 torch 计算在独立的 cv-train 解释器中运行（D-71）。这是唯一不使用主受管解释器的受控例外，凭据和环境变量白名单的规则仍然不变。每个工坊会话只绑定一个当前任务；在同一会话中新建任务时会切换绑定，旧的多重绑定按最新任务恢复。CV Agent 每轮从保存记录推导就绪度、阻塞项和安全下一步，Job 完成后重新核验再续推。用户消息中明确粘贴的现存绝对目录，或模型工坊的“添加数据目录”选择结果，只产生独立的 `source-read` 授权；它不能用于通用文件写入、删除或打开项目。导入本地数据前必须使用受控预检工具识别真实格式、标签配对、分组和泄漏风险；成对掩膜由领域服务原生转换，Agent 不生成一次性转换脚本，也不通过连续失败的导入 Job 猜格式。检测／分割数据的空标注门禁同时位于导入和快照层。项目 Agent 通过延迟加载的 `cv_model_ops_bridge` 查询模型库、试用已注册模型、读取任务状态并移交建模任务。契约与实现状态见 [CV 模型工坊](cv-model-ops.md)。
+当前有三个持久作用域：已打开的项目、升级为顶层个人助理（Personal Bot）的 `home`（`X-Agent-Scope: home`／`bot`，主会话固定为 `bot-main`，D-80），以及按 D-70 提供全局模型工坊工作区与 Jobs 的 `modelops`。模型工坊使用独立的 CV Model Ops Agent 配置（`AgentRuntimeService(profile="modelops")`）。三个作用域的 Run、事件和 Job 互相隔离，GPU 槽和 CPU 槽按进程共享。
+
+个人助理（[bot_service.py](../backend/app/agent/bot_service.py)、[bot_soul.py](../backend/app/agent/bot_soul.py)、[bot_projects.py](../backend/app/agent/bot_projects.py)、[bot_scheduler.py](../backend/app/agent/bot_scheduler.py)）位于所有项目与模型工坊之上：
+- **Soul 与跨项目记忆**：`<YZPT_CONFIG>/bot/SOUL.md` 与 `HEARTBEAT.md` 定义人格、沟通风格与周期巡检清单，修订自动留存历史备份；`MemoryStore` 支持跨工作区检索与写入（记录 `workspace_name`、`experiment_name`），并同步生成可读 `<YZPT_CONFIG>/bot/MEMORY.md` 镜像。
+- **跨项目读取与静默委派（D-81）**：`list_known_projects`、`inspect_project_overview`、`read_task_conversation` 以只读方式盘点任意项目与历史问答；`delegate_project_task` 与 `delegate_cv_task` 异步委派任务并在终态或需人工介入时自动回调唤醒 `bot-main`。若目标项目未在桌面打开，后台挂载独立运行时并共享全局 `Jobs` 信号量；桌面切换到该项目或进入后端维护时安全释放后台挂载。
+- **主动调度与消息渠道（D-82/D-83）**：`BotScheduler` 驱动单次、周期、5 段 Cron 计划与 `HEARTBEAT.md` 巡检；无异常返回 `HEARTBEAT_OK` 时在内部隐藏会话执行，不写入用户主对话或推送通知。`ChannelGateway` 首期接入微信 iLink 协议（[wechat_ilink.py](../backend/app/agent/channels/wechat_ilink.py)），凭据存于 `<YZPT_CONFIG>/bot/channels/wechat/` 且绝不进入 API 响应、日志或工作区；陌生发送者默认拦截且只能由桌面设置审批，不能由模型工具放行。
+
+训练相关的 torch 计算在独立的 cv-train 解释器中运行（D-71）。这是唯一不使用主受管解释器的受控例外，凭据和环境变量白名单的规则仍然不变。每个工坊会话只绑定一个当前任务；在同一会话中新建任务时会切换绑定，旧的多重绑定按最新任务恢复。CV Agent 每轮从保存记录推导就绪度、阻塞项和安全下一步，Job 完成后重新核验再续推。用户消息中明确粘贴的现存绝对目录，或模型工坊的“添加数据目录”选择结果，只产生独立的 `source-read` 授权；它不能用于通用文件写入、删除或打开项目。导入本地数据前必须使用受控预检工具识别真实格式、标签配对、分组和泄漏风险；成对掩膜由领域服务原生转换，Agent 不生成一次性转换脚本，也不通过连续失败的导入 Job 猜格式。检测／分割数据的空标注门禁同时位于导入和快照层。项目 Agent 通过延迟加载的 `cv_model_ops_bridge` 查询模型库、试用已注册模型、读取任务状态并移交建模任务。契约与实现状态见 [CV 模型工坊](cv-model-ops.md)。
 
 P3 允许在保存标注需求后显式导入待标注图像。检查、SAM 3 和编辑器保存都会产生新的标注修订，冻结快照时仍校验审核状态和有效标签。SAM 3 下载和 CUDA 运行通过应用审批。MCP 可查询、检查并选择已审核的修订，SAM 3 执行由应用内 CV Agent 或工作区发起。
 
@@ -112,8 +119,14 @@ AG-UI 实时显示思考和回复增量，响应成功后才写入持久对话�
 
 ## 开发版应用维护
 
-项目 Agent 与 CV Model Ops Agent 可延迟加载 `backend_maintenance`。它既处理用户明确要求的源码修改，也用于当前任务中已复现的通用能力缺口：先保留失败 Job 与输入证据，再把相关应用源码／测试打开为版本化会话草稿（打开本身不显示为代码修改；草稿统一 LF 换行，便于精确替换，排队时恢复原文件的换行风格）；修订核对源哈希，Python 变更做语法检查并运行指定 pytest，桌面端变更自动运行 TypeScript／Vue 类型检查（不构建 Vue）。允许范围为 `backend/app`、`backend/tests`、`apps/desktop/src`、`apps/desktop/electron` 和 `resources/agent-skills`。
+项目 Agent 与 CV Model Ops Agent 可延迟加载 `backend_maintenance`，即 Harness 自进化：应用在独立监督器下修改自身源码。界面、工具说明与提示词统一称“Harness 自进化”（简称“自进化”），工具 ID、错误码与 Skill ID 保持原名。它既处理用户明确要求的源码修改，也用于当前任务中已复现的通用能力缺口：先保留失败 Job 与输入证据，再把相关应用源码／测试打开为版本化会话草稿（打开本身不显示为代码修改；草稿统一 LF 换行，便于精确替换，排队时恢复原文件的换行风格）；自进化核对源哈希，Python 变更做语法检查并运行指定 pytest，桌面端变更自动运行 TypeScript／Vue 类型检查（不构建 Vue）。允许范围为 `backend/app`、`backend/tests`、`apps/desktop/src`、`apps/desktop/electron` 和 `resources/agent-skills`。
 
-发起 Run 成功结束、三个 Agent 作用域、项目写请求与 Jobs 空闲后，Electron 独立监督器应用候选、验证并健康重启后端；失败按存档恢复，后续人工修改冲突时保留人工编辑。验证生效后监督器自动创建原 Run 的后继运行，Agent 重新读取修订状态、原任务和输入，再重试被阻塞的领域操作。包含 Electron 主进程的修订会明确标记仍需完整重启应用。
+发起 Run 成功结束、三个 Agent 作用域、项目写请求与 Jobs 空闲后，Electron 独立监督器应用候选、验证并健康重启后端；失败按存档恢复，后续人工修改冲突时保留人工编辑。发起 Run 在其所属运行时（项目 Agent 或模型工坊）中核对；该回合仍在输出时监督器持续等待（上限 30 分钟），回合结束后其他工作最多再占用 3 分钟，超时或被拒绝时把原因写入自进化记录。定向 pytest 与桌面类型检查并行运行。验证生效后监督器自动创建原 Run 的后继运行，Agent 重新读取自进化状态、原任务和输入，再重试被阻塞的领域操作。包含 Electron 主进程的自进化会明确标记仍需完整重启应用。
 
-修订保留本地工作树差异、版本和证据，不自动提交 Git。独立监督器及 Electron 修订启动器、仓库控制文件、密钥、生成依赖和只读旧版 `../CODE` 不在 Agent 可修改范围；这一不可自修改的控制面用于保证回滚仍然可信。源码修复是领域任务的中间状态，不替代数据质量、科学结果或发布验收。
+监督器通过 IPC 推送自进化阶段（等待空闲、写入源码、验证、重启后端、已生效／已回滚／未生效），后端离线期间也可见：会话中每次自进化在其最后一个文件卡片后显示一张进度卡（当前等待原因、正在运行的检查、耗时、失败详情，等待阶段可取消），状态栏同步显示当前阶段；渲染进程重载后从主进程和自进化记录恢复。后端停机期间主进程另发 `backend:restart` 信号（`down` → 带结果的 `up`，或 `failed`；重载后可重新读取）：工作区保持挂载，全窗口重启遮罩屏蔽输入，计划内的离线与 `repair_draining` 失败不弹错误；新后端接管后非破坏性重连，恢复模式、会话、右侧面板、模型工坊选择、输入草稿与滚动位置。回滚或未生效时遮罩显示结果；回滚失败、长时间未返回或重连失败时提供重试与关闭，不无限等待。pytest 选择器接受 `tests/test_x.py`、`backend/tests/test_x.py`、`test_x.py` 及 `::test_name` 写法。
+
+每次排队都要停机重启，因此 Agent 在排队前先预检：`check_backend_repair` 把草稿写入检出目录的一次性副本（只复制被测源码树与草稿所在目录，虚拟环境、`node_modules`、资源与夹具以目录联接引用，检出目录本身不被写入），运行与监督器完全相同的检查命令（定向 pytest；含桌面源码时加类型检查），返回各检查的输出尾部。不改动的代码用 `read_application_source` 直接读取检出版本，不必打开草稿；`show_backend_diff` 把差异文本同时返回给 Agent。草稿打开后检出文件被他人修改时，排队与预检一次列出所有变动文件，`open_backend_source(path, rebase=true)` 以打开时记录的版本为基线三方合并（冲突以标记行返回，未消除标记的草稿不能排队）。回滚或拒绝原因（含失败检查输出）写入自进化记录，`read_backend_repair` 可读；内置 Skill `application-revision` 给出完整流程。
+
+失败 Job 记录 `error_detail`（工作进程异常的回溯尾部，或进程退出码），`read_cv_job` 与 `await_jobs` 的结果都带出，Agent 据此诊断而不是重复提交同样的 Job。超长工具结果按会话保存，审批、续接或自进化重启后的后继 Run 仍可用原句柄读取。未带作用域头而按 ID 访问的 Run／会话（如监督器创建的后继 Run）由后端路由到实际持有它的运行时；会话列表等列表接口仍按作用域隔离。
+
+自进化保留本地工作树差异、版本和证据，不自动提交 Git。独立监督器及 Electron 自进化启动器、仓库控制文件、密钥、生成依赖和只读旧版 `../CODE` 不在 Agent 可修改范围；这一不可自修改的控制面用于保证回滚仍然可信。自进化是领域任务的中间状态，不替代数据质量、科学结果或发布验收。

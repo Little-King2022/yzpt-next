@@ -14,6 +14,13 @@ export type RecordView = components['schemas']['Record']
 export type Collection = components['schemas']['PlotCollection']
 export type Job = components['schemas']['JobView']
 export type ObservationStats = components['schemas']['ObservationStats']
+type WorkspaceView = components['schemas']['WorkspaceView']
+type WorkspaceBootstrap = components['schemas']['WorkspaceBootstrap']
+export type WorkspaceLoadPhase = 'connect' | 'open' | 'close' | 'structure' | 'observation' | 'view'
+interface WorkspaceLoad {
+  phase: WorkspaceLoadPhase
+  name: string
+}
 export type DocumentType =
   'overview' | 'map' | 'attributes' | 'tasks' | 'catalog' | 'table' | 'phenotyping' | 'modelops'
 export type InspectorView =
@@ -58,9 +65,29 @@ export const collectionOnly = (data: Collection): Collection => ({
 })
 export const dataValue = <T = string>(record: RecordView | null | undefined, key: string) =>
   record?.data[key] as T | undefined
+/** Layer-stack id of the digital plot layer, shared with the backend. */
+export const PLOT_LAYER = 'plots'
+const positionOf = (record: RecordView) => {
+  const value = record.data.position
+  return typeof value === 'number' ? value : null
+}
+/** Explorer order: arranged items first by position, then the natural order. */
+const byPosition = (natural: (record: RecordView) => string) => (a: RecordView, b: RecordView) => {
+  const left = positionOf(a),
+    right = positionOf(b)
+  if ((left === null) !== (right === null)) return left === null ? 1 : -1
+  if (left !== null && right !== null && left !== right) return left - right
+  return natural(a).localeCompare(natural(b))
+}
+const experimentOrder = byPosition(() => '')
+const observationOrder = byPosition((record) => String(dataValue(record, 'observed_at') ?? ''))
+const layerOrderOf = (record: RecordView) => record.data.style?.order || 0
+const sortLayers = (items: RecordView[]) => items.sort((a, b) => layerOrderOf(b) - layerOrderOf(a))
 
 export const useWorkbench = defineStore('workbench', () => {
-  const workspace = ref<components['schemas']['WorkspaceView']>({ path: null, project: null })
+  const workspace = ref<WorkspaceView>({ path: null, project: null })
+  const workspaceLoad = shallowRef<WorkspaceLoad | null>(null)
+  const workspaceLoadError = shallowRef<{ name: string; message: string } | null>(null)
   const experiments = ref<RecordView[]>([]),
     observations = ref<RecordView[]>([]),
     sensors = ref<RecordView[]>([]),
@@ -84,9 +111,12 @@ export const useWorkbench = defineStore('workbench', () => {
   const externalPlotRevision = ref<number | null>(null)
   let history = new History(collection.value)
   let draftTimer: ReturnType<typeof setTimeout> | undefined
+  let workspaceTask: Promise<unknown> | undefined
   let streamController: AbortController | undefined
   let jobSubscriptionGeneration = 0
   let hierarchyRequest = 0
+  let statsRequest = 0
+  let gpuRequest = 0
   let contextRequest = 0
   const jobEventVersions = new Map<string, number>()
   let lifecycle = 0
@@ -165,6 +195,38 @@ export const useWorkbench = defineStore('workbench', () => {
   const activeExperiment = computed(() =>
     experiments.value.find((item) => item.id === experimentId.value),
   )
+  const observationsByExperiment = computed(() => {
+    const groups = new Map<string, RecordView[]>()
+    for (const item of observations.value) {
+      if (!item.parent_id) continue
+      const group = groups.get(item.parent_id)
+      if (group) group.push(item)
+      else groups.set(item.parent_id, [item])
+    }
+    for (const group of groups.values()) group.sort(observationOrder)
+    return groups
+  })
+  /** Explorer order of one experiment's observations (analyses keep date order). */
+  function orderedObservations(experiment: string) {
+    return observationsByExperiment.value.get(experiment) ?? []
+  }
+  /** Datasets in the layer list; plot crops are listed under their observation instead. */
+  const listedDatasets = computed(() =>
+    datasets.value.filter((item) => item.data.kind !== 'plot_crop'),
+  )
+  const plotLayerOrder = computed(() => {
+    const value = activeObservation.value?.data.plot_layer_order
+    return typeof value === 'number' ? value : null
+  })
+  /** Top-to-bottom layer stack: listed datasets plus the plot layer, on top until arranged. */
+  const layerStack = computed<string[]>(() => {
+    const ids = listedDatasets.value.map((item) => item.id),
+      order = plotLayerOrder.value
+    if (order === null) return [PLOT_LAYER, ...ids]
+    const index = listedDatasets.value.findIndex((item) => layerOrderOf(item) < order)
+    ids.splice(index < 0 ? ids.length : index, 0, PLOT_LAYER)
+    return ids
+  })
   const experimentObservations = computed(() =>
     observations.value
       .filter((item) => item.parent_id === experimentId.value)
@@ -205,48 +267,105 @@ export const useWorkbench = defineStore('workbench', () => {
     try {
       return await action()
     } catch (error) {
-      showErrorToast(error instanceof Error ? error.message : t('error'))
+      showErrorToast(error instanceof Error ? error.message : t('error'), error)
     }
   }
-  async function initialize() {
-    await connect()
+  async function refreshGpu() {
+    const request = ++gpuRequest
     const health = unwrap(await api().GET('/health'))
-    connected.value = true
+    if (request !== gpuRequest || !connected.value) return
     const device = String(health.gpu.device || 'CPU')
     gpu.value = device
     gpuAvailable.value = Boolean(health.gpu.available ?? !/^cpu$/i.test(device))
-    const settings = unwrap(await api().GET('/api/v1/settings'))
+  }
+  function applySettings(settings: components['schemas']['SettingsView']) {
     theme.value = settings.theme || 'light'
-    await window.yzpt?.app.theme(theme.value)
+    void window.yzpt?.app.theme(theme.value)
     recent.value = settings.recent || []
     layout.value = settings.layout || null
     preferences.value = settings.preferences || {}
     Object.assign(panels, preferences.value.panels || {})
     if (preferences.value.grid) Object.assign(grid.settings, preferences.value.grid)
-    workspace.value = unwrap(await api().GET('/api/v1/workspace'))
-    if (workspace.value.path) await restoreWorkspace()
-    await subscribeJobs()
   }
-  async function subscribeJobs() {
-    const generation = ++jobSubscriptionGeneration
-    streamController?.abort()
-    let cursor = 0
-    jobEventVersions.clear()
-    if (workspace.value.path) {
-      const snapshot = unwrap(await api().GET('/api/v1/agent/snapshot'))
-      if (generation !== jobSubscriptionGeneration) return
-      jobs.value = snapshot.jobs
-      cursor = snapshot.cursor
-      for (const job of snapshot.jobs) jobEventVersions.set(job.id, cursor)
-      await refreshHierarchy()
-      if (generation !== jobSubscriptionGeneration) return
+  function loadPhase(phase: WorkspaceLoadPhase, name = workspaceLoad.value?.name ?? '') {
+    workspaceLoad.value = { phase, name }
+  }
+  function loadFailed(error: unknown) {
+    workspaceLoadError.value = {
+      name: workspaceLoad.value?.name ?? '',
+      message: error instanceof Error ? error.message : t('error'),
     }
+  }
+  async function duringWorkspaceLoad<T>(
+    phase: WorkspaceLoadPhase,
+    action: () => Promise<T>,
+    name = '',
+  ) {
+    if (workspaceLoad.value) return
+    workspaceLoadError.value = null
+    loadPhase(phase, name)
+    const task = Promise.resolve().then(action)
+    workspaceTask = task
+    try {
+      return await task
+    } finally {
+      workspaceTask = undefined
+      workspaceLoad.value = null
+    }
+  }
+  async function initialize() {
+    if (!connected.value) await workspaceTask?.catch(() => undefined)
+    const bootstrap = await duringWorkspaceLoad('connect', async () => {
+      try {
+        await connect()
+        loadPhase('structure')
+        const [settings, context] = await Promise.all([
+          api().GET('/api/v1/settings'),
+          api().GET('/api/v1/workspace/bootstrap'),
+        ])
+        applySettings(unwrap(settings))
+        const result = unwrap(context)
+        await restoreWorkspace(result, true)
+        connected.value = true
+        return result
+      } catch (error) {
+        loadFailed(error)
+      }
+    })
+    if (!bootstrap) return
+    const details = subscribeWorkspace(bootstrap.cursor)
+    void refreshGpu().catch(() => undefined)
+    return { details }
+  }
+  function stopJobSubscription() {
+    jobSubscriptionGeneration++
+    streamController?.abort()
+    streamController = undefined
+    jobEventVersions.clear()
+  }
+  function subscribeWorkspace(cursor: number) {
+    if (!workspace.value.path) return
+    return Promise.all([perform(() => subscribeJobs(cursor)), perform(refreshStats)])
+  }
+  async function subscribeJobs(bootstrapCursor: number) {
+    stopJobSubscription()
+    const generation = jobSubscriptionGeneration
+    const currentWorkspace = workspace.value
+    const response = await api().GET('/api/v1/jobs/snapshot')
+    if (generation !== jobSubscriptionGeneration || currentWorkspace !== workspace.value) return
+    const snapshot = unwrap(response)
+    if (snapshot.path !== currentWorkspace.path) {
+      void initialize()
+      return
+    }
+    jobs.value = snapshot.jobs
+    const cursor = snapshot.cursor
     streamController = new AbortController()
     void eventStream(
       (event) => {
         if (generation !== jobSubscriptionGeneration) return
         if (event.event === 'workspace.changed') {
-          void perform(subscribeJobs)
+          if (connected.value && !workspaceLoad.value) void initialize()
           return
         }
         if (
@@ -263,34 +382,49 @@ export const useWorkbench = defineStore('workbench', () => {
           }
           if (operation === 'dataset.rename' && observation_id === observationId.value)
             void perform(refreshData)
+          // Agent or another window restacked layers; the plot slot lives on the observation.
+          if (
+            (operation === 'layer.order' || operation === 'dataset.order') &&
+            observation_id === observationId.value
+          )
+            void perform(async () => {
+              await refreshData()
+              await refreshHierarchy()
+            })
           return
         }
         if (!event.event.startsWith('job.')) return
         const job = event.data as Job
         const eventId = Number(event.id)
-        if (
-          !job.id ||
-          !Number.isSafeInteger(eventId) ||
-          eventId <= (jobEventVersions.get(job.id) ?? cursor)
-        )
+        if (!job.id || !Number.isSafeInteger(eventId)) return
+        if (eventId <= cursor) {
+          // The job snapshot can already contain work published after the tree was read.
+          if (event.event === 'job.finished' && job.state === 'succeeded') void finished(job)
           return
+        }
+        if (eventId <= (jobEventVersions.get(job.id) ?? cursor)) return
         jobEventVersions.set(job.id, eventId)
-        const index = jobs.value.findIndex((item) => item.id === job.id)
-        const current = jobs.value[index]
-        if (
-          current &&
-          ['succeeded', 'failed', 'cancelled'].includes(current.state) &&
-          ['queued', 'running'].includes(job.state)
-        )
-          return
-        const freshFinish = !current || current.state !== job.state
-        if (index >= 0) jobs.value[index] = job
-        else jobs.value.push(job)
-        if (freshFinish && event.event === 'job.finished') void finished(job)
+        acceptJobEvent(event.event, job)
       },
       streamController.signal,
-      String(cursor),
+      String(Math.min(bootstrapCursor, cursor)),
+      `/api/v1/events?workspace_epoch=${encodeURIComponent(snapshot.workspace_epoch)}`,
     )
+  }
+  function acceptJobEvent(event: string, job: Job) {
+    if (!job.id) return
+    const index = jobs.value.findIndex((item) => item.id === job.id)
+    const current = jobs.value[index]
+    if (
+      current &&
+      ['succeeded', 'failed', 'cancelled'].includes(current.state) &&
+      ['queued', 'running'].includes(job.state)
+    )
+      return
+    const freshFinish = !current || current.state !== job.state
+    if (index >= 0) jobs.value[index] = job
+    else jobs.value.push(job)
+    if (freshFinish && event === 'job.finished') void finished(job)
   }
   async function finished(job: Job) {
     if (job.state === 'failed') {
@@ -335,26 +469,59 @@ export const useWorkbench = defineStore('workbench', () => {
       if (job.type === 'vector_export') ElMessage.success(t('exported'))
     })
   }
-  async function restoreWorkspace() {
-    await refresh()
-    const state = unwrap(await api().GET('/api/v1/view-state'))
+  async function restoreWorkspace(bootstrap: WorkspaceBootstrap, reconnect = false) {
+    const { path, project, view_state: state } = bootstrap
+    loadPhase('structure', project?.name)
+    const observation = bootstrap.observations.find((item) => item.id === state.observation_id)
+    const preserveContext =
+      reconnect &&
+      path === workspace.value.path &&
+      observation &&
+      observation.id === observationId.value &&
+      (dirty.value || pending.value)
+    let plots: Awaited<ReturnType<typeof choosePlotState>> | undefined
+    if (observation?.parent_id && !preserveContext) {
+      loadPhase('observation')
+      plots = await choosePlotState(await readPlotState(observation.id))
+    }
+    stopJobSubscription()
+    if (!preserveContext) resetProject()
+    workspace.value = { path, project }
+    experiments.value = bootstrap.experiments.sort(experimentOrder)
+    observations.value = bootstrap.observations
+    sensors.value = bootstrap.sensors
+    stats.value = {}
+    jobs.value = []
     if (state.vector_style && Object.keys(state.vector_style).length)
       Object.assign(vectorStyle.value, state.vector_style)
     // 0.1 default (dark green) is barely visible over vegetation.
     if (vectorStyle.value.color === '#20866a') vectorStyle.value.color = '#f2b705'
-    if (state.observation_id && observations.value.some((item) => item.id === state.observation_id))
-      await switchObservation(state.observation_id)
-    else if (experiments.value.length === 1) experimentId.value = experiments.value[0].id
-    if (datasets.value.some((item) => item.id === state.dataset_id))
-      datasetId.value = state.dataset_id || ''
-    // switchObservation clears the previous camera; restore only after it finishes.
-    mapView.value = state.map_view || {}
-    mapAction.value('restoreView')
+    if (observation?.parent_id) {
+      const preferred = bootstrap.datasets.some((item) => item.id === state.dataset_id)
+        ? state.dataset_id
+        : bootstrap.preview_dataset_id
+      if (plots) {
+        applyObservation(
+          observation.id,
+          observation.parent_id,
+          bootstrap.fields,
+          bootstrap.datasets,
+          plots,
+          preferred,
+        )
+      } else {
+        // Preserve a live draft across backend reconnection, while refreshing its layer records.
+        datasets.value = sortLayers(bootstrap.datasets)
+        fields.value = bootstrap.fields
+      }
+      mapView.value = state.map_view || {}
+      mapAction.value('restoreView')
+    } else if (experiments.value.length === 1) {
+      experimentId.value = experiments.value[0].id
+    }
   }
   async function refresh() {
-    await refreshHierarchy()
-    jobs.value = unwrap(await api().GET('/api/v1/jobs'))
-    await refreshData()
+    await Promise.all([refreshHierarchy(), refreshData()])
   }
   async function refreshHierarchy() {
     if (!workspace.value.path) return
@@ -364,22 +531,25 @@ export const useWorkbench = defineStore('workbench', () => {
       api().GET('/api/v1/experiments'),
       api().GET('/api/v1/observations'),
       api().GET('/api/v1/sensors'),
+      refreshStats(),
     ])
     if (currentWorkspace !== workspace.value || request !== hierarchyRequest) return
-    experiments.value = unwrap(exps)
+    experiments.value = unwrap(exps).sort(experimentOrder)
     observations.value = unwrap(obs)
     sensors.value = unwrap(profiles)
-    await refreshStats()
   }
   async function refreshStats() {
     if (!workspace.value.path) return
-    const currentWorkspace = workspace.value
-    const items = unwrap(await api().GET('/api/v1/observation-stats'))
-    if (currentWorkspace !== workspace.value) return
+    const currentWorkspace = workspace.value,
+      request = ++statsRequest
+    const response = await api().GET('/api/v1/observation-stats')
+    if (currentWorkspace !== workspace.value || request !== statsRequest) return
+    const items = unwrap(response)
     stats.value = Object.fromEntries(items.map((item) => [item.observation_id, item]))
   }
   async function persistView() {
-    if (!workspace.value.path || !connected.value) return
+    if (!workspace.value.path || !connected.value || workspaceLoad.value || workspaceLoadError.value)
+      return
     unwrap(
       await api().PUT('/api/v1/view-state', {
         body: {
@@ -410,7 +580,7 @@ export const useWorkbench = defineStore('workbench', () => {
       await api().GET('/api/v1/datasets', { params: { query: { observation_id: id } } }),
     )
     if (generation !== lifecycle || id !== observationId.value) return
-    datasets.value = result.sort((a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0))
+    datasets.value = sortLayers(result)
   }
   async function allowLeave(current = () => true) {
     if (!current()) return false
@@ -485,56 +655,81 @@ export const useWorkbench = defineStore('workbench', () => {
     resetObservationState()
     experimentId.value = ''
   }
-  async function switchObservation(id: string, guard = () => true) {
-    const request = ++contextRequest
-    if (!guard()) return false
-    if (id === observationId.value) return true
-    const generation = lifecycle
-    const current = () => request === contextRequest && generation === lifecycle && guard()
-    const experiment = observations.value.find((item) => item.id === id)?.parent_id
-    if (!experiment) throw new Error(t('classicTargetUnavailable'))
-    const [plotResult, fieldResult, datasetResult, draftResult] = await Promise.all([
+  function readPlotState(id: string) {
+    return Promise.all([
       api().GET('/api/v1/plots', { params: { query: { observation_id: id } } }),
-      api().GET('/api/v1/fields', { params: { query: { observation_id: id } } }),
-      api().GET('/api/v1/datasets', { params: { query: { observation_id: id } } }),
       api().GET('/api/v1/drafts/{observation_id}', {
         params: { path: { observation_id: id } },
       }),
     ])
-    if (!current()) return false
+  }
+  async function choosePlotState([plotResult, draftResult]: Awaited<ReturnType<typeof readPlotState>>) {
     const saved = collectionOnly(unwrap(plotResult))
-    const nextFields = unwrap(fieldResult)
-    const nextDatasets = unwrap(datasetResult).sort(
-      (a, b) => (b.data.style?.order || 0) - (a.data.style?.order || 0),
-    )
     const draft = unwrap(draftResult)
-    let restore = false
     if (draft && JSON.stringify(draft.features) !== JSON.stringify(saved.features)) {
       try {
-        await confirmAction(t('draftFound'), t('draft'), {
-          confirmButtonText: t('restoreDraft'),
-          cancelButtonText: t('discard'),
-        })
-        restore = true
+        const title = t('draft'), message = t('draftFound')
+        const restore = t('restoreDraft'), discard = t('discard')
+        const choice = await window.yzpt?.app.restoreStartupDraft?.(title, message, restore, discard)
+        if (choice == null)
+          await confirmAction(message, title, { confirmButtonText: restore, cancelButtonText: discard })
+        if (choice !== false) return { collection: collectionOnly(draft), dirty: true }
       } catch {
         // Declining the restore leaves the destination draft available on a later visit.
       }
     }
-    if (!(await allowLeave(current)) || !current()) return false
-    resetObservationState()
-    const committed = lifecycle
+    return { collection: saved, dirty: false }
+  }
+  function applyObservation(
+    id: string,
+    experiment: string,
+    nextFields: RecordView[],
+    nextDatasets: RecordView[],
+    plots: Awaited<ReturnType<typeof choosePlotState>>,
+    preferredDataset?: string | null,
+  ) {
     observationId.value = id
     experimentId.value = experiment
     fields.value = nextFields
     fieldId.value = nextFields[0]?.id || ''
-    datasets.value = nextDatasets
-    collection.value = restore && draft ? collectionOnly(draft) : saved
-    dirty.value = restore
+    datasets.value = sortLayers(nextDatasets)
+    collection.value = plots.collection
+    dirty.value = plots.dirty
     resetHistory()
     datasetId.value =
-      stats.value[id]?.thumbnail_dataset_id ||
-      datasets.value.find((item) => item.data.kind === 'raster')?.id ||
+      datasets.value.find((item) => item.id === preferredDataset)?.id ??
+      datasets.value.find((item) => item.data.kind === 'raster')?.id ??
       ''
+  }
+  async function switchObservation(id: string, guard = () => true) {
+    const request = ++contextRequest
+    if (!guard() || workspaceLoad.value || workspaceLoadError.value) return false
+    if (id === observationId.value) return true
+    const generation = lifecycle
+    const current = () =>
+      request === contextRequest && generation === lifecycle && !workspaceLoad.value && guard()
+    const experiment = observations.value.find((item) => item.id === id)?.parent_id
+    if (!experiment) throw new Error(t('classicTargetUnavailable'))
+    const [plotState, fieldResult, datasetResult] = await Promise.all([
+      readPlotState(id),
+      api().GET('/api/v1/fields', { params: { query: { observation_id: id } } }),
+      api().GET('/api/v1/datasets', { params: { query: { observation_id: id } } }),
+    ])
+    if (!current()) return false
+    const nextFields = unwrap(fieldResult)
+    const nextDatasets = unwrap(datasetResult)
+    const plots = await choosePlotState(plotState)
+    if (!(await allowLeave(current)) || !current()) return false
+    resetObservationState()
+    const committed = lifecycle
+    applyObservation(
+      id,
+      experiment,
+      nextFields,
+      nextDatasets,
+      plots,
+      stats.value[id]?.thumbnail_dataset_id,
+    )
     void perform(persistView)
     return guard() && committed === lifecycle
   }
@@ -544,7 +739,8 @@ export const useWorkbench = defineStore('workbench', () => {
   async function selectExperiment(id: string, guard = () => true, show = true) {
     const request = ++contextRequest
     const generation = lifecycle
-    const current = () => request === contextRequest && generation === lifecycle && guard()
+    const current = () =>
+      request === contextRequest && generation === lifecycle && canChangeWorkspace() && guard()
     if (!current()) return false
     if (experimentId.value === id && !observationId.value) return true
     if (!(await allowLeave(current)) || !current()) return false
@@ -567,58 +763,82 @@ export const useWorkbench = defineStore('workbench', () => {
   function rememberRecent(path: string) {
     recent.value = [path, ...recent.value.filter((item) => item !== path)].slice(0, 10)
   }
-  async function newWorkspace(body: components['schemas']['WorkspaceCreate']) {
-    if (!(await allowLeave())) return
-    const result = unwrap(await api().POST('/api/v1/workspace/create', { body }))
-    resetProject()
-    workspace.value = result
-    await refresh()
-    rememberRecent(body.path)
-  }
-  async function openWorkspacePath(path: string) {
-    const result = unwrap(
-      await api().POST('/api/v1/workspace/open', { body: { path, mode: 'selected' } }),
+  async function loadNewWorkspace(action: () => Promise<WorkspaceView>, name = '') {
+    const bootstrap = await duringWorkspaceLoad(
+      'open',
+      async () => {
+        const target = await action()
+        stopJobSubscription()
+        dialog.value = null
+        loadPhase('structure', target.project?.name)
+        try {
+          const result = unwrap(await api().GET('/api/v1/workspace/bootstrap'))
+          if (result.path !== target.path) throw new Error(t('workspaceChanged'))
+          await restoreWorkspace(result)
+          return result
+        } catch (error) {
+          loadFailed(error)
+        }
+      },
+      name,
     )
-    resetProject()
-    workspace.value = result
-    rememberRecent(path)
-    await restoreWorkspace()
+    if (bootstrap) void subscribeWorkspace(bootstrap.cursor)
+    return bootstrap
+  }
+  const canChangeWorkspace = () => !workspaceLoad.value && !workspaceLoadError.value
+  const leaveWorkspace = () => allowLeave(canChangeWorkspace)
+  async function newWorkspace(body: components['schemas']['WorkspaceCreate']) {
+    if (!(await leaveWorkspace())) return
+    const result = await loadNewWorkspace(
+      async () => unwrap(await api().POST('/api/v1/workspace/create', { body })),
+      body.name,
+    )
+    if (result?.path) rememberRecent(result.path)
+  }
+  async function openWorkspacePath(path: string, recentEntry = false) {
+    const result = await loadNewWorkspace(
+      async () => {
+        const selected = recentEntry ? await window.yzpt.dialogs.recent(path) : path
+        return unwrap(
+          await api().POST('/api/v1/workspace/open', { body: { path: selected, mode: 'selected' } }),
+        )
+      },
+      path.split(/[\\/]/).filter(Boolean).at(-1) ?? path,
+    )
+    if (result?.path) rememberRecent(result.path)
   }
   async function openWorkspace() {
-    if (!(await allowLeave())) return
+    if (!(await leaveWorkspace())) return
     const paths = await window.yzpt.dialogs.open('directory')
-    if (paths[0]) await openWorkspacePath(paths[0])
+    if (paths[0] && canChangeWorkspace()) await openWorkspacePath(paths[0])
   }
   async function openRecentWorkspace(path: string) {
-    if (!(await allowLeave())) return
-    await openWorkspacePath(await window.yzpt.dialogs.recent(path))
+    if (!(await leaveWorkspace())) return
+    await openWorkspacePath(path, true)
   }
   async function closeWorkspace() {
-    if (!(await allowLeave())) return
-    unwrap(await api().POST('/api/v1/workspace/close'))
-    resetProject()
-    workspace.value = { path: null, project: null }
-    experiments.value = []
-    observations.value = []
-    datasets.value = []
-    stats.value = {}
-    jobs.value = []
+    if (!(await leaveWorkspace())) return
+    await duringWorkspaceLoad(
+      'close',
+      async () => {
+        unwrap(await api().POST('/api/v1/workspace/close'))
+        stopJobSubscription()
+        resetProject()
+        workspace.value = { path: null, project: null }
+        experiments.value = []
+        observations.value = []
+        sensors.value = []
+        stats.value = {}
+        jobs.value = []
+      },
+      workspace.value.project?.name,
+    )
   }
-  async function transitionWorkspace(
-    action: () => Promise<components['schemas']['WorkspaceView']>,
-  ): Promise<boolean> {
-    if (!(await allowLeave())) return false
-    const result = await action()
-    resetProject()
-    workspace.value = result
-    experiments.value = []
-    observations.value = []
-    datasets.value = []
-    stats.value = {}
-    jobs.value = []
-    if (result.path) await restoreWorkspace()
-    recent.value = unwrap(await api().GET('/api/v1/settings')).recent || []
-    await subscribeJobs()
+  async function transitionWorkspace(action: () => Promise<WorkspaceView>): Promise<boolean> {
+    if (!(await leaveWorkspace()) || !(await loadNewWorkspace(action))) return false
+    const current = workspace.value
+    const settings = unwrap(await api().GET('/api/v1/settings'))
+    if (current === workspace.value) recent.value = settings.recent || []
     return true
   }
   function edited(next: Collection) {
@@ -853,15 +1073,85 @@ export const useWorkbench = defineStore('workbench', () => {
     )
     await refreshData()
   }
+  async function arrangeExperiments(ids: string[] | null) {
+    if (ids) {
+      const rank = new Map(ids.map((id, index) => [id, index]))
+      experiments.value = experiments.value
+        .map((item) => ({ ...item, data: { ...item.data, position: rank.get(item.id) } }))
+        .sort(experimentOrder)
+    }
+    try {
+      unwrap(await api().POST('/api/v1/experiments:arrange', { body: { experiment_ids: ids } }))
+    } finally {
+      await refreshHierarchy()
+    }
+  }
+  /** Explorer order of one experiment's observations; `null` restores date order. */
+  async function arrangeObservations(experiment: string, ids: string[] | null) {
+    const rank = new Map((ids ?? []).map((id, index) => [id, index]))
+    observations.value = observations.value.map((item) => {
+      if (item.parent_id !== experiment) return item
+      const data = { ...item.data }
+      if (ids) data.position = rank.get(item.id)
+      else delete data.position
+      return { ...item, data }
+    })
+    try {
+      unwrap(
+        await api().POST('/api/v1/observations:arrange', {
+          body: { experiment_id: experiment, observation_ids: ids },
+        }),
+      )
+    } finally {
+      await refreshHierarchy()
+    }
+  }
+  /** Complete top-to-bottom layer order of the open observation, including `PLOT_LAYER`. */
+  async function arrangeLayers(ids: string[]) {
+    const observation = observationId.value
+    if (!observation) return
+    // Mirror the backend's order values so the list and the map restack at once.
+    const orders = new Map(ids.map((id, index) => [id, ids.length - index]))
+    datasets.value = sortLayers(
+      datasets.value.map((item) =>
+        orders.has(item.id)
+          ? {
+              ...item,
+              data: { ...item.data, style: { ...item.data.style!, order: orders.get(item.id)! } },
+            }
+          : item,
+      ),
+    )
+    observations.value = observations.value.map((item) =>
+      item.id === observation
+        ? { ...item, data: { ...item.data, plot_layer_order: orders.get(PLOT_LAYER) } }
+        : item,
+    )
+    try {
+      unwrap(
+        await api().POST('/api/v1/observations/{identifier}/layers:arrange', {
+          params: { path: { identifier: observation } },
+          body: { layer_ids: ids },
+        }),
+      )
+    } finally {
+      await refreshData()
+      await refreshHierarchy()
+    }
+  }
   async function toggleTheme() {
     theme.value = theme.value === 'light' ? 'dark' : 'light'
     await window.yzpt.app.theme(theme.value)
     unwrap(await api().PUT('/api/v1/settings', { body: { theme: theme.value } }))
   }
   async function setAppearance(patch: Partial<Appearance>) {
+    const base = normalizeAppearance(preferences.value.appearance ?? cachedAppearance())
     const next = normalizeAppearance({
-      ...normalizeAppearance(preferences.value.appearance ?? cachedAppearance()),
+      ...base,
       ...patch,
+      composerGlass: patch.composerGlass
+        ? { ...base.composerGlass, ...patch.composerGlass }
+        : base.composerGlass,
     })
     await savePreferences({ appearance: next })
   }
@@ -870,12 +1160,14 @@ export const useWorkbench = defineStore('workbench', () => {
     persistPanels()
   }
   function dispose() {
-    jobSubscriptionGeneration++
-    streamController?.abort()
+    stopJobSubscription()
+    gpuRequest++
     clearTimeout(draftTimer)
   }
   return {
     workspace,
+    workspaceLoad,
+    workspaceLoadError,
     experiments,
     observations,
     sensors,
@@ -887,6 +1179,7 @@ export const useWorkbench = defineStore('workbench', () => {
     fieldId,
     datasetId,
     jobs,
+    acceptJobEvent,
     connected,
     gpu,
     gpuAvailable,
@@ -923,6 +1216,12 @@ export const useWorkbench = defineStore('workbench', () => {
     activeObservation,
     activeExperiment,
     experimentObservations,
+    orderedObservations,
+    listedDatasets,
+    layerStack,
+    arrangeExperiments,
+    arrangeObservations,
+    arrangeLayers,
     running,
     models,
     loadModels,

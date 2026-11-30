@@ -640,9 +640,7 @@ onUnmounted(() => {
   color: var(--yz-accent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sys-popover {
-    animation: none;
-  }
+:root[data-motion='reduced'] .sys-popover {
+  animation: none;
 }
 </style>

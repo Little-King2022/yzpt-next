@@ -4,6 +4,7 @@ import DOMPurify from 'dompurify'
 import { renderMarkdown } from '../markdown'
 import { renderDiagram } from '../mermaid'
 import { format, t } from '../../app/i18n'
+import { motionIsReduced, onMotionChange } from '../../app/motion'
 import { webUrl, type WebSource } from '../../agentic/webSources'
 const props = withDefaults(
   defineProps<{
@@ -38,6 +39,7 @@ let revealed = ''
 let renderedLength = 0
 let runs: Run[] = []
 let diagramRevision = 0
+let stopWatchingMotion: (() => void) | undefined
 const diagramUrls = new Set<string>()
 
 function clearDiagrams() {
@@ -68,8 +70,6 @@ function renderDiagrams() {
     })
   }
 }
-
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function sanitize(raw: string): string {
   return DOMPurify.sanitize(renderMarkdown(raw), {
@@ -191,7 +191,7 @@ function tick(now: number) {
 }
 
 function reveal() {
-  if (reducedMotion()) return showAll()
+  if (motionIsReduced()) return showAll()
   if (!revealing.value) clearDiagrams()
   revealing.value = true
   if (frame) return
@@ -199,12 +199,20 @@ function reveal() {
   frame = requestAnimationFrame(tick)
 }
 
-onMounted(() => (props.streaming || props.revealOnMount ? reveal() : showAll()))
+onMounted(() => {
+  if (props.streaming || props.revealOnMount) reveal()
+  else showAll()
+  stopWatchingMotion = onMotionChange((reduced) => {
+    if (reduced && revealing.value) showAll()
+    else if (!reduced && props.streaming) reveal()
+  })
+})
 watch(
   () => [props.text, props.streaming, sourceNumbers.value] as const,
   () => (props.streaming || revealing.value ? reveal() : showAll()),
 )
 onBeforeUnmount(() => {
+  stopWatchingMotion?.()
   cancelAnimationFrame(frame)
   clearDiagrams()
 })

@@ -10,15 +10,15 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        input: 'electron/preload/index.ts',
-        output: { format: 'cjs', entryFileNames: 'index.cjs' },
+        input: { index: 'electron/preload/index.ts', launch: 'electron/preload/launch.ts' },
+        output: { format: 'cjs', entryFileNames: '[name].cjs' },
       },
     },
   },
   renderer: {
     root: '.',
     plugins: [vue(), pdfAssets()],
-    build: { rollupOptions: { input: 'index.html' } },
+    build: { rollupOptions: { input: { index: 'index.html', launch: 'launch.html' } } },
     server: { host: '127.0.0.1' },
   },
 })

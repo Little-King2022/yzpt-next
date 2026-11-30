@@ -46,8 +46,12 @@ def _compact_job(job: dict) -> dict:
                     "elapsed_seconds", "all_failed", "count", "failed_count", "succeeded_count"):
             if isinstance(value := source.get(key), (int, float)):
                 summary[key] = value
-    return {"id": job["id"], "title": job["title"], "state": job["state"], "error_code": job.get("error_code"),
-            "message": job["message"][:500], "summary": summary, "references": references}
+    compact = {"id": job["id"], "title": job["title"], "state": job["state"], "error_code": job.get("error_code"),
+               "message": job["message"][:500], "summary": summary, "references": references}
+    if job["state"] == "failed" and job.get("error_detail"):
+        # The tail of a traceback names the failing call; the Agent diagnoses before resubmitting.
+        compact["error_detail"] = str(job["error_detail"])[-1500:]
+    return compact
 
 
 class JobWatches:

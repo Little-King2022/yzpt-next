@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { workbenchWindow } from './workbench-window'
 import { serveRecommendations } from './recommendationFixture'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises'
@@ -244,7 +245,7 @@ test('controlled HTTP model → real observation tool → Vue stream, reconnect 
       ...(speechReady ? { YZPT_ASR_MODEL_DIR: speechModel } : {}),
     },
   })
-  const page = await app.firstWindow()
+  const page = await workbenchWindow(app)
   await applyE2eStyle(page)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))

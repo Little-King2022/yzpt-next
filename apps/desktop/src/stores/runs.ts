@@ -1,8 +1,18 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { components } from '../api/schema'
-import { api, eventStream, homeScope, modelopsScope, SCOPE_HEADER, unwrap, type AgentScope } from '../api/client'
+import {
+  api,
+  BOT_MAIN_SESSION_ID,
+  eventStream,
+  homeScope,
+  modelopsScope,
+  SCOPE_HEADER,
+  unwrap,
+  type AgentScope,
+} from '../api/client'
 import { useWorkbench } from './workbench'
+import { useBot } from './bot'
 
 export const useRuns = defineStore('agent-runs', () => {
   type SessionRecord = components['schemas']['AgentSessionView']
@@ -76,12 +86,12 @@ export const useRuns = defineStore('agent-runs', () => {
     homeScope.sessions.clear()
     homeSessionIds.value = []
   }
+  /** Run ids keep their scope tag: in-flight requests for a dropped run must still be routed. */
   function dropModelops() {
     artifacts.value = artifacts.value.filter((item) => !modelopsScope.runs.has(String(item.run_id)))
     controls.value = controls.value.filter((item) => !modelopsScope.runs.has(item.run_id))
     runs.value = runs.value.filter((item) => !modelopsScope.runs.has(item.id))
     sessionRecords.value = sessionRecords.value.filter((item) => !modelopsScope.sessions.has(item.id))
-    modelopsScope.runs.clear()
     modelopsScope.sessions.clear()
     modelopsSessionIds.value = []
   }
@@ -106,7 +116,7 @@ export const useRuns = defineStore('agent-runs', () => {
     const incoming = snapshot.runs.filter((item) => !runs.value.some((run) => run.id === item.id))
     runs.value = [...runs.value, ...incoming]
     sessionRecords.value = [...sessionRecords.value, ...incomingSessions]
-    for (const item of incoming) modelopsScope.runs.add(item.id)
+    for (const item of snapshot.runs) modelopsScope.runs.add(item.id)
     for (const item of snapshot.sessions || []) modelopsScope.sessions.add(item.id)
     modelopsSessionIds.value = [...modelopsScope.sessions]
     artifacts.value = [...artifacts.value, ...(snapshot.artifacts || [])]
@@ -117,6 +127,20 @@ export const useRuns = defineStore('agent-runs', () => {
         if (generation === lifecycle && /^(agent\.|session\.|subrun\.|control\.)/.test(event.event))
           scheduleModelopsSync(generation)
       }, modelopsEvents.signal, String(snapshot.cursor), undefined, 'modelops')
+    }
+  }
+  function handleBotEvent(kind: string, data: unknown) {
+    const bot = useBot()
+    bot.scheduleRefresh()
+    void bot.loadDelegations().catch(() => undefined)
+    if (kind === 'bot.notification' && data && typeof data === 'object') {
+      const note = data as Partial<components['schemas']['BotNotificationView']>
+      if (document.hidden && note.title) {
+        void window.yzpt?.app.notify?.({
+          title: note.title,
+          body: note.preview || '',
+        })
+      }
     }
   }
   function scheduleHomeSync(generation: number) {
@@ -135,10 +159,11 @@ export const useRuns = defineStore('agent-runs', () => {
     homeBinding.value = { workspace_id: snapshot.workspace_id, workspace_epoch: snapshot.workspace_epoch }
     const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
     dropHome()
+    homeScope.sessions.add(BOT_MAIN_SESSION_ID)
     const incoming = snapshot.runs.filter((item) => !runs.value.some((run) => run.id === item.id))
     runs.value = [...runs.value, ...incoming]
     sessionRecords.value = [...sessionRecords.value, ...incomingSessions]
-    for (const item of incoming) homeScope.runs.add(item.id)
+    for (const item of snapshot.runs) homeScope.runs.add(item.id)
     for (const item of snapshot.sessions || []) homeScope.sessions.add(item.id)
     homeSessionIds.value = [...homeScope.sessions]
     artifacts.value = [...artifacts.value, ...(snapshot.artifacts || [])]
@@ -148,7 +173,10 @@ export const useRuns = defineStore('agent-runs', () => {
       homeEvents = new AbortController()
       void eventStream((event) => {
         if (generation !== lifecycle) return
-        if (event.event.startsWith('job.')) {
+        if (event.event.startsWith('bot.')) {
+          handleBotEvent(event.event, event.data)
+          scheduleHomeSync(generation)
+        } else if (event.event.startsWith('job.')) {
           const job = event.data as components['schemas']['JobView']
           const index = homeJobs.value.findIndex((item) => item.id === job.id)
           if (index < 0) homeJobs.value.push(job)
@@ -177,16 +205,26 @@ export const useRuns = defineStore('agent-runs', () => {
     if (generation !== lifecycle) return
     const incomingSessions = reconcileSessions(snapshot.sessions ?? [])
     dropHome()
-    dropModelops()
-    runs.value = snapshot.runs
-    controls.value = snapshot.controls || []
-    artifacts.value = snapshot.artifacts || []
-    sessionRecords.value = incomingSessions
+    // Workshop conversations never come from this snapshot: keep them (and their routing) until
+    // syncModelops replaces them, so a reconnect does not blank the open workshop conversation.
+    const workshop = (id: string) => modelopsScope.runs.has(id)
+    runs.value = [...snapshot.runs, ...runs.value.filter((item) => workshop(item.id))]
+    controls.value = [...(snapshot.controls || []), ...controls.value.filter((item) => workshop(item.run_id))]
+    artifacts.value = [
+      ...(snapshot.artifacts || []),
+      ...artifacts.value.filter((item) => workshop(String(item.run_id))),
+    ]
+    sessionRecords.value = [
+      ...incomingSessions,
+      ...sessionRecords.value.filter((item) => modelopsScope.sessions.has(item.id)),
+    ]
     proposals.value = snapshot.proposals || []
     handoffs.value = snapshot.handoffs || []
     folders.value = (snapshot.folders || []) as components['schemas']['FolderView'][]
     // Recover domain changes missed while the renderer was disconnected.
     const workbench = useWorkbench()
+    const home = !workbench.workspace.path
+    if (home) workbench.jobs = snapshot.jobs
     const latestRevision = Math.max(
       0,
       ...proposals.value
@@ -198,9 +236,19 @@ export const useRuns = defineStore('agent-runs', () => {
     cursor.value = snapshot.cursor
     workspaceId.value = snapshot.workspace_id
     workspaceEpoch.value = snapshot.workspace_epoch
+    if (!workbench.workspace.path) {
+      homeBinding.value = { workspace_id: snapshot.workspace_id, workspace_epoch: snapshot.workspace_epoch }
+      homeScope.sessions.add(BOT_MAIN_SESSION_ID)
+      for (const item of snapshot.sessions || []) homeScope.sessions.add(item.id)
+      for (const item of snapshot.runs || []) homeScope.runs.add(item.id)
+      homeSessionIds.value = [...homeScope.sessions]
+    }
     recommendationRevision.value++
     events.value = []
     versions.clear()
+    void useBot().refreshOverview().catch(() => undefined)
+    void useBot().loadDelegations().catch(() => undefined)
+    void useBot().loadSchedules().catch(() => undefined)
     await syncHome(generation).catch(() => undefined)
     if (generation !== lifecycle) return
     await syncModelops(generation).catch(() => undefined)
@@ -213,15 +261,20 @@ export const useRuns = defineStore('agent-runs', () => {
           void useWorkbench().perform(start)
           return
         }
+        if (event.event.startsWith('bot.')) {
+          handleBotEvent(event.event, event.data)
+        }
         const id = Number(event.id)
         if (!Number.isSafeInteger(id) || id <= cursor.value) return
         cursor.value = id
         const payload = event.data as Record<string, unknown>
         if (payload.workspace_id && payload.workspace_id !== workspaceId.value) return
+        if (home && event.event.startsWith('job.'))
+          workbench.acceptJobEvent(event.event, event.data as components['schemas']['JobView'])
         const runId = typeof payload.run_id === 'string' ? payload.run_id : ''
         if (
           event.event === 'domain.changed' &&
-          payload.operation === 'dataset.order' &&
+          (payload.operation === 'dataset.order' || payload.operation === 'layer.order') &&
           payload.observation_id === useWorkbench().observationId
         )
           void useWorkbench().perform(useWorkbench().refreshData)

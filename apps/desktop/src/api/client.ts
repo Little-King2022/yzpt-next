@@ -12,13 +12,15 @@ export type AgentScope = 'home' | 'modelops'
 export const homeScope = { sessions: new Set<string>(), runs: new Set<string>() }
 export const modelopsScope = { sessions: new Set<string>(), runs: new Set<string>() }
 export const SCOPE_HEADER = 'X-Agent-Scope'
+export const BOT_MAIN_SESSION_ID = 'bot-main'
 const SCOPED_PATH = /^\/api\/v1\/agent\/(runs|sessions)\/([^/:?]+)/
 export function scopeHeaders(path: string): Record<string, string> {
   const match = SCOPED_PATH.exec(path.split('?')[0])
   if (!match) return {}
   const id = decodeURIComponent(match[2])
   const kind = match[1] === 'runs' ? 'runs' : 'sessions'
-  if (homeScope[kind].has(id)) return { [SCOPE_HEADER]: 'home' }
+  if ((kind === 'sessions' && id === BOT_MAIN_SESSION_ID) || homeScope[kind].has(id))
+    return { [SCOPE_HEADER]: 'home' }
   if (modelopsScope[kind].has(id)) return { [SCOPE_HEADER]: 'modelops' }
   return {}
 }
@@ -83,7 +85,11 @@ export async function connect() {
             conversation_id?: string | null
             task_id?: string | null
           }
-          if (body.conversation_id && homeScope.sessions.has(body.conversation_id)) scope = 'home'
+          if (
+            body.conversation_id &&
+            (body.conversation_id === BOT_MAIN_SESSION_ID || homeScope.sessions.has(body.conversation_id))
+          )
+            scope = 'home'
           else if (body.task_id || (body.conversation_id && modelopsScope.sessions.has(body.conversation_id)))
             scope = 'modelops'
         } catch {

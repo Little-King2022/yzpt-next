@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  composerGlassVars,
   defaultAppearance,
+  defaultComposerGlass,
   normalizeAppearance,
+  normalizeComposerGlass,
   stepZoom,
   zoomShortcut,
   zoomSteps,
@@ -87,6 +90,51 @@ describe('appearance normalization', () => {
     expect(normalizeAppearance({ contrast: 'x', zoom: NaN })).toMatchObject({
       contrast: 120,
       zoom: 100,
+    })
+  })
+  it('defaults composer glass on and normalizes its parameters', () => {
+    expect(normalizeAppearance({}).composerGlass).toEqual(defaultComposerGlass)
+    expect(defaultComposerGlass.enabled).toBe(true)
+    expect(
+      normalizeComposerGlass({ enabled: false, transparency: 120, blur: -10, lighting: 63 }),
+    ).toEqual({
+      enabled: false,
+      transparency: 85,
+      blur: 0,
+      lighting: 65,
+    })
+    expect(
+      normalizeComposerGlass({
+        enabled: 'yes' as unknown as boolean,
+        transparency: NaN,
+        blur: 17,
+        lighting: Infinity,
+      }),
+    ).toEqual({
+      enabled: true,
+      transparency: defaultComposerGlass.transparency,
+      blur: 18,
+      lighting: defaultComposerGlass.lighting,
+    })
+  })
+  it('derives composer glass CSS variables with safe popover opacity floor', () => {
+    expect(composerGlassVars(defaultComposerGlass)).toEqual({
+      '--yz-composer-fill': '70%',
+      '--yz-composer-popover-fill': '82%',
+      '--yz-composer-blur': '8px',
+      '--yz-composer-saturate': '139%',
+      '--yz-composer-light': '0.65',
+      '--yz-composer-accent-sheen': '2.93%',
+      '--yz-composer-accent-shadow': '6.50%',
+    })
+    expect(composerGlassVars({ enabled: true, transparency: 10, blur: 0, lighting: 0 })).toEqual({
+      '--yz-composer-fill': '90%',
+      '--yz-composer-popover-fill': '90%',
+      '--yz-composer-blur': '0px',
+      '--yz-composer-saturate': '100%',
+      '--yz-composer-light': '0.00',
+      '--yz-composer-accent-sheen': '0.00%',
+      '--yz-composer-accent-shadow': '0.00%',
     })
   })
 })

@@ -19,9 +19,9 @@ from pydantic_ai.toolsets import FunctionToolset
 from ..core import Settings, sqlite_readonly_uri
 from ..db import Workspace
 
-HOME_NAME = "主页"
-# Set per request from the `X-Agent-Scope` header (`home` or `modelops`): global conversations
-# stay reachable while a project is open.
+HOME_NAME = "个人助理"
+# Set per request from the `X-Agent-Scope` header (`home`/`bot` or `modelops`): global Bot
+# conversations stay reachable while a project is open.
 REQUEST_SCOPE: ContextVar[str | None] = ContextVar("agent_request_scope", default=None)
 
 
@@ -106,20 +106,49 @@ class ActiveRuntime:
     `X-Agent-Scope: modelops` selects the global model-workshop runtime regardless of the project.
     """
 
-    def __init__(self, project, home, modelops=None):
+    def __init__(self, project, home, modelops=None, delegations=None):
         object.__setattr__(self, "_project", project)
         object.__setattr__(self, "_home", home)
         object.__setattr__(self, "_modelops", modelops)
+        object.__setattr__(self, "_delegations", delegations)
 
     def current(self):
         scope = REQUEST_SCOPE.get()
         if scope == "modelops" and self._modelops is not None:
             self._modelops.ws.ensure()
             return self._modelops
-        if scope != "home" and self._project.ws.path is not None:
+        if scope not in ("home", "bot") and self._project.ws.path is not None:
+            if self._delegations is not None:
+                mounted = self._delegations.find_mounted(self._project.ws.path)
+                if mounted is not None:
+                    return mounted.runtime
             return self._project
         self._home.ws.ensure()
         return self._home
+
+    def owner_scope(self, run_id: str | None, session_id: str | None) -> str | None:
+        """Scope of the runtime that holds a run or conversation addressed without a header.
+
+        Runs created outside the renderer (supervised repair resumes, approval successors) can be
+        addressed before the renderer has tagged them; their records stay authoritative.
+        """
+        if not (run_id or session_id):
+            return None
+        project = self._project.ws.path is not None
+        default = self._project if project else self._home
+        if not project:
+            self._home.ws.ensure()
+        if default.repository.owns(run_id, session_id):
+            return None
+        if self._modelops is not None:
+            self._modelops.ws.ensure()
+            if self._modelops.repository.owns(run_id, session_id):
+                return "modelops"
+        if project:
+            self._home.ws.ensure()
+            if self._home.repository.owns(run_id, session_id):
+                return "home"
+        return None
 
     def __getattr__(self, name):
         return getattr(self.current(), name)

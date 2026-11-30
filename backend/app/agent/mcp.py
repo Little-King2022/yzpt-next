@@ -912,4 +912,20 @@ def create_mcp_server(
         ws, _jobs = workshop()
         return service.register_candidate(ws, RegisterRequest.model_validate(request)).model_dump()
 
+    @server.tool()
+    @_expected_errors
+    def delete_cv_model(request: dict) -> dict:
+        """Delete a user-library model version; requires request["confirm"] to be true."""
+        from ..core import UserError
+        from ..cv import service
+        from ..cv.registry import workshop
+        from ..cv.schemas import DeleteModelRequest
+
+        payload = dict(request)
+        if payload.pop("confirm", None) is not True:
+            raise UserError("删除模型库版本需要 confirm=true", "confirm_required")
+        ws, _jobs = workshop()
+        body = DeleteModelRequest.model_validate(payload)
+        return service.delete_model(ws, body.model_id, body.reason)
+
     return server

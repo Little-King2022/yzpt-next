@@ -167,6 +167,42 @@ def test_untouched_draft_follows_newer_checkout_on_reopen(isolated_source, tmp_p
         assert expected in json.dumps(messages, ensure_ascii=False)
 
 
+def test_draft_tools_point_unopened_checkout_files_to_source_tools(isolated_source, tmp_path):
+    app = create_app("auth", "maintenance-key", Settings(tmp_path / "settings"))
+    project = str(tmp_path / "中文 项目")
+    with TestClient(app, headers={"Authorization": "Bearer auth"}) as client:
+        app.state.access.grant(project)
+        assert client.post("/api/v1/workspace/create", json={
+            "path": project, "region_code": "320682", "name": "修订验收项目",
+        }).status_code == 200
+        configure(client)
+        calls = 0
+        path = f"backend/{PATH}"
+
+        async def stream(messages, _info):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                yield tool("load_capability", {"id": "backend_maintenance"}, "load-repair")
+            elif calls == 2:
+                yield tool("load_capability", {"id": "code_workspace"}, "load-code")
+            elif calls == 3:
+                yield tool("code_search_files", {"pattern": "answer", "path": path}, "unopened")
+            elif calls == 4:
+                yield tool("open_backend_source", {"path": path}, "open")
+            elif calls == 5:
+                yield tool("code_search_files", {"pattern": "answer", "path": path}, "opened")
+            else:
+                yield "已检索"
+
+        install_model(client, stream)
+        run = wait_run(client, start(client, prompt="检索源码")["id"])
+        assert run["status"] == "completed", (calls, run)
+        messages = json.dumps(app.state.agent_runtime.repository.load_messages(run["id"]), ensure_ascii=False)
+        assert messages.count("cannot see it") == 1
+        assert "search_application_source" in messages and "answer = 1" in messages
+
+
 def test_failing_targeted_tests_restore_original_and_remove_new_file(isolated_source):
     journal = isolated_source
     identifier = uid()
@@ -186,6 +222,37 @@ def test_failing_targeted_tests_restore_original_and_remove_new_file(isolated_so
     assert not journal.source(new_path).exists()
     assert journal.record(identifier)["state"] == "rolled_back"
     assert "test_repair" in journal.record(identifier)["message"]
+
+
+def test_test_selectors_accept_natural_spellings_and_explain_rejections(isolated_source):
+    journal = isolated_source
+    (journal.backend / "tests/test_probe.py").write_text("def test_ok():\n    pass\n", encoding="utf-8")
+    assert journal.tests([
+        "backend/tests/test_probe.py::test_ok", "test_probe.py", "tests\\test_probe.py",
+        "./tests/test_probe.py::TestGroup::test_ok",
+    ]) == ["tests/test_probe.py::test_ok", "tests/test_probe.py", "tests/test_probe.py::TestGroup::test_ok"]
+    assert journal.tests(["test_added.py::test_new"], {"tests/test_added.py"}) == [
+        "tests/test_added.py::test_new",
+    ]
+    with pytest.raises(RepairError, match="tests/test_missing.py neither exists nor is staged"):
+        journal.tests(["tests/test_missing.py"])
+    with pytest.raises(RepairError, match="use tests/test_modelops.py"):
+        journal.tests(["tests/test_probe.py -k ok"])
+
+
+def test_rejection_records_the_supervisor_reason(isolated_source):
+    journal = isolated_source
+    identifier = uid()
+    journal.stage(identifier, {}, {PATH: (BASE, PATCH)}, [])
+    journal.reject(identifier, "找不到发起修订的任务")
+    record = journal.record(identifier)
+    assert record["state"] == "rejected" and record["message"] == "找不到发起修订的任务"
+    identifier = uid()
+    journal.stage(identifier, {}, {PATH: (BASE, PATCH)}, [])
+    journal.apply(identifier)
+    journal.rollback(identifier, "后端未恢复原项目：期望 A，实际 B")
+    assert journal.record(identifier)["message"] == "后端未恢复原项目：期望 A，实际 B"
+    assert journal.source(PATH).read_bytes() == BASE
 
 
 def test_recovery_is_hash_guarded_and_preserves_unrelated_edits(isolated_source):
@@ -272,6 +339,10 @@ def test_managed_source_discovery_lists_finds_and_searches_without_checkout_gues
     ]
     with pytest.raises(ValueError):
         backend_repair.search_managed_sources(journal, "secret", [".git"])
+    regex = backend_repair.search_managed_sources(journal, r"^def (inspect|import)_source\(", regex=True)
+    assert [(item["path"], item["line"]) for item in regex] == [("backend/app/cv/dataset.py", 1)]
+    with pytest.raises(ValueError, match="Invalid regular expression"):
+        backend_repair.search_managed_sources(journal, "(unclosed", regex=True)
 
 
 def test_release_candidate_keeps_original_route_contract(isolated_source, tmp_path, monkeypatch):
@@ -298,7 +369,12 @@ def test_applied_modelops_repair_automatically_continues_origin_run(isolated_sou
     journal = isolated_source
     app = create_app("auth", "maintenance-key", Settings(tmp_path / "settings"))
     scoped = {"X-Agent-Scope": "modelops"}
+    project = str(tmp_path / "中文 项目")
     with TestClient(app, headers={"Authorization": "Bearer auth"}) as client:
+        app.state.access.grant(project)
+        assert client.post("/api/v1/workspace/create", json={
+            "path": project, "region_code": "320682", "name": "修订验收项目",
+        }).status_code == 200
         configure(client)
         runtime = app.state.modelops_runtime
 
@@ -327,6 +403,13 @@ def test_applied_modelops_repair_automatically_continues_origin_run(isolated_sou
             "conversation_id": origin["conversation_id"], "run_id": origin_id,
             "reason": "补足通用导入能力", "rollback_of": None,
         }, {PATH: (BASE, PATCH)}, [])
+        # The origin run lives in the model workshop's repository, not the project Agent's.
+        control = f"/internal/backend-maintenance/{identifier}"
+        prepared = client.post(control + "/prepare", headers=AUTH)
+        assert prepared.status_code == 200, prepared.text
+        # The restarted candidate must reopen the open project as /health reports it, not the workshop.
+        assert prepared.json()["workspace_path"] == client.get("/health").json()["workspace"] == project
+        assert client.post(control + "/release", headers=AUTH).status_code == 200
         journal.apply(identifier)
         journal.verify(identifier)
         journal.commit(identifier)
@@ -339,3 +422,111 @@ def test_applied_modelops_repair_automatically_continues_origin_run(isolated_sou
         ).json()
         assert successor["conversation_id"] == origin["conversation_id"]
         assert successor["id"] != origin_id
+
+
+PROBE_TEST = "from app.probe import answer\n\n\ndef test_answer():\n    assert answer == 2\n"
+
+
+def test_preflight_checks_drafts_on_a_disposable_overlay(isolated_source, tmp_path):
+    from app.agent.repair_preflight import run_checks
+
+    journal = isolated_source
+    (journal.backend / "app/__init__.py").write_bytes(b"")
+    (journal.backend / "tests/test_probe.py").write_text(PROBE_TEST, encoding="utf-8")
+    keep = tmp_path / "fixtures" / "keep.txt"
+    keep.parent.mkdir()
+    keep.write_text("linked, not copied", encoding="utf-8")
+    passed = run_checks(journal, {f"backend/{PATH}": PATCH}, ["tests/test_probe.py"])
+    assert passed["passed"], passed
+    failed = run_checks(journal, {f"backend/{PATH}": b"answer = 3\n"}, ["tests/test_probe.py::test_answer"])
+    assert not failed["passed"]
+    assert failed["checks"][0]["label"] == "Targeted tests"
+    assert "assert 3 == 2" in failed["checks"][0]["output"]
+    # Drafts never reach the checkout, and removing the overlay leaves linked trees intact.
+    assert journal.source(PATH).read_bytes() == BASE
+    assert keep.read_text(encoding="utf-8") == "linked, not copied"
+
+
+def test_merge_draft_reports_conflicts_with_markers():
+    gap = "x = 0\ny = 0\nz = 0\n"
+    merged, conflicts = backend_repair.merge_draft(f"a = 2\n{gap}b = 1\n", f"a = 1\n{gap}b = 1\n",
+                                                   f"a = 1\n{gap}b = 5\n")
+    assert (merged, conflicts) == (f"a = 2\n{gap}b = 5\n", 0)
+    merged, conflicts = backend_repair.merge_draft("a = 2\n", "a = 1\n", "a = 3\n")
+    assert conflicts == 1
+    assert "<<<<<<< draft" in merged and ">>>>>>> checkout" in merged
+
+
+def test_drifted_checkout_is_reported_rebased_checked_and_staged(isolated_source, tmp_path):
+    journal = isolated_source
+    gap = b"x = 0\ny = 0\nz = 0\n"
+    base = b"first = 0\n" + gap + b"answer = 1\n"
+    journal.source(PATH).write_bytes(base)
+    (journal.backend / "app/__init__.py").write_bytes(b"")
+    (journal.backend / "tests/test_probe.py").write_text(PROBE_TEST, encoding="utf-8")
+    app = create_app("auth", "maintenance-key", Settings(tmp_path / "settings"))
+    project = str(tmp_path / "中文 项目")
+    path = f"backend/{PATH}"
+    with TestClient(app, headers={"Authorization": "Bearer auth"}) as client:
+        app.state.access.grant(project)
+        assert client.post("/api/v1/workspace/create", json={
+            "path": project, "region_code": "320682", "name": "修订验收项目",
+        }).status_code == 200
+        configure(client)
+        calls = 0
+        selectors = ["tests/test_probe.py"]
+
+        async def stream(messages, _info):
+            nonlocal calls
+            calls += 1
+            results = {item.tool_call_id: item.content for item in tool_results(messages)}
+            if calls == 1:
+                yield tool("load_capability", {"id": "backend_maintenance"}, "load-repair")
+            elif calls == 2:
+                yield tool("open_backend_source", {"path": path}, "open")
+            elif calls == 3:
+                yield tool("load_capability", {"id": "code_workspace"}, "load-code")
+            elif calls == 4:
+                yield tool("code_edit_file", {
+                    "path": path, "old_text": "answer = 1", "new_text": "answer = 2",
+                    "expected_hash": results["open"]["content_hash"],
+                }, "edit")
+            elif calls == 5:
+                # Another change lands in the checkout after the draft was edited.
+                journal.source(PATH).write_bytes(b"first = 5\n" + gap + b"answer = 1\n")
+                yield tool("stage_backend_repair", {
+                    "files": [{"path": path, "expected_hash": results["edit"]["content_hash"][:12]}],
+                    "reason": "调整测试模块", "tests": selectors,
+                }, "stale")
+            elif calls == 6:
+                yield tool("open_backend_source", {"path": path, "rebase": True}, "rebase")
+            elif calls == 7:
+                assert results["rebase"]["rebased"] is True and results["rebase"]["conflicts"] == 0
+                yield tool("read_application_source", {"path": path}, "read")
+            elif calls == 8:
+                assert "first = 5" in results["read"] and "answer = 1" in results["read"]
+                yield tool("check_backend_repair", {
+                    "files": [{"path": path, "expected_hash": results["rebase"]["content_hash"]}],
+                    "tests": selectors,
+                }, "check")
+            elif calls == 9:
+                assert results["check"]["passed"] is True, results["check"]
+                yield tool("stage_backend_repair", {
+                    "files": [{"path": path, "expected_hash": results["rebase"]["content_hash"]}],
+                    "reason": "调整测试模块", "tests": selectors,
+                }, "stage")
+            else:
+                assert results["stage"]["state"] == "queued"
+                yield "修订已排队"
+
+        install_model(client, stream)
+        # The pre-staging check runs a real pytest subprocess on an overlay.
+        run = wait_run(client, start(client, prompt="修正后端测试模块")["id"], timeout=90)
+        assert run["status"] == "completed", (calls, run)
+        messages = json.dumps(app.state.agent_runtime.repository.load_messages(run["id"]), ensure_ascii=False)
+        assert "rebase=true" in messages
+    [identifier] = list(journal.ids())
+    record = journal.record(identifier)
+    newer = b"first = 5\n" + gap
+    assert journal.versions(record)[PATH] == (newer + b"answer = 1\n", newer + b"answer = 2\n")
+    assert journal.source(PATH).read_bytes() == newer + b"answer = 1\n"
