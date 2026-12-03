@@ -46,6 +46,8 @@ Pydantic AI Harness 在 Python 后端管理唯一模型循环。模型按目标�
 
 项目、主页和模型工坊的 Job 服务在终态提交后通知各自运行时。`all` 等所有 Job 进入终态，`any` 在至少一个已结束时继续。回调复用会话的继续流程，由原 Run 和排序后的 Job ID 生成确定的请求 ID。后继恢复已有供应商协议上下文，并将已完成 Job 的名称、终态、错误、摘要和结果引用作为待决工具的结果交给模型。`any` 同时返回仍在运行的 Job ID。
 
+图像研究的 Job 状态接口与完成回调保留独立的 `study_id`；Agent 状态读取只给研究摘要，不重复携带已提交源码、全量清单、全部统计表与文件列表。完整内容通过 `read_image_study` 和文件读取工具获取，Classic 的刷新接口也必须保留该研究引用。
+
 暂停、取消或发送新消息会解除原观察。暂停保留 Job，取消仍只控制已有归属规则允许的 Job。启动和重新打开项目时从持久记录对账，已结束的 Job 触发一次继续，应用退出期间中断的 Job 以实际失败状态交给后继。已登记但尚未开始的后继可以在启动时继续调度。
 
 ## 幂等与恢复
@@ -57,6 +59,9 @@ Run 固定 `workspace_id`、根目录、`workspace_epoch` 和输入版本，执�
 StepPersistence 保存消息和步骤依据，不恢复已退出的进程、任意脚本副作用或训练 optimizer。工具启动但无终态时保留未知／中断事实；网络超时不自动重放任意写入。SDK／快照不兼容时保留可读历史并明确错误，不伪造恢复内容。
 
 重要状态与副作用先入库再推送。事件以单调 ID 重放、去重与分页；游标过旧须明确重新取快照。AG-UI 与兼容流是展示适配，不能替代领域持久记录。供应商续跑所需协议状态与公开历史分开保存，模型／版本／完整性不符时拒绝伪造续跑。
+
+取消执行时须等待正在写入的协议与公开检查点成对落盘；加密协议文件保留上一代，进程退出造成代际不一致时只恢复与公开检查点哈希一致的版本。旧版取消／中断记录在收到新用户任务时，可恢复同模型、同版本、经认证且严格延续原消息的协议快照，并记录 `protocol.checkpoint_recovered`；不用于待决工具续跑，不补造消息或重新执行未知副作用。
+若上一轮在首个检查点之前失败，新的用户轮次沿同一会话的历史关系寻找已有检查点，保留失败轮的真实用户要求并记录 `protocol.history_recovered`，不能悄悄以空上下文开始；已有但损坏或版本不兼容的检查点仍明确报错。
 
 ## 原生执行
 
@@ -92,7 +97,9 @@ Python 使用后端受管解释器绝对路径，不依赖未知 PATH，不激�
 
 个人助理（[bot_service.py](../backend/app/agent/bot_service.py)、[bot_soul.py](../backend/app/agent/bot_soul.py)、[bot_projects.py](../backend/app/agent/bot_projects.py)、[bot_scheduler.py](../backend/app/agent/bot_scheduler.py)）位于所有项目与模型工坊之上：
 - **Soul 与跨项目记忆**：`<YZPT_CONFIG>/bot/SOUL.md` 与 `HEARTBEAT.md` 定义人格、沟通风格与周期巡检清单，修订自动留存历史备份；`MemoryStore` 支持跨工作区检索与写入（记录 `workspace_name`、`experiment_name`），并同步生成可读 `<YZPT_CONFIG>/bot/MEMORY.md` 镜像。
-- **跨项目读取与静默委派（D-81）**：`list_known_projects`、`inspect_project_overview`、`read_task_conversation` 以只读方式盘点任意项目与历史问答；`delegate_project_task` 与 `delegate_cv_task` 异步委派任务并在终态或需人工介入时自动回调唤醒 `bot-main`。若目标项目未在桌面打开，后台挂载独立运行时并共享全局 `Jobs` 信号量；桌面切换到该项目或进入后端维护时安全释放后台挂载。
+- **跨项目读取与静默委派（D-81）**：`list_known_projects`、`inspect_project_overview`、`read_task_conversation` 以只读方式盘点任意项目与历史问答；`delegate_project_task` 与 `delegate_cv_task` 异步委派任务并在终态或需人工介入时自动回调唤醒 `bot-main`。排队回调在取得 Bot 会话锁后重新核对最新下层 Run，跳过已被后续结果取代的通知。若目标项目未在桌面打开，后台挂载独立运行时并共享全局 `Jobs` 信号量；桌面切换到该项目或进入后端维护时安全释放后台挂载。
+
+大型结构化工具返回用 Harness 原生 `indented_json` 序列化后写入会话级 overflow store，保持完整内容，并使 `read_tool_result` 的逐行分页与关键词检索能定位局部证据；不将整段会话压成一行反复回灌上下文。
 - **最近使用的项目**：个人助理和项目 Agent 共用 `list_recent_projects(limit=10)`。按最近打开顺序返回已登记路径，最多 10 条，并标明项目当前是否可读。
 - **主动调度与消息渠道（D-82/D-83）**：`BotScheduler` 驱动单次、周期、5 段 Cron 计划与 `HEARTBEAT.md` 巡检；无异常返回 `HEARTBEAT_OK` 时在内部隐藏会话执行，不写入用户主对话或推送通知。`ChannelGateway` 首期接入微信 iLink 协议（[wechat_ilink.py](../backend/app/agent/channels/wechat_ilink.py)），凭据存于 `<YZPT_CONFIG>/bot/channels/wechat/` 且绝不进入 API 响应、日志或工作区；陌生发送者默认拦截且只能由桌面设置审批，不能由模型工具放行。
 

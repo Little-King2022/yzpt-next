@@ -78,7 +78,13 @@ class ApplicationStepStore(FileStepStore):
 
     async def save_snapshot(self, snapshot):
         async with self._checkpoint_lock:
-            await self._save_application_snapshot(snapshot)
+            # Cancellation must not split the encrypted file and public database checkpoint.
+            saving = asyncio.create_task(self._save_application_snapshot(snapshot))
+            try:
+                await asyncio.shield(saving)
+            except asyncio.CancelledError:
+                await saving
+                raise
 
     async def _save_application_snapshot(self, snapshot):
         self.check_binding()

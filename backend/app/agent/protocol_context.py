@@ -60,13 +60,28 @@ def save_protocol_context(root: Path, run_id: str, messages, public_messages, co
     }
     try:
         encrypted = _cipher(settings, create=True).encrypt(json.dumps(envelope, ensure_ascii=False).encode("utf-8"))
+        if path.exists():
+            # Keep the last pair recoverable if the process exits before the DB commit.
+            write_local_file(path.with_name("provider-context.previous.fernet"), path.read_bytes())
         write_local_file(path, encrypted)
     except (OSError, ValueError):
         raise UserError("无法保存模型续跑状态", "protocol_context_unavailable", 409) from None
     return True
 
 
-def load_protocol_context(root: Path, run_id: str, public: list, config: dict, *, settings: Settings, required: bool = False):
+def _public_prefix(older: list, newer: list) -> bool:
+    """The SDK can refresh instructions on the last request when advancing a snapshot."""
+    if not older or len(newer) <= len(older) or older[:-1] != newer[:len(older) - 1]:
+        return False
+    a, b = older[-1], newer[len(older) - 1]
+    if a.get("kind") != "request" or b.get("kind") != "request":
+        return False
+    return {k: v for k, v in a.items() if k != "instructions"} == {
+        k: v for k, v in b.items() if k != "instructions"}
+
+
+def load_protocol_context(root: Path, run_id: str, public: list, config: dict, *, settings: Settings,
+                          required: bool = False, allow_interrupted_advance: bool = False):
     path = context_path(root, run_id)
     legacy = not path.exists()
     if legacy:
@@ -82,10 +97,29 @@ def load_protocol_context(root: Path, run_id: str, public: list, config: dict, *
             raise ValueError("identity")
         if envelope.get("sdk_version") != version("pydantic-ai-slim"):
             raise ValueError("version")
-        if envelope.get("public_checkpoint_sha256") != _hash(public):
-            raise ValueError("checkpoint")
         if envelope.get("model_fingerprint") != _hash(_model_identity(config)):
             raise UserError("模型配置已改变，请创建新会话", "protocol_context_model_changed", 409)
+        expected = _hash(public)
+        if envelope.get("public_checkpoint_sha256") != expected:
+            previous = path.with_name("provider-context.previous.fernet")
+            if not legacy and previous.is_file():
+                backup = json.loads(_cipher(settings).decrypt(previous.read_bytes()))
+                if (backup.get("run_id") == run_id and backup.get("schema_version") == 1
+                        and backup.get("sdk_version") == envelope["sdk_version"]
+                        and backup.get("model_fingerprint") == envelope["model_fingerprint"]
+                        and backup.get("public_checkpoint_sha256") == expected):
+                    return ModelMessagesTypeAdapter.validate_python(backup["messages"])
+            if allow_interrupted_advance:
+                from .persistence import public_history
+
+                messages = ModelMessagesTypeAdapter.validate_python(envelope["messages"])
+                projected = json.loads(ModelMessagesTypeAdapter.dump_json(public_history(messages)))
+                if (_hash(projected) == envelope["public_checkpoint_sha256"]
+                        and _public_prefix(public, projected)):
+                    # Roll forward only an authenticated, recorded extension of this checkpoint.
+                    # Do not invent provider content, replay missing tools or accept changed user data.
+                    return messages
+            raise ValueError("checkpoint")
         return ModelMessagesTypeAdapter.validate_python(envelope["messages"])
     except (OSError, ValueError, TypeError, KeyError, InvalidToken, UserError) as error:
         if isinstance(error, UserError) and error.code == "protocol_context_model_changed":

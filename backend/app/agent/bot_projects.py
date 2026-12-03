@@ -1144,8 +1144,10 @@ def bot_project_tools(
         conversation_id: str | None = None,
         push_wechat: bool = True,
     ) -> dict:
-        """Delegate a computer-vision dataset/annotation/training/evaluation task to the CV Model Ops
-        Agent in 模型工坊. Publishes a live clickable sub-agent card and automatically notifies you
+        """Delegate a computer-vision dataset/annotation/training/evaluation or ordinary image-series
+        phenotyping task to the CV Model Ops Agent in 模型工坊. For image studies leave task_id and
+        new_task_name empty; preserve the user's exact source/model/reference directories in the goal.
+        Publishes a live clickable sub-agent card and automatically notifies you
         upon completion or approval gate."""
         ctx.deps.check_binding()
         try:

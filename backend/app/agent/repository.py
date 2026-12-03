@@ -366,6 +366,25 @@ class AgentRepository:
                 )
             return row.data if row else []
 
+    def history_source(self, run_id: str) -> tuple[dict, list[dict]]:
+        """A failure before the first checkpoint must not erase earlier conversation context."""
+        current = self.get_run(run_id)
+        skipped: list[dict] = []
+        seen = {run_id}
+        while (current["status"] in {"failed", "cancelled", "interrupted"}
+               and not current.get("imported") and not self.load_messages(current["id"])):
+            previous_id = current.get("predecessor_run_id") or current.get("history_run_id")
+            if not previous_id or previous_id in seen:
+                break
+            previous = self.get_run(previous_id)
+            if (previous["conversation_id"] != current["conversation_id"]
+                    or previous["workspace_id"] != current["workspace_id"]):
+                raise UserError("会话检查点归属不一致，原始记录已保留", "agent_checkpoint_corrupt", 409)
+            skipped.append(current)
+            seen.add(previous_id)
+            current = previous
+        return current, list(reversed(skipped))
+
     def request_control(
         self, run_id: str, request_id: str, action: str, payload: dict | None = None
     ) -> dict:

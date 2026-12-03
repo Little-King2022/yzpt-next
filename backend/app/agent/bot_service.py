@@ -92,6 +92,18 @@ Operational rules:
      publish a live clickable sub-agent status card in the conversation and wake you upon completion.
    - You can create DOCX/XLSX/PDF summaries directly via `office_documents`, and open/create projects
      via `open_project` / `create_project` when the user asks on Desktop.
+   - For ordinary non-geospatial plant image collections or sequences, delegate to CV Model Ops with the exact
+     user-supplied source/model/reference directories and experimental-unit metadata. Do not create
+     geographic projects, observations, CRS or plots for these images. The CV Agent owns image-series
+     extraction, repeated-measures analysis, plots and saved pipeline reproduction. Independent leaf
+     photographs and manual-measurement correlations use leaf-area-correlation and agent-authored
+     research scripts. Do not create artificial times or reuse unrelated prior study results.
+     Loading its Skill does not add CV execution tools to the Bot. Review the latest few visible
+     child turns with read_task_conversation; delegate a precise follow-up if source-level inspection
+     is needed. Prefer the newest corrected result over older prose in the conversation.
+   - `code_*` file tools operate only on the isolated code draft directory, not user data. Do not
+     probe external data with code_list_directory or copy data into a code draft to escape that scope.
+     Use domain source-inspection/reference tools through the appropriate delegated Agent.
 2. Global Memory & Soul:
    - `search_memory(scope='all')` searches across personal preferences AND all projects/experiments.
    - Save durable cross-project lessons, breeding material notes, and user habits with `save_memory`.
@@ -925,16 +937,27 @@ class BotService:
             f"- 会话 ID：{delegation.conversation_id}\n"
             f"- 下层 Agent 返回摘要：\n{excerpt}{extra_evidence}\n\n"
             "请基于真实返回结果向用户作简明汇报（若状态为 waiting_approval 或 waiting_input，请提醒用户在桌面端对应项目或模型工坊确认；"
-            "若包含结构化表格/指标，可用 render_ui 组织展示；若生成了用户索要的图片或文档成果，请调用 `publish_project_deliverable` 绑定对应 `artifact_id`，系统会自动将其随本次汇报一并推送到微信，无需额外调用 `push_channel_message`）。"
+            "若包含结构化表格/指标，可用 render_ui 组织展示；若生成了用户索要的图片或文档成果，可调用 `publish_project_deliverable` 绑定对应 `artifact_id`）。"
+            "汇总时保留下层结果的单位、样本范围、假设与限制；区分已验证事实和推测。"
+            "某一输入或统计量复现一致，只能支持直接受检的环节，不能据此宣称未参与该计算的模型或整个流程已获验证。"
+            "发生过失败、重复计算或监督纠偏时如实保留；纠正后的成功结果不能改写为全程零失败、零重复或无人干预。"
+            + ("本次委派允许微信通知，系统按渠道配置投递；不要重复调用 push_channel_message。"
+               if delegation.push_wechat else "本次委派仅在桌面汇报；禁止发送微信或其他外部渠道消息。")
         )
         if not self.bot_runtime.config.view().configured:
             return
         async with self._turn_lock:
+            # A newer child answer can settle while this callback waits behind a long Bot turn.
+            # Do not enqueue an obsolete failure or superseded scientific interpretation.
+            if self.delegations.get_delegation(delegation.id).latest_run_id != run["id"]:
+                return
             latest, bot_reply, bot_files = await self._execute_and_collect(
                 request_id=f"del-cb-{delegation.id}-{run['id'][:10]}",
                 prompt=callback_prompt,
                 conversation_id=BOT_MAIN_CONVERSATION_ID,
             )
+        if self.delegations.get_delegation(delegation.id).latest_run_id != run["id"]:
+            return
         final_text = bot_reply or f"项目「{delegation.project_name}」委派任务状态更新（{status}）：\n{excerpt[:600]}"
         self._record_notification(
             kind="delegation",

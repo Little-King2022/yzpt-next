@@ -32,7 +32,6 @@ from pydantic_ai_harness.planning import (
 )
 from pydantic_ai_harness.step_persistence import StepPersistence
 from pydantic_ai_harness.subagents import SubAgent, SubAgents
-from pydantic_ai_harness.tool_output_limits import LocalFileStore, ToolOutputLimits
 
 from ..capabilities.compute import compute_tools
 from ..capabilities.context import AgentDependencies, context_tools
@@ -73,6 +72,7 @@ from .skill_tools import skill_tools
 from .skills import configured_skills
 from .subagents import SubrunLifecycle
 from .tool_errors import tool_error_hooks
+from .tool_output import tool_output_limits
 from .web import web_tools
 
 TERMINAL = {
@@ -693,8 +693,7 @@ class AgentRuntimeService:
                     *([Planning(tools=planning_tools)] if planning_tools else []),
                     # Handles are `run_id/call_id`; one store per conversation keeps a predecessor
                     # run's spilled result readable after a continuation, approval or restart.
-                    ToolOutputLimits(store=LocalFileStore(
-                        base_dir=root.parent / "tool-output" / run["conversation_id"])),
+                    tool_output_limits(root.parent / "tool-output" / run["conversation_id"]),
                     ManagedCompaction(config, self.repository, self._persist_history),
                     StepPersistence(store=step_store, run_id=run_id, capture_frontier=True),
                     code_changes,
@@ -782,9 +781,18 @@ class AgentRuntimeService:
                 ),
             )
             history = []
+            skipped_history = []
             predecessor = run.get("predecessor_run_id") or run.get("history_run_id")
             if predecessor:
                 prior = self.repository.get_run(predecessor)
+                if not run.get("predecessor_run_id"):
+                    prior, skipped_history = self.repository.history_source(predecessor)
+                    predecessor = prior["id"]
+                    if skipped_history:
+                        self._emit(run_id, "protocol.history_recovered", {
+                            "source_run_id": predecessor,
+                            "empty_run_ids": [item["id"] for item in skipped_history],
+                        })
                 if prior.get("imported"):
                     from .history import imported_context
 
@@ -794,10 +802,18 @@ class AgentRuntimeService:
                         protected_history = load_protocol_context(
                             self.ws.require(), predecessor, saved, run["model_snapshot"], settings=self.settings,
                             required=prior.get("provider_context_required", False),
+                            allow_interrupted_advance=(prior["status"] in {"cancelled", "interrupted"}
+                                                       and not run.get("predecessor_run_id")),
                         )
                         history = protected_history or ModelMessagesTypeAdapter.validate_python(saved)
                         if protected_history is not None:
                             self.repository.update_run(run_id, protocol_context_restored_from=predecessor)
+                            recovered = json.loads(ModelMessagesTypeAdapter.dump_json(public_history(protected_history)))
+                            if recovered != saved:
+                                self._emit(run_id, "protocol.checkpoint_recovered", {
+                                    "source_run_id": predecessor, "public_messages": len(saved),
+                                    "recovered_messages": len(recovered), "strategy": "authenticated_advance",
+                                })
                     else:
                         history = portable_history(ModelMessagesTypeAdapter.validate_python(saved))
                     jobs = getattr(self, "jobs", None)
@@ -828,6 +844,14 @@ class AgentRuntimeService:
                         if item["status"] == "pending":
                             self.repository.acknowledge_control(input_run, item["request_id"], "applied")
 
+
+            for skipped in skipped_history:
+                if not skipped.get("predecessor_run_id"):
+                    history.append(ModelRequest(parts=[UserPromptPart(
+                        content=f"[Previous user task; execution ended {skipped['status']} before a checkpoint]\n"
+                        + skipped["prompt"] + reference_block(skipped.get("references") or [],
+                                                              skipped.get("attachments") or []),
+                    )]))
 
             model_settings: dict[str, Any] = {}
             effort = run.get("reasoning_effort") or config.reasoning_effort
