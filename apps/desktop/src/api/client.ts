@@ -1,6 +1,7 @@
 import createClient from 'openapi-fetch'
 import type { paths, components } from './schema'
 import { t } from '../app/i18n'
+import { createSharedEventStreams } from './sharedEventStreams'
 
 let credentials = { baseUrl: '', token: '' }
 /**
@@ -128,7 +129,9 @@ export function authorizedFetch(path: string, init: RequestInit = {}) {
     },
   })
 }
-export async function eventStream(
+export const eventStream = createSharedEventStreams(readEventStream)
+
+async function readEventStream(
   onEvent: (event: { id: string; event: string; data: unknown }) => void,
   signal: AbortSignal,
   initialSequence = '0',

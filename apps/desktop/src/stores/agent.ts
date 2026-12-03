@@ -308,6 +308,9 @@ export const useAgent = defineStore('agent', () => {
   async function openConversation(id: string) {
     if (id === BOT_CONVERSATION_ID) homeScope.sessions.add(BOT_CONVERSATION_ID)
     if (conversationId.value !== id) {
+      // Keep durable transcripts, release display streams from the previous conversation.
+      // Background tasks continue through the workspace event subscription.
+      stopFollowing()
       submittedRunId.value = ''
       reasoningEffort.value = 'default'
       deepSearch.value = false

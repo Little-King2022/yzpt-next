@@ -382,6 +382,7 @@ export const useRuns = defineStore('agent-runs', () => {
       },
       controller.signal,
       String(snapshot.cursor),
+      `/api/v1/events?workspace_epoch=${encodeURIComponent(snapshot.workspace_epoch)}`,
     )
   }
   async function reloadSessions() {
