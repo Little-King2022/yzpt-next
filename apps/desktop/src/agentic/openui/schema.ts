@@ -20,7 +20,7 @@ export const ENTITY_TYPES = [
   'experiment', 'observation', 'dataset', 'field', 'plot', 'artifact', 'attachment', 'job',
   'project', 'analysis', 'measurement', 'measurement_job', 'report', 'recipe', 'pointcloud_result',
   'raster_regression', 'selection_set', 'plot_comparison', 'measurement_batch',
-  'phenotype_result_set', 'trial_plot', 'material', 'cv_task',
+  'phenotype_result_set', 'trial_plot', 'material', 'cv_task', 'cv_image_study',
 ] as const
 export const CLASSIC_PAGES = ['overview', 'map', 'attributes', 'tasks', 'catalog', 'table', 'phenotyping'] as const
 export const CLASSIC_RESULT_TYPES = [

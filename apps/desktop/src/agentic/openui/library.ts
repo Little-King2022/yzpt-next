@@ -27,6 +27,7 @@ import { useWorkbench } from '../../stores/workbench'
 import AuthorizedImage from '../AuthorizedImage.vue'
 import ClassicLink from '../ClassicLink.vue'
 import ModelOpsTaskCard from '../../modelops/ModelOpsTaskCard.vue'
+import ImageStudyResultCard from '../../modelops/ImageStudyResultCard.vue'
 import ModelCandidateCard from '../../modelops/ModelCandidateCard.vue'
 import { webUrl } from '../webSources'
 import { useAgentic } from '../workspace'
@@ -296,7 +297,9 @@ const renderers: Record<ComponentName, Component<ComponentRenderProps<Props>>> =
     },
   }) as unknown as Component<ComponentRenderProps<Props>>,
   EntityLink: stateless('EntityLink', (props) =>
-    h('button', {
+    str(props.entityType) === 'cv_image_study'
+      ? h(ImageStudyResultCard, { studyId: str(props.entityId), label: str(props.label) })
+      : h('button', {
       type: 'button', class: 'ou-entity',
       onClick: () => useAgentic().openEntity(str(props.entityType), str(props.entityId), str(props.workspaceId) || undefined),
     }, str(props.label))),

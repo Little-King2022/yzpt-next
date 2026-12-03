@@ -12,6 +12,7 @@ import AnnotationsView from './views/AnnotationsView.vue'
 import TrainingView from './views/TrainingView.vue'
 import EvaluationView from './views/EvaluationView.vue'
 import ModelsView from './views/ModelsView.vue'
+import ImageStudiesView from './views/ImageStudiesView.vue'
 import HubSettingsDialog from './dialogs/HubSettingsDialog.vue'
 import TaskSettingsDialog from './dialogs/TaskSettingsDialog.vue'
 import { mt, type ModelopsKey } from './zh-CN'
@@ -32,7 +33,12 @@ const views: { id: WorkshopView; label: ModelopsKey; icon: string; component: un
   { id: 'datasets', label: 'dataTab', icon: 'image_multiple', component: DatasetsView },
   { id: 'annotations', label: 'annotationTab', icon: 'edit', component: AnnotationsView },
   { id: 'training', label: 'training', icon: 'data_usage', component: TrainingView },
-  { id: 'evaluation', label: 'evalRegisterTab', icon: 'checkmark_circle', component: EvaluationView },
+  {
+    id: 'evaluation',
+    label: 'evalRegisterTab',
+    icon: 'checkmark_circle',
+    component: EvaluationView,
+  },
 ]
 function stageState(name: string) {
   return task.value?.stages.find((item) => item.stage === name)?.state
@@ -69,8 +75,10 @@ function stepState(id: WorkshopView): StepState {
 function stepCount(id: WorkshopView): number {
   if (!task.value) return 0
   if (id === 'datasets') return detail.value?.datasets.length ?? task.value.counts.cv_dataset ?? 0
-  if (id === 'training') return detail.value?.training_runs.length ?? task.value.counts.cv_training_run ?? 0
-  if (id === 'evaluation') return detail.value?.candidates.length ?? task.value.counts.cv_candidate ?? 0
+  if (id === 'training')
+    return detail.value?.training_runs.length ?? task.value.counts.cv_training_run ?? 0
+  if (id === 'evaluation')
+    return detail.value?.candidates.length ?? task.value.counts.cv_candidate ?? 0
   return 0
 }
 function selectView(value: string | number) {
@@ -105,10 +113,21 @@ async function install() {
   <section class="workshop-body">
     <header class="workshop-head">
       <span class="workshop-mark">
-        <Icon :name="store.section === 'models' ? 'cube' : task ? 'layer' : 'brain_circuit'" :size="18" />
+        <Icon
+          :name="store.section === 'models' ? 'cube' : task ? 'layer' : 'brain_circuit'"
+          :size="18"
+        />
       </span>
       <div class="workshop-identity">
-        <h2>{{ store.section === 'models' ? mt('models') : task?.name || mt('title') }}</h2>
+        <h2>
+          {{
+            store.section === 'image-studies'
+              ? mt('imageStudies')
+              : store.section === 'models'
+                ? mt('models')
+                : task?.name || mt('title')
+          }}
+        </h2>
         <div v-if="store.section === 'tasks' && task" class="task-tags">
           <span class="status-tag task-type">{{ mt(task.task_type as ModelopsKey) }}</span>
           <span v-for="name in task.classes.slice(0, 8)" :key="name" class="class-name">{{
@@ -176,11 +195,17 @@ async function install() {
         :title="mt(store.layout === 'workspace' ? 'restoreSplit' : 'expandWorkspace')"
         @click="store.layout = store.layout === 'workspace' ? 'split' : 'workspace'"
       >
-        <Icon :name="store.layout === 'workspace' ? 'arrow_minimize' : 'arrow_maximize'" :size="15" />
+        <Icon
+          :name="store.layout === 'workspace' ? 'arrow_minimize' : 'arrow_maximize'"
+          :size="15"
+        />
         <span v-if="store.layout === 'workspace'">{{ mt('restoreSplit') }}</span>
       </button>
     </header>
-    <div v-if="store.section === 'models'" class="models-scroll">
+    <div v-if="store.section === 'image-studies'" class="study-workspace">
+      <ImageStudiesView />
+    </div>
+    <div v-else-if="store.section === 'models'" class="models-scroll">
       <ModelsView />
     </div>
     <template v-else-if="task">
@@ -213,7 +238,9 @@ async function install() {
           <component
             :is="item.component"
             :key="task.id"
-            v-bind="item.id === 'overview' || item.id === 'datasets' ? { agentic: props.agentic } : {}"
+            v-bind="
+              item.id === 'overview' || item.id === 'datasets' ? { agentic: props.agentic } : {}
+            "
           />
         </TabsContent>
       </TabsRoot>
@@ -407,6 +434,11 @@ h2 {
 .models-scroll {
   min-height: 0;
   overflow: auto;
+}
+.study-workspace {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 .workshop-empty {
   display: grid;

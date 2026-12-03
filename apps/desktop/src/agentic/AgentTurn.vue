@@ -31,7 +31,8 @@ import RepairProgress from './RepairProgress.vue'
 import ApprovalCard from './ApprovalCard.vue'
 import { webSources } from './webSources'
 import CvTurnMonitor from '../modelops/CvTurnMonitor.vue'
-import { extractTurnJobIds, isSoloAwaitJobsSegment } from '../modelops/turnMonitor'
+import ImageStudyResultCard from '../modelops/ImageStudyResultCard.vue'
+import { completedImageStudyIds, extractTurnJobIds, isSoloAwaitJobsSegment } from '../modelops/turnMonitor'
 
 const props = defineProps<{ run: AgentRun; transcript: Transcript; observedLive: boolean }>()
 const developer = useDeveloper()
@@ -50,6 +51,14 @@ const turnCvJobs = computed(() => {
   return ids
     .map((id) => modelops.jobs.find((job) => job.id === id))
     .filter((job): job is NonNullable<typeof job> => Boolean(job))
+})
+const turnStudyIds = computed(() => {
+  const embedded = new Set<string>()
+  for (const block of props.transcript.blocks) {
+    if (block.kind !== 'surface') continue
+    for (const match of block.content.program.matchAll(/EntityLink\(\s*"cv_image_study"\s*,\s*"([^"]+)"/g)) embedded.add(match[1])
+  }
+  return completedImageStudyIds(turnCvJobs.value).filter((id) => !embedded.has(id))
 })
 const coveredCvJobIds = computed(
   () =>
@@ -436,6 +445,7 @@ const action = computed(() => {
       </template>
       <ApprovalCard v-if="awaitingApproval" :run="run" />
       <CvTurnMonitor v-if="turnCvJobs.length" :jobs="turnCvJobs" />
+      <ImageStudyResultCard v-for="id in turnStudyIds" :key="id" :study-id="id" />
       <div v-if="run.status === 'waiting_job' && watchedJobs.length" class="watched-jobs" role="status">
         <div v-for="item in watchedJobs" :key="item.id" class="watched-job">
           <div class="watched-job-head">

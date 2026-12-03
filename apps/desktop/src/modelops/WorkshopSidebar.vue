@@ -95,6 +95,15 @@ function sessionKeys(event: KeyboardEvent, session: Session) {
       <span class="entry-title">{{ mt('models') }}</span>
       <span v-if="store.loaded" class="count">{{ store.models.length }}</span>
     </button>
+    <button
+      type="button"
+      class="library-entry"
+      :class="{ active: store.section === 'image-studies' }"
+      data-nav="image-studies"
+      @click="store.openImageStudies()"
+    >
+      <Icon name="image_multiple" :size="16" /><span>{{ mt('imageStudies') }}</span>
+    </button>
     <TaskList @select="choose" @create="creating = true" />
     <template v-if="store.selectedTask">
       <div class="history-head">

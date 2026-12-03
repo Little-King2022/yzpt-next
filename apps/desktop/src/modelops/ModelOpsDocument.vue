@@ -34,6 +34,15 @@ function choose(task: CvTask) {
         <span class="entry-title">{{ mt('models') }}</span>
         <span v-if="store.loaded" class="count">{{ store.models.length }}</span>
       </button>
+      <button
+        type="button"
+        class="library-entry"
+        :class="{ active: store.section === 'image-studies' }"
+        data-nav="image-studies"
+        @click="store.openImageStudies()"
+      >
+        <Icon name="image_multiple" :size="16" /><span>{{ mt('imageStudies') }}</span>
+      </button>
       <TaskList compact @select="choose" @create="creating = true" />
     </aside>
     <WorkshopBody @create="creating = true" />

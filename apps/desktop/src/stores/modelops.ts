@@ -12,7 +12,7 @@ export type CvTrainingRun = components['schemas']['TrainingRunSummary']
 export type CvJob = components['schemas']['JobView']
 export type CvHubSettings = components['schemas']['HubSettings']
 export type TrainingMetric = components['schemas']['TrainingMetric']
-export type WorkshopSection = 'tasks' | 'models'
+export type WorkshopSection = 'tasks' | 'models' | 'image-studies'
 export type WorkshopView = 'overview' | 'datasets' | 'annotations' | 'training' | 'evaluation'
 export type OverviewSubView = 'summary' | 'search' | 'applicability'
 export type TrainingSubView = 'runs' | 'features'
@@ -58,6 +58,9 @@ export const useModelops = defineStore('modelops', () => {
     allTasks.value.filter((task) => task.status === 'archived'),
   )
   const selectedTaskId = ref('')
+  const selectedStudyId = ref('')
+  const selectedStudyFile = ref('')
+  const studyNavigation = ref(0)
   const detail = ref<CvTaskDetail | null>(null)
   const runtime = ref<CvRuntime | null>(null)
   const models = ref<CvModel[]>([])
@@ -378,6 +381,10 @@ export const useModelops = defineStore('modelops', () => {
     section.value = 'models'
     if (layout.value === 'agent') layout.value = 'split'
   }
+  function openImageStudies() {
+    section.value = 'image-studies'
+    layout.value = 'workspace'
+  }
   function askAgent(text: string, send = false) {
     if (layout.value === 'workspace') layout.value = 'split'
     pendingAgentPrompt.value = { text, send, nonce: Date.now() + Math.random() }
@@ -549,6 +556,10 @@ export const useModelops = defineStore('modelops', () => {
     tasks,
     archivedTasks,
     selectedTaskId,
+    selectedStudyId,
+    selectedStudyFile,
+    studyNavigation,
+    openImageStudies,
     selectedTask,
     detail,
     runtime,

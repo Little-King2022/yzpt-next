@@ -5,6 +5,7 @@ import { useWorkbenchMode } from '../stores/mode'
 import { useSettingsDialog, type SettingsTab } from '../stores/settings'
 import { openEntityPage } from '../app/classicNavigation'
 import { api, unwrap } from '../api/client'
+import { mt } from '../modelops/zh-CN'
 
 export type PanelTab =
   'artifacts' | 'progress' | 'files' | 'subagents' | 'map' | 'preview' | 'projects' | 'bot'
@@ -101,9 +102,30 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     show('progress')
   }
   /** Context-aware routing of entity links from answers, references and OpenUI surfaces. */
+  let studyNavigation = 0
+  function openImageStudy(id: string, file?: string) {
+    const request = ++studyNavigation
+    const workbench = useWorkbench()
+    return workbench.perform(async () => {
+      const { useModelops } = await import('../stores/modelops')
+      const study = unwrap(await api().GET('/api/v1/cv/image-studies/{study_id}', { params: { path: { study_id: id } } }))
+      if (request !== studyNavigation) return
+      if (file && !study.files?.includes(file)) throw new Error(mt('studyFileUnavailable'))
+      const store = useModelops()
+      store.selectedStudyId = id
+      store.selectedStudyFile = file ?? ''
+      store.studyNavigation++
+      store.openImageStudies()
+      if (useWorkbenchMode().mode === 'agentic') {
+        useWorkbenchMode().libraryOpen = false
+        useWorkbenchMode().modelopsOpen = true
+      } else workbench.openDocument('modelops')
+    })
+  }
   function openEntity(type: string, id: string, workspaceId?: string) {
     const workbench = useWorkbench()
     if (type === 'artifact' || type === 'attachment') return openPreview({ kind: type, id })
+    if (type === 'cv_image_study') return void openImageStudy(id)
     if (type === 'cv_task') return void workbench.perform(async () => {
       const { useModelops } = await import('../stores/modelops')
       const store = useModelops()
@@ -143,6 +165,7 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     openPreview,
     openTask,
     openEntity,
+    openImageStudy,
     openSettings,
   }
 })

@@ -15,7 +15,22 @@ const JOB_SUBMIT_TOOLS = new Set([
   'run_sam3_annotation',
   'install_cv_runtime',
   'install_workshop_example',
+  'extract_image_series',
+  'analyze_image_series',
+  'reproduce_image_series',
+  'extract_leaf_images',
+  'run_image_research_script',
 ])
+
+/** A finished computation is a deliverable only after its study is published. */
+export function completedImageStudyIds(jobs: CvJob[]): string[] {
+  return [...new Set(jobs.flatMap((job) => {
+    if (job.state !== 'succeeded' || job.publication_state !== 'published') return []
+    const result = job.result as { op?: string; study?: { id?: unknown } } | null
+    return result?.op === 'image_study' && typeof result.study?.id === 'string'
+      ? [result.study.id] : []
+  }))]
+}
 
 export interface KpiCardItem {
   key: string
