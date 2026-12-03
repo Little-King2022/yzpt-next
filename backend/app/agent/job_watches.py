@@ -35,11 +35,11 @@ def _compact_job(job: dict) -> dict:
                   for key, value in result.items()
                   if key in {"dataset_id", "dataset_ids", "artifact_ids", "measurement_ids", "algorithm_run_id",
                              "analysis_id", "report_id", "pointcloud_result_id", "regression_id"} and value}
-    for key in ("cv_dataset", "candidate", "evaluation"):
+    for key in ("cv_dataset", "candidate", "evaluation", "study"):
         if isinstance(record := result.get(key), dict) and record.get("id"):
             references[key + "_id"] = record["id"]
     summary = {}
-    for source in (result, result.get("summary"), result.get("cv_dataset"), result.get("evaluation")):
+    for source in (result, result.get("summary"), result.get("cv_dataset"), result.get("evaluation"), result.get("study")):
         if not isinstance(source, dict):
             continue
         for key in ("image_count", "object_count", "group_count", "test_images", "test_groups", "completed_epoch",

@@ -5,6 +5,11 @@ description: Build, evaluate, register and maintain reusable computer-vision mod
 
 # CV model operations
 
+For non-geospatial plant image series using an existing research checkpoint, load
+`image-series-phenotyping` instead of creating a training task. Use its source inspection,
+extraction, repeated-measures analysis, plot reading, reference reading and recipe reproduction tools.
+No geographical project, labels, CRS or production-model registration is required for that workflow.
+
 Work in the bound modelling task. Read it with `read_modelling_task`; the stage list only reflects
 saved records. Decide the next step from facts, and go back when evidence demands it.
 Write visible progress, plan items and conclusions in the user's language (Chinese by default).

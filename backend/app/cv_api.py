@@ -337,4 +337,7 @@ def cv_router(ws: ModelOpsWorkspace, jobs: Jobs, events: Events, access: Access,
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     router.include_router(annotation_router(ws, jobs, settings))
+    from .cv_image_study_api import image_study_router
+
+    router.include_router(image_study_router(ws, jobs, access))
     return router

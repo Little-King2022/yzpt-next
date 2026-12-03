@@ -494,7 +494,7 @@ class AgentRuntimeService:
                 name="independent_task", description="Perform a self-contained check or analysis when useful",
                 instructions=base_instructions + "\nReturn accepted Job references so the parent can wait for them.\n"
                 + VISIBLE_LANGUAGE,
-                toolsets=[enabled_tools(cv_model_ops_tools(self.settings, read_only=True))
+                toolsets=[enabled_tools(cv_model_ops_tools(self.settings, read_only=True, vision=config.supports_vision))
                           if self.profile == "modelops" else enabled_tools(context_tools()),
                           enabled_tools(clock_tools())], capabilities=[
                     child_retries,
@@ -647,7 +647,8 @@ class AgentRuntimeService:
                     or run.get("approval_decisions") is not None):
                 turn_notes.append("This turn was triggered by the application. Use the underlying user's language.")
             if self.profile == "modelops":
-                profile_tools = [enabled_tools(cv_model_ops_tools(self.settings, read_only=deps.read_only))]
+                profile_tools = [enabled_tools(cv_model_ops_tools(
+                    self.settings, read_only=deps.read_only, vision=config.supports_vision))]
             elif self.home and self.bot_service is not None:
                 profile_tools = [
                     enabled_tools(ts)

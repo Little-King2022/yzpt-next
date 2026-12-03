@@ -38,6 +38,8 @@ dependencies = [
   "send2trash>=2.0,<3",
   "pywin32>=311 ; sys_platform == 'win32'",
   "huggingface-hub>=0.34,<2",
+  "matplotlib>=3.10,<4",
+  "pingouin>=0.7,<0.8",
 ]
 
 [dependency-groups]

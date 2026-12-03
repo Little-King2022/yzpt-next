@@ -54,7 +54,7 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 
 ## 训练运行时
 
-- **安装**：cv-train 是独立运行时，依赖由 `resources/runtimes/cv-train` 中的 uv 锁定，按需安装到 `%LOCALAPPDATA%/YZPT/runtime/cv-train`。主环境只新增 `huggingface_hub`，不变更 GDAL、ONNX Runtime 或 CUDA。
+- **安装**：cv-train 是独立运行时，依赖由 `resources/runtimes/cv-train` 中的 uv 锁定，按需安装到 `%LOCALAPPDATA%/YZPT/runtime/cv-train`；Mask2Former 同时需要 SciPy。主环境不引入 torch，图像时序统计使用锁定的 matplotlib、Pingouin 和统计依赖，不变更 GDAL、ONNX Runtime 或 CUDA。
 - **执行**：Job kind 为 `cv`，涉及 torch 的操作由它以普通子进程运行 cv-train 解释器（`-I -X utf8`：隔离模式会忽略 `PYTHONUTF8`，所以 UTF-8 由命令行指定），因此可以使用 DataLoader 多进程。进程树、环境变量白名单和取消文件都复用原生 executor 的机制。runner 在 stdout 输出 ASCII 转义的 JSONL 消息（progress／metric／checkpoint／result／error），中文路径不受控制台代码页影响，指标写入 `metrics.jsonl`。
 - **取消与耗时**：CV Job 给运行时保留回收子进程的时间。Windows 核对 Job Object 中的活跃进程，SAM 3 取消时保留原修订。SAM 3 的逐图耗时覆盖推理和掩膜写入，模型下载与加载计入作业总耗时。
 - **凭据**：HF Token 按 D-51 存放，只在下载服务中注入，不进入脚本环境、上下文或工作区。端点可以配置为镜像。
@@ -98,11 +98,25 @@ Hugging Face 上的 SAM 3 和 DINOv3 仓库设有访问授权，模型文件可�
 
 ## 实现状态
 
+普通植株照片的「图像研究」入口独立于训练任务：Classic 与 Agentic 共用研究记录、Mask2Former
+本地检查点推理、重复测量统计、成果预览与流程复现。它不要求地理项目或训练标签，也不自动注册生产模型。
+科学口径见[表型工作流的图像时序研究](phenotyping.md#普通图像时序研究)。CV Agent 通过
+`image-series-phenotyping` Skill 使用共享服务；小穗可直接委派，不必创建空的训练任务。
+研究成果以带真实预览的对话卡片和双模式结果浏览器交付，交互契约见[界面与交互](interface.md#精确导航)。
+
+单期叶片图像使用 `cv/leaf_study.py`：CSV 保留人工测量列，Leaf-only SAM 在锁定的 cv-train
+运行时执行，保存原图像素面积、并集／异或对照、掩膜和 QC。研究脚本通过
+`run_image_research_script` 与 Classic 的分析脚本入口共用 CPU Job；受管主解释器接收已登记
+CSV 的副本和输出目录，保存源码、输入哈希、执行日志及结构化统计表。它不预置特定统计方法，
+不改变生产模型默认值，科学结果由实际脚本输出。详见 `leaf-area-correlation` Skill 与
+[单期图像关联研究](phenotyping.md#单期图像关联研究)。
+
 | 能力 | 状态 | 代码 |
 |---|---|---|
 | 工坊工作区、`modelops` 作用域、共享 GPU/CPU 槽、独立事件流 | 已实现 | `backend/app/cv/workspace.py`、`agent/home.py`、`jobs.py`、`cv_api.py` |
 | CV Agent 配置、就绪度／阻塞项推导、主动续推、子 Agent 只读工具、主 Agent 试用／移交 | 已实现 | `capabilities/cv_model_ops.py`、`cv/views.py`、`agent/runtime.py`、`resources/agent-skills/cv-model-ops/` |
 | Job 完成后自动继续、模型请求重试状态 | 已实现 | [Agent 运行时](agent-runtime.md) |
+| 普通图像研究：Leaf-only SAM、原图／掩膜并排预览、原生研究脚本、统计表与拟合图 | 已实现；Agentic 与 Classic 共享研究及 Job | `cv/leaf_study.py`、`cv/leaf_study_runner.py`、`capabilities/image_study.py`、`modelops/views/ImageStudiesView.vue` |
 | 导入后代表性样本概览 | 已实现 | `read_cv_dataset_overview` 按来源划分和分组交错选样，最多 12 张，返回标注计数与预览入口。分页工具用于定点复核 |
 | cv-train 运行时安装、`cv` Job、runner JSONL 协议、取消 | 已实现 | `cv/runtime.py`、`cv/runner.py`、`cv/jobs.py`、`resources/runtimes/cv-train/` |
 | 本地标注预检和导入、空标注门禁、快照、分组划分、YOLO 导出 | 已实现 | `cv/dataset.py`、`cv/local_annotations.py`、`cv/service.py` |

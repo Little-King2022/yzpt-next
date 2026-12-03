@@ -23,6 +23,14 @@ from .schemas import HubDatasetSource, ProjectDatasetSource
 
 def run(root: Path, params: dict, progress: Callable[[float, str], None], cancel) -> dict:
     operation = params["op"]
+    if operation in {"image_study_leaf", "image_study_script"}:
+        from .leaf_study import run as run_leaf_study
+
+        return run_leaf_study(root, params, progress, cancel)
+    if operation in {"image_study_extract", "image_study_analyze"}:
+        from .image_study import run as run_study
+
+        return run_study(root, params, progress, cancel)
     if operation == "runtime_install":
         logs = root / "results" / "cv-runtime" / params["_job_id"]
         record = runtime.install(progress, cancel, logs)

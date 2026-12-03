@@ -60,7 +60,7 @@ def probe(_request: dict) -> None:
             properties = torch.cuda.get_device_properties(index)
             info["devices"].append({"index": index, "name": properties.name,
                                     "memory_mb": int(properties.total_memory / 2**20)})
-    for name in ("ultralytics", "transformers", "onnx", "onnxruntime", "huggingface_hub"):
+    for name in ("ultralytics", "transformers", "onnx", "onnxruntime", "huggingface_hub", "scipy"):
         try:
             module = __import__(name)
             info[name] = getattr(module, "__version__", "unknown")
@@ -856,10 +856,25 @@ def sam3_annotation(request: dict) -> None:
     run(request, emit, cancelled)
 
 
+def leaf_study_extract(request: dict) -> None:
+    import runpy
+
+    run = runpy.run_path(str(Path(__file__).with_name("leaf_study_runner.py")))["run"]
+    run(request, emit, cancelled)
+
+
+def image_study_extract(request: dict) -> None:
+    import runpy
+
+    run = runpy.run_path(str(Path(__file__).with_name("image_study_runner.py")))["run"]
+    run(request, emit, cancelled)
+
+
 OPERATIONS = {"probe": probe, "yolo_train": yolo_train, "yolo_eval": yolo_eval,
               "segformer_train": segformer_train, "segformer_eval": segformer_eval,
               "hf_parquet": hf_parquet, "yolo_probe_eval": yolo_probe_eval,
-              "sam3_annotation": sam3_annotation}
+              "sam3_annotation": sam3_annotation, "image_study_extract": image_study_extract,
+              "leaf_study_extract": leaf_study_extract}
 
 
 def main() -> int:

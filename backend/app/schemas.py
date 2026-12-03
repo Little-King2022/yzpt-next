@@ -257,6 +257,9 @@ class AutoLabelInput(StrictModel):
 
 
 class JobResult(BaseModel):
+    op: str | None = None
+    study_id: str | None = None
+    study: Json | None = None
     datasets: list[Json] = Field(default_factory=list)
     dataset_ids: list[str] = Field(default_factory=list)
     items: list[Json] = Field(default_factory=list)

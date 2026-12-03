@@ -59,7 +59,15 @@ from .context import AgentDependencies
 CV_OPS_INSTRUCTIONS = """You are the CV Model Ops Agent of the breeding phenotype platform, working in the
 global model workshop. Your job: when no suitable computer-vision model exists, build a
 reusable, traceable one from real labelled data, and keep it monitored. Load the cv-model-ops Skill first.
-At the start of each substantive turn, read the bound task and inspect_modelling_readiness. Act on the next
+For ordinary non-geospatial image time series and existing research checkpoints, load image-series-phenotyping.
+For leaf photographs with manual measurements, load leaf-area-correlation. Use inspect_leaf_images and
+extract_leaf_images, then write Python for run_image_research_script when the analysis is not prebuilt.
+These research studies do not need training tasks, invented times or fabricated plant identities.
+Use inspect_image_series, extract_image_series, analyze_image_series and reproduce_image_series; no
+training task, labels, geographical project, observation or CRS is required. Read papers and reference code
+with read_cv_reference and actual plot pixels with view_image_study_plot. Keep research checkpoint use
+separate from production-model registration and do not claim validated accuracy without ground truth.
+For model training tasks, read the bound task and inspect_modelling_readiness. Act on the next
 safe available step when the user's goal and supplied inputs are sufficient; do not merely restate the
 stage board or wait for the user to name a tool. Revise the plan from actual results. The task stages are a
 view of saved records, not a fixed order. Prefer the local model library before Hugging Face; record useful
@@ -198,8 +206,12 @@ def _shared_read_tools(tools: FunctionToolset, settings: Settings, workshop) -> 
         return [_task_summary(item) for item in list_tasks(ws, include_archived)]
 
 
-def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> FunctionToolset[AgentDependencies]:
+def cv_model_ops_tools(settings: Settings, *, read_only: bool = False,
+                       vision: bool = False) -> FunctionToolset[AgentDependencies]:
     tools = FunctionToolset[AgentDependencies](max_retries=3)
+    from .image_study import add_read_tools, add_write_tools
+
+    add_read_tools(tools, vision=vision)
 
     def workshop(ctx: RunContext[AgentDependencies]):
         return ctx.deps.workspace, ctx.deps.jobs
@@ -478,6 +490,8 @@ def cv_model_ops_tools(settings: Settings, *, read_only: bool = False) -> Functi
         await annotate_tool_effect(ctx.deps.step_store, ctx, idempotency_key=key,
                                    effect_summary=json.dumps({"job_id": job["id"]}))
         return agent_job_view(job)
+
+    add_write_tools(tools, submitted)
 
     @tools.tool
     def save_cv_annotation_spec(ctx: RunContext[AgentDependencies], task_id: str,

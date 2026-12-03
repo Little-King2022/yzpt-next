@@ -592,6 +592,9 @@ def _add(session, kind: str, identifier: str, parent_id: str | None, name: str, 
 def publish_cv(ws: Workspace, session, job_id: str, job: dict, payload: dict) -> None:
     params = job["params"]
     operation = payload.get("op")
+    if operation == "image_study":
+        study = payload["study"]
+        _add(session, "cv_image_study", study["id"], None, study["name"], study)
     if operation == "import_dataset":
         dataset, annotation = payload["cv_dataset"], payload["annotation"]
         _add(session, "cv_dataset", dataset["id"], params["task_id"], params["name"], dataset | {

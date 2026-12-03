@@ -107,10 +107,22 @@ def operation_key(ctx: RunContext[AgentDependencies]) -> str:
 
 def agent_job_view(job: dict) -> JobView:
     """Keep immutable bulk input snapshots local, never in a model's tool response."""
-    return JobView.model_validate(job | {
-        "params": {key: value for key, value in job.get("params", {}).items()
-                   if not key.startswith("_")},
-    })
+    params = {key: value for key, value in job.get("params", {}).items() if not key.startswith("_")}
+    result = job.get("result")
+    if str(params.get("op", "")).startswith("image_study_"):
+        params.pop("rows", None)
+        if isinstance(request := params.get("request"), dict) and "script" in request:
+            params["request"] = {key: value for key, value in request.items() if key != "script"}
+            params["request"]["script_sha256"] = hashlib.sha256(request["script"].encode()).hexdigest()
+        if isinstance(source := params.get("source"), dict):
+            params["source"] = {key: source[key] for key in ("id", "name", "kind", "image_count") if key in source}
+    if isinstance(result, dict) and isinstance(study := result.get("study"), dict):
+        brief = {key: study[key] for key in ("id", "name", "kind", "image_count", "subject_count", "source_study_id")
+                 if key in study}
+        result = {"op": "image_study", "study_id": study["id"], "study": brief,
+                  "summary": {"file_count": len(study.get("files", [])),
+                              "next_tool": "read_image_study"}}
+    return JobView.model_validate(job | {"params": params, "result": result})
 
 
 def compute_tools() -> FunctionToolset[AgentDependencies]:
