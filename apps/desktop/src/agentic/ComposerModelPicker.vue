@@ -123,7 +123,6 @@ function chooseModel(option: ModelOption) {
   <span ref="anchor" class="model-picker-anchor">
     <PopoverRoot v-if="configured" :open="open" @update:open="setOpen">
       <PopoverTrigger type="button" class="model-picker-chip" :aria-label="chipLabel" :aria-disabled="chipUnavailable">
-        <Icon name="flash" :size="15" class="model-picker-mark" />
         <span class="model-picker-name">{{ modelLabel }}</span>
         <span v-if="effortSupported" class="model-picker-level">
           <Transition name="effort-readout"><span :key="effort">{{ effortLabel }}</span></Transition>
@@ -145,7 +144,6 @@ function chooseModel(option: ModelOption) {
             <div v-if="effortSupported" ref="optionsPanel" class="model-picker-view model-picker-options" :inert="showModelList" :aria-hidden="showModelList">
               <div class="model-picker-effort-card">
                 <div class="model-picker-card-header">
-                  <Icon name="flash" :size="17" class="model-picker-emblem" />
                   <div class="model-picker-strength-value" aria-hidden="true">
                     <Transition name="effort-readout"><strong :key="effort">{{ effortLabel }}</strong></Transition>
                   </div>
@@ -246,7 +244,7 @@ function chooseModel(option: ModelOption) {
 }
 @container composer (max-width: 280px) {
   .model-picker-chip { gap: 4px; padding-inline: 7px; }
-  .model-picker-chip .model-picker-name { display: none; }
+  .model-picker-chip .model-picker-name { max-width: 8ch; }
 }
 
 :global(.y-popover.model-picker-panel) {
@@ -293,17 +291,11 @@ function chooseModel(option: ModelOption) {
 .model-picker-options { overflow: auto; }
 .model-picker-effort-card { padding: 7px 8px 6px; }
 .model-picker-card-header {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1px;
   margin-bottom: 12px;
-}
-.model-picker-emblem {
-  position: absolute;
-  inset: 3px auto auto 1px;
-  color: var(--picker-accent);
 }
 .model-picker-strength-value {
   display: grid;

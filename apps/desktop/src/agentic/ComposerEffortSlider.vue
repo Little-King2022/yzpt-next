@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '../app/i18n'
 import type { ReasoningEffort } from '../stores/agent'
 
@@ -15,6 +15,15 @@ const dragStep = ref<number>()
 const shownStep = computed(() => dragStep.value ?? activeStep.value)
 const ratio = (step: number) => step / Math.max(lastStep.value, 1)
 const progress = (step: number) => `${ratio(step) * 100}%`
+
+const particles = ref<HTMLElement>()
+const particleRates: Record<ReasoningEffort, number> = {
+  default: 0.8, off: 0, low: 0.5, medium: 1.25, high: 2.5,
+}
+watch([particles, () => props.modelValue], ([layer, effort]) => {
+  // Preserve the position of the dots as a drag crosses into the next level.
+  layer?.getAnimations()[0]?.updatePlaybackRate(particleRates[effort])
+}, { flush: 'post' })
 
 function choose(step: number) {
   const option = props.options[Math.min(lastStep.value, Math.max(0, step))]
@@ -79,7 +88,9 @@ onBeforeUnmount(stopDrag)
     :style="{ '--effort-progress': progress(shownStep), '--effort-ratio': ratio(shownStep) }"
   >
     <div class="composer-effort-rail" aria-hidden="true">
-      <div class="composer-effort-fill" />
+      <div class="composer-effort-fill">
+        <span ref="particles" class="composer-effort-particles" :style="{ '--trail-length': `${particleRates[modelValue] * 6}px` }" />
+      </div>
       <div class="composer-effort-marks">
         <span
           v-for="(option, step) in options"
@@ -140,20 +151,34 @@ onBeforeUnmount(stopDrag)
   transition: inline-size var(--effort-transition);
 }
 
-.composer-effort-fill::after {
+.composer-effort-particles {
+  --particle-period: 74px;
+  position: absolute;
+  inset: 0 0 0 calc(-1 * var(--particle-period));
+  background-image:
+    radial-gradient(circle at 12px 6px, #ffffffbf 0 .8px, transparent 1.4px),
+    radial-gradient(circle at 32px 19px, #ffffffa6 0 1px, transparent 1.6px),
+    radial-gradient(circle at 55px 11px, #ffffff9c 0 .6px, transparent 1.2px);
+  background-size: var(--particle-period) 100%;
+  animation: composer-effort-drift 4s linear infinite;
+}
+
+.composer-effort-particles::before {
+  --streak: linear-gradient(90deg, transparent, #ffffff73 var(--trail-length), transparent var(--trail-length));
+  content: '';
   position: absolute;
   inset: 0;
-  background-image:
-    radial-gradient(circle at 12px 6px, #ffffff90 0 .8px, transparent 1.4px),
-    radial-gradient(circle at 32px 19px, #ffffff60 0 1px, transparent 1.6px),
-    radial-gradient(circle at 55px 11px, #ffffff56 0 .6px, transparent 1.2px);
-  background-size: 74px 100%;
-  content: '';
-  animation: composer-effort-drift 5s linear infinite;
+  background-image: var(--streak), var(--streak), var(--streak);
+  background-size: var(--particle-period) 1px;
+  background-repeat: repeat-x;
+  background-position:
+    calc(12px - var(--trail-length)) 5.5px,
+    calc(32px - var(--trail-length)) 18.5px,
+    calc(55px - var(--trail-length)) 10.5px;
 }
 
 @keyframes composer-effort-drift {
-  to { background-position-x: 74px; }
+  to { transform: translateX(var(--particle-period)); }
 }
 
 .composer-effort-marks,
@@ -227,17 +252,19 @@ onBeforeUnmount(stopDrag)
 
 :root[data-motion='reduced'] .composer-effort-thumb,
 :root[data-motion='reduced'] .composer-effort-mark,
-:root[data-motion='reduced'] .composer-effort-fill,
-:root[data-motion='reduced'] .composer-effort-fill::after {
+:root[data-motion='reduced'] .composer-effort-fill {
   transition: none;
   animation: none;
 }
+:root[data-motion='reduced'] .composer-effort-particles { animation-play-state: paused; }
+:root[data-motion='reduced'] .composer-effort-particles::before { content: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer-effort-slider :is(.composer-effort-thumb, .composer-effort-mark, .composer-effort-fill),
-  .composer-effort-fill::after {
+  .composer-effort-slider :is(.composer-effort-thumb, .composer-effort-mark, .composer-effort-fill) {
     transition: none;
     animation: none;
   }
+  .composer-effort-particles { animation-play-state: paused; }
+  .composer-effort-particles::before { content: none; }
 }
 </style>
