@@ -19,11 +19,33 @@ from sqlalchemy import select
 from .agent.publication import write_journal
 from .agent.repository import payload_hash
 from .core import UserError, inside, now, uid
-from .db import Entity, RunEvent, ToolEffect, Workspace
+from .db import APPLICATION_EVENT_FILTER, Entity, RunEvent, ToolEffect, Workspace
 from .resources import job_cache_budget
 
 IO_KINDS = {"import", "vector_import", "vector_export", "preprocess", "phenotyping",
             "legacy_models", "raster_regression"}
+
+
+class WorkerProgress:
+    """Bound same-phase progress traffic without dropping phase or final updates."""
+
+    def __init__(self, messages):
+        self.messages = messages
+        self.last_sent = 0.0
+        self.last_message: str | None = None
+        self.pending: dict | None = None
+
+    def __call__(self, value: float, message: str) -> None:
+        self.pending = {"progress": value, "message": message}
+        if message != self.last_message or value >= 1 or time.monotonic() - self.last_sent >= 0.1:
+            self.flush()
+
+    def flush(self) -> None:
+        if self.pending is not None:
+            self.messages.put(("progress", self.pending))
+            self.last_message = self.pending["message"]
+            self.last_sent = time.monotonic()
+            self.pending = None
 
 
 def configure_worker_environment(kind: str, runtime: dict | None = None) -> None:
@@ -47,8 +69,7 @@ def worker(kind: str, root: str, params: dict, messages, native_cancel=None) -> 
 
         threading.Thread(target=watch_parent, daemon=True).start()
 
-    def progress(value: float, message: str) -> None:
-        messages.put(("progress", {"progress": value, "message": message}))
+    progress = WorkerProgress(messages)
 
     try:
         if kind == "import":
@@ -110,10 +131,13 @@ def worker(kind: str, root: str, params: dict, messages, native_cancel=None) -> 
             }
         else:
             raise UserError("任务类型无效", "unknown_job")
+        progress.flush()
         messages.put(("result", result))
     except UserError as error:
+        progress.flush()
         messages.put(("error", {"error_code": error.code, "message": error.title}))
     except BaseException as error:
+        progress.flush()
         logger.exception("Job worker failed")
         messages.put(
             ("error", {"error_code": "worker_error", "message": "任务执行失败，请查看日志",
@@ -170,24 +194,25 @@ class Events:
             self.sequence = identifier if identifier is not None else self.sequence + 1
             self.items.append({"id": self.sequence, "event": event, "data": data})
 
-    def after(self, sequence: int) -> list:
+    def after(self, sequence: int, *, include_run_frames: bool = True) -> list:
         source = self.source()
         if source is not None:
             with source.session() as session:
-                rows = session.scalars(
-                    select(RunEvent)
-                    .where(
-                        RunEvent.event_id > sequence,
-                    )
-                    .order_by(RunEvent.event_id)
-                    .limit(1000)
-                )
+                query = select(RunEvent).where(RunEvent.event_id > sequence)
+                if not include_run_frames:
+                    query = query.where(APPLICATION_EVENT_FILTER)
+                rows = session.scalars(query.order_by(RunEvent.event_id).limit(1000))
                 return [
-                    {"id": row.event_id, "event": row.data["type"], "data": row.data["payload"]}
+                    {"id": row.event_id, "event": row.data["type"], "data": row.data["payload"],
+                     "_envelope": row.data}
                     for row in rows
                 ]
         with self.lock:
-            return [item for item in self.items if item["id"] > sequence]
+            return [item for item in self.items if item["id"] > sequence and (
+                include_run_frames or item["event"] not in {
+                    "agui", "ui.chunk", "text.delta", "model.frame_pending",
+                }
+            )]
 
 
 class Jobs:

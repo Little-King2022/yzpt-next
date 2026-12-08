@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core import UserError, inside, now, uid
-from ..db import Entity, Workspace
+from ..db import Entity, Workspace, json_text
 from ..phenotyping import signature
 from ..phenotyping.catalog import ALGORITHMS, VERSION, catalog
 from ..phenotyping.identity import latest_complete_jobs, measurement_identity
@@ -158,15 +158,24 @@ def publish_measurements(
     algorithm_run = payload["algorithm_run"] | {"owner_run_id": job_data.get("owner_run_id")}
     records = [("algorithm_run", algorithm_run["id"], algorithm_run)]
     records.extend(("trait_measurement", item["id"], item) for item in payload["measurements"])
+    identifiers = list(dict.fromkeys(identifier for _, identifier, _ in records))
+    existing_records = {}
+    # Bound host parameters for SQLite builds with a conservative variable limit.
+    for offset in range(0, len(identifiers), 500):
+        existing_records.update((row.id, row) for row in session.scalars(
+            select(Entity).where(Entity.id.in_(identifiers[offset:offset + 500])),
+        ))
     for kind, identifier, data in records:
-        existing = session.get(Entity, identifier)
+        existing = existing_records.get(identifier)
         if existing:
             if existing.kind != kind or existing.data.get("job_id") != job_id:
                 raise UserError("测量记录编号冲突", "measurement_conflict", 409)
             continue
-        session.add(Entity(id=identifier, kind=kind, parent_id=data["observation_id"],
-                           name=data.get("trait_label", "表型解析"), data=data,
-                           created_at=now(), updated_at=now()))
+        row = Entity(id=identifier, kind=kind, parent_id=data["observation_id"],
+                     name=data.get("trait_label", "表型解析"), data=data,
+                     created_at=now(), updated_at=now())
+        session.add(row)
+        existing_records[identifier] = row
     workspace.audit(session, "phenotyping.published", algorithm_run["id"],
                     {"job_id": job_id, "measurement_count": len(payload["measurements"])})
     payload["measurement_ids"] = [item["id"] for item in payload["measurements"]]
@@ -190,7 +199,7 @@ def list_measurements(workspace: Workspace, observation_id: str | None = None,
             with workspace.session() as session:
                 stored = session.scalars(select(Entity).where(
                     Entity.kind == "trait_measurement",
-                    Entity.data["job_id"].as_string() == job_id,
+                    json_text(Entity.data, "job_id") == job_id,
                 ).order_by(Entity.created_at, Entity.id))
                 rows = [workspace.serialize(row) for row in stored]
         else:

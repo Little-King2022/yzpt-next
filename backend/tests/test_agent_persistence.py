@@ -220,7 +220,7 @@ def test_0001_upgrade_backup_failure_restore_and_relocation(tmp_path, monkeypatc
     ws.open(relocated)
     assert ws.binding()["workspace_id"] == original_id
     with sqlite3.connect(relocated / "yzpt.db") as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0002"
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0003"
     ws.close()
 
 

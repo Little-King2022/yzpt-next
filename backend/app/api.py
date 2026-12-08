@@ -889,16 +889,18 @@ def create_app(
         elif request_scope == "modelops":
             modelops_workspace.ensure()
             selected_events = modelops_events
-        source_workspace = selected_events.workspace or ws
+        source_workspace = selected_events.source() or selected_events.workspace or ws
         initial_epoch = workspace_epoch or source_workspace.epoch
 
         async def stream():
             sequence = int(last_event_id) if last_event_id.isdigit() else 0
             while not await request.is_disconnected():
-                if source_workspace.epoch != initial_epoch:
+                current_source = selected_events.source() or selected_events.workspace or ws
+                if current_source is not source_workspace or source_workspace.epoch != initial_epoch:
                     yield 'event: workspace.changed\ndata: {"resnapshot":true}\n\n'
                     return
-                for item in selected_events.after(sequence):
+                batch = selected_events.after(sequence, include_run_frames=False)
+                for item in batch:
                     sequence = item["id"]
                     if item["event"] in ("ui.chunk", "agui", "text.delta", MODEL_FRAME_PENDING):
                         # Per-run stream payloads are served by the run stream endpoints.
@@ -907,17 +909,17 @@ def create_app(
                     # the stable association, projected without changing Classic's shape.
                     data = item["data"]
                     if item["event"].startswith(("agent.", "tool.", "plan.", "text.", "subrun.", "control.", "budget.")):
-                        from .db import RunEvent
-
-                        source = selected_events.source()
-                        if source is None:
+                        envelope = item.get("_envelope")
+                        if envelope is None:
                             continue
-                        with source.session() as session:
-                            row = session.get(RunEvent, sequence)
-                            if row:
-                                data = data | {key: value for key, value in row.data.items()
-                                               if key != "payload"}
+                        data = data | {key: value for key, value in envelope.items()
+                                       if key != "payload"}
                     yield f"id: {sequence}\nevent: {item['event']}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+                if len(batch) == 1000:
+                    # Drain replay pages without adding idle-poll latency to each page.
+                    # Yield to cancellation and other streams between full pages.
+                    await asyncio.sleep(0)
+                    continue
                 yield ": heartbeat\n\n"
                 await asyncio.sleep(0.5)
 

@@ -4,7 +4,7 @@
 
 ## 实际存储
 
-工作区使用 SQLite WAL、SQLAlchemy 和 Alembic；当前仓库迁移 head 为 `0002`。物理表以 [db.py](../backend/app/db.py)与[迁移目录](../backend/app/migrations/versions/)为准，不把概念对象名当成独立 SQL 表。
+工作区使用 SQLite WAL、SQLAlchemy 和 Alembic；当前仓库迁移 head 为 `0003`。物理表以 [db.py](../backend/app/db.py)与[迁移目录](../backend/app/migrations/versions/)为准，不把概念对象名当成独立 SQL 表。`0003` 仅增加事件、会话与领域查询索引，不改业务记录；既有项目升级仍先创建一致性备份。JSON 表达式查询必须与索引使用相同的字面路径，不能用绑定参数代替路径后假定索引生效。
 
 | 表 | 用途与关键约束 |
 |---|---|

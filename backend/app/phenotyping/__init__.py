@@ -126,7 +126,9 @@ def run(root: Path, params: dict, progress: Callable) -> dict:
             profile.update(driver="GTiff", count=len(derived), dtype="float32", nodata=-9999,
                            width=int(evidence_extent.width), height=int(evidence_extent.height),
                            transform=source.window_transform(evidence_extent),
-                           tiled=True, blockxsize=512, blockysize=512, compress="deflate")
+                           tiled=True, blockxsize=512, blockysize=512,
+                           compress="none", BIGTIFF="IF_SAFER")
+            # This temporary raster is encoded once by import_data's final COG writer.
             profile.pop("photometric", None)
             if height:
                 from pyproj import CRS

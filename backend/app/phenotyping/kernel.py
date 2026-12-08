@@ -63,7 +63,13 @@ def calculate(source, window: Window, params: dict, height=None) -> dict[str, tu
         arrays[band] = arrays[band] + source.offsets[band - 1]
         valid[band] = ~np.ma.getmaskarray(raw[offset]) & np.isfinite(arrays[band])
     output = {}
+    normalized_exg = None
     for algorithm in algorithms:
+        if algorithm in {"coverage", "exg"} and normalized_exg is not None:
+            values, mask = normalized_exg
+            output[algorithm] = ((values > params["threshold"]).astype("float64")
+                                 if algorithm == "coverage" else values), mask
+            continue
         if algorithm == "plant_height":
             values = height.subtract(source, window, arrays[1])
             output[algorithm] = values, valid[1] & np.isfinite(values)
@@ -97,6 +103,8 @@ def calculate(source, window: Window, params: dict, height=None) -> dict[str, tu
         result = np.zeros(numerator.shape, dtype="float64")
         np.divide(numerator, denominator, out=result, where=mask)
         mask &= np.isfinite(result)
+        if algorithm in {"coverage", "exg"}:
+            normalized_exg = result, mask
         if algorithm == "coverage":
             result = (result > params["threshold"]).astype("float64")
         output[algorithm] = result, mask

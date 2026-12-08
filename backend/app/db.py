@@ -25,11 +25,26 @@ from sqlalchemy import (
     select,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import QueuePool
+from sqlalchemy.sql.elements import ColumnElement
 
 from .core import Settings, UserError, inside, now, sqlite_file_uri, sqlite_readonly_uri, uid
 
 MODEL_FRAME_PENDING = "model.frame_pending"
+
+
+def json_text(column: Any, key: str) -> ColumnElement[Any]:
+    """Use a literal JSON path so SQLite can match expression indexes."""
+    if not key.isidentifier():
+        raise ValueError("JSON index keys must be identifiers")
+    return func.json_extract(column, literal_column(f"'$.\"{key}\"'"))
+
+
+# Keep this predicate identical to the partial index in migration 0003.
+APPLICATION_EVENT_FILTER = literal_column(
+    "json_extract(data, '$.\"type\"') NOT IN "
+    "('agui', 'ui.chunk', 'text.delta', 'model.frame_pending')"
+)
 
 # Alembic's `op` and `context` are process-wide proxies, so two databases cannot migrate at once.
 _MIGRATION_LOCK = threading.Lock()
@@ -133,7 +148,13 @@ class Workspace:
         self.path = path
         self.epoch = uid()
         self.engine = create_engine(
-            URL.create("sqlite", database=str(path / "yzpt.db")), poolclass=NullPool
+            URL.create("sqlite", database=str(path / "yzpt.db")),
+            poolclass=QueuePool,
+            connect_args={"check_same_thread": False},
+            pool_size=5,
+            # Nested workspace sessions already serialize under the reentrant lock.
+            # Overflow connections close on return instead of limiting nesting depth.
+            max_overflow=-1,
         )
 
         @event.listens_for(self.engine, "connect")
@@ -270,7 +291,7 @@ class Workspace:
 
         recover_publications(self)
         with self.session() as session:
-            session.execute(delete(RunEvent).where(RunEvent.data["type"].as_string() == MODEL_FRAME_PENDING))
+            session.execute(delete(RunEvent).where(json_text(RunEvent.data, "type") == MODEL_FRAME_PENDING))
             workspace_id = self.list("project")[0]["id"]
 
             def recovery_event(event_type: str, payload: dict, run_id: str | None = None):
@@ -325,7 +346,7 @@ class Workspace:
                             write_journal(execution_path, execution)
                 recovery_event("job.finished", row.data, row.data.get("owner_run_id"))
             for run in session.scalars(select(AgentRun).where(
-                AgentRun.data["status"].as_string().in_(interrupted),
+                json_text(AgentRun.data, "status").in_(interrupted),
             )):
                 if run.data["status"] == "queued" and run.data.get("job_completion"):
                     run.data = run.data | {"workspace_epoch": self.epoch}
