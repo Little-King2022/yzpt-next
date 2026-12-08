@@ -114,22 +114,21 @@ onBeforeUnmount(stopDrag)
 
 <style scoped>
 .composer-effort-slider {
-  --effort-thumb-size: 24px;
+  --effort-thumb-size: 28px;
   --effort-thumb-inset: calc(var(--effort-thumb-size) / 2);
   --effort-transition: 230ms cubic-bezier(0.2, 0.8, 0.28, 1);
-  --effort-bright: color-mix(in srgb, var(--yz-accent) 61%, #64ddbd);
   position: relative;
   isolation: isolate;
-  block-size: 32px;
+  block-size: 34px;
 }
 
 .composer-effort-rail {
   position: absolute;
-  inset: 7px 0;
+  inset: 4px 0;
   overflow: hidden;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--yz-accent) 9%, var(--yz-subtle));
-  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--yz-text) 12%, transparent);
+  border-radius: 999px;
+  background: light-dark(#e9e9ef, #3c3d49);
+  box-shadow: inset 0 0 0 1px light-dark(#2429470a, #ffffff0a);
 }
 
 .composer-effort-fill {
@@ -137,22 +136,24 @@ onBeforeUnmount(stopDrag)
   inset: 0 auto 0 0;
   inline-size: calc(var(--effort-thumb-inset) + (100% - var(--effort-thumb-size)) * var(--effort-ratio));
   overflow: hidden;
-  background: linear-gradient(100deg, var(--yz-accent) 15%, var(--effort-bright));
+  background: linear-gradient(100deg, #387cf4, #536ef4 55%, #8163ec);
   transition: inline-size var(--effort-transition);
 }
 
 .composer-effort-fill::after {
   position: absolute;
   inset: 0;
-  background: linear-gradient(112deg, transparent 36%, #ffffff4a 50%, transparent 64%);
-  background-position: 120% 50%;
-  background-size: 220% 100%;
+  background-image:
+    radial-gradient(circle at 12px 6px, #ffffff90 0 .8px, transparent 1.4px),
+    radial-gradient(circle at 32px 19px, #ffffff60 0 1px, transparent 1.6px),
+    radial-gradient(circle at 55px 11px, #ffffff56 0 .6px, transparent 1.2px);
+  background-size: 74px 100%;
   content: '';
-  animation: composer-effort-glint 2.9s ease-in-out infinite;
+  animation: composer-effort-drift 5s linear infinite;
 }
 
-@keyframes composer-effort-glint {
-  70%, 100% { background-position: -120% 50%; }
+@keyframes composer-effort-drift {
+  to { background-position-x: 74px; }
 }
 
 .composer-effort-marks,
@@ -167,35 +168,26 @@ onBeforeUnmount(stopDrag)
   inline-size: 4px;
   block-size: 4px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--yz-muted) 60%, transparent);
+  background: light-dark(#b9bbc8, #747687);
   transform: translate(-50%, -50%);
   transition: background-color 150ms var(--yz-ease);
 }
 
-.composer-effort-mark.passed { background: #ffffffb0; }
+.composer-effort-mark.passed { background: transparent; }
 
 .composer-effort-thumb {
   position: absolute;
   top: 50%;
   left: var(--effort-progress);
-  display: grid;
-  place-items: center;
+  box-sizing: border-box;
   inline-size: var(--effort-thumb-size);
   block-size: var(--effort-thumb-size);
-  border: 1px solid color-mix(in srgb, var(--yz-accent) 28%, var(--yz-panel));
+  border: 1px solid #24294716;
   border-radius: 50%;
-  background: color-mix(in srgb, white 88%, var(--yz-panel));
-  box-shadow: 0 1px 5px color-mix(in srgb, var(--yz-text) 20%, transparent);
+  background: #fff;
+  box-shadow: 0 2px 5px #20264726, 0 0 1px #2026472e;
   transform: translate(-50%, -50%);
-  transition: left var(--effort-transition), scale 150ms var(--yz-ease);
-}
-
-.composer-effort-thumb::after {
-  inline-size: 6px;
-  block-size: 6px;
-  border-radius: 2px;
-  background: var(--yz-accent);
-  content: '';
+  transition: left var(--effort-transition), transform 150ms var(--yz-ease);
 }
 
 .composer-effort-input {
@@ -224,12 +216,12 @@ onBeforeUnmount(stopDrag)
 .composer-effort-input:active { cursor: grabbing; }
 .composer-effort-input:disabled { cursor: default; }
 .composer-effort-slider.dragging .composer-effort-thumb {
-  scale: 1.07;
-  transition-duration: 55ms, 120ms;
+  transform: translate(-50%, -50%) scale(1.06);
+  transition-duration: 0ms, 120ms;
 }
-.composer-effort-slider.dragging .composer-effort-fill { transition-duration: 55ms; }
+.composer-effort-slider.dragging .composer-effort-fill { transition-duration: 0ms; }
 .composer-effort-slider:has(.composer-effort-input:focus-visible) .composer-effort-thumb {
-  outline: 2px solid var(--yz-accent);
+  outline: 2px solid var(--picker-accent);
   outline-offset: 2px;
 }
 
@@ -237,7 +229,6 @@ onBeforeUnmount(stopDrag)
 :root[data-motion='reduced'] .composer-effort-mark,
 :root[data-motion='reduced'] .composer-effort-fill,
 :root[data-motion='reduced'] .composer-effort-fill::after {
-  scale: none;
   transition: none;
   animation: none;
 }
@@ -245,7 +236,6 @@ onBeforeUnmount(stopDrag)
 @media (prefers-reduced-motion: reduce) {
   .composer-effort-slider :is(.composer-effort-thumb, .composer-effort-mark, .composer-effort-fill),
   .composer-effort-fill::after {
-    scale: none;
     transition: none;
     animation: none;
   }

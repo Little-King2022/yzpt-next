@@ -123,12 +123,11 @@ function chooseModel(option: ModelOption) {
   <span ref="anchor" class="model-picker-anchor">
     <PopoverRoot v-if="configured" :open="open" @update:open="setOpen">
       <PopoverTrigger type="button" class="model-picker-chip" :aria-label="chipLabel" :aria-disabled="chipUnavailable">
-        <Icon name="sparkle" :size="16" class="model-picker-mark" />
+        <Icon name="flash" :size="15" class="model-picker-mark" />
         <span class="model-picker-name">{{ modelLabel }}</span>
         <span v-if="effortSupported" class="model-picker-level">
           <Transition name="effort-readout"><span :key="effort">{{ effortLabel }}</span></Transition>
         </span>
-        <Icon name="chevron_up" :size="11" class="model-picker-chevron" />
       </PopoverTrigger>
       <PopoverPortal :to="host">
         <PopoverContent
@@ -146,17 +145,14 @@ function chooseModel(option: ModelOption) {
             <div v-if="effortSupported" ref="optionsPanel" class="model-picker-view model-picker-options" :inert="showModelList" :aria-hidden="showModelList">
               <div class="model-picker-effort-card">
                 <div class="model-picker-card-header">
-                  <button ref="modelRow" type="button" class="model-picker-current" :aria-label="t('modelPicker')" :disabled="switching" @click="choosingModel = true">
-                    <span class="model-picker-tile"><Icon name="sparkle" :size="17" /></span>
-                    <span class="model-picker-name">{{ modelLabel }}</span>
-                    <Icon name="chevron_right" :size="14" />
-                  </button>
-                  <div class="model-picker-strength" aria-hidden="true">
-                    <span class="model-picker-heading">{{ t('reasoningEffort') }}</span>
-                    <span class="model-picker-strength-value">
-                      <Transition name="effort-readout"><strong :key="effort">{{ effortLabel }}</strong></Transition>
-                    </span>
+                  <Icon name="flash" :size="17" class="model-picker-emblem" />
+                  <div class="model-picker-strength-value" aria-hidden="true">
+                    <Transition name="effort-readout"><strong :key="effort">{{ effortLabel }}</strong></Transition>
                   </div>
+                  <button ref="modelRow" type="button" class="model-picker-current" :aria-label="t('modelPicker')" :disabled="switching" @click="choosingModel = true">
+                    <span class="model-picker-name">{{ modelLabel }}</span>
+                    <Icon name="chevron_right" :size="12" />
+                  </button>
                 </div>
                 <ComposerEffortSlider :model-value="effort" :options="effortOptions" @update:model-value="emit('effort', $event)" />
               </div>
@@ -193,7 +189,7 @@ function chooseModel(option: ModelOption) {
         </PopoverContent>
       </PopoverPortal>
     </PopoverRoot>
-    <button v-else type="button" class="model-chip model-picker-chip" :aria-label="t('modelConfiguration')" @click="emit('settings')">
+    <button v-else type="button" class="model-picker-chip" :aria-label="t('modelConfiguration')" @click="emit('settings')">
       <Icon name="settings" :size="15" class="model-picker-mark" />
       <span class="model-picker-name">{{ t('modelNotConfigured') }}</span>
     </button>
@@ -201,6 +197,16 @@ function chooseModel(option: ModelOption) {
 </template>
 
 <style scoped>
+.model-picker-anchor,
+:global(.y-popover.model-picker-panel) {
+  --picker-surface: light-dark(#fff, #252730);
+  --picker-ink: light-dark(#252836, #f0f1fa);
+  --picker-muted: light-dark(#646775, #bfc1d0);
+  --picker-line: light-dark(#dedfe6, #424551);
+  --picker-wash: light-dark(#f1f2f6, #343640);
+  --picker-hover: light-dark(#f7f7fa, #2e303a);
+  --picker-accent: light-dark(#405fc9, #a6b7ff);
+}
 .model-picker-anchor {
   display: inline-flex;
   min-width: 0;
@@ -213,41 +219,33 @@ function chooseModel(option: ModelOption) {
   max-width: 100%;
   height: 30px;
   gap: 6px;
-  padding: 0 7px;
-  border: 1px solid color-mix(in srgb, var(--yz-accent) 13%, var(--yz-border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--yz-accent-soft) 60%, var(--yz-panel));
-  color: var(--yz-text);
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--picker-wash);
+  color: var(--picker-ink);
   font: inherit;
   font-size: 12px;
   font-weight: 550;
   cursor: pointer;
-  transition: background 150ms var(--yz-ease), border-color 150ms var(--yz-ease), transform 150ms var(--yz-ease);
+  transition: background 150ms ease, transform 150ms ease;
 }
 .model-picker-chip[aria-disabled='true'] { opacity: 0.64; cursor: default; }
 .model-picker-chip:not([aria-disabled='true']):is(:hover, [data-state='open']) {
-  border-color: color-mix(in srgb, var(--yz-accent) 36%, var(--yz-border));
-  background: var(--yz-accent-soft);
+  background: color-mix(in srgb, var(--picker-ink) 5%, var(--picker-wash));
 }
 .model-picker-chip:not([aria-disabled='true']):active { transform: scale(0.975); }
 .model-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-picker-mark { color: var(--yz-accent); flex: none; }
-.model-picker-chevron { color: var(--yz-muted); flex: none; transition: transform 180ms var(--yz-ease); }
-.model-picker-chip[data-state='open'] .model-picker-chevron { transform: rotate(180deg); }
+.model-picker-mark { flex: none; }
 .model-picker-level {
   display: grid;
   flex: none;
-  min-width: 2em;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--yz-accent) 11%, transparent);
-  color: var(--yz-accent);
-  font-size: 10px;
-  line-height: 1.35;
+  color: var(--picker-muted);
+  font-weight: 450;
   text-align: center;
 }
 @container composer (max-width: 280px) {
-  .model-picker-chip { gap: 4px; padding-inline: 5px; }
+  .model-picker-chip { gap: 4px; padding-inline: 7px; }
   .model-picker-chip .model-picker-name { display: none; }
 }
 
@@ -258,20 +256,22 @@ function chooseModel(option: ModelOption) {
   max-height: min(348px, var(--reka-popover-content-available-height, 348px));
   display: flex;
   flex-direction: column;
-  padding: 7px;
+  padding: 6px;
   overflow: hidden;
-  border-radius: 15px;
-  border-color: color-mix(in srgb, var(--yz-accent) 16%, var(--yz-border));
-  background: linear-gradient(155deg, color-mix(in srgb, var(--yz-accent-soft) 38%, var(--yz-panel)), var(--yz-panel) 64%);
+  border: 1px solid var(--picker-line);
+  border-radius: 19px;
+  background: var(--picker-surface);
+  color: var(--picker-ink);
+  box-shadow: 0 12px 32px -10px #151a362e, 0 2px 6px -3px #151a361c;
   transform-origin: var(--reka-popover-content-transform-origin, bottom right);
 }
-:global(.y-popover.model-picker-panel[data-state='open']) { animation: model-panel-in 165ms var(--yz-ease) both; }
-:global(.y-popover.model-picker-panel[data-state='closed']) { animation: model-panel-out 130ms var(--yz-ease) both; pointer-events: none; }
+:global(.y-popover.model-picker-panel[data-state='open']) { animation: model-panel-in 180ms cubic-bezier(.2,.8,.2,1) both; }
+:global(.y-popover.model-picker-panel[data-state='closed']) { animation: model-panel-out 115ms ease-in both; pointer-events: none; }
 @keyframes model-panel-in {
-  from { opacity: 0; transform: translateY(3px); }
+  from { opacity: 0; transform: translateY(5px) scale(.97); }
 }
 @keyframes model-panel-out {
-  to { opacity: 0; transform: translateY(2px); }
+  to { opacity: 0; transform: translateY(3px) scale(.985); }
 }
 
 .model-picker-views {
@@ -290,114 +290,98 @@ function chooseModel(option: ModelOption) {
   opacity: 0;
   pointer-events: none;
 }
-.model-picker-effort-card { padding: 4px 5px 3px; }
+.model-picker-options { overflow: auto; }
+.model-picker-effort-card { padding: 7px 8px 6px; }
 .model-picker-card-header {
+  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 1px;
+  margin-bottom: 12px;
 }
-
-.model-picker-current {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  min-height: 36px;
-  padding: 4px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--yz-text);
-  font: inherit;
-  font-weight: 600;
-  text-align: start;
-  cursor: pointer;
-  transition: background 150ms var(--yz-ease), border-color 150ms var(--yz-ease);
-}
-.model-picker-current:not(:disabled):hover { background: var(--yz-accent-soft); }
-.model-picker-current:disabled { cursor: default; }
-.model-picker-current:disabled > .icon { opacity: 0.4; }
-.model-picker-current > .icon { margin-inline-start: auto; color: var(--yz-muted); flex: none; }
-.model-picker-tile {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--yz-accent-soft);
-  color: var(--yz-accent);
-}
-.model-picker-heading { color: var(--yz-muted); font-size: 11px; font-weight: 650; }
-.model-picker-strength {
-  display: grid;
-  flex: none;
-  justify-items: end;
-  line-height: 1.2;
+.model-picker-emblem {
+  position: absolute;
+  inset: 3px auto auto 1px;
+  color: var(--picker-accent);
 }
 .model-picker-strength-value {
   display: grid;
-  min-height: 21px;
-  color: var(--yz-accent);
-  font-size: 16px;
-  font-weight: 650;
-  line-height: 21px;
-  text-align: end;
+  color: var(--picker-accent);
+  font-size: 17px;
+  line-height: 23px;
+  text-align: center;
 }
+.model-picker-strength-value strong { font-weight: 650; }
 .model-picker-strength-value > *,
 .model-picker-level > * { grid-area: 1 / 1; }
 .effort-readout-enter-active,
 .effort-readout-leave-active {
-  transition: opacity 95ms ease, filter 110ms ease, transform 110ms ease;
+  transition: opacity 110ms ease, filter 120ms ease, transform 120ms ease;
 }
-.effort-readout-enter-from { opacity: 0; filter: blur(2px); transform: translateY(2px); }
-.effort-readout-leave-to { opacity: 0; filter: blur(2px); transform: translateY(-2px); }
+.effort-readout-enter-from { opacity: 0; filter: blur(2px); transform: translateY(3px); }
+.effort-readout-leave-to { opacity: 0; filter: blur(2px); transform: translateY(-3px); }
+.model-picker-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--picker-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: color 150ms ease, background 150ms ease;
+}
+.model-picker-current:not(:disabled):hover { color: var(--picker-ink); background: var(--picker-wash); }
+.model-picker-current:disabled { cursor: default; }
+.model-picker-current > .icon { opacity: .7; flex: none; }
 
-.model-picker-options { overflow: auto; }
 .model-picker-list-view { display: flex; flex-direction: column; min-height: 0; }
-.model-picker-list-header { display: flex; align-items: center; gap: 5px; padding: 1px 3px 6px; min-height: 29px; }
+.model-picker-list-header { display: flex; align-items: center; gap: 6px; padding: 3px 7px 5px; min-height: 32px; }
+.model-picker-heading { color: var(--picker-ink); font-size: 13px; font-weight: 600; }
 .model-picker-panel-icon {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 25px;
+  height: 25px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--yz-icon);
+  border-radius: 50%;
+  background: var(--picker-hover);
+  color: var(--picker-muted);
   cursor: pointer;
 }
-.model-picker-panel-icon:hover { background: var(--yz-accent-soft); }
+.model-picker-panel-icon:hover { background: var(--picker-wash); }
 .model-picker-list-root { overflow: hidden auto; min-height: 0; scrollbar-width: thin; }
 .model-picker-list { padding: 0 1px 1px; outline: none; }
-.model-picker-group + .model-picker-group { border-top: 1px solid var(--yz-border); margin-top: 5px; padding-top: 5px; }
-.model-picker-provider { padding: 3px 8px 4px; font-size: 11px; color: var(--yz-muted); overflow-wrap: anywhere; }
+.model-picker-group + .model-picker-group { margin-top: 5px; border-top: 1px solid var(--picker-line); padding-top: 5px; }
+.model-picker-provider { padding: 4px 10px; font-size: 11px; color: var(--picker-muted); overflow-wrap: anywhere; }
 .model-picker-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-height: 34px;
-  padding: 3px 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: var(--yz-text);
+  gap: 8px;
+  min-height: 35px;
+  padding: 3px 10px;
+  border-radius: 11px;
+  color: var(--picker-ink);
+  font-size: 14px;
   cursor: pointer;
-  transition: background 130ms var(--yz-ease), border-color 130ms var(--yz-ease);
+  transition: background 130ms ease;
 }
-.model-picker-item[data-state='checked'] { background: var(--yz-accent-soft); font-weight: 600; }
-.model-picker-item:hover:not([data-state='checked']) { background: var(--yz-hover); }
-.model-picker-item:focus-visible { border-color: var(--yz-accent); outline: none; }
-.model-picker-check { display: inline-flex; flex: none; color: var(--yz-accent); }
-.model-picker-chip:focus-visible,
+.model-picker-item[data-state='checked'] { background: var(--picker-wash); font-weight: 550; }
+.model-picker-item:hover:not([data-state='checked']) { background: var(--picker-hover); }
+.model-picker-check { display: inline-flex; flex: none; color: var(--picker-accent); }
+.model-picker-anchor .model-picker-chip:focus-visible,
 .model-picker-current:focus-visible,
-.model-picker-panel-icon:focus-visible { outline: 2px solid var(--yz-accent); outline-offset: 1px; }
-
+.model-picker-panel-icon:focus-visible,
+.model-picker-item:focus-visible { outline: 2px solid var(--picker-accent); outline-offset: -2px; }
 :root[data-motion='reduced'] .model-picker-chip,
-:root[data-motion='reduced'] .model-picker-chevron,
 :global(:root[data-motion='reduced'] .y-popover.model-picker-panel[data-state]),
 :root[data-motion='reduced'] .model-picker-current,
 :root[data-motion='reduced'] .model-picker-views,
@@ -410,7 +394,6 @@ function chooseModel(option: ModelOption) {
 }
 @media (prefers-reduced-motion: reduce) {
   .model-picker-chip,
-  .model-picker-chevron,
   :global(.y-popover.model-picker-panel[data-state]),
   .model-picker-current,
   .model-picker-views,
