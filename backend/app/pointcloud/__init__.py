@@ -7,15 +7,26 @@ import platform
 from pathlib import Path
 
 import numpy as np
-import scipy
 
 from ..core import UserError, inside, now
-from .kernel import METHOD_VERSION, extract_leaves
 from .loading import SCALES, file_sha256, load_points, signature
 from .schemas import PointCloudRequest, PointCloudResult
 
 
+def __getattr__(name: str):
+    if name in {"METHOD_VERSION", "extract_leaves"}:
+        from .kernel import METHOD_VERSION, extract_leaves
+
+        globals().update(METHOD_VERSION=METHOD_VERSION, extract_leaves=extract_leaves)
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 def run(root: Path, params: dict, progress) -> dict:
+    import scipy
+
+    from .kernel import METHOD_VERSION, extract_leaves
+
     request = PointCloudRequest.model_validate({key: value for key, value in params.items()
                                                if not key.startswith("_")})
     source = inside(root, params["_input"]["path_rel"])

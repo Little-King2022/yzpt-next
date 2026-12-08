@@ -58,7 +58,7 @@ def create_app(
     plots = Plots(ws)
     telemetry_sampler = SystemTelemetrySampler()
     from .agent.backend_repair import RepairStatus, repair_enabled, repair_record, repair_status
-    from .agent.mcp import create_mcp_server
+    from .agent.mcp_transport import LazyMCPApp
     from .agent.runtime import AgentRuntimeService
     from .agent.ui import BearerProtectedApp, agent_router
 
@@ -90,10 +90,15 @@ def create_app(
     )
     home_runtime.bot_service = bot_service
     active_runtime = ActiveRuntime(agent_runtime, home_runtime, modelops_runtime, bot_service.delegations)
-    mcp_server = create_mcp_server(ws, jobs, access, plots)
-    mcp_app = mcp_server.streamable_http_app(
-        streamable_http_path="/", json_response=True, stateless_http=True,
-    )
+
+    def create_mcp_app():
+        from .agent.mcp import create_mcp_server
+
+        return create_mcp_server(ws, jobs, access, plots).streamable_http_app(
+            streamable_http_path="/", json_response=True, stateless_http=True,
+        )
+
+    mcp_app = LazyMCPApp(create_mcp_app)
 
     def restore_project() -> None:
         last = settings.read().get("last_workspace")
@@ -120,7 +125,7 @@ def create_app(
         for runtime in (home_runtime, modelops_runtime, agent_runtime):
             runtime.job_watches.start()
         bot_service.start()
-        async with mcp_app.router.lifespan_context(mcp_app):
+        async with mcp_app.lifespan():
             try:
                 yield
             finally:

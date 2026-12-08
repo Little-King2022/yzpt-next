@@ -18,7 +18,7 @@ import { useDeveloper } from './stores/developer'
 import ConfirmDialog from './ui/ConfirmDialog.vue'
 import DemoBar from './demo/DemoBar.vue'
 import WorkspaceLoading from './shell/WorkspaceLoading.vue'
-import { afterPaint, completeLoading } from './shell/launch'
+import { afterStartupLayout, completeLoading } from './shell/launch'
 import { useSettingsDialog } from './stores/settings'
 import { useWorkbench } from './stores/workbench'
 import { useWorkbenchMode } from './stores/mode'
@@ -60,6 +60,9 @@ async function prepareViews() {
   if (workspaceContent.value || preparingViews || viewsFailed.value) return
   preparingViews = true
   try {
+    // Resolve the selected chat renderer while the backend starts; mounting still waits
+    // for workspace readiness. Its Markdown/OpenUI dependencies otherwise load after history.
+    if (mode.mode === 'agentic') void import('./agentic/AgentTurn.vue').catch(() => undefined)
     workspaceContent.value = (await import('./workbench/WorkspaceContent.vue')).default
   } catch (error) {
     console.error(error)
@@ -171,11 +174,16 @@ watch(
     await document.fonts.ready
     if (controller.signal.aborted) return
     // The native window is hidden, but its content has its final size and can render.
-    await store.perform(async () => {
+    try {
       if (mode.mode === 'agentic') await whenAgentRefreshed()
       await workspaceView.value?.prepareStartup(controller.signal)
-    })
-    await afterPaint()
+    } catch (error) {
+      if (controller.signal.aborted) return
+      console.error(error)
+      viewsFailed.value = true
+      return
+    }
+    await afterStartupLayout(controller.signal)
     if (controller.signal.aborted) return
     launchReported.value = true
     report?.('ready')

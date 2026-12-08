@@ -83,8 +83,12 @@ test('project loading advances through the foreground work and recovers from a f
     await expect(launch).toHaveAttribute('data-phase', 'structure')
     await expect.poll(() => splashWindow.evaluate((window) => window.isVisible())).toBe(true)
     expect(await mainWindow.evaluate((window) => window.isVisible())).toBe(false)
-    expect(await splashWindow.evaluate((window) => window.getSize())).toEqual([840, 430])
-    const progress = launch.getByRole('progressbar', { name: '启动进度（估算）' })
+    const splashSize = await splashWindow.evaluate(window => ({ outer: window.getSize(), content: window.getContentSize() }))
+    await test.info().attach('splash-window-bounds', { body: JSON.stringify(splashSize), contentType: 'application/json' })
+    // Native bounds and client bounds differ by a few pixels on the Windows test desktop.
+    expect(Math.abs(splashSize.outer[0] - 840)).toBeLessThanOrEqual(4)
+    expect(Math.abs(splashSize.outer[1] - 430)).toBeLessThanOrEqual(4)
+    const progress = launch.getByRole('progressbar', { name: '启动进度' })
     await expect(progress).toHaveText(/^\d+%$/)
     await expect(launch.locator('.load-meter-track')).toHaveCount(0)
     await progress.evaluate((node) => {
@@ -268,7 +272,14 @@ test('Classic startup keeps the main window hidden through the draft choice and 
   const app = await openDesktop(fixture.settings)
   const startupGate = holdRequest()
   const tileGate = holdRequest()
+  const classicModuleGate = holdRequest()
+  let classicModuleRequested = false
   try {
+    await app.context().route('**/src/workbench/ClassicWorkbench.vue*', async (route) => {
+      classicModuleRequested = true
+      await classicModuleGate.untilReleased
+      await route.continue()
+    })
     await app.context().route('**/api/v1/workspace/bootstrap', async (route) => {
       await startupGate.untilReleased
       await route.continue()
@@ -298,6 +309,9 @@ test('Classic startup keeps the main window hidden through the draft choice and 
     await expect.poll(() => dialog.evaluate((prompt) => prompt.calls)).toBe(1)
     expect(await mainWindow.evaluate((window) => window.isVisible())).toBe(false)
     await dialog.evaluate((prompt) => prompt.choose(1))
+    await expect.poll(() => classicModuleRequested).toBe(true)
+    expect(await mainWindow.evaluate((window) => window.isVisible())).toBe(false)
+    classicModuleGate.release()
     await firstTile
     await expect(launch).toHaveAttribute('data-phase', 'view')
     const progress = launch.getByRole('progressbar')
@@ -316,6 +330,31 @@ test('Classic startup keeps the main window hidden through the draft choice and 
   } finally {
     startupGate.release()
     tileGate.release()
+    classicModuleGate.release()
+    await app.close()
+  }
+})
+
+test('home startup does not load the Classic workbench or ribbon modules', async () => {
+  const settings = await mkdtemp(join(tmpdir(), 'yzpt-home-module-startup-'))
+  const app = await openDesktop(settings)
+  const gate = holdRequest()
+  const requested: string[] = []
+  try {
+    await app.context().route(/\/src\/(workbench\/ClassicWorkbench|ribbon\/Ribbon)\.vue/, async (route) => {
+      requested.push(route.request().url())
+      await gate.untilReleased
+      await route.continue()
+    })
+    const page = await workbenchWindow(app)
+    await expect(page.locator('.agentic-workspace.home .launcher')).toBeVisible()
+    const mainWindow = await app.browserWindow(page)
+    await expect.poll(() => mainWindow.evaluate(window => window.isVisible())).toBe(true)
+    expect(requested).toEqual([])
+    expect(await page.evaluate(() => performance.getEntriesByType('resource')
+      .filter(entry => /\/src\/(workbench\/ClassicWorkbench|ribbon\/Ribbon)\.vue/.test(entry.name)).length)).toBe(0)
+  } finally {
+    gate.release()
     await app.close()
   }
 })

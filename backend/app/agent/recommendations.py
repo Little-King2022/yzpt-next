@@ -13,7 +13,6 @@ from loguru import logger
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import Agent, PromptedOutput
 from pydantic_ai.exceptions import ModelRequestRejectedError, UnexpectedModelBehavior
-from pydantic_ai.models.openai import OpenAIChatModelSettings
 from pydantic_ai.usage import UsageLimits
 from sqlalchemy import func, select
 
@@ -30,6 +29,8 @@ from .private_paths import is_private_artifact_record
 from .repository import payload_hash, visible_runs
 
 if TYPE_CHECKING:
+    from pydantic_ai.models.openai import OpenAIChatModelSettings
+
     from .runtime import AgentRuntimeService
 
 

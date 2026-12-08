@@ -21,9 +21,17 @@ from ..phenotyping.kernel import windows
 from ..plot_dependencies import sampling_dependency
 from .catalog import ALGORITHMS, MEASUREMENT_LABELS
 from .inference import RuntimeModel, to_rgb
-from .lodging import grayscale_threshold
 
 VERSION = "1.0.0"
+
+
+def __getattr__(name: str):
+    if name == "grayscale_threshold":
+        from .lodging import grayscale_threshold
+
+        globals()[name] = grayscale_threshold
+        return grayscale_threshold
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def plot_window(source, geometry: dict, indexes: list[int], extent):
@@ -49,6 +57,7 @@ def run(root: Path, params: dict, progress) -> dict:
 
         return run_semantic(root, params, progress)
     from ..gis import import_data
+    from .lodging import grayscale_threshold
 
     path = inside(root, params["_input"]["path_rel"])
     if signature(path) != params["_input"]["file_signature"]:

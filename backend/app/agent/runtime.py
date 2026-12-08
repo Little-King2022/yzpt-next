@@ -6,74 +6,24 @@ import os
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 from pydantic import ValidationError
-from pydantic_ai import Agent, CancellationToken, DeferredToolRequests, DeferredToolResults
-from pydantic_ai.capabilities import Hooks, ProcessHistory, Toolset
-from pydantic_ai.exceptions import ModelHTTPError, RunCancelled, RunTimedOut, UsageLimitExceeded
-from pydantic_ai.messages import (
-    ModelMessagesTypeAdapter,
-    ModelRequest,
-    SystemPromptPart,
-    UserPromptPart,
-)
-from pydantic_ai.models import Model
-from pydantic_ai.ui.vercel_ai import VercelAIAdapter
-from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
-from pydantic_ai_harness.planning import (
-    PlanCompletedEvent,
-    PlanCreatedEvent,
-    PlanDeletedEvent,
-    Planning,
-    PlanStatusChangedEvent,
-    PlanUpdatedEvent,
-)
-from pydantic_ai_harness.step_persistence import StepPersistence
-from pydantic_ai_harness.subagents import SubAgent, SubAgents
 
-from ..capabilities.compute import compute_tools
-from ..capabilities.context import AgentDependencies, context_tools
-from ..capabilities.cv_model_ops import CV_OPS_INSTRUCTIONS, cv_bridge_tools, cv_model_ops_tools
-from ..capabilities.files import file_tools
-from ..capabilities.importing import import_tools
-from ..capabilities.office import office_tools
-from ..capabilities.phenotyping import analysis_tools, phenotyping_tools
-from ..capabilities.proposals import proposal_tools
-from ..capabilities.science_extensions import science_extension_tools
 from ..core import Settings, UserError, explicit_source_directories, now
 from ..db import MODEL_FRAME_PENDING, Workspace
 from ..services.observations import observation_summary
-from .backend_repair import REPAIR_GUIDE, REPAIR_UNAVAILABLE_GUIDE, repair_enabled, repair_tools
-from .background import PROJECT_BACKGROUND, live_bindings
-from .classic_navigation import NAVIGATION_GUIDE
-from .clock import clock_instruction, clock_tools
-from .code_workspace import NativeCodeWorkspace, code_change_hooks, code_toolset
-from .compaction import ManagedCompaction, context_overflow
+from .clock import clock_instruction
 from .config import ModelConfiguration
-from .job_watches import JOB_WAIT_GUIDE, JobWatches
-from .language import LANGUAGE_FIRST, VISIBLE_LANGUAGE
-from .live_model import LiveModelAttempt, LiveModelFrames, is_live_part
-from .model_retries import ModelRequestRetries, retry_reason
+from .job_watches import JobWatches
+from .live_frames import LiveModelFrames
 from .models import AgentConfigView, AgentModelConfig, AgentModelSelection, AgentRunCreate
-from .persistence import (
-    ApplicationStepStore,
-    portable_history,
-    public_history,
-    reconcile_history,
-    strip_vision_parts,
-)
-from .projects import project_tools
-from .protocol_context import load_protocol_context, same_model, save_protocol_context
 from .public_identifiers import hide_internal_identifiers, identifiers_requested
-from .script_tools import script_tools
-from .skill_tools import skill_tools
-from .skills import configured_skills
-from .subagents import SubrunLifecycle
-from .tool_errors import tool_error_hooks
-from .tool_output import tool_output_limits
-from .web import web_tools
+
+if TYPE_CHECKING:
+    from pydantic_ai import CancellationToken
+    from pydantic_ai.models import Model
 
 TERMINAL = {
     "completed", "failed", "cancelled", "interrupted", "budget_exhausted", "paused", "waiting_input",
@@ -349,6 +299,8 @@ class AgentRuntimeService:
         return self._titles
 
     def _schedule(self, run: dict, binding: tuple[str, str, str]) -> None:
+        from pydantic_ai import CancellationToken
+
         cancellation = CancellationToken()
         task = asyncio.create_task(
             self._execute(run, binding, cancellation), name="agent-" + run["id"]
@@ -397,6 +349,73 @@ class AgentRuntimeService:
                 if recorder is not None:
                     recorder.finished = True
         try:
+            from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults
+            from pydantic_ai.capabilities import Hooks, ProcessHistory, Toolset
+            from pydantic_ai.exceptions import RunCancelled
+            from pydantic_ai.messages import (
+                ModelMessagesTypeAdapter,
+                ModelRequest,
+                SystemPromptPart,
+                UserPromptPart,
+            )
+            from pydantic_ai.ui.vercel_ai import VercelAIAdapter
+            from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage, TextUIPart, UIMessage
+            from pydantic_ai_harness.planning import (
+                PlanCompletedEvent,
+                PlanCreatedEvent,
+                PlanDeletedEvent,
+                Planning,
+                PlanStatusChangedEvent,
+                PlanUpdatedEvent,
+            )
+            from pydantic_ai_harness.step_persistence import StepPersistence
+            from pydantic_ai_harness.subagents import SubAgent, SubAgents
+
+            from ..capabilities.compute import compute_tools
+            from ..capabilities.context import AgentDependencies, context_tools
+            from ..capabilities.cv_model_ops import (
+                CV_OPS_INSTRUCTIONS,
+                cv_bridge_tools,
+                cv_model_ops_tools,
+            )
+            from ..capabilities.files import file_tools
+            from ..capabilities.importing import import_tools
+            from ..capabilities.office import office_tools
+            from ..capabilities.phenotyping import analysis_tools, phenotyping_tools
+            from ..capabilities.proposals import proposal_tools
+            from ..capabilities.science_extensions import science_extension_tools
+            from .backend_repair import (
+                REPAIR_GUIDE,
+                REPAIR_UNAVAILABLE_GUIDE,
+                repair_enabled,
+                repair_tools,
+            )
+            from .background import PROJECT_BACKGROUND, live_bindings
+            from .classic_navigation import NAVIGATION_GUIDE
+            from .clock import clock_tools
+            from .code_workspace import NativeCodeWorkspace, code_change_hooks, code_toolset
+            from .compaction import ManagedCompaction
+            from .job_watches import JOB_WAIT_GUIDE
+            from .language import LANGUAGE_FIRST, VISIBLE_LANGUAGE
+            from .live_model import LiveModelAttempt, is_live_part
+            from .model_retries import ModelRequestRetries
+            from .persistence import (
+                ApplicationStepStore,
+                portable_history,
+                public_history,
+                reconcile_history,
+                strip_vision_parts,
+            )
+            from .projects import project_tools
+            from .protocol_context import load_protocol_context, same_model
+            from .script_tools import script_tools
+            from .skill_tools import skill_tools
+            from .skills import configured_skills
+            from .subagents import SubrunLifecycle
+            from .tool_errors import tool_error_hooks
+            from .tool_output import tool_output_limits
+            from .web import web_tools
+
             self._check(binding)
             hide_identifiers = not identifiers_requested(run["prompt"])
             self.repository.update_run(run_id, status="running", public_identifiers_filtered=True)
@@ -978,6 +997,8 @@ class AgentRuntimeService:
                     logger.warning("on_run_settled hook failed ({})", type(error).__name__)
 
     def _save_result(self, run_id: str, result: Any) -> None:
+        from pydantic_ai import DeferredToolRequests
+
         usage = asdict(result.usage)
         # Decimal costs are optional; only persist JSON-safe usage figures.
         usage = json.loads(json.dumps(usage, default=str))
@@ -1011,6 +1032,8 @@ class AgentRuntimeService:
         self._emit(run_id, "budget.updated", usage)
 
     def _fail_run(self, run_id: str, error: BaseException | None) -> str:
+        from pydantic_ai.exceptions import ModelHTTPError
+
         code, status, message = classify_model_error(error)
         # Exception text can contain provider credentials or raw user/tool inputs.
         cause = error.__cause__ if error is not None else None
@@ -1025,6 +1048,11 @@ class AgentRuntimeService:
         return message
 
     def _persist_history(self, run_id: str, messages, *, run_fields: dict | None = None) -> None:
+        from pydantic_ai.messages import ModelMessagesTypeAdapter
+
+        from .persistence import public_history
+        from .protocol_context import save_protocol_context
+
         public = public_history(messages)
         protected = save_protocol_context(
             self.ws.require(), run_id, messages, public,
@@ -1300,6 +1328,11 @@ class AgentRuntimeService:
 
 
 def classify_model_error(error: BaseException | None) -> tuple[str, str, str]:
+    from pydantic_ai.exceptions import ModelHTTPError, RunTimedOut, UsageLimitExceeded
+
+    from .compaction import context_overflow
+    from .model_retries import retry_reason
+
     if isinstance(error, UsageLimitExceeded):
         return "budget_exhausted", "budget_exhausted", "本轮执行已停止，可继续运行"
     if isinstance(error, RunTimedOut):

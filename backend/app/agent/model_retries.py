@@ -34,7 +34,6 @@ from pydantic_ai.models import (
     ModelRequestContext,
     ModelRequestParameters,
 )
-from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 
@@ -115,6 +114,8 @@ class CompleteResponseModel(WrapperModel):
         )
 
     def _check_complete(self, response: ModelResponse) -> None:
+        from pydantic_ai.models.openai import OpenAIChatModel
+
         finish = (response.provider_details or {}).get("finish_reason")
         # Chat Completions can synthesize 'stop' without a terminal marker. Malformed
         # tool arguments at that boundary indicate an interrupted stream.
