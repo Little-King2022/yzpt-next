@@ -44,6 +44,16 @@ describe('saved image-study result navigation', () => {
     expect(mocks.mode.libraryOpen).toBe(false)
   })
 
+  it('reveals a requested study when a CV attachment preview is open', async () => {
+    mocks.mode.modelopsOpen = true
+    const panel = useAgentic()
+    panel.openPreview({ kind: 'attachment', id: 'attachment', scope: 'modelops' })
+    expect(panel.workshopContext).toBe(true)
+    await panel.openImageStudy(study.id)
+    expect(panel.workshopContext).toBe(false)
+    expect(useModelops().selectedStudyId).toBe(study.id)
+  })
+
   it('preserves the current result when the requested file or study is unavailable', async () => {
     const store = useModelops()
     store.selectedStudyId = 'existing'

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { authorizedFetch } from '../api/client'
+import { authorizedFetch, scopeHeader, type AgentScope } from '../api/client'
 import type { components } from '../api/schema'
 import { t } from '../app/i18n'
 import AuthorizedImage from './AuthorizedImage.vue'
@@ -14,7 +14,7 @@ const Pdf = defineAsyncComponent(() => import('./PdfPreview.vue'))
 const props = defineProps<{
   item: Pick<components['schemas']['AttachmentView'], 'id' | 'name' | 'kind' | 'media_type'>
   contentPath?: string
-  scope?: string
+  scope?: AgentScope
 }>()
 const bytes = shallowRef<ArrayBuffer>(),
   text = ref(''),
@@ -95,7 +95,7 @@ watch(
     try {
       const response = await authorizedFetch(props.contentPath || `/api/v1/agent/attachments/${props.item.id}/content`, {
         signal: controller.signal,
-        headers: props.scope === 'home' ? { 'X-Agent-Scope': 'home' } : {},
+        headers: scopeHeader(props.scope),
       })
       if (!response.ok) throw new Error((await response.json()).title || t('previewFailed'))
       const buffer = await response.arrayBuffer()

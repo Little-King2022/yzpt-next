@@ -446,8 +446,15 @@ kbd {
   background: var(--yz-panel);
 }
 ::-webkit-scrollbar {
-  width: 10px;
+  width: 8px;
   height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
 }
 ::-webkit-scrollbar-thumb {
   background: var(--yz-border-strong);
@@ -455,7 +462,21 @@ kbd {
   border: 3px solid transparent;
   background-clip: content-box;
 }
-::-webkit-scrollbar-thumb:hover {
+/* Keep the scroll area stable, but reveal vertical position only during interaction. */
+::-webkit-scrollbar-thumb:vertical {
+  background-color: transparent;
+  border-width: 2px;
+}
+:hover::-webkit-scrollbar-thumb:vertical,
+:focus-within::-webkit-scrollbar-thumb:vertical {
+  background-color: var(--yz-border-strong);
+}
+/* AG Grid keeps its position control beside the focused/hovered rows. */
+.ag-root-wrapper:is(:hover, :focus-within) .ag-body-vertical-scroll-viewport::-webkit-scrollbar-thumb {
+  background-color: var(--yz-border-strong);
+}
+::-webkit-scrollbar-thumb:horizontal:hover,
+:hover::-webkit-scrollbar-thumb:vertical:hover {
   background-color: var(--yz-faint);
 }
 .spinner {
@@ -2806,7 +2827,7 @@ button.stat-tile:hover {
 .map-document.tool-identify .map-canvas {
   cursor: crosshair;
 }
-/* Basemap picker and save prompt share one stack so they never overlap. */
+/* Keep the save prompt above the map without covering its controls. */
 .map-top-right {
   position: absolute;
   top: 12px;
@@ -2821,9 +2842,6 @@ button.stat-tile:hover {
 }
 .map-top-right > * {
   pointer-events: auto;
-}
-.map-basemap {
-  width: 158px;
 }
 .map-basemap-credit {
   position: absolute;
@@ -2936,7 +2954,7 @@ button.stat-tile:hover {
 .map-controls {
   position: absolute;
   right: 12px;
-  bottom: 16px;
+  bottom: 32px;
   z-index: 5;
   display: flex;
   flex-direction: column;
@@ -2966,7 +2984,8 @@ button.stat-tile:hover {
   opacity: 0.4;
   cursor: default;
 }
-.map-controls button[aria-pressed='true'] {
+.map-controls button[aria-pressed='true'],
+.map-controls button[data-state='open'] {
   color: var(--yz-accent);
   background: var(--yz-hover);
 }

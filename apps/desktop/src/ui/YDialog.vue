@@ -13,6 +13,7 @@ import { t } from '../app/i18n'
 import { keepForFloatingUi, useDialogLayer } from './layers'
 
 const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{ closeAutoFocus: [event: Event] }>()
 const { layer, onEscapeKeyDown } = useDialogLayer(() => open.value)
 withDefaults(
   defineProps<{ title: string; width?: string; hideTitle?: boolean; bare?: boolean; contentClass?: string }>(),
@@ -30,6 +31,7 @@ withDefaults(
         :aria-describedby="undefined"
         @interact-outside="keepForFloatingUi"
         @escape-key-down="onEscapeKeyDown"
+        @close-auto-focus="emit('closeAutoFocus', $event)"
       >
         <VisuallyHidden v-if="hideTitle" as-child><DialogTitle>{{ title }}</DialogTitle></VisuallyHidden>
         <header v-else class="y-dialog-head">

@@ -117,12 +117,12 @@ function selectLayer(record: RecordView) {
   store.selectedIds = []
   store.inspectorFocus = 'layer'
   if (record.data.kind === 'table') store.openDocument('table')
-  if (record.data.kind === 'plot_crop' && !store.panels.inspector) store.togglePanel('inspector')
+  if (record.data.kind === 'plot_crop' && !store.inspectorVisible) store.togglePanel('inspector')
 }
 function selectPlotLayer() {
   store.selectedIds = []
   store.inspectorFocus = 'plotLayer'
-  if (!store.panels.inspector) store.togglePanel('inspector')
+  if (!store.inspectorVisible) store.togglePanel('inspector')
 }
 async function startRename(record: RecordView) {
   renaming.value = record.id
@@ -178,7 +178,7 @@ function layerMenu(event: MouseEvent, record: RecordView) {
         icon: 'paint_brush',
         run: () => {
           selectLayer(record)
-          if (!store.panels.inspector) store.togglePanel('inspector')
+          if (!store.inspectorVisible) store.togglePanel('inspector')
         },
       },
       {
@@ -258,7 +258,7 @@ function pendingMenu(event: MouseEvent) {
         run: () => {
           store.selectedIds = []
           store.inspectorFocus = 'auto'
-          if (!store.panels.inspector) store.togglePanel('inspector')
+          if (!store.inspectorVisible) store.togglePanel('inspector')
         },
       },
       {

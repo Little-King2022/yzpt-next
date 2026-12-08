@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { formatShortcut } from '../app/shortcuts'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  DropdownMenuContent,
+  DropdownMenuItemIndicator,
+  DropdownMenuPortal,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+} from 'reka-ui'
 import Map from 'ol/Map'
 import { unByKey } from 'ol/Observable'
 import View from 'ol/View'
@@ -47,6 +56,12 @@ import { ensureProjection } from '../app/pending'
 import { showContextMenu, commandEntry } from '../app/contextMenu'
 import { removePlots, plotCodes, copyText, fitPlots } from '../app/plotActions'
 
+defineProps<{ attributesToggle?: boolean; attributesVisible?: boolean }>()
+const emit = defineEmits<{ toggleAttributes: [] }>()
+const attributesToggleButton = ref<HTMLButtonElement>()
+function focusAttributesToggle() {
+  attributesToggleButton.value?.focus({ preventScroll: true })
+}
 const store = useWorkbench(),
   phenotype = usePhenotypeView(),
   mode = useWorkbenchMode(),
@@ -67,6 +82,16 @@ const swipeAxis = ref<'vertical' | 'horizontal'>('vertical'),
   swipePosition = ref(50)
 const classic = computed(() => mode.mode === 'classic')
 const basemap = ref(basemapMode(localStorage.getItem(basemapStorageKey)))
+const basemapMenuOpen = ref(false)
+const basemapOptions = computed(() => [
+  { value: 'none', label: t('basemapNone') },
+  { value: 'road', label: t('basemapRoad') },
+  { value: 'satellite', label: t('basemapSatellite') },
+  { value: 'hybrid', label: t('basemapHybrid') },
+])
+function selectBasemap(value: unknown) {
+  if (typeof value === 'string') basemap.value = basemapMode(value)
+}
 const basemapFailed = ref(false)
 const basemaps = createBasemapLayers(() => {
   if (basemap.value !== 'none') basemapFailed.value = true
@@ -440,7 +465,7 @@ async function prepareVisibleFrame(signal: AbortSignal) {
     map.renderSync()
   })
 }
-defineExpose({ prepareVisibleFrame })
+defineExpose({ prepareVisibleFrame, focusAttributesToggle })
 function capture() {
   const collection = geojson.writeFeaturesObject(source.getFeatures(), {
     dataProjection: store.collection.crs,
@@ -1442,20 +1467,8 @@ const stageHint = computed(() => {
         ><b class="mono">{{ value }}</b>
       </div>
     </div>
-    <div class="map-top-right">
-      <div class="map-basemap">
-        <YSelect
-          v-model="basemap"
-          :aria-label="t('basemap')"
-          :options="[
-            { value: 'none', label: t('basemapNone') },
-            { value: 'road', label: t('basemapRoad') },
-            { value: 'satellite', label: t('basemapSatellite') },
-            { value: 'hybrid', label: t('basemapHybrid') },
-          ]"
-        />
-      </div>
-      <div v-if="store.dirty" class="map-save" role="status">
+    <div v-if="store.dirty" class="map-top-right">
+      <div class="map-save" role="status">
         <span class="dirty-dot" />{{ t('unsaved') }}
         <button class="button primary small" @click="commands.execute('plot.save')">
           <Icon name="save" :size="14" />{{ t('save') }}<kbd>{{ formatShortcut('Ctrl+S') }}</kbd>
@@ -1464,6 +1477,43 @@ const stageHint = computed(() => {
     </div>
     <div v-if="basemap !== 'none'" class="map-basemap-credit">{{ t('basemapCredit') }}</div>
     <div class="map-controls">
+      <DropdownMenuRoot v-model:open="basemapMenuOpen" :modal="false">
+        <DropdownMenuTrigger
+          class="map-basemap-trigger"
+          :title="t('basemap')"
+          :aria-label="t('basemap')"
+        >
+          <Icon name="map" :size="16" />
+        </DropdownMenuTrigger>
+        <DropdownMenuPortal>
+          <DropdownMenuContent
+            class="y-popover map-basemap-menu"
+            side="left"
+            align="end"
+            :side-offset="8"
+            :collision-padding="12"
+            data-own-keys
+            :aria-label="t('basemap')"
+          >
+            <DropdownMenuRadioGroup
+              :model-value="basemap"
+              @update:model-value="selectBasemap"
+            >
+              <DropdownMenuRadioItem
+                v-for="option in basemapOptions"
+                :key="option.value"
+                :value="option.value"
+                class="y-menu-item"
+              >
+                {{ option.label }}
+                <DropdownMenuItemIndicator class="y-menu-check">
+                  <Icon name="checkmark" :size="14" />
+                </DropdownMenuItemIndicator>
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenuPortal>
+      </DropdownMenuRoot>
       <button
         v-if="classic"
         :title="t('swipeCompare')"
@@ -1491,6 +1541,13 @@ const stageHint = computed(() => {
       </button>
       <button :title="t('extent')" :aria-label="t('extent')" @click="action('extent')">
         <Icon name="zoom_fit" :size="16" />
+      </button>
+      <button v-if="attributesToggle" ref="attributesToggleButton" type="button"
+        :title="t(attributesVisible ? 'collapseAttributes' : 'attributes')"
+        :aria-label="t(attributesVisible ? 'collapseAttributes' : 'attributes')"
+        :aria-pressed="attributesVisible" :disabled="!store.observationId"
+        @click="emit('toggleAttributes')">
+        <Icon name="table" :size="16" />
       </button>
     </div>
     <div class="map-bottom-left">
@@ -1523,6 +1580,11 @@ const stageHint = computed(() => {
   </div>
 </template>
 <style scoped>
+.map-basemap-menu {
+  min-width: 176px;
+  max-height: var(--reka-dropdown-menu-content-available-height);
+  transform-origin: var(--reka-dropdown-menu-content-transform-origin);
+}
 .imagery-loading {
   position: absolute;
   z-index: 1;

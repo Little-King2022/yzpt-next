@@ -48,8 +48,12 @@ async function copy() {
 <style scoped>
 .dev-turn-meta {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+  min-width: 0;
+  max-width: calc(100% - 6px);
+  box-sizing: border-box;
   margin-left: 6px;
   padding-left: 8px;
   border-left: 1px solid var(--yz-border);
@@ -58,6 +62,7 @@ async function copy() {
 }
 
 .dev-turn-session {
+  min-width: 0;
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -67,9 +72,12 @@ async function copy() {
 
 .dev-turn-tokens {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   margin: 0 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .dev-turn-tokens small {

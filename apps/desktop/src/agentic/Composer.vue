@@ -1,5 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuItemIndicator,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+} from 'reka-ui'
 import { useDictation } from './useDictation'
 import { modelKey, useAgent, type Reference } from '../stores/agent'
 import { useWorkbench } from '../stores/workbench'
@@ -17,8 +26,16 @@ import { mt } from '../modelops/zh-CN'
 const agent = useAgent(),
   workbench = useWorkbench(),
   panel = useAgentic()
-const prompt = ref(''),
-  form = ref<HTMLFormElement>(),
+const draftKey = computed(() => JSON.stringify([agent.historyScopeKey,
+  agent.conversationId ? '' : agent.workshopTaskId]))
+const prompt = computed({
+  get: () => panel.composerDrafts.get(draftKey.value) || '',
+  set: (value: string) => {
+    if (value) panel.composerDrafts.set(draftKey.value, value)
+    else panel.composerDrafts.delete(draftKey.value)
+  },
+})
+const form = ref<HTMLFormElement>(),
   input = ref<HTMLTextAreaElement>(),
   pointerLight = ref({ x: 50, y: 0, active: false }),
   composing = ref(false),
@@ -34,6 +51,7 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 
 const configured = computed(() => !!agent.composerModel)
 const model = computed(() => agent.composerModel?.model)
+const deepSearchActive = computed(() => configured.value && agent.webSearchEnabled && agent.deepSearch)
 const modelOptions = computed(() => agent.modelChoices.map((item) => ({
   value: modelKey(item),
   label: item.model_id,
@@ -86,7 +104,28 @@ const effortLabels: Record<(typeof efforts)[number], TextKey> = {
   medium: 'effortMedium',
   high: 'effortHigh',
 }
-
+let mentionAfterMenu = false
+let folderAfterMenu = false
+function closeToolsMenu(event: Event) {
+  if (folderAfterMenu) {
+    event.preventDefault()
+    folderAfterMenu = false
+    return
+  }
+  if (!mentionAfterMenu) return
+  event.preventDefault()
+  mentionAfterMenu = false
+  openMention()
+}
+async function pickFolderFromMenu() {
+  const focus = agent.composerFocus
+  folderAfterMenu = true
+  try {
+    await pickDataFolder()
+  } finally {
+    if (focus === agent.composerFocus) focusInput()
+  }
+}
 async function send() {
   if (!canSend.value) return
   const value = prompt.value
@@ -320,9 +359,9 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
         v-for="item in agent.attachments"
         :key="item.id"
         :item="item"
-        :scope="agent.globalConversation ? 'home' : undefined"
+        :scope="agent.conversationScope || undefined"
         :name="item.name"
-        @open="panel.openPreview({ kind: 'attachment', id: item.id, scope: agent.globalConversation || !workbench.workspace.path ? 'home' : undefined })"
+        @open="panel.openPreview({ kind: 'attachment', id: item.id, scope: agent.conversationScope || undefined })"
         @remove="agent.attachments = agent.attachments.filter((x) => x !== item)"
       />
       <AttachmentChip v-for="entry in pending" :key="entry.key" :name="entry.name" />
@@ -333,7 +372,6 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
       rows="2"
       :aria-label="t('agentPrompt')"
       :placeholder="workshop ? mt('cvPromptExample') : agent.isBotConversation ? t('botPromptPlaceholder') : t(workbench.workspace.path ? 'agentPromptExample' : 'agentPromptHome')"
-      :disabled="!configured && !dictation && !prompt"
       :readonly="!!dictation || finishing"
       @keydown="keydown"
       @input="detectMention"
@@ -342,36 +380,67 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
       @compositionstart="composing = true"
       @compositionend="composing = false"
     />
+    <Transition name="voice-scope">
+      <div v-if="dictation" class="composer-voice"><VoiceScope :analyser="dictation.analyser" /></div>
+    </Transition>
     <div class="composer-bar">
-      <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured" @click="pickFiles"><Icon name="attach" :size="17" /></button>
-      <button v-if="agent.workshopTaskId" type="button" class="agent-icon-button" :aria-label="t('addDataFolder')" :title="t('addDataFolder')" @click="pickDataFolder"><Icon name="folder_open" :size="17" /></button>
-      <button v-if="!workshop" type="button" class="agent-icon-button at" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured || agent.globalConversation" @click="openMention">@</button>
-      <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else :name="dictation ? 'stop' : 'mic'" :size="16" /></button>
-      <Transition name="voice-scope"><VoiceScope v-if="dictation" :analyser="dictation.analyser" /></Transition>
-      <button v-if="configured && agent.webSearchEnabled" type="button" class="agent-icon-button deep-search"
-        :aria-label="t('webDeepSearch')" :title="t('webDeepSearch')" :aria-pressed="agent.deepSearch"
-        :disabled="agent.active || agent.submitting" @click="agent.deepSearch = !agent.deepSearch">
-        <Icon name="brain_circuit" :size="17" />
-      </button>
-      <span class="spacer" />
-      <div class="composer-model-controls">
-        <ComposerContextMeter v-if="contextUsage" v-bind="contextUsage" />
-        <ComposerModelPicker
-          :model-id="modelKey(agent.composerModel)"
-          :model-label="agent.composerModel?.model_id ?? t('modelNotConfigured')"
-          :options="modelOptions"
-          :effort="agent.reasoningEffort"
-          :effort-options="effortOptions"
-          :effort-supported="!!model?.reasoning_effort_supported"
-          :switching="agent.active || agent.submitting || agent.savingModel"
-          :configured="configured"
-          @select="workbench.perform(() => agent.chooseModel($event))"
-          @effort="agent.reasoningEffort = $event"
-          @settings="panel.openSettings('model')"
-        />
+      <div class="composer-tools">
+        <button type="button" class="agent-icon-button" :aria-label="t('attachFiles')" :title="t('attachFiles')" :disabled="!configured" @click="pickFiles"><Icon name="attach" :size="17" /></button>
+        <button v-if="agent.workshopTaskId" type="button" class="agent-icon-button composer-secondary" :aria-label="t('addDataFolder')" :title="t('addDataFolder')" @click="pickDataFolder"><Icon name="folder_open" :size="17" /></button>
+        <button v-if="!workshop" type="button" class="agent-icon-button at composer-secondary" :aria-label="t('mentionEntity')" :title="t('mentionEntity') + ' @'" :disabled="!configured || agent.globalConversation" @click="openMention">@</button>
+        <button type="button" class="agent-icon-button" :class="{ recording: dictation, finishing }" :aria-pressed="!!dictation" :aria-label="t(dictation ? 'stopRecording' : 'voiceInput')" :title="t(dictation ? 'stopRecording' : 'voiceInput')" :disabled="finishing" @click="workbench.perform(toggleVoice)"><span v-if="finishing" class="spinner small" /><Icon v-else :name="dictation ? 'stop' : 'mic'" :size="16" /></button>
+        <button v-if="configured && agent.webSearchEnabled" type="button" class="agent-icon-button deep-search composer-secondary"
+          :aria-label="t('webDeepSearch')" :title="t('webDeepSearch')" :aria-pressed="agent.deepSearch"
+          :disabled="agent.active || agent.submitting" @click="agent.deepSearch = !agent.deepSearch">
+          <Icon name="brain_circuit" :size="17" />
+        </button>
+        <DropdownMenuRoot :modal="false">
+          <DropdownMenuTrigger type="button" class="agent-icon-button composer-more" :class="{ 'search-active': deepSearchActive }"
+            :aria-label="deepSearchActive ? `${t('more')} · ${t('webDeepSearch')}` : t('more')"
+            :title="deepSearchActive ? `${t('more')} · ${t('webDeepSearch')}` : t('more')">
+            <Icon name="more_horizontal" :size="17" />
+          </DropdownMenuTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuContent class="y-popover composer-tools-menu" side="top" align="start" :side-offset="8"
+              :collision-padding="12" data-own-keys :aria-label="t('more')" @close-auto-focus="closeToolsMenu">
+              <DropdownMenuItem v-if="agent.workshopTaskId" class="y-menu-item" @select="workbench.perform(pickFolderFromMenu)">
+                <Icon name="folder_open" :size="16" />{{ t('addDataFolder') }}
+              </DropdownMenuItem>
+              <DropdownMenuItem v-if="!workshop" class="y-menu-item" :disabled="!configured || agent.globalConversation"
+                @select="mentionAfterMenu = true">
+                <span class="composer-menu-at" aria-hidden="true">@</span>{{ t('mentionEntity') }}
+              </DropdownMenuItem>
+              <DropdownMenuCheckboxItem v-if="configured && agent.webSearchEnabled" v-model="agent.deepSearch"
+                class="y-menu-item" :disabled="agent.active || agent.submitting">
+                <Icon name="brain_circuit" :size="16" />{{ t('webDeepSearch') }}
+                <DropdownMenuItemIndicator class="y-menu-check"><Icon name="checkmark" :size="14" /></DropdownMenuItemIndicator>
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenuPortal>
+        </DropdownMenuRoot>
       </div>
-      <button v-if="agent.active" type="button" class="stop-button" :aria-label="t('cancelRun')" :title="t('cancelRun')" :disabled="agent.cancelling" @click="workbench.perform(agent.cancel)"><span /></button>
-      <button class="send-button" type="submit" :aria-label="t(agent.active ? 'supplementalInput' : 'sendMessage')" :title="t(agent.active ? 'supplementalInput' : 'sendMessage')" :disabled="!canSend"><Icon name="arrow_upload" :size="17" /></button>
+      <div class="composer-settings">
+        <ComposerContextMeter v-if="contextUsage" v-bind="contextUsage" />
+        <div class="composer-model">
+          <ComposerModelPicker
+            :model-id="modelKey(agent.composerModel)"
+            :model-label="agent.composerModel?.model_id ?? t('modelNotConfigured')"
+            :options="modelOptions"
+            :effort="agent.reasoningEffort"
+            :effort-options="effortOptions"
+            :effort-supported="!!model?.reasoning_effort_supported"
+            :switching="agent.active || agent.submitting || agent.savingModel"
+            :configured="configured"
+            @select="workbench.perform(() => agent.chooseModel($event))"
+            @effort="agent.reasoningEffort = $event"
+            @settings="panel.openSettings('model')"
+          />
+        </div>
+      </div>
+      <div class="composer-actions">
+        <button v-if="agent.active" type="button" class="stop-button" :aria-label="t('cancelRun')" :title="t('cancelRun')" :disabled="agent.cancelling" @click="workbench.perform(agent.cancel)"><span /></button>
+        <button class="send-button" type="submit" :aria-label="t(agent.active ? 'supplementalInput' : 'sendMessage')" :title="t(agent.active ? 'supplementalInput' : 'sendMessage')" :disabled="!canSend"><Icon name="arrow_upload" :size="17" /></button>
+      </div>
     </div>
   </form>
 </template>

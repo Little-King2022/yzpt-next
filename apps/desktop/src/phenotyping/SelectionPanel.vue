@@ -242,14 +242,14 @@ function reveal(file: string) {
             ><input v-model="title" :maxlength="120"
           /></label>
           <label class="ph-field"
-            ><span>{{ pt('scope') }}</span
+            ><span>{{ wf.selectionUnit }}</span
             ><select v-model="unit">
               <option value="material">{{ wf.material }}</option>
               <option value="plot">{{ wf.plot }}</option>
             </select></label
           >
           <label class="ph-field"
-            ><span>{{ wf.missing }}</span
+            ><span>{{ wf.missingPolicy }}</span
             ><select v-model="missing">
               <option value="review">{{ wf.needsReview }}</option>
               <option value="exclude">{{ wf.excludes }}</option>
@@ -290,7 +290,7 @@ function reveal(file: string) {
             </select></label
           >
           <label class="ph-field"
-            ><span>{{ wf.direction }}</span
+            ><span>{{ wf.sortTrait }}</span
             ><select v-model="sortTrait">
               <option value="">{{ wf.noSort }}</option>
               <option
@@ -334,7 +334,7 @@ function reveal(file: string) {
             </select></label
           >
           <label class="ph-field"
-            ><span>{{ wf.direction }}</span
+            ><span>{{ wf.selectionPreference }}</span
             ><select v-model="rule.direction">
               <option value="higher">{{ wf.higher }}</option>
               <option value="lower">{{ wf.lower }}</option>

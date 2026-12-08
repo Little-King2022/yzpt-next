@@ -278,6 +278,12 @@ function requestContinue() {
   void workbench.perform(() => agent.continueRun())
 }
 const composer = ref<InstanceType<typeof Composer>>()
+const hasComposerDraft = computed(() => !!panel.composerDrafts.get(JSON.stringify([
+  agent.historyScopeKey, agent.conversationId ? '' : agent.workshopTaskId,
+]))?.trim())
+const draftingEmpty = computed(() => !props.workshop && !agent.turns.length && hasComposerDraft.value)
+const recommendationsExpanded = ref(false)
+watch([() => agent.historyScopeKey, hasComposerDraft], () => { recommendationsExpanded.value = false })
 const pet = useBotActivity()
 const projectName = computed(() => workbench.workspace.project?.name)
 const activeDelegation = computed(() =>
@@ -381,7 +387,7 @@ const cvStarters = computed(() => {
 <template>
   <section
     class="conversation"
-    :class="{ 'has-composer': available }"
+    :class="{ 'has-composer': available, 'drafting-empty': draftingEmpty }"
     :style="{ '--composer-dock-height': `${composerDockHeight}px` }"
     :aria-label="t('conversation')"
   >
@@ -442,7 +448,7 @@ const cvStarters = computed(() => {
     </header>
     <div ref="scroller" class="messages selectable-text" tabindex="0" @scroll="scroll" @wheel="scrollIntent" @keydown="scrollIntent" @copy="copy" @pointerdown="copyAll = false; agent.cancelHistoryCopy()" @click.capture="agent.cancelHistoryCopy()">
       <div v-show="available" class="conversation-column">
-        <div v-if="!agent.turns.length" class="agentic-empty">
+        <div v-if="!agent.turns.length && !draftingEmpty" class="agentic-empty">
           <BotSprite v-if="!workshop && workbench.appearance.showPet" class="welcome-pet" :motion="pet.motion"
             :aria-label="bot.botTitle" :title="bot.botTitle" @click="composer?.focus()" />
           <div v-else-if="workshop" class="empty-emblem"><Icon name="brain_circuit" :size="30" /></div>
@@ -489,8 +495,17 @@ const cvStarters = computed(() => {
           <AgentProposal v-for="proposal in proposalsFor(run.id)" :key="proposal.id" :proposal="proposal" />
           </template>
         </VirtualHistory>
-        <TaskRecommendations v-if="!workshop" :disabled="!composer?.recommendationReady"
-          @send="composer?.sendRecommendation($event)" @edit="composer?.editRecommendation($event)" />
+        <div v-if="!workshop" class="conversation-recommendations">
+          <button v-if="hasComposerDraft" type="button" class="recommendation-toggle"
+            :aria-expanded="recommendationsExpanded" @click="recommendationsExpanded = !recommendationsExpanded">
+            <Icon name="sparkle" :size="14" />{{ t('taskRecommendations') }}
+            <Icon :name="recommendationsExpanded ? 'chevron_up' : 'chevron_down'" :size="13" />
+          </button>
+          <div v-show="!hasComposerDraft || recommendationsExpanded">
+            <TaskRecommendations :disabled="!composer?.recommendationReady"
+              @send="composer?.sendRecommendation($event)" @edit="composer?.editRecommendation($event)" />
+          </div>
+        </div>
         <p v-if="agent.streamError" class="turn-error" role="alert"><Icon name="error_circle" :size="14" />{{ agent.streamError.message }}</p>
       </div>
     </div>
@@ -508,7 +523,7 @@ const cvStarters = computed(() => {
 
 <style scoped>
 .welcome-pet { --pet-width: 90px; }
-.composer-pet-rail { container-type: inline-size; max-width: 780px; width: calc(100% - 76px); margin: 0 auto -2px; padding-left: 10px; pointer-events: none; }
+.composer-pet-rail { container-type: inline-size; max-width: 780px; width: calc(100% - 48px); margin: 0 auto -2px; padding-left: 10px; pointer-events: none; }
 .messages { overflow-anchor: none; }
 .history-placeholder { min-height: 180px; display: grid; place-items: center; }
 .history-older { display: block; margin: 4px auto 16px; border: 0; background: transparent; color: var(--yz-muted); font: inherit; cursor: pointer; }

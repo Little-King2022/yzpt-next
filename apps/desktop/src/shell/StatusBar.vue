@@ -3,13 +3,14 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useWorkbench, type Job } from '../stores/workbench'
 import { api, unwrap } from '../api/client'
 import { t, format, type TextKey } from '../app/i18n'
+import { crsDisplayName } from '../app/crs'
 import Icon from '../app/Icon.vue'
 import SystemMonitor from './SystemMonitor.vue'
-import BotDockMenu from '../bot/BotDockMenu.vue'
 import { useAgentic } from '../agentic/workspace'
 import { useWorkbenchMode } from '../stores/mode'
 import { useRepairs, type RepairStep } from '../stores/repairs'
 import { useBackendRestart } from '../stores/backendRestart'
+import { mapStatusVisible } from './mapStatus'
 
 const REPAIR_PHASE_LABELS: Record<RepairStep, TextKey> = {
   waiting: 'repairStepWaiting',
@@ -24,16 +25,19 @@ const store = useWorkbench(),
   open = ref(false),
   root = ref<HTMLElement>()
 const panel = useAgentic()
-const showPet = computed(() => mode.mode === 'classic'
-  ? !!store.workspace.path && !store.panels.explorer
-  : mode.libraryOpen || mode.modelopsOpen || (panel.panelOpen && panel.panelMaximized))
+const showMapStatus = computed(() => mapStatusVisible({
+  workspaceOpen: !!store.workspace.path,
+  workspaceVisible: !store.workspaceLoad && !store.workspaceLoadError && !restart.covering,
+  mode: mode.mode,
+  mapDocumentVisible: store.mapDocumentVisible,
+  libraryOpen: mode.libraryOpen,
+  modelopsOpen: mode.modelopsOpen,
+  panelOpen: panel.panelOpen,
+  panelTab: panel.tab,
+  panelDocument: panel.document,
+}))
 const recentJobs = computed(() => [...store.jobs].reverse().slice(0, 8))
-const crsName = computed(() => {
-  const definition = store.collection.crs
-  // WKT starts with the CRS type and its quoted name; retain compound/vertical qualifiers.
-  const name = /^\s*[A-Z][A-Z0-9_]*\s*[[\(]\s*"((?:[^"]|"")*)"/i.exec(definition)?.[1]
-  return name?.replace(/""/g, '"') || definition
-})
+const crsName = computed(() => crsDisplayName(store.collection.crs))
 const progress = computed(() => {
   const items = store.running
   return items.length ? items.reduce((sum, job) => sum + job.progress, 0) / items.length : 0
@@ -54,8 +58,11 @@ onUnmounted(() => window.removeEventListener('pointerdown', outside))
 <template>
   <footer class="statusbar">
     <span v-if="repairs.active || restart.covering" class="status-item status-repair" role="status">
-      <span class="spinner small" />{{ t('repairProgress') }} · {{
-        repairs.active ? t(REPAIR_PHASE_LABELS[repairs.active.phase as RepairStep]) : t('restartStepRestore')
+      <span class="spinner small" />{{ t('repairProgress') }} ·
+      {{
+        repairs.active
+          ? t(REPAIR_PHASE_LABELS[repairs.active.phase as RepairStep])
+          : t('restartStepRestore')
       }}
     </span>
     <span v-else class="status-item">
@@ -63,16 +70,15 @@ onUnmounted(() => window.removeEventListener('pointerdown', outside))
         store.connected ? t('ready') : t('offline')
       }}
     </span>
-    <template v-if="store.observationId">
+    <template v-if="store.observationId && showMapStatus">
       <span v-if="store.selectedIds.length" class="status-item">{{
         format('countSelected', store.selectedIds.length)
       }}</span>
-      <span class="status-item mono">{{ store.coordinate }}</span>
-      <span class="status-item mono">{{ store.scale }}</span>
+      <span class="status-item status-coordinate mono">{{ store.coordinate }}</span>
+      <span class="status-item status-scale mono">{{ store.scale }}</span>
       <span class="status-item status-crs mono" :title="store.collection.crs">{{ crsName }}</span>
     </template>
     <div class="status-spacer" />
-    <BotDockMenu v-if="store.appearance.showPet && showPet" compact />
     <SystemMonitor />
     <div ref="root" class="status-tasks">
       <button

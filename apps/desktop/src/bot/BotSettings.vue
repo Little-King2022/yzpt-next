@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { confirmAction } from '../app/confirm'
 import { t, type TextKey } from '../app/i18n'
@@ -18,6 +18,7 @@ import {
 } from '../stores/bot'
 
 const CodeEditor = defineAsyncComponent(() => import('../agentic/CodeEditor.vue'))
+const emit = defineEmits<{ dirtyChange: [dirty: boolean]; savingChange: [saving: boolean] }>()
 const workbench = useWorkbench()
 const bot = useBot()
 
@@ -33,11 +34,16 @@ const quietEnd = ref('08:00')
 const notifyDesktop = ref<'exceptions_only' | 'all'>('exceptions_only')
 const closeToTray = ref(true)
 const savingDoc = ref(false)
+const loadingDoc = ref(false)
+const docLoadFailed = ref(false)
+const docBaseline = ref<{ soul: string; heartbeat: string } | null>(null)
+watch(savingDoc, (value) => emit('savingChange', value), { flush: 'sync' })
 
 function syncFromSoul() {
   if (!bot.soul) return
   soulDraft.value = bot.soul.soul
   heartbeatDraft.value = bot.soul.heartbeat
+  docBaseline.value = { soul: bot.soul.soul, heartbeat: bot.soul.heartbeat }
   botName.value = bot.soul.config.bot_name
   proactiveEnabled.value = bot.soul.config.proactive_enabled
   heartbeatEnabled.value = bot.soul.config.heartbeat_enabled
@@ -48,12 +54,22 @@ function syncFromSoul() {
   closeToTray.value = bot.soul.config.close_to_tray
 }
 
-onMounted(() =>
-  workbench.perform(async () => {
-    await Promise.all([bot.loadSoul(), bot.loadSchedules(), bot.refreshOverview()])
-    syncFromSoul()
-  }),
-)
+async function loadSoul() {
+  if (loadingDoc.value) return
+  loadingDoc.value = true
+  docLoadFailed.value = false
+  const loaded = await workbench.perform(async () => {
+    await bot.loadSoul()
+    if (!docDirty.value) syncFromSoul()
+    return true
+  })
+  loadingDoc.value = false
+  docLoadFailed.value = !loaded
+}
+onMounted(() => {
+  void loadSoul()
+  void workbench.perform(() => Promise.all([bot.loadSchedules(), bot.refreshOverview()]))
+})
 
 watch(
   () => [bot.soul?.soul_updated_at, bot.soul?.heartbeat_updated_at] as const,
@@ -63,8 +79,14 @@ watch(
 )
 
 const docDirty = computed(() => {
-  if (!bot.soul) return false
-  return soulDraft.value !== bot.soul.soul || heartbeatDraft.value !== bot.soul.heartbeat
+  if (!docBaseline.value) return false
+  return soulDraft.value !== docBaseline.value.soul || heartbeatDraft.value !== docBaseline.value.heartbeat
+})
+syncFromSoul()
+watch(docDirty, (value) => emit('dirtyChange', value), { immediate: true })
+onBeforeUnmount(() => {
+  emit('dirtyChange', false)
+  emit('savingChange', false)
 })
 
 const currentDoc = computed({
@@ -93,7 +115,7 @@ async function saveConfigPatch(patch: BotConfigUpdate) {
 }
 
 async function saveMarkdown() {
-  if (!docDirty.value || savingDoc.value) return
+  if (!docDirty.value || savingDoc.value || loadingDoc.value) return
   savingDoc.value = true
   try {
     await workbench.perform(async () => {
@@ -110,6 +132,7 @@ async function saveMarkdown() {
 }
 
 async function restoreDefaultSoul() {
+  if (savingDoc.value || loadingDoc.value || !docBaseline.value) return
   try {
     await confirmAction(t('botResetSoulConfirm'), '', {
       confirmButtonText: t('reset'),
@@ -119,11 +142,17 @@ async function restoreDefaultSoul() {
   } catch {
     return
   }
-  await workbench.perform(async () => {
-    await bot.resetSoul('both')
-    syncFromSoul()
-    ElMessage.success(t('botSoulSaved'))
-  })
+  if (savingDoc.value) return
+  savingDoc.value = true
+  try {
+    await workbench.perform(async () => {
+      await bot.resetSoul('both')
+      syncFromSoul()
+      ElMessage.success(t('botSoulSaved'))
+    })
+  } finally {
+    savingDoc.value = false
+  }
 }
 
 async function runHeartbeatNow() {
@@ -296,13 +325,13 @@ async function submitSchedule() {
       <h3>{{ t('botSoul') }}</h3>
       <span class="bot-section-actions">
         <YSegmented v-model="activeDoc" :options="docTabs" :aria-label="t('botSoul')" />
-        <button type="button" class="button small" @click="restoreDefaultSoul">
+        <button type="button" class="button small" :disabled="!docBaseline || savingDoc || loadingDoc" @click="restoreDefaultSoul">
           <Icon name="arrow_reset" :size="14" />{{ t('botResetSoul') }}
         </button>
         <button
           type="button"
           class="button small primary"
-          :disabled="!docDirty || savingDoc"
+          :disabled="!docDirty || savingDoc || loadingDoc"
           data-testid="bot-soul-save"
           @click="saveMarkdown"
         >
@@ -311,12 +340,21 @@ async function submitSchedule() {
       </span>
     </div>
     <CodeEditor
+      v-if="docBaseline"
       v-model="currentDoc"
       language="markdown"
+      :read-only="savingDoc || loadingDoc"
       :label="activeDoc === 'soul' ? t('botSoulFile') : t('botHeartbeatFile')"
       allow-save-shortcut
       @save="saveMarkdown"
     />
+    <div v-else class="panel-empty" role="status" :aria-label="t('botSoul')">
+      <template v-if="docLoadFailed">
+        <Icon name="warning" :size="22" /><span>{{ t('failed') }}</span>
+        <button type="button" class="button small" @click="loadSoul">{{ t('refresh') }}</button>
+      </template>
+      <span v-else class="spinner" />
+    </div>
 
     <div class="bot-section-head">
       <h3>{{ t('botSchedules') }}</h3>
@@ -330,18 +368,16 @@ async function submitSchedule() {
       </button>
     </div>
     <div class="settings-group">
-      <div
-        v-for="item in bot.schedules"
-        :key="item.id"
-        class="bot-schedule-row"
-      >
+      <div v-for="item in bot.schedules" :key="item.id" class="bot-schedule-row">
         <div class="bot-schedule-main">
           <strong>{{ item.title }}</strong>
           <span class="bot-schedule-tags">
             <span class="status-tag">{{ t(kindLabels[item.kind]) }}</span>
             <span class="mono muted">{{ scheduleSpec(item) }}</span>
             <span v-if="item.push_wechat" class="status-tag">{{ t('wechatChannel') }}</span>
-            <span v-if="item.next_run_at" class="muted">{{ t('botScheduleNext') }} {{ formatTime(item.next_run_at) }}</span>
+            <span v-if="item.next_run_at" class="muted"
+              >{{ t('botScheduleNext') }} {{ formatTime(item.next_run_at) }}</span
+            >
           </span>
         </div>
         <span class="with-status">
@@ -357,7 +393,9 @@ async function submitSchedule() {
           <YSwitch
             :model-value="item.enabled"
             :aria-label="item.title"
-            @update:model-value="workbench.perform(() => bot.updateSchedule(item.id, { enabled: $event }))"
+            @update:model-value="
+              workbench.perform(() => bot.updateSchedule(item.id, { enabled: $event }))
+            "
           />
           <button
             type="button"
@@ -387,15 +425,33 @@ async function submitSchedule() {
         </div>
         <div v-if="schedKind === 'once'" class="field-line">
           <span>{{ t('botScheduleEvery') }}</span>
-          <YNumber v-model="schedDelayMinutes" :min="1" :max="525600" :step="5" :unit="t('botMinutes')" width="150px" />
+          <YNumber
+            v-model="schedDelayMinutes"
+            :min="1"
+            :max="525600"
+            :step="5"
+            :unit="t('botMinutes')"
+            width="150px"
+          />
         </div>
         <div v-else-if="schedKind === 'interval'" class="field-line">
           <span>{{ t('botScheduleEvery') }}</span>
-          <YNumber v-model="schedEveryMinutes" :min="1" :max="43200" :step="10" :unit="t('botMinutes')" width="150px" />
+          <YNumber
+            v-model="schedEveryMinutes"
+            :min="1"
+            :max="43200"
+            :step="10"
+            :unit="t('botMinutes')"
+            width="150px"
+          />
         </div>
         <label v-else class="field-stack">
           <span>{{ t('botScheduleCronExpr') }}</span>
-          <el-input v-model="schedCron" placeholder="0 9 * * 1-5" :aria-label="t('botScheduleCronExpr')" />
+          <el-input
+            v-model="schedCron"
+            placeholder="0 9 * * 1-5"
+            :aria-label="t('botScheduleCronExpr')"
+          />
         </label>
         <div class="field-line">
           <span>{{ t('botSchedulePushWechat') }}</span>
@@ -403,12 +459,20 @@ async function submitSchedule() {
         </div>
         <label class="field-stack">
           <span>{{ t('agentPrompt') }}</span>
-          <el-input v-model="schedPrompt" type="textarea" :rows="4" maxlength="4000" :aria-label="t('agentPrompt')" />
+          <el-input
+            v-model="schedPrompt"
+            type="textarea"
+            :rows="4"
+            maxlength="4000"
+            :aria-label="t('agentPrompt')"
+          />
         </label>
         <button type="submit" hidden />
       </form>
       <template #footer>
-        <button class="button" type="button" @click="creatingSchedule = false">{{ t('cancel') }}</button>
+        <button class="button" type="button" @click="creatingSchedule = false">
+          {{ t('cancel') }}
+        </button>
         <button
           class="button primary"
           type="button"

@@ -20,11 +20,12 @@ import { api, unwrap } from '../api/client'
 import Icon from '../app/Icon.vue'
 import { showContextMenu, commandEntry } from '../app/contextMenu'
 import { plotCodes, copyText, fitPlots, removePlots } from '../app/plotActions'
-import { tools, type ToolId } from '../app/tools'
+import { preprocessingTitle } from '../app/tools'
 import { revealDataset } from '../app/datasetActions'
 ModuleRegistry.registerModules([AllCommunityModule])
 
-const props = defineProps<{ type: string }>()
+const props = defineProps<{ type: string; collapsible?: boolean }>()
+const emit = defineEmits<{ collapse: [] }>()
 const store = useWorkbench(),
   commands = useCommands(),
   { definitions, load } = usePlotFields()
@@ -87,11 +88,7 @@ const rows = computed<Record<string, any>[]>(() => {
     size_bytes: record.data.size_bytes,
     created_at: record.created_at,
     parent_id: record.parent_id,
-    provenance_tool: tools[
-      (record.data.meta?.provenance as { tool?: ToolId } | undefined)?.tool as ToolId
-    ]?.title
-      ? t(tools[(record.data.meta?.provenance as { tool: ToolId }).tool].title)
-      : '',
+    provenance_tool: preprocessingTitle((record.data.meta?.provenance as { tool?: string } | undefined)?.tool),
     provenance_inputs: (
       (record.data.meta?.provenance as { inputs?: string[] } | undefined)?.inputs || []
     )
@@ -217,6 +214,10 @@ function ready(event: GridReadyEvent) {
   grid.value = event.api
   syncSelection()
 }
+function finishEditing() {
+  grid.value?.stopEditing()
+}
+defineExpose({ finishEditing })
 function selected() {
   if (props.type !== 'attributes') return
   const next = (grid.value?.getSelectedRows() || []).map((row) => row._key)
@@ -251,7 +252,7 @@ async function openRecord(record: Record<string, any>) {
     store.inspectorFocus = 'layer'
     if (record.kind === 'table') store.openDocument('table')
     else store.openDocument('map')
-    if (record.kind === 'plot_crop' && !store.panels.inspector) store.togglePanel('inspector')
+    if (record.kind === 'plot_crop' && !store.inspectorVisible) store.togglePanel('inspector')
   }
 }
 function cellMenu(event: CellContextMenuEvent) {
@@ -411,6 +412,11 @@ onMounted(() => {
         >
         <template v-else>{{ rows.length.toLocaleString() }} {{ t('count') }}</template>
       </span>
+      <button v-if="type === 'attributes' && collapsible" type="button" class="icon-button"
+        :aria-label="t('collapseAttributes')" :title="t('collapseAttributes')"
+        @click="emit('collapse')">
+        <Icon name="chevron_down" :size="16" />
+      </button>
     </div>
     <AgGridVue
       :locale-text="AG_GRID_LOCALE_CN"

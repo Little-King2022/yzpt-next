@@ -107,14 +107,17 @@ const visibleScreenRows = computed(() => (result.value?.selected || []).slice(
 ))
 const formScope = computed(() => data.observations
   .filter((item) => selectedObservations.value.includes(item.id)).map((item) => item.name).join(' · '))
-const historyOptions = computed(() =>
-  data.relevantAnalyses
+const historyOptions = computed(() => {
+  const records = [...data.relevantAnalyses]
+  if (selectedResult.value && !records.some((item) => item.id === selectedResult.value?.id))
+    records.push(selectedResult.value)
+  return records
     .map((analysis) => ({
       value: analysis.id,
       label: `${analysis.title || typeLabel(analysis.kind)} · ${fullTime(analysis.created_at)}`,
     }))
-    .reverse(),
-)
+    .reverse()
+})
 const groupOptions = computed(() => {
   const keys = new Set<string>(['variety'])
   for (const measurement of observedMeasurements.value)
@@ -399,7 +402,7 @@ function exportAnalysis(analysis: Analysis) {
 </script>
 <template>
   <div class="ph-stack">
-    <div v-if="!view.reportId" class="ph-analysis-layout" :class="{ collapsed: !formOpen }">
+    <div v-if="!view.reportId" class="ph-analysis-layout">
       <nav class="ph-analysis-menu" :aria-label="pt('analysis')">
         <button
           v-for="item in types"
@@ -413,9 +416,8 @@ function exportAnalysis(analysis: Analysis) {
       </nav>
       <section class="ph-card">
         <header>
-          <Icon :name="types.find((item) => item.value === kind)?.icon || 'beaker'" :size="16" />
-          <h2>{{ typeLabel(kind) }}</h2>
-          <small>{{ pt('analysisScope') }} · {{ formScope || '—' }}</small>
+          <span class="ph-analysis-scope-label">{{ pt('analysisScope') }}</span>
+          <small class="ph-analysis-scope">{{ formScope || '—' }}</small>
           <button
             class="button small ph-spacer"
             :aria-expanded="formOpen"
@@ -427,11 +429,13 @@ function exportAnalysis(analysis: Analysis) {
         </header>
         <div v-show="formOpen" class="ph-card-content ph-stack">
           <div class="ph-field">
-            <span>{{ pt('observations') }}</span>
-            <button v-if="workbench.observationId" class="button small"
-              @click="selectedObservations = [workbench.observationId]">
-              {{ pt('currentObservation') }} · {{ workbench.activeObservation?.name }}
-            </button>
+            <div class="ph-analysis-field-heading">
+              <span>{{ pt('observations') }}</span>
+              <button v-if="workbench.observationId" class="button small"
+                @click="selectedObservations = [workbench.observationId]">
+                {{ pt('currentObservation') }}
+              </button>
+            </div>
             <div class="ph-trait-list">
               <label
                 v-for="observation in data.observations"
@@ -553,25 +557,28 @@ function exportAnalysis(analysis: Analysis) {
                 ...workflowHistory.phenotype_result_set.map((row) => ({ value: row.id, label: row.created_at.slice(0, 19) })),
               ]" :aria-label="wf.resultSet" width="100%" />
             </label>
-            <button class="button ph-submit" :disabled="!canAnalyze" @click="analyze(true)">{{ wf.preview }}</button>
+            <div class="ph-analysis-actions">
             <span v-if="readiness?.signature === analysisSignature" class="ph-count">{{ wf.valid }} {{ readiness.usable }} / {{ readiness.count }}</span>
-            <button class="button primary ph-submit" :disabled="!canAnalyze" @click="analyze()">
+            <button class="button" :disabled="!canAnalyze" @click="analyze(true)">{{ wf.preview }}</button>
+            <button class="button primary" :disabled="!canAnalyze" @click="analyze()">
               <Icon name="beaker" :size="15" />{{ busy ? pt('computing') : pt('runAnalysis') }}
             </button>
             <button
               v-if="pendingJob"
-              class="button ph-submit"
+              class="button"
               @click="workbench.openDocument('tasks')"
             >
               <Icon name="task_list_square_ltr" :size="14" />{{ pt('viewJobs') }}
             </button>
+            </div>
           </template>
         </div>
       </section>
     </div>
-    <div v-if="historyOptions.length && !view.reportId" class="ph-result-toolbar">
+    <div v-if="!selectedResult && historyOptions.length && !view.reportId" class="ph-result-toolbar">
       <YSelect
-        v-model="view.analysisId"
+        :model-value="undefined"
+        @update:model-value="view.analysisId = String($event)"
         :options="historyOptions"
         :placeholder="pt('analysisHistory')"
         :aria-label="pt('analysisHistory')"
@@ -579,19 +586,25 @@ function exportAnalysis(analysis: Analysis) {
       />
     </div>
     <template v-if="selectedResult && result">
-      <div class="ph-result-heading">
-        <h3>{{ selectedResult.title || typeLabel(selectedResult.kind) }}</h3>
+      <div class="ph-result-heading ph-analysis-result-heading">
+        <YSelect
+          v-if="historyOptions.length && !view.reportId"
+          :model-value="selectedResult.id"
+          :options="historyOptions"
+          :aria-label="pt('analysisHistory')"
+          @update:model-value="view.analysisId = $event"
+        />
+        <h3 v-else>{{ selectedResult.title || typeLabel(selectedResult.kind) }}</h3>
         <span v-if="result.validation === 'in_sample'" class="ph-quality warning">{{
           pt('fitOnly')
         }}</span
-        ><small class="ph-spacer">{{ fullTime(selectedResult.created_at) }}</small
         ><button
           v-if="selectedResult.kind === 'distribution'"
-          class="button small"
+          class="button small ph-spacer"
           @click="workbench.perform(classifyMap)"
         >
           <Icon name="map" :size="14" />{{ pt('openMap') }}</button
-        ><button class="button small" @click="exportAnalysis(selectedResult)">
+        ><button class="button small" :class="{ 'ph-spacer': selectedResult.kind !== 'distribution' }" @click="exportAnalysis(selectedResult)">
           <Icon name="document_arrow_down" :size="14" />{{ pt('exportCsv') }}
         </button>
         <button
@@ -605,7 +618,7 @@ function exportAnalysis(analysis: Analysis) {
       <div class="ph-result-toolbar">
         <strong>{{ pt('frozenScope') }}</strong><span>{{ frozenScope }}</span>
       </div>
-      <div class="ph-stat-grid">
+      <div class="ph-stat-grid ph-metric-summary">
         <article class="ph-stat accent">
           <span>{{
             selectedResult.kind === 'screen' ? pt('selectedCount') : pt('sampleCount')

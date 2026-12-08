@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { homeScope } from '../api/client'
+import { homeScope, modelopsScope } from '../api/client'
 import { t } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import { useWorkbench } from '../stores/workbench'
@@ -18,7 +18,8 @@ const name = computed(
       .pop() || '',
 )
 const extension = computed(() => name.value.split('.').pop()?.toUpperCase() || '')
-const scope = computed(() => (homeScope.runs.has(String(props.artifact.run_id)) ? 'home' : ''))
+const scope = computed(() => homeScope.runs.has(String(props.artifact.run_id)) ? 'home'
+  : modelopsScope.runs.has(String(props.artifact.run_id)) ? 'modelops' : undefined)
 const item = computed(() => ({
   id: String(props.artifact.id),
   name: name.value,
@@ -34,7 +35,7 @@ async function act(action: 'open' | 'show' | 'save') {
   busy.value = true
   try {
     await workbench.perform(() =>
-      window.yzpt.shell.artifact(String(props.artifact.id), action, scope.value),
+      window.yzpt.shell.artifact(String(props.artifact.id), action, scope.value || ''),
     )
   } finally {
     busy.value = false

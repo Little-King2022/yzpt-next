@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { matchesShortcut } from '../app/shortcuts'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { showErrorToast } from '../ui/errorToast'
 import type { components } from '../api/schema'
@@ -17,6 +17,7 @@ import ModelOptions from './ModelOptions.vue'
 type Profile = components['schemas']['AgentProfile'] & { models: ProfileModel[] }
 type ProfileModel = components['schemas']['AgentProfileModel']
 type ProfilesView = components['schemas']['AgentProfilesView']
+const emit = defineEmits<{ dirtyChange: [dirty: boolean]; savingChange: [saving: boolean] }>()
 
 const openAIAddress = 'https://api.openai.com/v1'
 const vertexAddress = 'https://aiplatform.googleapis.com/v1'
@@ -35,6 +36,7 @@ const selectedId = ref('')
 const keyChanges = ref<Record<string, string | null>>({})
 const search = ref('')
 const saving = ref(false)
+watch(saving, (value) => emit('savingChange', value), { flush: 'sync' })
 const loadFailed = ref(false)
 const discovering = ref('')
 const checking = ref('')
@@ -68,6 +70,7 @@ const dirty = computed(
       Object.keys(keyChanges.value).length > 0 ||
       JSON.stringify(profiles.value) !== JSON.stringify(saved.value.profiles.map(normalize))),
 )
+watch(dirty, (value) => emit('dirtyChange', value), { immediate: true })
 const address = (profile: Pick<Profile, 'base_url' | 'provider'>) =>
   profile.base_url?.trim().replace(/\/+$/, '') ||
   (profile.provider === 'openai' ? openAIAddress : '')
@@ -165,6 +168,8 @@ async function load() {
 onMounted(load)
 onBeforeUnmount(() => {
   keyChanges.value = {}
+  emit('dirtyChange', false)
+  emit('savingChange', false)
 })
 
 function select(id: string) {
@@ -515,7 +520,10 @@ function profileKeys(event: KeyboardEvent) {
               type="button"
               class="button"
               :disabled="
-                !canFetch || !!discovering || !!checking || (isVertex && !savedProfile?.models?.length)
+                !canFetch ||
+                !!discovering ||
+                !!checking ||
+                (isVertex && !savedProfile?.models?.length)
               "
               @click="loadCatalog(false)"
             >

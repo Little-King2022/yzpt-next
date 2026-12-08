@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import YCombobox from '../ui/YCombobox.vue'
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, useId } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { api, unwrap } from '../api/client'
 import { t } from '../app/i18n'
@@ -11,9 +11,14 @@ const store = useWorkbench(),
   advanced = ref(false)
 const crops = ['水稻', '小麦', '玉米', '大豆', '油菜']
 const form = reactive({ name: '', crop: '水稻', variety_desc: '', code: '' })
-const canSubmit = computed(
-  () => !!form.name.trim() && (!form.code || /^[A-Za-z0-9_-]{1,40}$/.test(form.code)),
-)
+const codeErrorId = useId()
+const codeError = computed(() => {
+  if (!form.code) return ''
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(form.code)) return t('experimentCodeInvalid')
+  if (store.experiments.some((item) => item.code === form.code)) return t('experimentCodeDuplicate')
+  return ''
+})
+const canSubmit = computed(() => !!form.name.trim() && !codeError.value)
 const nextCode = computed(() => {
   const used = new Set(store.experiments.map((item) => item.code))
   let number = 1
@@ -31,6 +36,7 @@ function open() {
   advanced.value = false
 }
 async function submit() {
+  if (!canSubmit.value || busy.value) return
   busy.value = true
   await store.perform(async () => {
     if (!(await store.allowLeave())) return
@@ -80,7 +86,17 @@ async function submit() {
       </label>
       <label class="field">
         <span>{{ t('code') }}</span>
-        <el-input v-model="form.code" :aria-label="t('code')" :placeholder="nextCode" />
+        <el-input
+          v-model="form.code"
+          :aria-label="t('code')"
+          :placeholder="nextCode"
+          :aria-invalid="!!codeError"
+          :aria-describedby="codeError ? codeErrorId : undefined"
+          :class="{ 'invalid-code': codeError }"
+        />
+        <span v-if="codeError" :id="codeErrorId" class="code-error" role="status">{{
+          codeError
+        }}</span>
       </label>
     </div>
     <label class="field">
@@ -89,3 +105,13 @@ async function submit() {
     </label>
   </AppDialog>
 </template>
+<style scoped>
+.code-error {
+  color: var(--yz-danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.invalid-code :deep(.el-input__wrapper) {
+  box-shadow: 0 0 0 1px var(--yz-danger) inset;
+}
+</style>

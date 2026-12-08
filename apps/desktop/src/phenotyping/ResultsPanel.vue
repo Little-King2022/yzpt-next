@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, ref, watch } from 'vue'
 import { api, unwrap } from '../api/client'
 import { t } from '../app/i18n'
 import { openEntityPage } from '../app/classicNavigation'
 import Icon from '../app/Icon.vue'
 import YSelect from '../ui/YSelect.vue'
+import YDialog from '../ui/YDialog.vue'
 import { useWorkbench } from '../stores/workbench'
 import { usePhenotyping, traitChoices, traitKey, type Measurement } from './data'
 import { numberLabel, pt, qcLabel } from './zh-CN'
@@ -13,6 +14,9 @@ import { usePhenotypeView } from './state'
 import { useAgentic } from '../agentic/workspace'
 import { useWorkbenchMode } from '../stores/mode'
 import FrozenBoundary from './FrozenBoundary.vue'
+import MeasurementQuality from './MeasurementQuality.vue'
+import { measurementQuality, type QualityGroup } from './quality'
+import type { phenotypeZh } from './zh-CN'
 
 const props = defineProps<{ heightOnly?: boolean }>()
 const data = usePhenotyping(),
@@ -24,6 +28,36 @@ const query = ref(''),
   quality = ref('all'),
   page = ref(0)
 const pageSize = 75
+const tableScroll = ref<HTMLElement>()
+const qualityDetail = ref<Measurement | null>(null)
+let qualityTrigger: HTMLElement | null = null
+function openQualityDetail(row: Measurement, trigger: HTMLElement) {
+  qualityTrigger = trigger
+  qualityDetail.value = row
+}
+function restoreQualityFocus(event: Event) {
+  event.preventDefault()
+  if (qualityTrigger?.isConnected) qualityTrigger.focus({ preventScroll: true })
+  qualityTrigger = null
+}
+const qualityDialogOpen = computed({
+  get: () => !!qualityDetail.value,
+  set: (open: boolean) => { if (!open) qualityDetail.value = null },
+})
+const qualityGroups = computed(() => qualityDetail.value ? measurementQuality(qualityDetail.value).groups : [])
+const qualityGroupLabels: Record<QualityGroup, keyof typeof phenotypeZh> = {
+  quality: 'qcCount', validation: 'qualityValidation', method: 'qualityMethod', runtime: 'qualityRuntime',
+}
+watch(() => workbench.workspace.path, () => { qualityDetail.value = null })
+function resetTableScroll() {
+  if (tableScroll.value) tableScroll.value.scrollTop = 0
+}
+onActivated(resetTableScroll)
+onDeactivated(() => { qualityDetail.value = null })
+watch(page, async () => {
+  await nextTick()
+  resetTableScroll()
+})
 const jobRows = ref<Measurement[]>([])
 const classLayerId = computed(() => {
   const job = workbench.jobs.find((item) => item.id === view.evidence?.jobId)
@@ -100,8 +134,10 @@ const observationOptions = computed(() => [
   ...data.observations.map((record) => ({ value: record.id, label: record.name })),
 ])
 const traitOptions = computed(() => [{ value: '', label: pt('traits') }, ...traitChoices(rows.value)])
-watch([query, trait, observation, quality, rows], () => {
+watch([query, trait, observation, quality, rows], async () => {
   page.value = 0
+  await nextTick()
+  resetTableScroll()
 })
 function observationName(id: string) {
   return data.observations.find((item) => item.id === id)?.name || id.slice(0, 8)
@@ -195,7 +231,7 @@ async function reveal(file: string) {
 }
 </script>
 <template>
-  <div class="ph-stack">
+  <div class="ph-stack ph-results-panel">
     <section v-if="stages.length" class="ph-card">
       <header><h2>{{ pt('plantHeight') }}</h2></header>
       <div class="ph-table-scroll"><table class="ph-table">
@@ -225,7 +261,7 @@ async function reveal(file: string) {
       <button class="button small ph-spacer" @click="view.evidence = null">{{ t('close') }}</button>
     </div>
     <FrozenBoundary v-if="view.evidence?.plotSnapshot" :snapshot="view.evidence.plotSnapshot" />
-    <div class="ph-stat-grid">
+    <div class="ph-stat-grid ph-metric-summary">
       <article class="ph-stat">
         <span>{{ pt('plots') }}</span
         ><strong>{{ numberLabel(plotCount, 0) }}</strong>
@@ -285,11 +321,11 @@ async function reveal(file: string) {
           <Icon name="document_arrow_down" :size="14" />{{ pt('exportCsv') }}
         </button>
       </div>
-      <section class="ph-card">
+      <section class="ph-card ph-results-card">
         <div v-if="!filtered.length" class="ph-empty">
           <Icon name="search" :size="30" /><strong>{{ pt('noSelection') }}</strong>
         </div>
-        <div v-else class="ph-table-scroll">
+        <div v-else ref="tableScroll" class="ph-table-scroll ph-results-table">
           <table class="ph-table">
             <thead>
               <tr>
@@ -298,7 +334,7 @@ async function reveal(file: string) {
                 <th class="numeric">{{ pt('value') }}</th>
                 <th>{{ pt('unit') }}</th>
                 <th class="numeric">{{ pt('effectiveSamples') }}</th>
-                <th>{{ pt('quality') }}</th>
+                <th class="ph-quality-column">{{ pt('quality') }}</th>
                 <th>{{ pt('source') }}</th>
               </tr>
             </thead>
@@ -321,7 +357,7 @@ async function reveal(file: string) {
                   {{ row.trait_label }}<small>{{ row.observed_at.slice(0, 10) }} {{ row.growth_stage }}</small>
                   <small v-if="row.ground_method">{{ groundLabel(row) }}</small>
                 </td>
-                <td class="numeric">{{ row.value_text || numberLabel(row.value) }}</td>
+                <td class="numeric ph-measurement-value">{{ row.value_text || numberLabel(row.value) }}</td>
                 <td>{{ row.unit || '—' }}</td>
                 <td class="numeric">
                   {{
@@ -333,20 +369,13 @@ async function reveal(file: string) {
                     row.sample_unit === 'leaf_candidate' ? pt('candidateSample') : pt('pixelSample')
                   }}</small>
                 </td>
-                <td>
-                  <span v-if="row.qc.length" class="ph-quality warning"
-                    ><Icon name="warning" :size="11" />{{ row.qc.map(qcLabel).join(' · ') }}</span
-                  ><span
-                    v-else-if="row.value === null && !row.value_text"
-                    class="ph-quality missing"
-                    >{{ pt('missing') }}</span
-                  ><span v-else class="ph-quality"
-                    ><Icon name="checkmark" :size="11" />{{ pt('passed') }}</span
-                  >
+                <td class="ph-quality-column">
+                  <MeasurementQuality :row="row" @details="openQualityDetail(row, $event)" />
                 </td>
                 <td>
                   <details>
-                    <summary class="mono">{{ row.job_id.slice(0, 8) }}</summary>
+                    <summary>{{ t('details') }}</summary>
+                    <small class="mono">{{ pt('sourceJob') }} · {{ row.job_id }}</small>
                     <small v-if="row.ground_dataset_name">{{ pt('dtmGround') }} · {{ row.ground_dataset_name }}</small>
                     <small v-if="row.ground_rmse_m != null">{{ pt('groundRmse') }} · {{ numberLabel(row.ground_rmse_m) }} m</small>
                     <small>{{ pt('revision') }} · {{ row.plot_revision }}</small
@@ -388,5 +417,44 @@ async function reveal(file: string) {
         </footer>
       </section>
     </template>
+    <YDialog v-model:open="qualityDialogOpen" :title="pt('qualityDetails')" width="480px" @close-auto-focus="restoreQualityFocus">
+      <div v-if="qualityDetail" class="y-dialog-body quality-detail">
+        <header class="quality-detail-context">
+          <strong>{{ qualityDetail.plot_code }}</strong>
+          <span>{{ qualityDetail.trait_label }}</span>
+          <span class="muted">{{ qualityDetail.observed_at.slice(0, 10) }}</span>
+        </header>
+        <section v-for="group in qualityGroups" :key="group.kind">
+          <h3>{{ pt(qualityGroupLabels[group.kind]) }} <span>{{ group.flags.length }}</span></h3>
+          <ul><li v-for="(flag, index) in group.flags" :key="`${flag}:${index}`">{{ qcLabel(flag) }}</li></ul>
+        </section>
+      </div>
+    </YDialog>
   </div>
 </template>
+
+<style scoped>
+.ph-quality-column { width: 100px; white-space: nowrap; }
+.ph-results-body > .ph-results-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ph-results-body > .ph-results-panel > * { flex-shrink: 0; }
+.ph-results-body > .ph-results-panel > .ph-results-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ph-results-body .ph-results-table { flex: 1; min-height: 0; max-height: none; }
+.ph-results-card .ph-pagination { flex-shrink: 0; }
+.quality-detail { display: grid; gap: 18px; }
+.quality-detail-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.quality-detail-context strong { font-size: 12px; }
+.quality-detail h3 { margin: 0 0 8px; font-size: 12px; }
+.quality-detail h3 span { margin-left: 4px; color: var(--yz-muted); font-weight: normal; }
+.quality-detail ul { margin: 0; padding-left: 18px; }
+.quality-detail li { padding: 3px 0; overflow-wrap: anywhere; }
+</style>

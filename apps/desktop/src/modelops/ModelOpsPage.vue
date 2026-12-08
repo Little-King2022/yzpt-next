@@ -6,6 +6,7 @@ import { useAgent } from '../stores/agent'
 import { useModelops } from '../stores/modelops'
 import { useRuns } from '../stores/runs'
 import { useWorkbench } from '../stores/workbench'
+import { useAgentic } from '../agentic/workspace'
 import WorkshopBody from './WorkshopBody.vue'
 import NewTaskDialog from './dialogs/NewTaskDialog.vue'
 import { mt } from './zh-CN'
@@ -14,7 +15,9 @@ import { mt } from './zh-CN'
 const store = useModelops(),
   agent = useAgent(),
   runState = useRuns(),
-  workbench = useWorkbench()
+  workbench = useWorkbench(),
+  panel = useAgentic()
+const props = defineProps<{ contextPanel?: boolean }>()
 const DOCK_WIDTH = 'yzpt.modelops.dock-width.v1'
 function savedWidth() {
   try {
@@ -35,12 +38,18 @@ const ready = ref(false)
 const page = ref<HTMLElement>()
 const pageWidth = ref(0)
 const maxWidth = computed(() =>
-  Math.max(360, Math.floor(Math.min(pageWidth.value * 0.75, pageWidth.value - 260))),
+  Math.max(360, Math.floor(pageWidth.value - 425)),
 )
 const minWidth = computed(() => Math.min(360, maxWidth.value))
 const visibleWidth = computed(() => clampWidth(dockWidth.value))
-const showAgent = computed(() => store.layout !== 'workspace')
-const showDock = computed(() => store.layout !== 'agent')
+const compactSplit = computed(() => pageWidth.value > 0 && pageWidth.value < 785)
+const showAgent = computed(() => props.contextPanel || store.layout !== 'workspace')
+const showDock = computed(() => !props.contextPanel &&
+  (store.layout === 'workspace' || (store.layout === 'split' && !compactSplit.value)))
+function toggleWorkspace() {
+  if (props.contextPanel) panel.togglePanel()
+  else store.layout = showDock.value ? 'agent' : compactSplit.value ? 'workspace' : 'split'
+}
 const conversationAvailable = computed(
   () => ready.value && !!store.selectedTaskId && agent.workshopTaskId === store.selectedTaskId,
 )
@@ -78,6 +87,9 @@ onMounted(() => {
 })
 watch([ready, () => store.selectedTaskId], ([loaded]) => {
   if (loaded) void workbench.perform(enter)
+})
+watch([() => store.section, () => store.selectedTaskId, () => store.layout], () => {
+  panel.workshopContext = false
 })
 // A new CV conversation joins its task; refresh the task to list it.
 watch(
@@ -170,8 +182,8 @@ function nudge(event: KeyboardEvent) {
     class="modelops-page"
     :style="{ '--dock-width': `${visibleWidth}px` }"
     :class="{
-      'dock-closed': store.layout === 'agent',
-      'agent-closed': store.layout === 'workspace',
+      'dock-closed': !showDock,
+      'agent-closed': !showAgent,
     }"
   >
     <div v-show="showAgent" class="cv-agent-main" :aria-label="mt('cvAgent')">
@@ -184,7 +196,7 @@ function nudge(event: KeyboardEvent) {
             :title="mt(showDock ? 'hideWorkspace' : 'showWorkspace')"
             :aria-expanded="showDock"
             aria-controls="modelops-workspace"
-            @click="store.layout = showDock ? 'agent' : 'split'"
+            @click="toggleWorkspace"
           >
             <Icon :name="showDock ? 'panel_right_contract' : 'panel_right'" :size="17" />
           </button>
@@ -192,7 +204,7 @@ function nudge(event: KeyboardEvent) {
       </ConversationPane>
     </div>
     <div
-      v-show="store.layout === 'split'"
+      v-show="showAgent && showDock"
       class="column-handle"
       role="separator"
       aria-orientation="vertical"
@@ -225,9 +237,10 @@ function nudge(event: KeyboardEvent) {
 .modelops-page {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) auto var(--dock-width);
+  grid-template-columns: minmax(420px, 1fr) auto var(--dock-width);
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 .modelops-page.dock-closed,
@@ -268,6 +281,14 @@ function nudge(event: KeyboardEvent) {
   background: var(--yz-accent-soft);
 }
 @container (max-width: 480px) {
+  .cv-agent-main :deep(.pane-header) {
+    padding-inline: 12px;
+    gap: 3px;
+  }
+  .cv-agent-main :deep(.pane-header .status-tag) {
+    flex: none;
+    white-space: nowrap;
+  }
   .cv-agent-main :deep(.messages) {
     padding-inline: 14px;
   }

@@ -131,6 +131,18 @@ export const useWorkbench = defineStore('workbench', () => {
     explorerWidth: 264,
     inspectorWidth: 312,
   })
+  const activeDocument = ref<DocumentType | ''>('')
+  const mapDocumentVisible = ref(false)
+  // Task documents default to full working width; explicit inspection stays
+  // local to that document without changing the saved spatial-editing layout.
+  const documentInspectors = reactive<Partial<Record<DocumentType, boolean>>>({})
+  const isTaskDocument = computed(() =>
+    ['phenotyping', 'modelops', 'tasks'].includes(activeDocument.value),
+  )
+  const inspectorVisible = computed(() => isTaskDocument.value
+    ? documentInspectors[activeDocument.value as DocumentType] ?? false
+    : panels.inspector,
+  )
   const dialog = ref<string | null>(null)
   const mapPick = shallowRef<{
     mode: 'bbox' | 'point'
@@ -139,7 +151,20 @@ export const useWorkbench = defineStore('workbench', () => {
   const overlays = reactive({ plots: true, pending: true, labels: true })
   const inspectorFocus = ref<'auto' | 'layer' | 'plotLayer'>('auto')
   const mapAction = shallowRef<(name: string, params?: unknown) => void>(() => {})
-  const openDocument = shallowRef<(type: DocumentType) => void>(() => {})
+  let pendingDocument: { type: DocumentType; workspace: string | null } | undefined
+  const queueDocument = (type: DocumentType) => {
+    pendingDocument = { type, workspace: workspace.value.path }
+  }
+  const openDocument = shallowRef<(type: DocumentType) => void>(queueDocument)
+  function registerDocumentHost(open: (type: DocumentType) => void) {
+    openDocument.value = open
+    const pending = pendingDocument
+    pendingDocument = undefined
+    if (pending && pending.workspace === workspace.value.path) open(pending.type)
+    return () => {
+      if (openDocument.value === open) openDocument.value = queueDocument
+    }
+  }
   const tableDocument = shallowRef<{ id: string; name: string; workspace: string } | null>(null)
   const focusedJobId = ref('')
   watch(
@@ -147,6 +172,7 @@ export const useWorkbench = defineStore('workbench', () => {
     () => {
       tableDocument.value = null
       focusedJobId.value = ''
+      for (const key of Object.keys(documentInspectors)) delete documentInspectors[key as DocumentType]
     },
     { flush: 'sync' },
   )
@@ -1157,6 +1183,10 @@ export const useWorkbench = defineStore('workbench', () => {
     await savePreferences({ appearance: next })
   }
   function togglePanel(name: 'explorer' | 'inspector') {
+    if (name === 'inspector' && isTaskDocument.value) {
+      documentInspectors[activeDocument.value as DocumentType] = !inspectorVisible.value
+      return
+    }
     panels[name] = !panels[name]
     persistPanels()
   }
@@ -1198,6 +1228,9 @@ export const useWorkbench = defineStore('workbench', () => {
     preferences,
     appearance,
     panels,
+    activeDocument,
+    mapDocumentVisible,
+    inspectorVisible,
     dialog,
     mapPick,
     overlays,
@@ -1209,6 +1242,7 @@ export const useWorkbench = defineStore('workbench', () => {
     vectorStyle,
     mapAction,
     openDocument,
+    registerDocumentHost,
     tableDocument,
     focusedJobId,
     resetLayout,

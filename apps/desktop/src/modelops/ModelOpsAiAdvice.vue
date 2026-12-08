@@ -136,83 +136,113 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="panel ai-advice" :aria-label="mt('aiAdvice')">
-    <div class="advice-head">
-      <div class="advice-title">
-        <span class="sparkle-badge"><Icon name="sparkle" :size="15" /></span>
-        <h3>{{ mt('aiAdvice') }}</h3>
-        <span v-if="model" class="status-tag">{{ model.model_id }}</span>
-      </div>
-      <button
-        v-if="model"
-        type="button"
-        class="button small"
-        :disabled="loading || !ready"
-        @click="regenerate"
-      >
-        <Icon name="arrow_clockwise" :size="14" :class="{ spin: loading }" />
-        <span>{{ mt(items.length ? 'regenerateAdvice' : 'generateAdvice') }}</span>
-      </button>
-    </div>
-
-    <div v-if="!model" class="advice-unconfigured">
-      <span class="muted">{{ mt('modelUnconfigured') }}</span>
-      <button type="button" class="button small" @click="panel.openSettings('model')">
-        <Icon name="settings" :size="14" />{{ mt('configureModel') }}
-      </button>
-    </div>
-
-    <div v-else-if="loading && !items.length" class="advice-skeleton" aria-busy="true">
-      <div class="skeleton-bar" />
-      <div class="skeleton-bar" />
-      <div class="skeleton-bar short" />
-    </div>
-
-    <div v-else-if="failed && !items.length" class="advice-unconfigured">
-      <span class="muted">{{ mt('adviceUnavailable') }}</span>
-      <button type="button" class="button small" @click="regenerate">
-        <Icon name="arrow_clockwise" :size="14" />{{ mt('retry') }}
-      </button>
-    </div>
-
-    <div v-else-if="items.length" class="advice-list">
-      <div v-for="item in items" :key="item.id" class="advice-row">
+  <details :key="taskId" class="ai-advice">
+    <summary class="advice-summary">
+      <span class="sparkle-badge"><Icon name="sparkle" :size="15" /></span>
+      <span class="advice-title">{{ mt('aiAdvice') }}</span>
+      <span v-if="items.length" class="advice-count">{{ items.length }}</span>
+      <Icon name="chevron_down" :size="14" class="fold-chevron" />
+    </summary>
+    <div class="advice-body">
+      <div v-if="model" class="advice-head">
+        <span class="status-tag">{{ model.model_id }}</span>
         <button
           type="button"
-          class="advice-send"
-          :title="mt(props.agentic ? 'sendToAgent' : 'copyPrompt')"
-          @click="send(item.text)"
+          class="button small"
+          :disabled="loading || !ready"
+          @click="regenerate"
         >
-          <span class="advice-arrow"><Icon name="arrow_right" :size="14" /></span>
-          <span class="advice-text">{{ item.text }}</span>
-        </button>
-        <button
-          type="button"
-          class="agent-icon-button small advice-edit"
-          :title="mt(props.agentic ? 'editInChat' : 'copyPrompt')"
-          :aria-label="mt(props.agentic ? 'editInChat' : 'copyPrompt')"
-          @click="edit(item.text)"
-        >
-          <Icon :name="props.agentic ? 'edit' : 'copy'" :size="14" />
+          <Icon name="arrow_clockwise" :size="14" :class="{ spin: loading }" />
+          <span>{{ mt(items.length ? 'regenerateAdvice' : 'generateAdvice') }}</span>
         </button>
       </div>
+
+      <div v-if="!model" class="advice-unconfigured">
+        <span class="muted">{{ mt('modelUnconfigured') }}</span>
+        <button type="button" class="button small" @click="panel.openSettings('model')">
+          <Icon name="settings" :size="14" />{{ mt('configureModel') }}
+        </button>
+      </div>
+
+      <div v-else-if="loading && !items.length" class="advice-skeleton" aria-busy="true">
+        <div class="skeleton-bar" />
+        <div class="skeleton-bar" />
+        <div class="skeleton-bar short" />
+      </div>
+
+      <div v-else-if="failed && !items.length" class="advice-unconfigured">
+        <span class="muted">{{ mt('adviceUnavailable') }}</span>
+        <button type="button" class="button small" @click="regenerate">
+          <Icon name="arrow_clockwise" :size="14" />{{ mt('retry') }}
+        </button>
+      </div>
+
+      <div v-else-if="items.length" class="advice-list">
+        <div v-for="item in items" :key="item.id" class="advice-row">
+          <button
+            type="button"
+            class="advice-send"
+            :title="mt(props.agentic ? 'sendToAgent' : 'copyPrompt')"
+            @click="send(item.text)"
+          >
+            <span class="advice-arrow"><Icon name="arrow_right" :size="14" /></span>
+            <span class="advice-text">{{ item.text }}</span>
+          </button>
+          <button
+            type="button"
+            class="agent-icon-button small advice-edit"
+            :title="mt(props.agentic ? 'editInChat' : 'copyPrompt')"
+            :aria-label="mt(props.agentic ? 'editInChat' : 'copyPrompt')"
+            @click="edit(item.text)"
+          >
+            <Icon :name="props.agentic ? 'edit' : 'copy'" :size="14" />
+          </button>
+        </div>
+      </div>
     </div>
-  </section>
+  </details>
 </template>
 
 <style scoped>
 .ai-advice {
+  min-width: 0;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-panel);
+}
+.advice-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: inherit;
+  list-style: none;
+  cursor: pointer;
+}
+.advice-summary::-webkit-details-marker {
+  display: none;
+}
+.advice-summary:focus-visible {
+  outline: 2px solid var(--yz-accent);
+  outline-offset: 2px;
+}
+.advice-count {
+  color: var(--yz-muted);
+  font-size: var(--yz-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.fold-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--yz-muted);
+}
+.ai-advice[open] .fold-chevron {
+  transform: rotate(180deg);
+}
+.advice-body {
   display: grid;
-  gap: 11px;
-  padding: 15px 16px;
-  border: 1px solid color-mix(in srgb, var(--yz-accent) 26%, var(--yz-border));
-  border-radius: 12px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--yz-accent-soft) 36%, var(--yz-panel)),
-    var(--yz-panel) 65%
-  );
-  box-shadow: var(--yz-shadow-sm);
+  gap: 10px;
+  padding: 0 12px 12px;
 }
 .advice-head {
   display: flex;
@@ -222,14 +252,9 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 .advice-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.advice-title h3 {
-  margin: 0;
   color: var(--yz-text);
   font-size: var(--yz-fs-sm);
+  font-weight: 600;
 }
 .sparkle-badge {
   display: grid;

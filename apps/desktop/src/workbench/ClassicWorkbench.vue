@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
 import {
   DockviewVue,
   themeLight,
@@ -32,6 +32,8 @@ const ModelOpsDocument = defineAsyncComponent(documentLoaders.modelops)
 defineProps<{ compact: boolean }>()
 const host = ref<HTMLElement>()
 const mapView = ref<InstanceType<typeof MapView>>()
+const attributesVisible = ref(false)
+const attributesGrid = ref<{ finishEditing: () => void }>()
 const LAYOUT_VERSION = 3
 const store = useWorkbench(),
   mode = useWorkbenchMode()
@@ -40,10 +42,14 @@ type SavedDock = Parameters<DockviewApi['fromJSON']>[0]
 type LayoutKey = 'agent' | 'classic'
 const layoutKey = (value: string): LayoutKey => (value === 'classic' ? 'classic' : 'agent')
 const layouts: Partial<Record<LayoutKey, SavedDock>> = {}
+type DockPanel = NonNullable<ReturnType<DockviewApi['getPanel']>>
+const visibilityListeners = new Map<string, { panel: DockPanel; dispose: () => void }>()
+const dockListeners: { dispose: () => void }[] = []
 let restoring = false
 let dock: DockviewApi | undefined,
   saveTimer: ReturnType<typeof setTimeout>,
-  resizeObserver: ResizeObserver | undefined
+  resizeObserver: ResizeObserver | undefined,
+  releaseDocumentHost: (() => void) | undefined
 const dockTheme = computed(() => (store.theme === 'dark' ? themeDark : themeLight))
 const titles: Record<DocumentType, TextKey> = {
   overview: 'overview',
@@ -65,6 +71,56 @@ const components: Record<DocumentType, string> = {
   phenotyping: 'phenotyping',
   modelops: 'modelops',
 }
+function bindGrid(instance: unknown, type: string) {
+  if (type === 'attributes') attributesGrid.value = instance as typeof attributesGrid.value
+}
+function syncDocumentVisibility() {
+  for (const id of ['map', 'attributes']) {
+    const panel = dock?.getPanel(id)
+    const listener = visibilityListeners.get(id)
+    if (listener?.panel === panel) continue
+    listener?.dispose()
+    visibilityListeners.delete(id)
+    if (panel) {
+      const subscription = panel.api.onDidVisibilityChange(syncDocumentVisibility)
+      visibilityListeners.set(id, { panel, dispose: () => subscription.dispose() })
+    }
+  }
+  attributesVisible.value = !!dock?.getPanel('attributes')?.api.isVisible
+  store.mapDocumentVisible = !!dock?.getPanel('map')?.api.isVisible
+  store.activeDocument = (dock?.activePanel?.id as DocumentType) ?? ''
+}
+function clearDockListeners() {
+  for (const listener of dockListeners.splice(0)) listener.dispose()
+  for (const listener of visibilityListeners.values()) listener.dispose()
+  visibilityListeners.clear()
+}
+async function collapseAttributes() {
+  const panel = dock?.getPanel('attributes')
+  if (!panel?.api.isVisible) return
+  attributesGrid.value?.finishEditing()
+  if (!dock?.getPanel('map')) addDocument('map')
+  const group = panel.group
+  // A restored layout may share this group with the map or another document.
+  const sibling = group.panels.find((item) => item.id === 'map')
+    || group.panels.find((item) => item.id !== 'attributes')
+  if (sibling) sibling.api.setActive()
+  else {
+    const map = dock?.getPanel('map')
+    map?.group.api.setVisible(true)
+    map?.api.setActive()
+    // Hiding retains Dockview's cached size and the table's component state.
+    group.api.setVisible(false)
+  }
+  syncDocumentVisibility()
+  saveLayout()
+  await nextTick()
+  mapView.value?.focusAttributesToggle()
+}
+function toggleAttributes() {
+  if (attributesVisible.value) void collapseAttributes()
+  else addDocument('attributes')
+}
 function addDocument(type: DocumentType) {
   if (type === 'table') {
     const dataset = store.activeDataset
@@ -74,7 +130,10 @@ function addDocument(type: DocumentType) {
   if (!dock) return
   const existing = dock.getPanel(type)
   if (existing) {
+    existing.group.api.setVisible(true)
     existing.api.setActive()
+    syncDocumentVisibility()
+    saveLayout()
     return
   }
   const map = dock.getPanel('map') || dock.getPanel('overview')
@@ -88,6 +147,7 @@ function addDocument(type: DocumentType) {
       : undefined,
     ...(type === 'attributes' ? { initialHeight: 260 } : {}),
   })
+  syncDocumentVisibility()
 }
 function saveLayout() {
   if (restoring) return
@@ -122,8 +182,9 @@ function defaultLayout() {
   dock.getPanel(store.observationId ? 'map' : 'overview')?.api.setActive()
 }
 function ready(event: DockviewReadyEvent) {
+  releaseDocumentHost?.()
+  clearDockListeners()
   dock = event.api
-  store.openDocument = addDocument
   store.resetLayout = defaultLayout
   let restored = false
   const saved = store.layout as {
@@ -145,11 +206,24 @@ function ready(event: DockviewReadyEvent) {
     }
   }
   if (!restored) defaultLayout()
-  dock.onDidLayoutChange(saveLayout)
+  syncDocumentVisibility()
+  dockListeners.push(
+    dock.onDidActivePanelChange(syncDocumentVisibility),
+    dock.onDidAddPanel(syncDocumentVisibility),
+    dock.onDidRemovePanel(syncDocumentVisibility),
+    dock.onDidLayoutFromJSON(syncDocumentVisibility),
+    dock.onDidLayoutChange(() => {
+      syncDocumentVisibility()
+      saveLayout()
+    }),
+  )
   resizeObserver = new ResizeObserver(() => {
     if (host.value) dock?.layout(host.value.clientWidth, host.value.clientHeight)
   })
   if (host.value) resizeObserver.observe(host.value)
+  // A navigation click can arrive while the document host is still loading.
+  // Replay it after restoring the layout so the default tab cannot replace it.
+  releaseDocumentHost = store.registerDocumentHost(addDocument)
 }
 async function prepareVisibleFrame(signal: AbortSignal) {
   if (!host.value?.clientWidth || !host.value.clientHeight) return
@@ -177,10 +251,14 @@ watch(
       }
     }
     layouts[next] = dock.toJSON()
+    syncDocumentVisibility()
     saveLayout()
   },
 )
 onUnmounted(() => {
+  releaseDocumentHost?.()
+  clearDockListeners()
+  store.mapDocumentVisible = false
   clearTimeout(saveTimer)
   resizeObserver?.disconnect()
 })
@@ -199,15 +277,15 @@ onUnmounted(() => {
     <section ref="host" class="document-area">
       <DockviewVue class="dock" :theme="dockTheme" @ready="ready"
         ><template #panel-overview><OverviewDocument /></template
-        ><template #panel-map><MapView ref="mapView" /></template><template #panel-tasks><TaskCenter /></template
-        ><template #panel-grid="{ params }"><DataGrid :type="params.type" /></template
+        ><template #panel-map><MapView ref="mapView" :attributes-toggle="compact" :attributes-visible="attributesVisible" @toggle-attributes="toggleAttributes" /></template><template #panel-tasks><TaskCenter /></template
+        ><template #panel-grid="{ params }"><DataGrid :ref="(instance) => bindGrid(instance, params.type)" :type="params.type" :collapsible="compact && params.type === 'attributes'" @collapse="collapseAttributes" /></template
         ><template #panel-phenotyping><PhenotypeDocument /></template
         ><template #panel-modelops><ModelOpsDocument /></template
       ></DockviewVue>
     </section>
-    <Splitter v-show="!compact && store.panels.inspector" side="right" />
+    <Splitter v-show="!compact && store.inspectorVisible" side="right" />
     <aside
-      v-show="!compact && store.panels.inspector"
+      v-show="!compact && store.inspectorVisible"
       class="sidebar inspector"
       :style="{ width: `${store.panels.inspectorWidth}px` }"
     >

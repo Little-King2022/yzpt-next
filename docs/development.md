@@ -87,6 +87,7 @@ pnpm api:generate
 
 | 场景 | 入口 |
 |---|---|
+| 工作区 UI 与草稿 | [地图底图菜单](../apps/desktop/tests/e2e/basemap.spec.ts)、[表型导航与布局](../apps/desktop/tests/e2e/phenotype-layout.spec.ts)、[设置／工具窗口／任务筛选](../apps/desktop/tests/e2e/ux-workflows.spec.ts)、[工坊导航与附件](../apps/desktop/tests/e2e/workshop-navigation.spec.ts)。表型布局需要 `YZPT_DEMO_SEED`；真实数据用隔离副本，在线底图需要网络。 |
 | 变量／测量／分析 | [test_phenotyping.py](../backend/tests/test_phenotyping.py)、[test_analysis.py](../backend/tests/test_analysis.py) |
 | 工作流／精确导航 | [test_trial_workflow.py](../backend/tests/test_trial_workflow.py)、[test_entity_navigation.py](../backend/tests/test_entity_navigation.py) |
 | 株高 | [test_plant_height.py](../backend/tests/test_plant_height.py)、[plant-height.spec.ts](../apps/desktop/tests/e2e/plant-height.spec.ts) |

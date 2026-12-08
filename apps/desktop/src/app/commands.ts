@@ -248,7 +248,7 @@ function createRegistry(store: Store) {
     title: 'inspector',
     icon: 'panel_right',
     featureId: 'F-APP-01',
-    checked: () => store.panels.inspector,
+    checked: () => store.inspectorVisible,
     run: () => store.togglePanel('inspector'),
   })
   add({
@@ -360,7 +360,7 @@ function createRegistry(store: Store) {
     run: () => {
       store.selectedIds = []
       store.inspectorFocus = 'layer'
-      if (!store.panels.inspector) store.togglePanel('inspector')
+      if (!store.inspectorVisible) store.togglePanel('inspector')
     },
   })
   add({
@@ -386,7 +386,7 @@ function createRegistry(store: Store) {
       store.tool = 'grid'
       store.mapAction('grid')
       store.openDocument('map')
-      if (!store.panels.inspector) store.togglePanel('inspector')
+      if (!store.inspectorVisible) store.togglePanel('inspector')
     },
   })
   add({
@@ -540,15 +540,15 @@ function createRegistry(store: Store) {
       run: dialog(`correction:${id}`),
     })
   for (const [id, title, tab, icon, featureId] of [
-    ['design', 'phenotypeDesign', 'trialDesign', 'grid_dots', undefined],
+    ['design', 'phenotypeDesign', 'trialDesign', 'grid', undefined],
     ['measure', 'phenotypeMeasure', 'measure', 'beaker', 'F-ANA-15'],
-    ['height', 'phenotypeHeight', 'height', 'data_area', undefined],
+    ['height', 'phenotypeHeight', 'height', 'ruler', undefined],
     ['qc', 'phenotypeQuality', 'workflowQc', 'task_list_square_ltr', undefined],
     ['selection', 'phenotypeSelection', 'selection', 'leaf_two', undefined],
     ['models', 'phenotypeModels', 'models', 'cube', 'F-ANA-02'],
     ['pointcloud', 'phenotypePointcloud', 'pointcloud', 'grid_dots', 'F-ANA-03'],
     ['results', 'phenotypeResults', 'results', 'table', 'F-ANA-16'],
-    ['analysis', 'phenotypeAnalysis', 'analysis', 'data_area', 'F-SEL-01'],
+    ['analysis', 'phenotypeAnalysis', 'analysis', 'arrow_sort', 'F-SEL-01'],
     ['rasterRegression', 'phenotypeRasterRegression', 'rasterRegression', 'data_area', 'F-SEL-02'],
   ] as const)
     add({

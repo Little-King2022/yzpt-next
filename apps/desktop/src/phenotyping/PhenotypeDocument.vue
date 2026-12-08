@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import Icon from '../app/Icon.vue'
 import { useWorkbench } from '../stores/workbench'
 import { usePhenotypeView } from './state'
@@ -22,78 +22,117 @@ const workbench = useWorkbench(),
   view = usePhenotypeView(),
   data = usePhenotyping()
 const tabStrip = ref<HTMLElement>()
+const body = ref<HTMLElement>()
+const tabId = useId()
+let tabResizeObserver: ResizeObserver | undefined
+function revealSelectedTab() {
+  const strip = tabStrip.value
+  const selected = strip?.querySelector<HTMLElement>('[aria-selected="true"]')
+  if (!strip || !selected) return
+  const top = selected.getBoundingClientRect().top - strip.getBoundingClientRect().top + strip.scrollTop
+  if (top < strip.scrollTop) strip.scrollTop = top
+  else if (top + selected.offsetHeight > strip.scrollTop + strip.clientHeight)
+    strip.scrollTop = top + selected.offsetHeight - strip.clientHeight
+}
+async function navigateTabs(event: KeyboardEvent) {
+  const index = tabs.findIndex((tab) => tab.id === view.tab)
+  const next = event.key === 'ArrowDown' ? (index + 1) % tabs.length
+    : event.key === 'ArrowUp' ? (index + tabs.length - 1) % tabs.length
+      : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
+  if (next < 0) return
+  event.preventDefault()
+  view.show(tabs[next].id)
+  await nextTick()
+  tabStrip.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
+}
+onMounted(() => {
+  tabResizeObserver = new ResizeObserver(revealSelectedTab)
+  if (tabStrip.value) tabResizeObserver.observe(tabStrip.value)
+  revealSelectedTab()
+})
+onBeforeUnmount(() => tabResizeObserver?.disconnect())
 async function refresh() {
   await Promise.all([data.refresh(), data.loadDatasets()])
 }
 watch(
-  () => view.tab,
+  () => [view.tab, view.analysisId, workbench.experimentId],
   async () => {
     await nextTick()
-    const strip = tabStrip.value
-    const selected = strip?.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (!strip || !selected) return
-    const left =
-      selected.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft
-    if (left < strip.scrollLeft) strip.scrollLeft = left
-    else if (left + selected.offsetWidth > strip.scrollLeft + strip.clientWidth)
-      strip.scrollLeft = left + selected.offsetWidth - strip.clientWidth
+    if (body.value) body.value.scrollTop = 0
+    revealSelectedTab()
   },
 )
 const tabs = [
-  { id: 'trialDesign' as const, label: wf.design, icon: 'grid_dots' },
+  { id: 'trialDesign' as const, label: wf.design, icon: 'grid' },
   { id: 'measure' as const, label: pt('measure'), icon: 'beaker' },
-  { id: 'height' as const, label: pt('plantHeight'), icon: 'data_area' },
+  { id: 'height' as const, label: pt('plantHeight'), icon: 'ruler' },
   { id: 'workflowQc' as const, label: wf.qc, icon: 'task_list_square_ltr' },
   { id: 'selection' as const, label: wf.selection, icon: 'leaf_two' },
   { id: 'models' as const, label: pt('modelAnalysis'), icon: 'cube' },
   { id: 'pointcloud' as const, label: pt('pointcloudAnalysis'), icon: 'grid_dots' },
   { id: 'results' as const, label: pt('results'), icon: 'table' },
-  { id: 'analysis' as const, label: pt('analysis'), icon: 'data_area' },
+  { id: 'analysis' as const, label: pt('analysis'), icon: 'arrow_sort' },
   { id: 'rasterRegression' as const, label: pt('rasterRegression'), icon: 'data_area' },
 ]
-const context = computed(
-  () => workbench.activeExperiment?.name || workbench.workspace.project?.name || '',
-)
 </script>
 <template>
-  <main class="phenotype-document" :aria-label="pt('title')" :aria-busy="data.loading">
-    <header class="ph-header">
-      <span class="ph-title-mark"><Icon name="leaf_two" :size="23" /></span>
-      <div>
-        <h1>{{ pt('title') }}</h1>
-        <div class="ph-subtitle">
-          <span>{{ context }}</span
-          ><template v-if="['models', 'pointcloud', 'rasterRegression'].includes(view.tab) && workbench.activeObservation">
-            <span>/</span><span>{{ workbench.activeObservation.name }}</span>
-          </template>
-        </div>
-      </div>
-      <div class="ph-header-actions">
-        <button
-          class="button small"
-          :disabled="data.loading"
-          @click="workbench.perform(refresh)"
-        >
-          <Icon name="arrow_clockwise" :size="14" />{{ pt('refresh') }}
-        </button>
-      </div>
-    </header>
-    <nav ref="tabStrip" class="ph-tabs" role="tablist" :aria-label="pt('title')">
-      <button
-        v-for="tab in tabs"
-        :key="tab.id"
-        role="tab"
-        :aria-selected="view.tab === tab.id"
-        :class="{ active: view.tab === tab.id }"
-        @click="view.tab === tab.id || view.show(tab.id)"
+  <main class="phenotype-document" :class="{ 'ph-navigation-collapsed': view.navigationCollapsed }" :aria-label="pt('title')" :aria-busy="data.loading">
+    <div class="ph-tab-navigation">
+      <nav
+        :id="`${tabId}-navigation`"
+        ref="tabStrip"
+        class="ph-tabs"
+        role="tablist"
+        aria-orientation="vertical"
+        :aria-label="pt('title')"
+        @keydown="navigateTabs"
       >
-        <Icon :name="tab.icon" :size="15" />{{ tab.label
-        }}<span v-if="tab.id === 'results' && data.measurements.length" class="ph-count">{{
-          data.measurements.length
-        }}</span>
-      </button>
-    </nav>
-    <div class="ph-body">
+        <button
+          v-for="tab in tabs"
+          :id="`${tabId}-${tab.id}`"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          :aria-label="tab.label"
+          :title="view.navigationCollapsed ? tab.label : undefined"
+          :aria-controls="`${tabId}-panel`"
+          :aria-selected="view.tab === tab.id"
+          :tabindex="view.tab === tab.id ? 0 : -1"
+          :class="{ active: view.tab === tab.id }"
+          @click="view.tab === tab.id || view.show(tab.id)"
+        >
+          <Icon :name="tab.icon" :size="15" /><span v-if="!view.navigationCollapsed" class="ph-tab-label">{{ tab.label }}</span>
+        </button>
+      </nav>
+      <div class="ph-nav-actions">
+        <button
+          type="button"
+          class="ph-nav-refresh"
+          :disabled="data.loading"
+          :aria-label="pt('refresh')"
+          :title="pt('refresh')"
+          @click="workbench.perform(refresh)"
+        ><Icon name="arrow_clockwise" :size="16" /></button>
+        <button
+          type="button"
+          class="ph-nav-toggle"
+          :aria-expanded="!view.navigationCollapsed"
+          :aria-controls="`${tabId}-navigation`"
+          :aria-label="pt(view.navigationCollapsed ? 'expandNavigation' : 'collapseNavigation')"
+          :title="pt(view.navigationCollapsed ? 'expandNavigation' : 'collapseNavigation')"
+          @click="view.navigationCollapsed = !view.navigationCollapsed"
+        ><Icon :name="view.navigationCollapsed ? 'panel_left' : 'panel_left_contract'" :size="16" /></button>
+      </div>
+    </div>
+    <div
+      :id="`${tabId}-panel`"
+      ref="body"
+      class="ph-body"
+      :class="{ 'ph-results-body': view.tab === 'results' && !view.evidence }"
+      role="tabpanel"
+      :aria-labelledby="`${tabId}-${view.tab}`"
+      tabindex="0"
+    >
       <KeepAlive>
         <CalculatePanel v-if="view.tab === 'measure'" /><HeightPanel v-else-if="view.tab === 'height'" /><ResultsPanel
           v-else-if="view.tab === 'results'"

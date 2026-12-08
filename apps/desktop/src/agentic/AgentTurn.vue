@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentRun, Attachment } from '../stores/agent'
 import type { Block, Transcript } from './agui'
+import { homeScope, modelopsScope } from '../api/client'
 import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import AgentMarkdown from '../agent/components/AgentMarkdown.vue'
@@ -43,6 +44,8 @@ const panel = useAgentic(),
   agent = useAgent(),
   workbench = useWorkbench()
 const clock = useNow()
+const runScope = computed(() => homeScope.runs.has(props.run.id) ? 'home'
+  : modelopsScope.runs.has(props.run.id) ? 'modelops' : undefined)
 const runs = useRuns()
 const modelops = useModelops()
 const isModelopsTurn = computed(
@@ -371,7 +374,7 @@ const action = computed(() => {
       <ul v-if="run.attachments?.length" class="turn-attachments">
         <AttachmentChip v-for="item in run.attachments" :key="String(item.id)"
           :item="{ id: String(item.id), name: String(item.name), kind: item.kind as Attachment['kind'], size_bytes: Number(item.size_bytes || 0), summary: String(item.summary || '') }"
-          :name="String(item.name)" :scope="agent.globalConversation ? 'home' : undefined" readonly @open="panel.openPreview({ kind: 'attachment', id: String(item.id), scope: agent.globalConversation || !workbench.workspace.path ? 'home' : undefined })" />
+          :name="String(item.name)" :scope="runScope" readonly @open="panel.openPreview({ kind: 'attachment', id: String(item.id), scope: runScope })" />
       </ul>
       <ul v-if="run.archived_attachments?.length" class="archived-attachments" :aria-label="t('archivedAttachments')">
         <li v-for="(name, index) in run.archived_attachments" :key="index"><Icon name="attach" :size="13" />{{ name }}</li>
@@ -488,7 +491,7 @@ const action = computed(() => {
           <AuthorizedImage
             :src="`/api/v1/agent/artifacts/${String(item.id)}/preview.png?max_side=1280`"
             :alt="String(item.name || item.path_rel || '')"
-            :scope="agent.globalConversation ? 'home' : undefined"
+            :scope="runScope"
           />
           <figcaption>
             <span>{{ String(item.name || item.path_rel || '').split(/[\\/]/).pop() }}</span>

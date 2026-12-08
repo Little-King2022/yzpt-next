@@ -18,7 +18,7 @@ export function openWorkflowEntity(type: string, id: string) {
   )
 }
 
-export function useWorkflowRecords() {
+export function useWorkflowRecords(options: { autoRefresh?: boolean } = {}) {
   const workbench = useWorkbench()
   const experimentId = computed(() => workbench.experimentId)
   const context = computed(() =>
@@ -43,7 +43,7 @@ export function useWorkflowRecords() {
     () => {
       generation++
       history.value = {}
-      void workbench.perform(refresh)
+      if (options.autoRefresh !== false) void workbench.perform(refresh)
     },
     { immediate: true, flush: 'sync' },
   )

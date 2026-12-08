@@ -684,7 +684,7 @@ else {
         if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id) ||
             !['open', 'show', 'save'].includes(String(action))) throw new Error('文档操作无效')
         const response = await fetch(`${backend.credentials.baseUrl}/api/v1/agent/artifacts/${id}/local-file`, {
-          headers: { Authorization: `Bearer ${backend.credentials.token}`, 'X-Agent-Scope': scope === 'home' ? 'home' : '' },
+          headers: { Authorization: `Bearer ${backend.credentials.token}`, 'X-Agent-Scope': scope === 'home' || scope === 'modelops' ? scope : '' },
         })
         if (!response.ok) throw new Error('文档文件不存在或不可访问')
         const file = await response.json() as { path: string; name: string }

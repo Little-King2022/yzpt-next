@@ -11,11 +11,24 @@ import Backstage from './Backstage.vue'
 const commands = useCommands(),
   store = useWorkbench()
 const active = ref('home'),
-  collapsed = ref(false),
+  standardCollapsed = ref(false),
+  taskCollapsed = ref(true),
   flyout = ref(false),
   backstage = ref(false),
   root = ref<HTMLElement>(),
   width = ref(1400)
+const taskDocument = computed(() => ['phenotyping', 'modelops', 'tasks'].includes(store.activeDocument))
+const collapsed = computed({
+  get: () => taskDocument.value ? taskCollapsed.value : standardCollapsed.value,
+  set: (value: boolean) => {
+    if (taskDocument.value) taskCollapsed.value = value
+    else standardCollapsed.value = value
+  },
+})
+watch(() => store.activeDocument, () => {
+  flyout.value = false
+  closeMenus()
+})
 const rasterActive = computed(() => store.activeDataset?.data.kind === 'raster')
 const tabs = computed(() => ribbon.filter((tab) => !tab.contextual || rasterActive.value))
 const tab = computed(() => tabs.value.find((item) => item.id === active.value) || tabs.value[0])

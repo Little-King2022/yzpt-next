@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   DialogClose,
   DialogContent,
@@ -38,6 +38,15 @@ const pages: { id: SettingsTab; label: TextKey; icon: string }[] = [
   { id: 'about', label: 'about', icon: 'info' },
 ]
 const current = computed(() => pages.find((page) => page.id === dialog.tab) ?? pages[0])
+const visited = ref(new Set<SettingsTab>())
+watch(
+  () => [dialog.open, dialog.tab] as const,
+  ([open, tab]) => {
+    if (!open) visited.value = new Set()
+    else visited.value = new Set([...visited.value, tab])
+  },
+  { immediate: true },
+)
 function select(value: string | number) {
   dialog.tab = value as SettingsTab
 }
@@ -75,7 +84,10 @@ function select(value: string | number) {
           <section class="settings-page">
             <header class="settings-head">
               <h2>{{ t(current.label) }}</h2>
-              <DialogClose class="agent-icon-button" :aria-label="t('close')" :title="t('close')">
+              <span v-if="dialog.dirtyPages.includes(dialog.tab)" class="chip">{{
+                t('unsaved')
+              }}</span>
+              <DialogClose class="agent-icon-button" :aria-label="t('close')" :title="t('close')" :disabled="!!dialog.savingPages.length">
                 <Icon name="dismiss" :size="16" />
               </DialogClose>
             </header>
@@ -83,17 +95,33 @@ function select(value: string | number) {
               v-for="page in pages"
               :key="page.id"
               :value="page.id"
+              :force-mount="['bot', 'model', 'memory'].includes(page.id)"
+              v-show="page.id === dialog.tab"
               class="settings-scroll"
               :class="{ 'settings-model-pane': page.id === 'model' }"
             >
-              <BotSettings v-if="page.id === 'bot'" />
-              <WeChatChannelCard v-else-if="page.id === 'channels'" />
-              <ModelSettings v-else-if="page.id === 'model'" />
-              <SpeechSettings v-else-if="page.id === 'speech'" />
-              <MemoryManager v-else-if="page.id === 'memory'" />
-              <AppearanceSettings v-else-if="page.id === 'appearance'" />
-              <RuntimeSettings v-else-if="page.id === 'general'" />
-              <AboutSettings v-else />
+              <template v-if="visited.has(page.id)">
+                <BotSettings
+                  v-if="page.id === 'bot'"
+                  @dirty-change="dialog.markDirty('bot', $event)"
+                  @saving-change="dialog.markSaving('bot', $event)"
+                />
+                <WeChatChannelCard v-else-if="page.id === 'channels'" />
+                <ModelSettings
+                  v-else-if="page.id === 'model'"
+                  @dirty-change="dialog.markDirty('model', $event)"
+                  @saving-change="dialog.markSaving('model', $event)"
+                />
+                <SpeechSettings v-else-if="page.id === 'speech'" />
+                <MemoryManager
+                  v-else-if="page.id === 'memory'"
+                  @dirty-change="dialog.markDirty('memory', $event)"
+                  @saving-change="dialog.markSaving('memory', $event)"
+                />
+                <AppearanceSettings v-else-if="page.id === 'appearance'" />
+                <RuntimeSettings v-else-if="page.id === 'general'" />
+                <AboutSettings v-else />
+              </template>
             </TabsContent>
           </section>
         </TabsRoot>

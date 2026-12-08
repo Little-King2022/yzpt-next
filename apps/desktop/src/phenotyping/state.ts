@@ -13,8 +13,18 @@ export interface MeasurementThematic {
   unit: string
   values: Record<string, number | string | null>
 }
+const NAVIGATION_KEY = 'yzpt.phenotype.navigationCollapsed.v1'
+function savedNavigationCollapsed() {
+  try { return globalThis.localStorage?.getItem(NAVIGATION_KEY) === '1' }
+  catch { return false }
+}
 
 export const usePhenotypeView = defineStore('phenotype-view', () => {
+  const navigationCollapsed = ref(savedNavigationCollapsed())
+  watch(navigationCollapsed, (collapsed) => {
+    try { globalThis.localStorage?.setItem(NAVIGATION_KEY, collapsed ? '1' : '0') }
+    catch { /* Navigation remains usable when local preferences are unavailable. */ }
+  }, { flush: 'sync' })
   const tab = ref<PhenotypeTab>('measure')
   const analysisId = ref('')
   const reportId = ref('')
@@ -43,5 +53,5 @@ export const usePhenotypeView = defineStore('phenotype-view', () => {
     },
     { flush: 'sync' },
   )
-  return { tab, analysisId, reportId, referenceType, evidence, thematic, show }
+  return { navigationCollapsed, tab, analysisId, reportId, referenceType, evidence, thematic, show }
 })

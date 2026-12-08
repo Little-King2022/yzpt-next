@@ -1,0 +1,158 @@
+import { expect, test, _electron as electron } from '@playwright/test'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { workbenchWindow } from './workbench-window'
+
+const seed = process.env.YZPT_DEMO_SEED
+
+test('Classic phenotype navigation remains visible and resets each workflow to its beginning', async () => {
+  test.skip(!seed, 'Requires the prepared real Yancheng demo seed')
+  test.setTimeout(180000)
+  const directory = await mkdtemp(join(tmpdir(), 'yzpt-phenotype-layout-'))
+  await writeFile(join(directory, 'settings.json'), JSON.stringify({ theme: 'light', demo_seed_path: seed }))
+  const app = await electron.launch({
+    args: [resolve('.')],
+    env: {
+      ...process.env,
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
+      YZPT_USER_DATA: directory,
+    },
+  })
+  try {
+    const page = await workbenchWindow(app)
+    await expect(page.locator('.startup')).toHaveCount(0)
+    await page.getByTestId('demo-title-enter').click()
+    await expect(page.getByTestId('demo-bar')).toBeVisible()
+    const classic = page.getByRole('button', { name: 'Classic', exact: true })
+    if ((await classic.getAttribute('aria-pressed')) !== 'true') await classic.click()
+    await page.getByTestId('demo-scene-measurements').click()
+    const panel = page.locator('.phenotype-document:visible')
+    const body = panel.locator('.ph-body')
+    const inspector = page.locator('.workbench > .inspector')
+    await expect(inspector).toBeHidden()
+    await expect(page.locator('.status-coordinate, .status-scale, .status-crs')).toHaveCount(0)
+
+    await panel.getByRole('tab', { name: '参数解析', exact: true }).click()
+    const navigation = panel.locator('.ph-tab-navigation')
+    await expect(panel.getByRole('tablist')).toHaveAttribute('aria-orientation', 'vertical')
+    await expect(panel.getByRole('tab')).toHaveCount(10)
+    await expect(panel.getByRole('heading', { name: '表型分析', exact: true })).toHaveCount(0)
+    await expect(navigation.locator('.ph-count')).toHaveCount(0)
+    const navigationActions = navigation.locator('.ph-nav-actions')
+    await expect(navigationActions.getByRole('button')).toHaveCount(2)
+    await expect(navigationActions.getByRole('button', { name: '刷新', exact: true })).toBeVisible()
+    await expect(navigationActions.getByRole('button', { name: '折叠导航', exact: true })).toBeVisible()
+    const position = await navigation.boundingBox()
+    expect(position!.width).toBeLessThanOrEqual(150)
+    expect((await body.boundingBox())!.x).toBeGreaterThanOrEqual(position!.x + position!.width)
+    const expandedBodyWidth = (await body.boundingBox())!.width
+    await navigation.getByRole('button', { name: '折叠导航', exact: true }).click()
+    await expect(navigation.getByRole('button', { name: '展开导航', exact: true })).toHaveAttribute('aria-expanded', 'false')
+    expect((await navigation.boundingBox())!.width).toBe(44)
+    expect((await body.boundingBox())!.width).toBeGreaterThan(expandedBodyWidth + 90)
+    await expect(navigation.locator('.ph-count')).toHaveCount(0)
+    await expect(navigationActions.getByRole('button', { name: '刷新', exact: true })).toBeVisible()
+    await expect(navigationActions.getByRole('button', { name: '展开导航', exact: true })).toBeVisible()
+    await panel.getByRole('tab', { name: /测量结果/ }).click()
+    await expect(panel.locator('.ph-results-table')).toBeVisible()
+    await panel.getByRole('tab', { name: '参数解析', exact: true }).click()
+    await navigation.getByRole('button', { name: '展开导航', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await expect(navigation.getByRole('button', { name: '折叠导航', exact: true })).toHaveAttribute('aria-expanded', 'true')
+    expect((await navigation.boundingBox())!.width).toBe(position!.width)
+    const calculationContent = panel.locator('.ph-calculation-content')
+    await calculationContent.hover()
+    await page.mouse.wheel(0, 1200)
+    await expect.poll(() => calculationContent.evaluate((node) =>
+      node.scrollHeight <= node.clientHeight + 1 || node.scrollTop > 0,
+    )).toBe(true)
+    await expect(panel.locator('.ph-calculation-footer')).toBeInViewport()
+    expect((await navigation.boundingBox())!.y).toBe(position!.y)
+    await expect(panel.getByRole('tab', { name: '参数解析', exact: true })).toBeInViewport()
+
+    await page.locator('.ribbon-tabs').getByRole('tab', { name: '表型分析', exact: true }).click()
+    await page.locator('.ribbon-body').getByRole('button', { name: '批次与质控', exact: true }).click()
+    await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(0)
+    await expect(panel.getByRole('heading', { name: '计算批次', exact: true })).toBeInViewport()
+    await expect(panel.locator('.qc-table tbody tr').first()).toBeVisible()
+    await expect(panel.locator('.qc-table th').first()).toHaveCSS('white-space', 'nowrap')
+    const fields = panel.locator('.qc-scroll')
+    const contained = await fields.evaluate((node) => {
+      const parent = node.getBoundingClientRect()
+      return [...node.querySelectorAll('input')].every((field) => {
+        const bounds = field.getBoundingClientRect()
+        return bounds.left >= parent.left - 1 && bounds.right <= parent.right + 1
+      })
+    })
+    expect(contained).toBe(true)
+
+    await panel.getByRole('tab', { selected: true }).focus()
+    await page.keyboard.press('End')
+    await expect(panel.getByRole('tab', { name: '栅格回归', exact: true })).toBeFocused()
+    await expect(panel.getByRole('tab', { name: '栅格回归', exact: true })).toBeInViewport()
+    await page.keyboard.press('Home')
+    await expect(panel.getByRole('tab', { name: '试验设计', exact: true })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(panel.getByRole('tab', { name: '参数解析', exact: true })).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(panel.getByRole('tab', { name: '试验设计', exact: true })).toBeFocused()
+
+    await panel.getByRole('tab', { name: /测量结果/ }).click()
+    const tableScroll = panel.locator('.ph-results-table')
+    await expect(tableScroll).toBeVisible()
+    const qualityFilter = panel.getByRole('combobox', { name: '质量', exact: true })
+    await qualityFilter.click()
+    await page.getByRole('option', { name: '有质量标记', exact: true }).click()
+    await expect(qualityFilter).toContainText('有质量标记')
+    const qualityCell = tableScroll.locator('tbody .ph-quality-column').first()
+    const qualityButton = qualityCell.getByRole('button', { name: /^质量详情/ })
+    await expect(qualityButton).toBeVisible()
+    expect((await qualityCell.boundingBox())!.width).toBeLessThanOrEqual(112)
+    await qualityButton.click()
+    const qualityDetails = page.getByRole('dialog', { name: '质量详情', exact: true })
+    await expect(qualityDetails).toBeVisible()
+    await expect(qualityDetails.locator('.quality-detail li').first()).toBeVisible()
+    await qualityDetails.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(qualityButton).toBeFocused()
+    await qualityFilter.click()
+    await page.getByRole('option', { name: '全部质量', exact: true }).click()
+    await expect(qualityFilter).toContainText('全部质量')
+    await expect.poll(() => body.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1)
+    const firstHeader = tableScroll.getByRole('columnheader').first()
+    const headerPosition = await firstHeader.boundingBox()
+    await tableScroll.hover()
+    await page.mouse.wheel(0, 1200)
+    await expect.poll(() => tableScroll.evaluate((node) => node.scrollTop)).toBeGreaterThan(100)
+    expect(Math.abs((await firstHeader.boundingBox())!.y - headerPosition!.y)).toBeLessThanOrEqual(1)
+    await expect(panel.locator('.ph-pagination')).toBeInViewport()
+    await panel.getByRole('tab', { name: '参数解析', exact: true }).click()
+    await panel.getByRole('tab', { name: /测量结果/ }).click()
+    await expect.poll(() => tableScroll.evaluate((node) => node.scrollTop)).toBe(0)
+    await navigation.getByRole('button', { name: '折叠导航', exact: true }).click()
+
+    await page.locator('.ribbon-tabs').getByRole('tab', { name: '视图', exact: true }).click()
+    const toggle = page.locator('.ribbon-body').getByRole('button', { name: '检查器', exact: true })
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await toggle.click()
+    await expect(inspector).toBeVisible()
+    if (!await toggle.isVisible())
+      await page.locator('.ribbon-tabs').getByRole('tab', { name: '视图', exact: true }).click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.status-coordinate, .status-scale, .status-crs')).toHaveCount(0)
+    await toggle.click()
+    await page.locator('.dv-tabs-and-actions-container').getByText('地图', { exact: true }).click()
+    await expect(inspector).toBeVisible()
+    if (!await toggle.isVisible())
+      await page.locator('.ribbon-tabs').getByRole('tab', { name: '视图', exact: true }).click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.status-coordinate')).toBeVisible()
+    await expect(page.locator('.status-scale')).toBeVisible()
+    await expect(page.locator('.status-crs')).toBeVisible()
+    await page.locator('.dv-tabs-and-actions-container').getByText('表型分析', { exact: true }).click()
+    await expect(navigation.getByRole('button', { name: '展开导航', exact: true })).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.locator('.status-coordinate, .status-scale, .status-crs')).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})

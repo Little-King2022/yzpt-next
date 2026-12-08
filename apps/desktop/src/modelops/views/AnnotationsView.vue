@@ -6,6 +6,7 @@ import { confirmAction } from '../../app/confirm'
 import type { components } from '../../api/schema'
 import { useModelops } from '../../stores/modelops'
 import AnnotationCanvas from '../annotations/AnnotationCanvas.vue'
+import CvJobDetails from '../CvJobDetails.vue'
 import AnnotationSpecDialog from '../annotations/AnnotationSpecDialog.vue'
 import {
   annotationApi,
@@ -929,6 +930,7 @@ function keyboard(event: KeyboardEvent) {
         >
           {{ mt('cancel') }}
         </button>
+        <CvJobDetails v-if="lastJob.state === 'failed'" :key="lastJob.id" :job="lastJob" />
       </div>
 
       <div class="annotation-studio-wrap">

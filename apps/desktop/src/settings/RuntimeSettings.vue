@@ -34,7 +34,9 @@ const voices = [
 async function saveChat(body: components['schemas']['SettingsUpdate']) {
   savingChat.value = true
   try {
-    const settings = await store.perform(async () => unwrap(await api().PUT('/api/v1/settings', { body })))
+    const settings = await store.perform(async () =>
+      unwrap(await api().PUT('/api/v1/settings', { body })),
+    )
     if (!settings) return
     voice.value = settings.deepseek_tts_voice
     agent.webSearchEnabled = settings.agent_web_search
@@ -59,9 +61,8 @@ const modes = computed(() => [
   { value: 'auto', label: t('cacheAuto') },
   { value: 'manual', label: t('cacheManual') },
 ])
-function openDeveloper() {
-  useSettingsDialog().open = false
-  developer.show()
+async function openDeveloper() {
+  if (await useSettingsDialog().close()) developer.show()
 }
 const gb = (mb: number) => (mb / 1024).toFixed(1)
 
@@ -117,13 +118,22 @@ onMounted(() => store.perform(load))
     <div class="settings-group">
       <div class="settings-row">
         <span>{{ t('webSearch') }}</span>
-        <YSwitch :model-value="agent.webSearchEnabled" :aria-label="t('webSearch')"
-          :disabled="loading || savingChat" @update:model-value="saveChat({ agent_web_search: $event })" />
+        <YSwitch
+          :model-value="agent.webSearchEnabled"
+          :aria-label="t('webSearch')"
+          :disabled="loading || savingChat"
+          @update:model-value="saveChat({ agent_web_search: $event })"
+        />
       </div>
       <div class="settings-row">
         <span>{{ t('ttsVoice') }}</span>
-        <YSelect :model-value="voice" :options="voices" :aria-label="t('ttsVoice')"
-          :disabled="loading || savingChat" @update:model-value="saveChat({ deepseek_tts_voice: $event })" />
+        <YSelect
+          :model-value="voice"
+          :options="voices"
+          :aria-label="t('ttsVoice')"
+          :disabled="loading || savingChat"
+          @update:model-value="saveChat({ deepseek_tts_voice: $event })"
+        />
       </div>
       <div class="settings-row">
         <span>{{ t('botCloseToTray') }}</span>
@@ -199,7 +209,8 @@ onMounted(() => store.perform(load))
             data-testid="developer-open"
             @click="openDeveloper"
           >
-            <Icon name="bug" :size="14" />{{ t('developer') }}<kbd>{{ formatShortcut('Ctrl+Shift+D') }}</kbd>
+            <Icon name="bug" :size="14" />{{ t('developer')
+            }}<kbd>{{ formatShortcut('Ctrl+Shift+D') }}</kbd>
           </button>
           <YSwitch
             v-model="developer.enabled"

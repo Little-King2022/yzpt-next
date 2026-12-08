@@ -7,6 +7,7 @@ import { useBot } from '../stores/bot'
 import { useSettingsDialog } from '../stores/settings'
 import { useRuns } from '../stores/runs'
 import { useWorkbench } from '../stores/workbench'
+import { useWorkbenchMode } from '../stores/mode'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
 import AgentPlan from '../agent/components/AgentPlan.vue'
@@ -27,6 +28,7 @@ const agent = useAgent(),
   settings = useSettingsDialog(),
   runState = useRuns(),
   workbench = useWorkbench(),
+  mode = useWorkbenchMode(),
   panel = useAgentic()
 const CodeDraftPanel = defineAsyncComponent(() => import('./CodeDraftPanel.vue'))
 const allTabs: { id: PanelTab; label: TextKey; icon: string }[] = [
@@ -43,6 +45,7 @@ const HOME_TABS: PanelTab[] = ['projects', 'bot', 'files', 'preview']
 const home = computed(() => !workbench.workspace.path)
 const tabs = computed(() =>
   allTabs.filter((item) => {
+    if (mode.modelopsOpen) return !['projects', 'bot', 'map'].includes(item.id)
     if (home.value) return HOME_TABS.includes(item.id)
     if (item.id === 'projects') return false
     if (item.id === 'bot') return agent.isBotConversation
@@ -81,7 +84,9 @@ const plan = computed(() => {
 const tasks = ref<Task[]>([])
 const taskSignature = computed(() => agent.turns.map(run =>
   `${run.id}:${run.status}:${runState.taskRevisions.get(run.id) ?? 0}`).join('|'))
-const taskVisible = computed(() => panel.panelOpen && ['progress', 'subagents'].includes(panel.tab))
+const panelVisible = computed(() => panel.panelOpen && !mode.libraryOpen &&
+  (!mode.modelopsOpen || panel.workshopContext))
+const taskVisible = computed(() => panelVisible.value && ['progress', 'subagents'].includes(panel.tab))
 const taskPages = new Map<string, Task[]>()
 const taskVersions = new Map<string, string>()
 const taskFacts = new Map<string, string>()
@@ -163,17 +168,20 @@ const elapsed = (task: Task) => {
 // Files: user attachments of this conversation plus generated artifact files.
 const files = ref<components['schemas']['AttachmentView'][]>([])
 watch(
-  [() => agent.conversationId, () => panel.tab, () => agent.turns.length],
-  () => {
-    if (panel.tab !== 'files' && panel.tab !== 'preview') return
+  [() => agent.historyScopeKey, () => panel.tab, () => agent.turns.length, panelVisible],
+  (_, __, onCleanup) => {
+    let active = true
+    onCleanup(() => { active = false })
+    if (!panelVisible.value || (panel.tab !== 'files' && panel.tab !== 'preview')) return
     if (!agent.conversationId) return void (files.value = [])
     void workbench.perform(async () => {
-      files.value = unwrap(
+      const result = unwrap(
         await api().GET('/api/v1/agent/attachments', {
-          headers: agent.globalConversation ? { 'X-Agent-Scope': 'home' } : {},
+          headers: scopeHeader(agent.conversationScope),
           params: { query: { conversation_id: agent.conversationId } },
         }),
       )
+      if (active) files.value = result
     })
   },
   { immediate: true },
@@ -219,7 +227,7 @@ watch(
       void workbench.perform(async () => {
         const attachment = unwrap(
           await api().GET('/api/v1/agent/attachments/{attachment_id}', {
-            headers: target.scope === 'home' ? { 'X-Agent-Scope': 'home' } : {},
+            headers: scopeHeader(target.scope),
             params: { path: { attachment_id: target.id } },
           }),
         )
@@ -350,7 +358,7 @@ function taskStateLabel(task: Task) {
       <section v-show="panel.tab === 'files'" class="panel-view">
         <ul v-if="files.length" class="ag-files">
           <li v-for="file in files" :key="file.id">
-            <button class="file-row" @click="panel.openPreview({ kind: 'attachment', id: file.id, scope: agent.globalConversation || !workbench.workspace.path ? 'home' : undefined })">
+            <button class="file-row" @click="panel.openPreview({ kind: 'attachment', id: file.id, scope: agent.conversationScope || undefined })">
               <Icon :name="file.kind === 'image' || file.kind === 'raster' ? 'image' : file.kind === 'shapefile' || file.kind === 'geojson' || file.kind === 'vector' ? 'shapes' : 'document'" :size="16" />
               <span class="ag-file-name">{{ file.name }}</span>
               <span class="file-meta">{{ file.summary || size(file.size_bytes) }}</span>
@@ -376,7 +384,7 @@ function taskStateLabel(task: Task) {
       <section v-show="panel.tab === 'map'" class="panel-view map-view">
         <div id="agentic-map-slot" class="map-slot" />
       </section>
-      <section v-show="panel.tab === 'preview'" class="panel-view">
+      <section v-show="panel.tab === 'preview'" class="panel-view" tabindex="0" :aria-label="t('preview')">
         <CodeDraftPanel v-if="previewCodeDraft" :key="previewCodeDraft.key"
           :path="previewCodeDraft.path" :conversation-id="previewCodeDraft.conversationId" :draft-key="previewCodeDraft.key"
           :published-version="previewCodeVersion" />

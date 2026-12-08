@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { matchesShortcut } from '../app/shortcuts'
 import { confirmAction } from '../app/confirm'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { components } from '../api/schema'
 import { api, unwrap } from '../api/client'
@@ -16,6 +16,7 @@ import { showContextMenu } from '../app/contextMenu'
 
 type Memory = components['schemas']['MemoryView']
 type Kind = Memory['kind']
+const emit = defineEmits<{ dirtyChange: [dirty: boolean]; savingChange: [saving: boolean] }>()
 const workbench = useWorkbench()
 const items = ref<Memory[]>([]),
   query = ref(''),
@@ -38,10 +39,14 @@ const kinds: Record<Kind, TextKey> = {
   procedure: 'memoryProcedure',
   reference: 'memoryReference',
 }
+const saving = ref(false)
+watch(saving, (value) => emit('savingChange', value), { flush: 'sync' })
 let timer: ReturnType<typeof setTimeout> | undefined
+let loadGeneration = 0
 async function load() {
+  const generation = ++loadGeneration
   const crossProject = scope.value === 'all_projects'
-  items.value = unwrap(
+  const next = unwrap(
     await api().GET('/api/v1/agent/memories', {
       params: {
         query: {
@@ -54,7 +59,12 @@ async function load() {
       },
     }),
   )
-  if (selected.value) selected.value = items.value.find((item) => item.id === selected.value!.id) || null
+  if (generation !== loadGeneration) return
+  items.value = next
+  if (selected.value && !saving.value && !dirty.value) {
+    selected.value = items.value.find((item) => item.id === selected.value!.id) || null
+    draft.value = selected.value?.content ?? ''
+  }
 }
 watch([query, scope, status], () => {
   clearTimeout(timer)
@@ -70,21 +80,34 @@ async function saveSettings() {
   settings.value = unwrap(await api().PUT('/api/v1/agent/memory/settings', { body: settings.value }))
 }
 function select(item: Memory) {
+  if (saving.value) return
   selected.value = item
   draft.value = item.content
 }
 async function patch(body: components['schemas']['MemoryUpdate']) {
-  if (!selected.value) return
-  selected.value = unwrap(
-    await api().PATCH('/api/v1/agent/memories/{memory_id}', {
-      params: { path: { memory_id: selected.value.id } },
-      body,
-    }),
-  )
-  await load()
+  if (!selected.value || saving.value) return
+  const id = selected.value.id
+  saving.value = true
+  loadGeneration++
+  try {
+    const saved = unwrap(
+      await api().PATCH('/api/v1/agent/memories/{memory_id}', {
+        params: { path: { memory_id: id } },
+        body,
+      }),
+    )
+    if (selected.value?.id === id) {
+      selected.value = saved
+      if (body.content !== undefined) draft.value = saved.content
+    }
+    await load()
+  } finally {
+    saving.value = false
+  }
 }
 async function remove() {
-  if (!selected.value) return
+  if (!selected.value || saving.value) return
+  const id = selected.value.id
   try {
     await confirmAction(t('memoryDeleteConfirm'), '', {
       confirmButtonText: t('remove'),
@@ -95,27 +118,53 @@ async function remove() {
   } catch {
     return
   }
-  unwrap(
-    await api().DELETE('/api/v1/agent/memories/{memory_id}', {
-      params: { path: { memory_id: selected.value.id } },
-    }),
-  )
-  selected.value = null
-  await load()
+  if (saving.value || selected.value?.id !== id) return
+  saving.value = true
+  loadGeneration++
+  try {
+    unwrap(
+      await api().DELETE('/api/v1/agent/memories/{memory_id}', {
+        params: { path: { memory_id: id } },
+      }),
+    )
+    selected.value = null
+    draft.value = ''
+    await load()
+  } finally {
+    saving.value = false
+  }
 }
 async function create() {
-  if (!newContent.value.trim()) return
-  const item = unwrap(
-    await api().POST('/api/v1/agent/memories', {
-      body: { content: newContent.value.trim(), kind: newKind.value, scope: newScope.value, tags: [], pinned: false },
-    }),
-  )
-  creating.value = false
-  newContent.value = ''
-  await load()
-  select(item)
+  if (!newContent.value.trim() || saving.value) return
+  saving.value = true
+  loadGeneration++
+  try {
+    const item = unwrap(
+      await api().POST('/api/v1/agent/memories', {
+        body: { content: newContent.value.trim(), kind: newKind.value, scope: newScope.value, tags: [], pinned: false },
+      }),
+    )
+    creating.value = false
+    newContent.value = ''
+    await load()
+    selected.value = item
+    draft.value = item.content
+  } finally {
+    saving.value = false
+  }
 }
 const dirty = computed(() => !!selected.value && draft.value.trim() !== selected.value.content)
+watch(
+  () => dirty.value || (creating.value && !!newContent.value.trim()),
+  (value) => emit('dirtyChange', value),
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  loadGeneration++
+  clearTimeout(timer)
+  emit('dirtyChange', false)
+  emit('savingChange', false)
+})
 const scopes = computed(() => [
   { value: 'all', label: t('all') },
   { value: 'user', label: t('memoryScopeUser') },
@@ -141,6 +190,7 @@ function toggleStatus() {
     )
 }
 function itemMenu(event: MouseEvent, item: Memory) {
+  if (saving.value) return
   select(item)
   showContextMenu(
     event,
@@ -156,6 +206,7 @@ function itemMenu(event: MouseEvent, item: Memory) {
   )
 }
 function itemKeys(event: KeyboardEvent, item: Memory) {
+  if (saving.value) return
   if (matchesShortcut(event, 'Delete')) {
     event.preventDefault()
     select(item)
@@ -171,6 +222,7 @@ function itemKeys(event: KeyboardEvent, item: Memory) {
   }
 }
 function draftKeys(event: KeyboardEvent) {
+  if (saving.value) return
   if (matchesShortcut(event, 'Ctrl+Enter') || matchesShortcut(event, 'Ctrl+S')) {
     event.preventDefault()
     if (dirty.value) void workbench.perform(() => patch({ content: draft.value.trim() }))
@@ -205,15 +257,15 @@ const date = (value?: string | null) => (value ? new Date(value).toLocaleString(
       </div>
     </div>
     <div class="memory-toolbar">
-      <el-input v-model="query" :placeholder="t('memorySearch')" clearable :aria-label="t('memorySearch')"><template #prefix><Icon name="search" :size="14" /></template></el-input>
-      <YSelect v-model="scope" :options="scopes" :aria-label="t('memoryScope')" width="112px" />
-      <YSelect v-model="status" :options="statuses" :aria-label="t('state')" width="112px" />
-      <button class="button primary" @click="creating = true"><Icon name="add" :size="14" />{{ t('addMemory') }}</button>
+      <el-input v-model="query" :disabled="saving" :placeholder="t('memorySearch')" clearable :aria-label="t('memorySearch')"><template #prefix><Icon name="search" :size="14" /></template></el-input>
+      <YSelect v-model="scope" :disabled="saving" :options="scopes" :aria-label="t('memoryScope')" width="112px" />
+      <YSelect v-model="status" :disabled="saving" :options="statuses" :aria-label="t('state')" width="112px" />
+      <button class="button primary" :disabled="saving" @click="creating = true"><Icon name="add" :size="14" />{{ t('addMemory') }}</button>
     </div>
     <div class="memory-body">
       <ul class="memory-list" role="listbox" :aria-label="t('agenticMemory')">
         <li v-for="item in items" :key="item.id">
-          <button role="option" :aria-selected="selected?.id === item.id" :class="{ active: selected?.id === item.id, invalid: item.status === 'invalidated' }" @click="select(item)" @contextmenu="itemMenu($event, item)" @keydown="itemKeys($event, item)">
+          <button role="option" :disabled="saving" :aria-selected="selected?.id === item.id" :class="{ active: selected?.id === item.id, invalid: item.status === 'invalidated' }" @click="select(item)" @contextmenu="itemMenu($event, item)" @keydown="itemKeys($event, item)">
             <span class="memory-content">{{ item.content }}</span>
             <span class="memory-meta">
               <span class="status-tag">{{ t(kinds[item.kind]) }}</span>
@@ -226,7 +278,7 @@ const date = (value?: string | null) => (value ? new Date(value).toLocaleString(
         <li v-if="!items.length" class="panel-empty"><Icon name="brain_circuit" :size="22" /><span>{{ t('emptyMemories') }}</span></li>
       </ul>
       <article v-if="selected" class="memory-detail">
-        <el-input v-model="draft" type="textarea" :rows="6" maxlength="2000" show-word-limit :aria-label="t('agenticMemory')" @keydown="draftKeys" />
+        <el-input v-model="draft" :readonly="saving" type="textarea" :rows="6" maxlength="2000" show-word-limit :aria-label="t('agenticMemory')" @keydown="draftKeys" />
         <dl class="task-facts">
           <dt>{{ t('source') }}</dt><dd>{{ selected.source?.actor === 'agent' ? t('memorySourceAgent') : t('memorySourceUser') }}<span v-if="selected.source?.run_id" class="mono muted"> {{ selected.source.run_id }}</span></dd>
           <dt>{{ t('startedAt') }}</dt><dd>{{ date(selected.created_at) }}</dd>
@@ -234,10 +286,10 @@ const date = (value?: string | null) => (value ? new Date(value).toLocaleString(
           <template v-if="selected.invalidated_reason"><dt>{{ t('memoryInvalidated') }}</dt><dd>{{ selected.invalidated_reason }}</dd></template>
         </dl>
         <footer>
-          <button class="button danger" @click="workbench.perform(remove)"><Icon name="delete" :size="14" />{{ t('remove') }}</button>
+          <button class="button danger" :disabled="saving" @click="workbench.perform(remove)"><Icon name="delete" :size="14" />{{ t('remove') }}</button>
           <span class="spacer" />
-          <button class="button" @click="toggleStatus">{{ t(selected.status === 'active' ? 'invalidate' : 'restore') }}</button>
-          <button class="button primary" :disabled="!dirty" @click="workbench.perform(() => patch({ content: draft.trim() }))">{{ t('save') }}</button>
+          <button class="button" :disabled="saving" @click="toggleStatus">{{ t(selected.status === 'active' ? 'invalidate' : 'restore') }}</button>
+          <button class="button primary" :disabled="!dirty || saving" @click="workbench.perform(() => patch({ content: draft.trim() }))"><span v-if="saving" class="spinner small" />{{ t('save') }}</button>
         </footer>
       </article>
     </div>
@@ -245,21 +297,21 @@ const date = (value?: string | null) => (value ? new Date(value).toLocaleString(
       <form class="y-dialog-body memory-create" @submit.prevent="workbench.perform(create)" @keydown="createKeys">
         <label class="field-stack">
           <span>{{ t('agenticMemory') }}</span>
-          <el-input v-model="newContent" type="textarea" :rows="4" maxlength="2000" :aria-label="t('agenticMemory')" />
+          <el-input v-model="newContent" :readonly="saving" type="textarea" :rows="4" maxlength="2000" :aria-label="t('agenticMemory')" />
         </label>
         <div class="field-line">
           <span>{{ t('memoryScope') }}</span>
-          <YSegmented v-model="newScope" :options="newScopes" :aria-label="t('memoryScope')" />
+          <YSegmented v-model="newScope" :disabled="saving" :options="newScopes" :aria-label="t('memoryScope')" />
         </div>
         <div class="field-line">
           <span>{{ t('memoryKind') }}</span>
-          <YSelect v-model="newKind" :options="kindOptions" :aria-label="t('memoryKind')" width="160px" />
+          <YSelect v-model="newKind" :disabled="saving" :options="kindOptions" :aria-label="t('memoryKind')" width="160px" />
         </div>
         <button type="submit" hidden />
       </form>
       <template #footer>
-        <button class="button" type="button" @click="creating = false">{{ t('cancel') }}</button>
-        <button class="button primary" type="button" :disabled="!newContent.trim()" @click="workbench.perform(create)">{{ t('save') }}</button>
+        <button class="button" type="button" :disabled="saving" @click="creating = false">{{ t('cancel') }}</button>
+        <button class="button primary" type="button" :disabled="!newContent.trim() || saving" @click="workbench.perform(create)"><span v-if="saving" class="spinner small" />{{ t('save') }}</button>
       </template>
     </YDialog>
   </section>

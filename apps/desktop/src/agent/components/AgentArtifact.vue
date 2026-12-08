@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useWorkbench } from '../../stores/workbench'
 import { useAgentic } from '../../agentic/workspace'
 import { t } from '../../app/i18n'
-import { api, homeScope, unwrap } from '../../api/client'
+import { api, homeScope, modelopsScope, scopeHeader, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import AuthorizedImage from '../../agentic/AuthorizedImage.vue'
 import OfficeArtifact from '../../agentic/OfficeArtifact.vue'
@@ -15,7 +15,8 @@ const path = computed(() =>
 )
 const isImage = computed(() => /\.(png|jpe?g|webp|gif)$/i.test(path.value))
 const artifactScope = computed(() =>
-  homeScope.runs.has(String(props.artifact.run_id || '')) ? 'home' : undefined,
+  homeScope.runs.has(String(props.artifact.run_id || '')) ? 'home'
+    : modelopsScope.runs.has(String(props.artifact.run_id || '')) ? 'modelops' : undefined,
 )
 const imagePreviewSrc = computed(() =>
   `/api/v1/agent/artifacts/${String(props.artifact.id)}/preview.png?max_side=1280`,
@@ -35,6 +36,7 @@ const supportsPreview = computed(() =>
 async function preview(offset = 0) {
   textPreview.value = unwrap(
     await api().GET('/api/v1/agent/artifacts/{artifact_id}/preview', {
+      headers: scopeHeader(artifactScope.value),
       params: { path: { artifact_id: String(props.artifact.id) }, query: { offset, limit: 16384 } },
     }),
   )
@@ -42,6 +44,7 @@ async function preview(offset = 0) {
 async function open() {
   const details = unwrap(
     await api().GET('/api/v1/agent/artifacts/{artifact_id}', {
+      headers: scopeHeader(artifactScope.value),
       params: { path: { artifact_id: String(props.artifact.id) } },
     }),
   )

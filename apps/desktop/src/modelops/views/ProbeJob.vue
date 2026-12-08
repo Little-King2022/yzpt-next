@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useModelops } from '../../stores/modelops'
 import { useWorkbench } from '../../stores/workbench'
 import { mt } from '../zh-CN'
+import CvJobDetails from '../CvJobDetails.vue'
 
 const props = defineProps<{ operation: 'dinov3_features' | 'applicability' }>()
 const store = useModelops()
@@ -31,7 +32,11 @@ const active = computed(() => job.value?.state === 'queued' || job.value?.state 
     >
       {{ mt('cancel') }}
     </button>
+    <CvJobDetails v-if="job.state === 'failed'" :key="job.id" :job="job" />
   </div>
 </template>
 
 <style scoped src="./views.css" />
+<style scoped>
+.job-line { flex-wrap: wrap; }
+</style>

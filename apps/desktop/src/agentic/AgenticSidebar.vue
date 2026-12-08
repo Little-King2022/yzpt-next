@@ -2,6 +2,18 @@
 import { matchesShortcut } from '../app/shortcuts'
 import { confirmAction } from '../app/confirm'
 import { computed, nextTick, ref } from 'vue'
+import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuItemIndicator,
+  DropdownMenuLabel,
+  DropdownMenuPortal,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRoot,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from 'reka-ui'
 import { ElMessage } from 'element-plus'
 import { api, unwrap } from '../api/client'
 import type { components } from '../api/schema'
@@ -14,12 +26,14 @@ import { useWorkbench } from '../stores/workbench'
 import { useWorkbenchMode } from '../stores/mode'
 import { t, format, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
+import BotAvatar from '../bot/BotAvatar.vue'
 import { useAgentic } from './workspace'
 import { useCommands } from '../app/commands'
 import { showContextMenu, type MenuEntry } from '../app/contextMenu'
 import { useDeveloper } from '../stores/developer'
 import WorkshopSidebar from '../modelops/WorkshopSidebar.vue'
 import { mt } from '../modelops/zh-CN'
+import { botSidebarStatus } from './botSidebarStatus'
 
 const developer = useDeveloper()
 const agent = useAgent(),
@@ -91,22 +105,10 @@ async function uploadHistory(event: Event) {
     historyBusy.value = false
   }
 }
-function historyMenu(event: MouseEvent) {
-  showContextMenu(event, [
-    { label: t('importHistory'), icon: 'arrow_upload', run: () => historyInput.value?.click() },
-    { label: t('exportHistory'), icon: 'arrow_download', run: () => downloadHistory() },
-  ], t('chatHistory'))
-}
-
 const isGlobal = (entry: (typeof agent.conversations)[number]) =>
   entry.session.id === BOT_CONVERSATION_ID || runState.homeSessionIds.includes(entry.session.id)
 const projectEntries = computed(() => agent.conversations.filter((entry) => !isGlobal(entry)))
-const botRunning = computed(
-  () =>
-    runState.runs.some(
-      (run) => run.conversation_id === BOT_CONVERSATION_ID && ACTIVE.includes(run.status),
-    ) || (bot.overview?.active_delegations ?? 0) > 0,
-)
+const botStatus = computed(() => botSidebarStatus(runState.runs, bot.delegations, bot.wechatHealth))
 const grouped = computed(() => {
   const byFolder = new Map<string, typeof agent.conversations>()
   for (const entry of projectEntries.value) {
@@ -236,12 +238,9 @@ function folderMenu(event: MouseEvent, id: string, name: string) {
     name,
   )
 }
-function sortMenu(event: MouseEvent) {
-  showContextMenu(
-    event,
-    sorts.map((item) => ({ label: t(item.label), checked: agent.sort === item.value, run: () => agent.setSort(item.value) })),
-    t('sortBy'),
-  )
+function setSort(value: unknown) {
+  const sort = sorts.find((item) => item.value === value)
+  if (sort) agent.setSort(sort.value)
 }
 /** Opens the row menu from the keyboard, anchored under the focused row. */
 function keyboardMenu(event: KeyboardEvent, show: (event: MouseEvent) => void) {
@@ -322,18 +321,17 @@ const sorts: { value: SortMode; label: TextKey }[] = [
           data-testid="nav-personal-bot"
           @click="workbench.perform(bot.showConversation)"
         >
-          <Icon name="sparkle" :size="17" />
+          <BotAvatar v-if="workbench.appearance.showPet" />
+          <Icon v-else name="sparkle" :size="17" />
           <span class="entry-title">{{ bot.botTitle }}</span>
-          <span v-if="bot.wechatOnline" class="bot-online-dot" :title="t('wechatChannel')" />
-          <span v-if="botRunning" class="entry-dot" data-active="true" />
-          <span v-if="bot.unreadCount > 0" class="bot-badge">{{ bot.unreadCount }}</span>
+          <span v-if="bot.wechatOnline" class="bot-wechat-online" role="img" :aria-label="t('wechatConnected')" :title="t('wechatConnected')"><Icon name="wechat" :size="16" /></span>
+          <span v-if="botStatus.offline" class="bot-offline" role="img" :aria-label="t('botWechatOffline')" :title="t('botWechatOffline')"><Icon name="warning" :size="14" /></span>
+          <span v-if="botStatus.attention" class="bot-attention">{{ t(botStatus.attention) }}</span>
+          <span v-if="botStatus.working" class="spinner small bot-working" role="img" :aria-label="t('botWorking')" :title="t('botWorking')" />
+          <span v-if="bot.unreadCount > 0" class="bot-badge" role="img" :aria-label="format('botUnreadCount', bot.unreadCount)">{{ bot.unreadCount > 99 ? '99+' : bot.unreadCount }}</span>
         </button>
         <template v-if="workbench.workspace.path">
           <button class="nav-item new" :class="{ active: !agent.conversationId && !mode.libraryOpen && !mode.modelopsOpen }" @click="newConversation"><Icon name="chat_add" :size="17" />{{ t('newConversation') }}</button>
-          <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'map' }" @click="panel.showDocument('map')"><Icon name="map" :size="17" />{{ t('map') }}</button>
-          <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'overview' }" @click="panel.showDocument('overview')"><Icon name="beaker" :size="17" />{{ t('overview') }}</button>
-          <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'tasks' }" @click="panel.showDocument('tasks')"><Icon name="task_list_square_ltr" :size="17" />{{ t('navJobs') }}</button>
-          <button class="nav-item" :class="{ active: panel.panelOpen && panel.tab === 'map' && panel.document === 'phenotyping' }" @click="panel.showDocument('phenotyping')"><Icon name="beaker" :size="17" />{{ t('phenotyping') }}</button>
           <button class="nav-item" :class="{ active: mode.libraryOpen }" @click="mode.libraryOpen = !mode.libraryOpen"><Icon name="apps" :size="17" />{{ t('toolLibrary') }}</button>
         </template>
         <template v-else>
@@ -365,14 +363,32 @@ const sorts: { value: SortMode; label: TextKey }[] = [
         </button>
       </div>
     </template>
-    <div class="history-head">
-      <Icon name="folder_open" :size="13" />
-      <span>{{ t('projectConversations') }}</span>
-      <span class="spacer" />
-      <button class="agent-icon-button small" :aria-label="t('chatHistory')" :title="t('chatHistory')" :disabled="historyBusy" @click="historyMenu"><Icon name="more_horizontal" :size="15" /></button>
-      <button class="agent-icon-button small" :aria-label="t('sortBy')" :title="t('sortBy')" @click="sortMenu"><Icon name="arrow_sort" :size="14" /></button>
-      <button class="agent-icon-button small" :aria-label="t('newConversation')" :title="t('newConversation')" @click="newConversation"><Icon name="chat_add" :size="15" /></button>
-      <button class="agent-icon-button small" :aria-label="t('newFolder')" :title="t('newFolder')" @click="addFolder"><Icon name="folder_add" :size="15" /></button>
+    <div class="history-head project-history-head">
+      <span class="project-history-title"><Icon name="folder_open" :size="13" /><span class="project-history-label">{{ t('projectConversations') }}</span></span>
+      <div class="project-history-actions">
+        <button class="agent-icon-button small" :aria-label="t('newConversation')" :title="t('newConversation')" @click="newConversation"><Icon name="chat_add" :size="15" /></button>
+        <DropdownMenuRoot>
+          <DropdownMenuTrigger class="agent-icon-button small" :aria-label="`${t('projectConversations')} · ${t('more')}`" :title="t('more')">
+            <Icon name="more_horizontal" :size="15" />
+          </DropdownMenuTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuContent class="y-popover project-history-menu" align="end" :side-offset="4" :collision-padding="8" :aria-label="t('projectConversations')" data-own-keys>
+              <DropdownMenuItem class="y-menu-item" @select="addFolder"><Icon name="folder_add" :size="15" />{{ t('newFolder') }}</DropdownMenuItem>
+              <DropdownMenuSeparator class="project-history-menu-separator" />
+              <DropdownMenuLabel class="project-history-menu-label">{{ t('sortBy') }}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup :model-value="agent.sort" @update:model-value="setSort">
+                <DropdownMenuRadioItem v-for="item in sorts" :key="item.value" :value="item.value" class="y-menu-item">
+                  {{ t(item.label) }}
+                  <DropdownMenuItemIndicator class="y-menu-check"><Icon name="checkmark" :size="14" /></DropdownMenuItemIndicator>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator class="project-history-menu-separator" />
+              <DropdownMenuItem class="y-menu-item" :disabled="historyBusy" @select="historyInput?.click()"><Icon name="arrow_upload" :size="15" />{{ t('importHistory') }}</DropdownMenuItem>
+              <DropdownMenuItem class="y-menu-item" :disabled="historyBusy" @select="downloadHistory()"><Icon name="arrow_download" :size="15" />{{ t('exportHistory') }}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenuPortal>
+        </DropdownMenuRoot>
+      </div>
     </div>
     <div class="conversation-list" role="tree" :aria-label="t('conversations')" data-own-keys>
       <div

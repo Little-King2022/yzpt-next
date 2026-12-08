@@ -19,6 +19,12 @@
   --el-dialog-border-radius: var(--yz-radius-xl);
 }
 
+/* The library reveals custom scrollbars for the mouse; keep keyboard position visible too. */
+.el-scrollbar:focus-within > .el-scrollbar__bar.is-vertical {
+  display: block !important;
+  opacity: 1;
+}
+
 /* ---------- Inputs and selects ---------- */
 .el-input__wrapper,
 .el-select__wrapper,

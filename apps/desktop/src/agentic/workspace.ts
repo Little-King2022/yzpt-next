@@ -4,7 +4,7 @@ import { useWorkbench, type DocumentType } from '../stores/workbench'
 import { useWorkbenchMode } from '../stores/mode'
 import { useSettingsDialog, type SettingsTab } from '../stores/settings'
 import { openEntityPage } from '../app/classicNavigation'
-import { api, unwrap } from '../api/client'
+import { api, unwrap, type AgentScope } from '../api/client'
 import { mt } from '../modelops/zh-CN'
 
 export type PanelTab =
@@ -13,7 +13,7 @@ export type PanelTab =
 export type DockDocument = DocumentType
 export type PreviewTarget =
   | { kind: 'artifact'; id: string }
-  | { kind: 'attachment'; id: string; scope?: 'home' }
+  | { kind: 'attachment'; id: string; scope?: AgentScope }
   | { kind: 'web'; runId: string; selected?: number }
   | { kind: 'task'; runId: string; id: string }
   | { kind: 'code-draft'; conversationId: string; path: string }
@@ -34,7 +34,7 @@ interface Saved {
 }
 function load(): Saved {
   const fallback: Saved = {
-    sidebar: 256,
+    sidebar: 232,
     panel: 440,
     sidebarCollapsed: false,
     panelOpen: true,
@@ -55,9 +55,11 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     sidebarCollapsed = ref(saved.sidebarCollapsed),
     panelOpen = ref(saved.panelOpen),
     panelMaximized = ref(false),
+    workshopContext = ref(false),
     tab = ref<PanelTab>(saved.tab),
     preview = ref<PreviewTarget | null>(null),
     unsavedCodeDrafts = ref(new Map<string, UnsavedCodeDraft>()),
+    composerDrafts = ref(new Map<string, string>()),
     selectedTask = ref<{ runId: string; id: string } | null>(null),
     document = ref<DockDocument>('map')
   watch([sidebarWidth, panelWidth, sidebarCollapsed, panelOpen, tab], () => {
@@ -79,10 +81,14 @@ export const useAgentic = defineStore('agentic-workspace', () => {
   function show(next: PanelTab) {
     tab.value = next
     panelOpen.value = true
-    useWorkbenchMode().libraryOpen = false
+    const mode = useWorkbenchMode()
+    mode.libraryOpen = false
+    if (next === 'projects' || next === 'bot') mode.modelopsOpen = false
+    workshopContext.value = mode.modelopsOpen
   }
   /** Shows a shared workbench document in the panel without leaving Agentic mode. */
   function showDocument(next: DockDocument) {
+    useWorkbenchMode().modelopsOpen = false
     document.value = next
     show('map')
     void nextTick(() => {
@@ -91,10 +97,15 @@ export const useAgentic = defineStore('agentic-workspace', () => {
   }
   function togglePanel() {
     panelOpen.value = !panelOpen.value
-    if (!panelOpen.value) panelMaximized.value = false
+    if (!panelOpen.value) {
+      panelMaximized.value = false
+      workshopContext.value = false
+    }
   }
+  watch(() => useWorkbenchMode().modelopsOpen, () => { workshopContext.value = false })
   function openPreview(target: PreviewTarget) {
-    preview.value = target
+    preview.value = target.kind === 'attachment' && !target.scope && useWorkbenchMode().modelopsOpen
+      ? { ...target, scope: 'modelops' } : target
     show('preview')
   }
   function openTask(runId: string, id: string) {
@@ -117,6 +128,7 @@ export const useAgentic = defineStore('agentic-workspace', () => {
       store.studyNavigation++
       store.openImageStudies()
       if (useWorkbenchMode().mode === 'agentic') {
+        workshopContext.value = false
         useWorkbenchMode().libraryOpen = false
         useWorkbenchMode().modelopsOpen = true
       } else workbench.openDocument('modelops')
@@ -130,7 +142,10 @@ export const useAgentic = defineStore('agentic-workspace', () => {
       const { useModelops } = await import('../stores/modelops')
       const store = useModelops()
       store.selectedTaskId = id
-      if (useWorkbenchMode().mode === 'agentic') useWorkbenchMode().modelopsOpen = true
+      if (useWorkbenchMode().mode === 'agentic') {
+        workshopContext.value = false
+        useWorkbenchMode().modelopsOpen = true
+      }
       else workbench.openDocument('modelops')
       if (store.loaded) await store.select(id)
     })
@@ -154,9 +169,11 @@ export const useAgentic = defineStore('agentic-workspace', () => {
     sidebarCollapsed,
     panelOpen,
     panelMaximized,
+    workshopContext,
     tab,
     preview,
     unsavedCodeDrafts,
+    composerDrafts,
     selectedTask,
     document,
     show,

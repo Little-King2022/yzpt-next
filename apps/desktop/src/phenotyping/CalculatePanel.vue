@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import Icon from '../app/Icon.vue'
 import { api, unwrap } from '../api/client'
@@ -16,6 +16,7 @@ import { wf } from './workflow-i18n'
 import ElevationMetadata from './ElevationMetadata.vue'
 
 const props = defineProps<{ heightMode?: boolean }>()
+const content = ref<HTMLElement>()
 const workbench = useWorkbench(),
   data = usePhenotyping(),
   view = usePhenotypeView()
@@ -69,6 +70,18 @@ function rasters(id: string) {
   return heightRequest.value ? rows.filter(row => row.data.meta?.data_role === 'dsm' && row.data.role !== 'derived') : rows
 }
 const heightDates = computed(() => data.observations.filter(obs => rasters(obs.id).length).map(obs => obs.id))
+function sourceDate(name: string, observedAt: unknown) {
+  const date = String(observedAt || '').slice(0, 10)
+  return name.includes(date) ? '' : date
+}
+function resetContentScroll() {
+  if (content.value) content.value.scrollTop = 0
+}
+onActivated(resetContentScroll)
+watch(() => [view.analysisId, workbench.experimentId], async () => {
+  await nextTick()
+  resetContentScroll()
+})
 function groundChoice(id: string) {
   const recipeMethod = selectedRecipe.value?.params.ground_method
   if (recipeMethod === 'fit' || (ground[id] === 'fit' && !recipeMethod)) return 'fit'
@@ -302,33 +315,31 @@ async function saveRecipe() {
 }
 </script>
 <template>
-  <div class="ph-compute-layout">
-    <div class="ph-stack">
-      <section class="ph-card">
+  <div class="ph-calculation">
+    <div ref="content" class="ph-calculation-content">
+    <div class="ph-compute-layout">
+    <div class="ph-compute-main">
+      <section class="ph-card ph-compute-section">
         <header>
           <Icon name="image_multiple" :size="15" />
           <h2>{{ pt('datasets') }}</h2>
           <button v-if="heightMode" class="button small" :disabled="busy || !heightDates.length" @click="selected = [...heightDates]">{{ pt('selectDsmDates') }}</button>
-          <span class="ph-count">{{ selected.length }} / {{ data.observations.length }}</span>
         </header>
         <div class="ph-card-content">
           <div v-if="!data.observations.length" class="ph-empty">
             <Icon name="camera" :size="30" /><strong>{{ pt('noObservations') }}</strong>
           </div>
-          <div v-for="observation in data.observations" :key="observation.id" class="ph-source-row">
-            <label class="ph-check"
+          <div v-for="observation in data.observations" :key="observation.id" class="ph-source-row ph-compute-source">
+            <label class="ph-check ph-compute-observation"
               ><input
                 type="checkbox"
                 :checked="selected.includes(observation.id)"
                 :disabled="busy"
                 @change="toggleObservation(observation.id)"
-              /><strong>{{ observation.name }}</strong
-              ><small>{{ String(observation.data.observed_at || '').slice(0, 10) }} {{ heightRequest ? observation.data.growth_stage : '' }}</small></label
+              /><span class="ph-compute-observation-name"><strong>{{ observation.name }}</strong>
+                <small v-if="sourceDate(observation.name, observation.data.observed_at) || (heightRequest && observation.data.growth_stage)">{{ sourceDate(observation.name, observation.data.observed_at) }} {{ heightRequest ? observation.data.growth_stage : '' }}</small>
+              </span></label
             >
-            <button v-if="heightMode && selected.includes(observation.id)" class="button small"
-              :disabled="busy" @click="workbench.perform(() => importElevation(observation.id))">
-              <Icon name="image_add" :size="14" />{{ t('importRaster') }}
-            </button>
             <YSelect
               v-if="selected.includes(observation.id)"
               v-model="inputs[observation.id]"
@@ -345,7 +356,11 @@ async function saveRecipe() {
               :disabled="busy"
               width="100%"
             />
-            <label v-if="heightRequest && selected.includes(observation.id)" class="ph-field">
+            <button v-if="heightMode && selected.includes(observation.id)" class="button small ph-compute-import"
+              :disabled="busy" @click="workbench.perform(() => importElevation(observation.id))">
+              <Icon name="image_add" :size="14" />{{ t('importRaster') }}
+            </button>
+            <label v-if="heightRequest && selected.includes(observation.id)" class="ph-field ph-compute-ground">
               <span>{{ pt('groundReference') }}</span>
               <select v-if="selectedRecipe?.params.ground_method !== 'fit'" :value="groundChoice(observation.id)" :disabled="busy"
                 @change="ground[observation.id] = ($event.target as HTMLSelectElement).value">
@@ -358,13 +373,10 @@ async function saveRecipe() {
           <ElevationMetadata v-if="heightRequest" />
         </div>
       </section>
-      <section v-if="!heightMode" class="ph-card">
+      <section v-if="!heightMode" class="ph-card ph-compute-section">
         <header>
           <Icon name="beaker" :size="15" />
           <h2>{{ pt('algorithms') }}</h2>
-          <span class="ph-count">{{
-            selectedRecipe ? selectedRecipe.name : algorithms.length
-          }}</span>
         </header>
         <div class="ph-card-content ph-stack">
           <label class="ph-field"
@@ -382,7 +394,7 @@ async function saveRecipe() {
                 v-for="algorithm in data.algorithms"
                 :key="algorithm.id"
                 class="ph-algorithm"
-                :class="{ selected: algorithms.includes(algorithm.id) }"
+                :class="{ selected: algorithms.includes(algorithm.id), unavailable: !algorithm.available }"
               >
                 <span class="ph-check"
                   ><input
@@ -416,8 +428,8 @@ async function saveRecipe() {
         </div>
       </section>
     </div>
-    <div class="ph-stack">
-      <section class="ph-card">
+    <div class="ph-compute-parameters">
+      <section class="ph-card ph-compute-section">
         <header>
           <Icon name="settings" :size="15" />
           <h2>{{ pt('parameters') }}</h2>
@@ -581,36 +593,14 @@ async function saveRecipe() {
               /></label>
             </div>
           </details>
-          <div v-if="workbench.dirty && selected.includes(workbench.observationId)" class="wf-actions">
-            <label class="ph-check"><input v-model="useSavedBoundary" type="checkbox" />{{ wf.savedBoundary }} · {{ workbench.collection.revision }}</label>
-            <button class="button small" @click="workbench.perform(() => workbench.savePlots())">{{ wf.saveBoundary }}</button>
-          </div>
-          <div v-for="item in preflight" :key="item.observation_id" class="wf-actions">
-            <strong>{{ data.observations.find((row) => row.id === item.observation_id)?.name }}</strong>
-            <span>{{ item.reason || wf.ready }}</span>
-            <span v-if="item.plot_revision !== null">{{ wf.scopeRevision }} {{ item.plot_revision }}</span>
-            <span>{{ item.available }} / {{ item.expected }}</span>
-          </div>
-          <button class="button primary ph-submit"
-            :disabled="!canCompute || (!!preflight.length && preflight.every((row) => row.state === 'blocked'))"
-            @click="submit">
-            <Icon :name="busy ? 'arrow_sync' : submitted ? 'checkmark' : 'beaker'" :size="16" />{{
-              busy ? pt('computing') : (previewSignature !== signature ? wf.preview : pt('compute'))
-            }}
-          </button>
-          <button
-            v-if="batchId"
-            class="button ph-submit"
-            @click="openWorkflowEntity('measurement_batch', batchId)"
-          >{{ wf.batch }}</button>
         </div>
       </section>
-      <section v-if="!heightMode && sourceJobs.length" class="ph-card">
-        <header>
+      <details v-if="!heightMode && sourceJobs.length" class="ph-compute-save">
+        <summary>
           <Icon name="book" :size="15" />
-          <h2>{{ pt('saveRecipe') }}</h2>
-          <span class="ph-count">{{ data.recipes.length }}</span>
-        </header>
+          <span>{{ pt('saveRecipe') }}</span>
+          <Icon name="chevron_down" :size="12" />
+        </summary>
         <div class="ph-card-content ph-stack">
           <label class="ph-field"
             ><span>{{ pt('sourceJob') }}</span
@@ -618,11 +608,12 @@ async function saveRecipe() {
               v-model="recipeJob"
               :options="sourceJobs"
               :aria-label="pt('sourceJob')"
+              :disabled="savingRecipe"
               width="100%"
           /></label>
           <label class="ph-field"
             ><span>{{ pt('recipeName') }}</span
-            ><input v-model="recipeName" type="text" maxlength="120" :aria-label="pt('recipeName')"
+            ><input v-model="recipeName" type="text" maxlength="120" :aria-label="pt('recipeName')" :disabled="savingRecipe"
           /></label>
           <button
             class="button ph-submit"
@@ -632,7 +623,49 @@ async function saveRecipe() {
             <Icon name="save" :size="14" />{{ pt('saveRecipe') }}
           </button>
         </div>
-      </section>
+      </details>
     </div>
+    </div>
+    </div>
+    <footer class="ph-calculation-footer">
+      <div v-if="workbench.dirty && selected.includes(workbench.observationId)" class="wf-actions ph-compute-boundary">
+        <label class="ph-check"><input v-model="useSavedBoundary" type="checkbox" />{{ wf.savedBoundary }} · {{ workbench.collection.revision }}</label>
+        <button class="button small" @click="workbench.perform(() => workbench.savePlots())">{{ wf.saveBoundary }}</button>
+      </div>
+      <details v-if="preflight.length" class="ph-compute-readiness" :open="preflight.some((item) => item.state !== 'ready')">
+        <summary>
+          <Icon :name="preflight.every((item) => item.state === 'ready') ? 'checkmark_circle' : 'warning'" :size="14" />
+          <span>{{ wf.preview }}</span>
+          <span>{{ preflight.filter((item) => item.state === 'ready').length }} / {{ preflight.length }} {{ wf.ready }}</span>
+          <Icon name="chevron_down" :size="12" />
+        </summary>
+        <div class="ph-compute-readiness-list">
+          <div v-for="item in preflight" :key="item.observation_id" class="ph-compute-readiness-row">
+            <strong>{{ data.observations.find((row) => row.id === item.observation_id)?.name }}</strong>
+            <span>{{ item.reason || (item.state === 'ready' ? wf.ready : item.state === 'blocked' ? wf.blocked : wf.needsReview) }}</span>
+            <small v-if="item.plot_revision !== null">{{ wf.scopeRevision }} {{ item.plot_revision }}</small>
+            <small>{{ item.available }} / {{ item.expected }}</small>
+          </div>
+        </div>
+      </details>
+      <div class="ph-calculation-actions">
+        <div class="ph-compute-summary">
+          <span><strong>{{ selected.length }}</strong> {{ pt('observations') }}</span>
+          <span v-if="selectedRecipe">{{ selectedRecipe.name }}</span>
+          <span v-else><strong>{{ algorithms.length }}</strong> {{ pt('algorithms') }}</span>
+        </div>
+        <button v-if="batchId" class="button" :class="{ primary: submitted }"
+          @click="openWorkflowEntity('measurement_batch', batchId)">
+          <Icon name="task_list_square_ltr" :size="15" />{{ wf.batch }}
+        </button>
+        <button v-if="!submitted" class="button primary ph-compute-submit"
+          :disabled="!canCompute || (!!preflight.length && preflight.every((row) => row.state === 'blocked'))"
+          @click="submit">
+          <Icon :name="busy ? 'arrow_sync' : 'beaker'" :size="16" />{{
+            previewSignature !== signature ? wf.preview : busy ? pt('computing') : pt('compute')
+          }}
+        </button>
+      </div>
+    </footer>
   </div>
 </template>

@@ -13,16 +13,26 @@ test('real AMap tiles, shared modes, persistence and network recovery', async ()
     args: [resolve('.')],
     env: {
       ...process.env,
-      ELECTRON_RENDERER_URL: 'http://127.0.0.1:5173',
+      ELECTRON_RENDERER_URL: `http://127.0.0.1:${process.env.YZPT_E2E_PORT || 5173}`,
       YZPT_USER_DATA: join(directory, 'settings'),
     },
   })
   const page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
+  const picker = page.getByRole('button', { name: '底图', exact: true })
+  const menu = page.getByRole('menu', { name: '底图', exact: true })
   const choose = async (name: string) => {
-    await page.getByRole('combobox', { name: '数字底图', exact: true }).click()
-    await page.getByRole('option', { name, exact: true }).click()
+    await picker.click()
+    await menu.getByRole('menuitemradio', { name, exact: true }).click()
+    await expect(menu).toBeHidden()
+  }
+  const expectSelected = async (name: string) => {
+    await picker.click()
+    await expect(menu.getByRole('menuitemradio', { name, exact: true })).toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+    await expect(picker).toBeFocused()
   }
   try {
     await expect(page.locator('.agentic-workspace.home')).toBeVisible({ timeout: 30000 })
@@ -33,10 +43,25 @@ test('real AMap tiles, shared modes, persistence and network recovery', async ()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: '选择', exact: true }).click()
     await dialog.getByRole('textbox', { name: '行政区划', exact: true }).fill('320682')
+    await page.getByRole('option', { name: /320682.*如皋市/ }).click()
     await dialog.getByRole('button', { name: '创建', exact: true }).click()
-    await page.getByRole('button', { name: '地图', exact: true }).click()
-    const picker = page.getByRole('combobox', { name: '数字底图', exact: true })
-    await expect(picker).toHaveText('无底图')
+    await page.locator('.context-panel').getByRole('tab', { name: '地图', exact: true }).click()
+    await expect(
+      page.locator('.map-controls').getByRole('button', { name: '底图', exact: true }),
+    ).toBeVisible()
+    await expect(page.getByRole('combobox', { name: '底图', exact: true })).toHaveCount(0)
+    await expectSelected('无底图')
+    await picker.press('Enter')
+    await expect(menu).toBeVisible()
+    await page.keyboard.press('End')
+    await expect(
+      menu.getByRole('menuitemradio', { name: '高德卫星与路网', exact: true }),
+    ).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+    await picker.click()
+    await page.locator('.map-canvas:visible').click({ position: { x: 20, y: 20 } })
+    await expect(menu).toBeHidden()
     const roadTile = page.waitForResponse(
       (response) =>
         response.url().includes('autonavi.com/appmaptile') &&
@@ -47,6 +72,11 @@ test('real AMap tiles, shared modes, persistence and network recovery', async ()
     await roadTile
     await expect(page.locator('.map-canvas')).toHaveAttribute('aria-busy', 'false')
     await expect(page.locator('.map-empty')).toHaveCount(0)
+    const controls = await page.locator('.map-controls:visible').boundingBox()
+    const credit = await page.locator('.map-basemap-credit:visible').boundingBox()
+    expect(controls).not.toBeNull()
+    expect(credit).not.toBeNull()
+    expect(controls!.y + controls!.height).toBeLessThanOrEqual(credit!.y)
     const satelliteTile = page.waitForResponse(
       (response) => response.url().includes('style=6') && response.ok(),
     )
@@ -59,10 +89,10 @@ test('real AMap tiles, shared modes, persistence and network recovery', async ()
     await labelTile
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
     await page.getByRole('tab', { name: '地图', exact: true }).click()
-    await expect(picker).toHaveText('高德卫星与路网')
+    await expectSelected('高德卫星与路网')
     await page.reload()
     await page.getByRole('tab', { name: '地图', exact: true }).click()
-    await expect(picker).toHaveText('高德卫星与路网')
+    await expectSelected('高德卫星与路网')
     await choose('无底图')
     await page.route('https://*.is.autonavi.com/**', (route) => route.abort())
     await choose('高德地图')

@@ -2,13 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import { api, unwrap } from '../api/client'
 import type { components } from '../api/schema'
+import Icon from '../app/Icon.vue'
 import { usePhenotyping, type Measurement } from './data'
 import { usePhenotypeView } from './state'
 import { pt, qcLabel } from './zh-CN'
 import { openWorkflowEntity, useWorkflowRecords, type WorkflowVersion } from './workflow-ui'
 import { wf, workflowLabel } from './workflow-i18n'
 
-const { workbench, context, experimentId, history, refresh } = useWorkflowRecords()
+const { workbench, context, experimentId, history, refresh: fetchHistory } = useWorkflowRecords({ autoRefresh: false })
 const phenotype = usePhenotyping()
 const view = usePhenotypeView()
 type Cell = {
@@ -31,6 +32,16 @@ type BatchItem = Omit<components['schemas']['ReadinessItem'], 'state'> & {
   published?: number
 }
 const matrix = ref<Cell[]>([])
+const matrixLoading = ref(true)
+const historyLoading = ref(true)
+const matrixReady = ref(false)
+const historyReady = ref(false)
+const matrixFailed = ref(false)
+const historyFailed = ref(false)
+const loading = computed(() => matrixLoading.value || historyLoading.value)
+const loadFailed = computed(() => matrixFailed.value || historyFailed.value)
+const recordsReady = computed(() => matrixReady.value && historyReady.value)
+const matrixPanel = ref<HTMLElement>()
 const offset = ref(0)
 const pageSize = 35
 const selectedJobs = ref<string[]>([])
@@ -77,6 +88,27 @@ const stateLabel = (state: string) =>
 const traits = computed(() =>
   Array.from(new Map(matrix.value.map((row) => [row.analysis_key, row.trait_label]))),
 )
+const batches = computed(() => history.value.measurement_batch ?? [])
+const fieldBooks = computed(() => history.value.field_book ?? [])
+const resultSetOptions = computed(() => {
+  const options = (history.value.phenotype_result_set ?? []).map(({ id, created_at }) => ({ id, created_at }))
+  const focused = resultSetDetails.value
+  if (focused && !options.some((row) => row.id === focused.id))
+    options.unshift({ id: focused.id, created_at: focused.created_at })
+  return options
+})
+const hasQualityRecords = computed(() => Boolean(
+  batches.value.length || batch.value || matrix.value.length || resultSetOptions.value.length || sourceJob.value,
+))
+// This only controls form availability; the endpoint retains all pairing validation.
+const pairingReady = computed(() => Boolean(
+  resultSetOptions.value.length && fieldBooks.value.length && traits.value.length,
+))
+
+function showMatrix() {
+  matrixPanel.value?.scrollIntoView({ block: 'start' })
+  matrixPanel.value?.focus({ preventScroll: true })
+}
 
 function run(action: () => Promise<unknown>) {
   if (busy.value) return
@@ -87,15 +119,48 @@ function run(action: () => Promise<unknown>) {
 }
 let generation = 0
 let batchGeneration = 0
+let historyGeneration = 0
+async function refresh() {
+  const current = ++historyGeneration
+  historyLoading.value = true
+  historyFailed.value = false
+  try {
+    await fetchHistory()
+    if (current === historyGeneration) historyReady.value = true
+  } catch (error) {
+    if (current === historyGeneration) historyFailed.value = true
+    throw error
+  } finally {
+    if (current === historyGeneration) historyLoading.value = false
+  }
+}
 async function reloadMatrix() {
-  if (!experimentId.value) return
   const current = ++generation
-  const result = unwrap(
-    await api().GET('/api/v1/workflow/matrix', {
-      params: { query: { experiment_id: experimentId.value } },
-    }),
-  )
-  if (current === generation) matrix.value = result as unknown as Cell[]
+  matrixLoading.value = true
+  matrixFailed.value = false
+  try {
+    if (!experimentId.value) {
+      matrixReady.value = true
+      return
+    }
+    const result = unwrap(
+      await api().GET('/api/v1/workflow/matrix', {
+        params: { query: { experiment_id: experimentId.value } },
+      }),
+    )
+    if (current === generation) {
+      matrix.value = result as unknown as Cell[]
+      matrixReady.value = true
+    }
+  } catch (error) {
+    if (current === generation) matrixFailed.value = true
+    throw error
+  } finally {
+    if (current === generation) matrixLoading.value = false
+  }
+}
+function reloadRecords() {
+  return workbench.perform(() => Promise.all([refresh(), reloadMatrix()]))
 }
 async function openBatch(identifier: string) {
   const scope = context.value
@@ -112,6 +177,7 @@ watch(
   context,
   () => {
     generation++
+    matrixReady.value = historyReady.value = false
     matrix.value = []
     rows.value = []
     batch.value = pairing.value = undefined
@@ -119,7 +185,7 @@ watch(
     selectedJobs.value = []
     sourceJob.value = resultSet.value = fieldBook.value = measurementId.value = ''
     offset.value = 0
-    void workbench.perform(reloadMatrix)
+    void reloadRecords()
   },
   { immediate: true },
 )
@@ -153,6 +219,13 @@ watch(
       await reloadMatrix()
       if (batch.value) await openBatch(batch.value.id)
     })
+  },
+)
+watch(
+  () => view.tab,
+  (tab, previous) => {
+    if (tab === 'workflowQc' && previous !== 'workflowQc')
+      void reloadRecords()
   },
 )
 watch([flagged, sourceJob], () => {
@@ -252,7 +325,32 @@ function pair() {
 </script>
 
 <template>
-  <div class="ph-stack">
+  <div class="ph-stack quality-panel" :aria-busy="loading">
+    <div v-if="loading" class="ph-card qc-load-state" role="status">
+      <span class="spinner small" aria-hidden="true" />
+      <span>{{ wf.loading }}</span>
+    </div>
+    <div v-else-if="loadFailed" class="ph-card qc-load-state" role="status">
+      <Icon name="warning" :size="16" />
+      <span>{{ wf.qualityLoadFailed }}</span>
+      <button type="button" class="button small" @click="reloadRecords">{{ pt('refresh') }}</button>
+    </div>
+    <template v-if="recordsReady">
+    <section v-if="!hasQualityRecords && !loading && !loadFailed" class="ph-card qc-empty">
+      <Icon name="task_list_square_ltr" :size="28" />
+      <h2>{{ wf.noQualityRecords }}</h2>
+      <div class="wf-actions">
+        <button type="button" class="button primary small" @click="view.show('measure')">
+          {{ pt('measure') }}
+        </button>
+        <button type="button" class="button small" @click="view.show('results')">
+          {{ pt('results') }}
+        </button>
+        <button type="button" class="button small" @click="view.show('trialDesign')">
+          {{ wf.design }}
+        </button>
+      </div>
+    </section>
     <section v-if="resultSetDetails" class="ph-card focused-result-set">
       <header>
         <h2>{{ wf.resultSet }} · {{ timestamp(resultSetDetails.created_at) }}</h2>
@@ -280,12 +378,18 @@ function pair() {
         </div>
       </div>
     </section>
-    <section class="ph-card">
+    <section v-if="hasQualityRecords" class="ph-card">
       <header>
         <h2>{{ wf.batch }}</h2>
-        <span class="ph-count">{{ history.measurement_batch?.length ?? 0 }}</span>
+        <span class="ph-count">{{ batches.length }}</span>
+        <button
+          v-if="!batches.length && !batch"
+          type="button"
+          class="button small"
+          @click="view.show('measure')"
+        >{{ pt('measure') }}</button>
       </header>
-      <fieldset class="ph-card-content ph-stack" :disabled="busy">
+      <fieldset v-if="batches.length || batch" class="ph-card-content ph-stack" :disabled="busy">
         <div class="wf-actions">
           <select
             :value="batch?.id || ''"
@@ -293,7 +397,7 @@ function pair() {
             @change="run(() => openBatch(($event.target as HTMLSelectElement).value))"
           >
             <option value="" disabled>—</option>
-            <option v-for="row in history.measurement_batch" :key="row.id" :value="row.id">
+            <option v-for="row in batches" :key="row.id" :value="row.id">
               {{ row.created_at.slice(0, 19) }} · {{ row.id.slice(0, 8) }}
             </option>
           </select>
@@ -339,15 +443,26 @@ function pair() {
         </div>
       </fieldset>
     </section>
-    <section class="ph-card">
+    <section
+      v-if="hasQualityRecords"
+      ref="matrixPanel"
+      class="ph-card qc-matrix"
+      tabindex="-1"
+      :aria-label="wf.matrix"
+    >
       <header>
         <h2>{{ wf.matrix }}</h2>
         <span class="ph-count">{{ matrix.length }}</span>
       </header>
       <fieldset class="ph-card-content ph-stack" :disabled="busy">
-        <div v-if="!matrix.length" class="ph-empty">{{ wf.empty }}</div>
-        <div v-else class="wf-scroll">
-          <table class="wf-table">
+        <div v-if="!matrix.length" class="qc-inline-empty">
+          <span>{{ wf.noMatrixRecords }}</span>
+          <button type="button" class="button small" @click="view.show('results')">
+            {{ pt('results') }}
+          </button>
+        </div>
+        <div v-else class="wf-scroll qc-scroll" tabindex="0" :aria-label="wf.matrix">
+          <table class="wf-table qc-table">
             <thead>
               <tr>
                 <th>{{ wf.observations }}</th>
@@ -393,10 +508,11 @@ function pair() {
           </table>
         </div>
         <div v-if="matrix.length" class="wf-actions">
-          <button class="button small" :disabled="offset === 0" @click="offset -= pageSize">
+          <button v-if="matrix.length > pageSize || offset > 0" class="button small" :disabled="offset === 0" @click="offset -= pageSize">
             {{ wf.previous }}
           </button>
           <button
+            v-if="matrix.length > pageSize || offset > 0"
             class="button small"
             :disabled="offset + pageSize >= matrix.length"
             @click="offset += pageSize"
@@ -436,10 +552,11 @@ function pair() {
           <span>{{ row.qc.map(qcLabel).join(' · ') }}</span>
         </div>
         <div class="wf-actions">
-          <button class="button small" :disabled="rowOffset === 0" @click="rowOffset -= pageSize">
+          <button v-if="matchedRows.length > pageSize || rowOffset > 0" class="button small" :disabled="rowOffset === 0" @click="rowOffset -= pageSize">
             {{ wf.previous }}
           </button>
           <button
+            v-if="matchedRows.length > pageSize || rowOffset > 0"
             class="button small"
             :disabled="rowOffset + pageSize >= matchedRows.length"
             @click="rowOffset += pageSize"
@@ -467,17 +584,44 @@ function pair() {
         </div>
       </fieldset>
     </section>
-    <section class="ph-card">
-      <header>
-        <h2>{{ wf.pairing }}</h2>
-      </header>
-      <fieldset class="ph-card-content ph-stack" :disabled="busy">
+    <details :key="context" class="ph-card qc-pairing" :open="pairingReady">
+      <summary>
+        <span>{{ wf.pairing }}</span>
+        <Icon name="chevron_down" :size="14" class="qc-chevron" />
+      </summary>
+      <div v-if="!pairingReady" class="qc-prerequisites">
+        <div v-if="!resultSetOptions.length" class="qc-prerequisite">
+          <span>{{ wf.resultSet }}</span>
+          <span class="ph-count">{{ wf.empty }}</span>
+          <button v-if="matrix.length" type="button" class="button small" @click="showMatrix">
+            {{ wf.matrix }}
+          </button>
+          <button v-else type="button" class="button small" @click="view.show('measure')">
+            {{ pt('measure') }}
+          </button>
+        </div>
+        <div v-if="!fieldBooks.length" class="qc-prerequisite">
+          <span>{{ wf.fieldBook }}</span>
+          <span class="ph-count">{{ wf.empty }}</span>
+          <button type="button" class="button small" @click="view.show('trialDesign')">
+            {{ wf.design }}
+          </button>
+        </div>
+        <div v-if="resultSetOptions.length && !traits.length" class="qc-prerequisite">
+          <span>{{ pt('traits') }}</span>
+          <span class="ph-count">{{ wf.empty }}</span>
+          <button type="button" class="button small" @click="view.show('measure')">
+            {{ pt('measure') }}
+          </button>
+        </div>
+      </div>
+      <fieldset v-else class="ph-card-content ph-stack" :disabled="busy">
         <div class="wf-fields">
           <label class="ph-field"
             ><span>{{ wf.resultSet }}</span
             ><select v-model="resultSet">
               <option value="">—</option>
-              <option v-for="row in history.phenotype_result_set" :key="row.id" :value="row.id">
+              <option v-for="row in resultSetOptions" :key="row.id" :value="row.id">
                 {{ timestamp(row.created_at) }}
               </option>
             </select></label
@@ -486,7 +630,7 @@ function pair() {
             ><span>{{ wf.fieldBook }}</span
             ><select v-model="fieldBook">
               <option value="">—</option>
-              <option v-for="row in history.field_book" :key="row.id" :value="row.id">
+              <option v-for="row in fieldBooks" :key="row.id" :value="row.id">
                 {{ row.created_at.slice(0, 19) }}
               </option>
             </select></label
@@ -523,6 +667,148 @@ function pair() {
           ><span>RMSE {{ pairing.data.rmse ?? '—' }}</span>
         </div>
       </fieldset>
-    </section>
+    </details>
+    </template>
   </div>
 </template>
+
+<style scoped>
+.qc-load-state {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 16px;
+  color: var(--yz-muted);
+}
+.qc-load-state .button {
+  margin-left: auto;
+}
+.qc-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+.qc-scroll:focus-visible {
+  outline: 2px solid var(--yz-accent);
+  outline-offset: 2px;
+}
+.qc-table {
+  min-width: 960px;
+}
+.qc-table th,
+.qc-table td {
+  padding: 7px 8px;
+  white-space: nowrap;
+}
+.qc-table th:first-child {
+  min-width: 210px;
+}
+.qc-table th:first-child,
+.qc-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--yz-panel);
+  box-shadow: 1px 0 var(--yz-border);
+}
+.qc-table th:nth-child(2) {
+  min-width: 170px;
+}
+.qc-table th:nth-child(n + 4):nth-child(-n + 9),
+.qc-table td:nth-child(n + 4):nth-child(-n + 9) {
+  min-width: 54px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.qc-table th:last-child,
+.qc-table td:last-child {
+  min-width: 76px;
+  text-align: center;
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--yz-panel);
+  box-shadow: -1px 0 var(--yz-border);
+}
+.qc-table .button {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+}
+.qc-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 26px 20px;
+}
+.qc-empty > .icon {
+  color: var(--yz-muted);
+}
+.qc-empty h2 {
+  margin: 0;
+  color: var(--yz-text);
+  font-size: var(--yz-fs-sm);
+  font-weight: 500;
+}
+.qc-empty .wf-actions {
+  justify-content: center;
+}
+.qc-inline-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--yz-muted);
+}
+.qc-matrix:focus-visible {
+  outline: 2px solid var(--yz-accent);
+  outline-offset: 2px;
+}
+.qc-pairing > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  list-style: none;
+  cursor: pointer;
+  font-size: var(--yz-fs-sm);
+  font-weight: 600;
+}
+.qc-pairing > summary::-webkit-details-marker {
+  display: none;
+}
+.qc-pairing > summary:focus-visible {
+  outline: 2px solid var(--yz-accent);
+  outline-offset: -3px;
+}
+.qc-pairing[open] > summary {
+  border-bottom: 1px solid var(--yz-border);
+}
+.qc-chevron {
+  flex: none;
+  color: var(--yz-muted);
+}
+.qc-pairing[open] .qc-chevron {
+  transform: rotate(180deg);
+}
+.qc-prerequisites {
+  display: grid;
+  padding: 4px 16px;
+}
+.qc-prerequisite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 0;
+}
+.qc-prerequisite + .qc-prerequisite {
+  border-top: 1px solid var(--yz-border);
+}
+.qc-prerequisite .button {
+  margin-left: auto;
+}
+</style>

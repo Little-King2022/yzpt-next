@@ -168,44 +168,28 @@ const openUrl = (url: string) => workbench.perform(() => window.yzpt.shell.openE
     </div>
 
     <template v-if="store.overviewSub === 'summary'">
-      <section class="hero-card">
-        <div class="objective">
-          <span class="eyebrow">{{ mt('objective') }}</span>
-          <p>{{ task.description || task.name }}</p>
-          <div class="tag-row">
-            <span class="status-tag">{{ mt(task.task_type as ModelopsKey) }}</span>
-            <span v-for="name in task.classes" :key="name" class="status-tag">{{ name }}</span>
-            <span v-if="scope" class="status-tag">{{ scope }}</span>
-            <span v-if="task.origin.project_name" class="status-tag">{{
-              task.origin.project_name
-            }}</span>
-          </div>
-        </div>
-        <div class="facts">
-          <button type="button" class="fact-tile" @click="store.openView('datasets')">
-            <span class="fact-label">{{ mt('datasets') }}</span>
-            <strong class="fact-value">{{ detail.datasets.length }}</strong>
-          </button>
-          <button type="button" class="fact-tile" @click="store.openView('datasets')">
-            <span class="fact-label">{{ mt('splits') }}</span>
-            <strong class="fact-value">{{ detail.splits.length }}</strong>
-          </button>
-          <button type="button" class="fact-tile" @click="store.openView('training')">
-            <span class="fact-label">{{ mt('training') }}</span>
-            <strong class="fact-value">{{ detail.training_runs.length }}</strong>
-          </button>
-          <button type="button" class="fact-tile" @click="store.openView('evaluation')">
-            <span class="fact-label">{{ mt('candidates') }}</span>
-            <strong class="fact-value">{{ detail.candidates.length }}</strong>
-          </button>
-        </div>
+      <section v-if="references.length || latestCheck" class="summary-links">
+        <button
+          v-if="latestCheck"
+          type="button"
+          class="summary-link"
+          @click="store.overviewSub = 'applicability'"
+        >
+          <Icon name="target" :size="15" />
+          <span>{{ mt('applicability') }}</span>
+          <strong>{{ mt(latestCheck.verdict) }}</strong>
+        </button>
+        <button
+          v-if="references.length"
+          type="button"
+          class="summary-link"
+          @click="store.overviewSub = 'search'"
+        >
+          <Icon name="search" :size="15" />
+          <span>{{ mt('recordedCandidates') }}</span>
+          <strong>{{ references.length }}</strong>
+        </button>
       </section>
-
-      <ModelOpsAiAdvice
-        :task-id="task.id"
-        :fingerprint="adviceFingerprint"
-        :agentic="props.agentic"
-      />
 
       <section v-if="detail.readiness.blockers.length" class="panel blockers">
         <h3>{{ mt('blockers') }}</h3>
@@ -249,28 +233,51 @@ const openUrl = (url: string) => workbench.perform(() => window.yzpt.shell.openE
         </button>
       </section>
 
-      <section v-if="references.length || latestCheck" class="summary-links">
-        <button
-          v-if="references.length"
-          type="button"
-          class="summary-link"
-          @click="store.overviewSub = 'search'"
-        >
-          <Icon name="search" :size="15" />
-          <span>{{ mt('recordedCandidates') }}</span>
-          <strong>{{ references.length }}</strong>
+      <section class="facts" :aria-label="mt('taskFacts')">
+        <button type="button" class="fact-tile" @click="store.openView('datasets')">
+          <span class="fact-label">{{ mt('datasets') }}</span>
+          <strong class="fact-value">{{ detail.datasets.length }}</strong>
         </button>
-        <button
-          v-if="latestCheck"
-          type="button"
-          class="summary-link"
-          @click="store.overviewSub = 'applicability'"
-        >
-          <Icon name="target" :size="15" />
-          <span>{{ mt('applicability') }}</span>
-          <strong>{{ mt(latestCheck.verdict) }}</strong>
+        <button type="button" class="fact-tile" @click="store.openView('datasets')">
+          <span class="fact-label">{{ mt('splits') }}</span>
+          <strong class="fact-value">{{ detail.splits.length }}</strong>
+        </button>
+        <button type="button" class="fact-tile" @click="store.openView('training')">
+          <span class="fact-label">{{ mt('training') }}</span>
+          <strong class="fact-value">{{ detail.training_runs.length }}</strong>
+        </button>
+        <button type="button" class="fact-tile" @click="store.openView('evaluation')">
+          <span class="fact-label">{{ mt('candidates') }}</span>
+          <strong class="fact-value">{{ detail.candidates.length }}</strong>
         </button>
       </section>
+
+      <details :key="task.id" class="objective">
+        <summary>
+          <span class="objective-heading">
+            <span>{{ mt('objective') }}</span>
+            <Icon name="chevron_down" :size="14" class="fold-chevron" />
+          </span>
+          <span class="objective-preview" aria-hidden="true">{{ task.description || task.name }}</span>
+        </summary>
+        <div class="objective-content">
+          <p>{{ task.description || task.name }}</p>
+          <div class="tag-row">
+            <span class="status-tag">{{ mt(task.task_type as ModelopsKey) }}</span>
+            <span v-for="name in task.classes" :key="name" class="status-tag">{{ name }}</span>
+            <span v-if="scope" class="status-tag">{{ scope }}</span>
+            <span v-if="task.origin.project_name" class="status-tag">{{
+              task.origin.project_name
+            }}</span>
+          </div>
+        </div>
+      </details>
+
+      <ModelOpsAiAdvice
+        :task-id="task.id"
+        :fingerprint="adviceFingerprint"
+        :agentic="props.agentic"
+      />
     </template>
 
     <template v-else-if="store.overviewSub === 'search'">
@@ -434,61 +441,101 @@ const openUrl = (url: string) => workbench.perform(() => window.yzpt.shell.openE
   color: var(--yz-faint);
   font-variant-numeric: tabular-nums;
 }
-.hero-card {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--yz-border);
-  border-radius: var(--yz-radius-lg);
-  background: var(--yz-subtle);
-}
 .objective {
+  min-width: 0;
+  border: 1px solid var(--yz-border);
+  border-radius: var(--yz-radius);
+  background: var(--yz-panel);
+}
+.objective summary {
   display: grid;
   gap: 7px;
-  min-width: 0;
+  padding: 11px 12px;
+  list-style: none;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.objective summary::-webkit-details-marker {
+  display: none;
+}
+.objective summary:focus-visible {
+  outline: 2px solid var(--yz-accent);
+  outline-offset: 2px;
+}
+.objective-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--yz-fs-sm);
+  font-weight: 600;
+}
+.fold-chevron {
+  flex: none;
+  color: var(--yz-muted);
+}
+.objective[open] .fold-chevron {
+  transform: rotate(180deg);
+}
+.objective-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--yz-muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.objective[open] .objective-preview {
+  display: none;
+}
+.objective-content {
+  display: grid;
+  gap: 9px;
+  padding: 0 12px 12px;
 }
 .objective p {
   margin: 0;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-.eyebrow,
 .muted,
 .result-meta,
 small {
   color: var(--yz-muted);
   font-size: var(--yz-fs-xs);
 }
-.eyebrow {
-  font-weight: 600;
-}
 .facts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 4px;
   margin: 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--yz-border);
-}
-.fact-tile {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  padding: 8px 10px;
+  padding: 4px;
   border: 1px solid var(--yz-border);
   border-radius: var(--yz-radius);
-  background: var(--yz-panel);
+  background: var(--yz-subtle);
+}
+.fact-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--yz-radius-sm);
+  background: transparent;
+  color: var(--yz-text);
   text-align: left;
   cursor: pointer;
-  transition:
-    border-color 140ms var(--yz-ease),
-    transform 140ms var(--yz-ease),
-    box-shadow 140ms var(--yz-ease);
 }
 .fact-tile:hover {
-  border-color: color-mix(in srgb, var(--yz-accent) 45%, var(--yz-border));
-  box-shadow: var(--yz-shadow-sm);
-  transform: translateY(-1px);
+  background: var(--yz-hover);
+}
+.fact-tile:focus-visible {
+  outline: 2px solid var(--yz-accent);
+  outline-offset: 1px;
 }
 .fact-label {
   color: var(--yz-muted);
@@ -496,7 +543,7 @@ small {
 }
 .fact-value {
   color: var(--yz-text);
-  font-size: var(--yz-fs-md);
+  font-size: var(--yz-fs-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -581,9 +628,13 @@ small {
 .blocker {
   display: flex;
   gap: 7px;
-  align-items: center;
+  align-items: flex-start;
   color: var(--yz-warning);
   font-size: var(--yz-fs-sm);
+}
+.blocker :deep(svg) {
+  flex: none;
+  margin-top: 2px;
 }
 .summary-links {
   display: flex;
