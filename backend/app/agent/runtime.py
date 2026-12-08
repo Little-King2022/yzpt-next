@@ -43,7 +43,7 @@ from ..capabilities.phenotyping import analysis_tools, phenotyping_tools
 from ..capabilities.proposals import proposal_tools
 from ..capabilities.science_extensions import science_extension_tools
 from ..core import Settings, UserError, explicit_source_directories, now
-from ..db import Workspace
+from ..db import MODEL_FRAME_PENDING, Workspace
 from ..services.observations import observation_summary
 from .backend_repair import REPAIR_GUIDE, REPAIR_UNAVAILABLE_GUIDE, repair_enabled, repair_tools
 from .background import PROJECT_BACKGROUND, live_bindings
@@ -1271,7 +1271,7 @@ class AgentRuntimeService:
             not run.get("public_identifiers_filtered") and not identifiers_requested(run["prompt"])
         ))
         while True:
-            events = self.live_model_frames.events(run_id, after=cursor)
+            events = self.live_model_frames.events(run_id, after=cursor, event_types=("ui.chunk", MODEL_FRAME_PENDING))
             for event in events:
                 cursor = max(cursor, event["event_id"])
                 if event["type"] == "ui.chunk":
@@ -1281,7 +1281,8 @@ class AgentRuntimeService:
                         if event["event_id"] > after:
                             yield "data: " + json.dumps(public_event, ensure_ascii=False) + "\n\n"
             if self.repository.get_run(run_id)["status"] in TERMINAL | {"waiting_job"}:
-                if self.live_model_frames.events(run_id, after=cursor, limit=1):
+                if self.live_model_frames.events(run_id, after=cursor, limit=1,
+                                                 event_types=("ui.chunk", MODEL_FRAME_PENDING)):
                     continue
                 yield "data: [DONE]\n\n"
                 return

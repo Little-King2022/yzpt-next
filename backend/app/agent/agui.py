@@ -15,8 +15,8 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from ag_ui.core import BaseEvent
-from pydantic_ai.ui.ag_ui import AGUIEventStream
 
+from ..db import MODEL_FRAME_PENDING
 from .openui_legacy import legacy_activity
 from .openui_preview import SurfaceDrafts
 from .public_identifiers import identifiers_requested
@@ -38,6 +38,8 @@ class AguiRecorder:
 
     def __init__(self, thread_id: str, run_id: str, persist: Callable[[dict], None], *,
                  show_reasoning: bool, error_message: Callable[[], str], hide_identifiers: bool = False):
+        from pydantic_ai.ui.ag_ui import AGUIEventStream
+
         self.stream = AGUIEventStream(
             run_input=None, ag_ui_version=AG_UI_VERSION, thread_id=thread_id, run_id=run_id,
             include_usage=True,
@@ -161,7 +163,8 @@ TERMINAL = {
 }
 
 
-async def sse(repository, run_id: str, after: int = 0, *, live_events=None) -> AsyncIterator[str]:
+async def sse(repository, run_id: str, after: int = 0, *, live_events=None,
+              batch_bytes: int = 0) -> AsyncIterator[str]:
     """Replayable SSE: ``id`` is the durable event cursor, ``data`` one AG-UI event."""
     run = repository.get_run(run_id)
     hide_identifiers = not run.get("public_identifiers_filtered") and not identifiers_requested(run.get("prompt", ""))
@@ -175,25 +178,44 @@ async def sse(repository, run_id: str, after: int = 0, *, live_events=None) -> A
                     if index > after:
                         yield f"id: {index}\ndata: {json.dumps(public_event, ensure_ascii=False)}\n\n"
             return
-    # Reconstruct tag state before the reconnect cursor.
-    cursor = 0
+    # Current producers remove private text before reserving/persisting public frames.
+    # Only older runs need a prefix scan to reconstruct fragmented-tag filter state.
+    cursor = after if run.get("public_identifiers_filtered") else 0
     read_events = live_events or repository.list_events
     text_filter = PublicTextEvents(hide_identifiers=hide_identifiers)
     idle = 0
     while True:
-        events = read_events(run_id, after=cursor, limit=1000)
+        events = read_events(run_id, after=cursor, limit=1000, event_types=(EVENT_TYPE, MODEL_FRAME_PENDING))
+        frames: list[str] = []
+        size = 0
         for event in events:
             cursor = max(cursor, event["event_id"])
             if event["type"] == EVENT_TYPE and (payload := _current(event["payload"])) is not None:
                 for public_event in text_filter.process(payload):
                     if event["event_id"] > after:
-                        yield f"id: {event['event_id']}\ndata: {json.dumps(public_event, ensure_ascii=False)}\n\n"
+                        frame = f"id: {event['event_id']}\ndata: {json.dumps(public_event, ensure_ascii=False)}\n\n"
+                        if batch_bytes <= 0:
+                            yield frame
+                            continue
+                        frame_size = len(frame.encode("utf-8"))
+                        if frames and size + frame_size > batch_bytes:
+                            yield "".join(frames)
+                            frames, size = [], 0
+                        frames.append(frame)
+                        size += frame_size
+                        if size >= batch_bytes:
+                            yield "".join(frames)
+                            frames, size = [], 0
+        if frames:
+            # Flush every available page, including a single live token. Never wait
+            # for a future frame to fill a transport batch.
+            yield "".join(frames)
         if events:
             idle = 0
             continue
         status = repository.get_run(run_id)["status"]
         if status in TERMINAL:
-            if not read_events(run_id, after=cursor, limit=1):
+            if not read_events(run_id, after=cursor, limit=1, event_types=(EVENT_TYPE, MODEL_FRAME_PENDING)):
                 return
             continue
         idle += 1
@@ -212,7 +234,8 @@ def _current(event: dict) -> dict | None:
 def _events(repository, run_id: str, after: int, kind: str, limit: int = 100000) -> list[dict]:
     result, cursor = [], after
     while len(result) < limit:
-        page = repository.list_events(run_id, after=cursor, limit=5000)
+        page = repository.list_events(run_id, after=cursor, limit=min(5000, limit - len(result)),
+                                      event_types=(kind,))
         if not page:
             break
         cursor = page[-1]["event_id"]

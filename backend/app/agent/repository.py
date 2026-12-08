@@ -19,6 +19,7 @@ from app.db import (
     Entity,
     RunEvent,
     Workspace,
+    json_text,
 )
 
 
@@ -229,8 +230,8 @@ class AgentRepository:
 
     def root_runs(self, conversation_id: str, session: Session) -> list[dict]:
         return [row.data for row in session.scalars(select(AgentRun).where(
-            AgentRun.data["conversation_id"].as_string() == conversation_id,
-            AgentRun.data["parent_run_id"].as_string().is_(None),
+            json_text(AgentRun.data, "conversation_id") == conversation_id,
+            json_text(AgentRun.data, "parent_run_id").is_(None),
         ))]
 
     def get_run(self, run_id: str) -> dict:
@@ -250,7 +251,19 @@ class AgentRepository:
             if row is not None and row.kind == "agent_session" and not row.deleted_at:
                 return True
             return session.scalar(select(AgentRun.id).where(
-                AgentRun.data["conversation_id"].as_string() == session_id).limit(1)) is not None
+                json_text(AgentRun.data, "conversation_id") == session_id).limit(1)) is not None
+
+    def conversation_runs(self, conversation_id: str) -> list[dict]:
+        with self.ws.session() as session:
+            return list(session.scalars(select(AgentRun.data).where(
+                json_text(AgentRun.data, "conversation_id") == conversation_id,
+            )))
+
+    def child_runs(self, run_id: str) -> list[dict]:
+        with self.ws.session() as session:
+            return list(session.scalars(select(AgentRun.data).where(
+                json_text(AgentRun.data, "parent_run_id") == run_id,
+            )))
 
     def list_runs(self) -> list[dict]:
         with self.ws.session() as session:
@@ -262,7 +275,7 @@ class AgentRepository:
     def job_watch_runs(self) -> list[dict]:
         with self.ws.session() as session:
             return [row.data for row in session.scalars(select(AgentRun).where(
-                AgentRun.data["status"].as_string().in_(("waiting_job", "queued")),
+                json_text(AgentRun.data, "status").in_(("waiting_job", "queued")),
             ))]
 
     def list_sessions(self) -> list[dict]:
@@ -309,15 +322,16 @@ class AgentRepository:
             self._mutable(row)
             return self._event(session, row, event_type, payload)
 
-    def list_events(self, run_id: str, after: int = 0, limit: int = 1000) -> list[dict]:
+    def list_events(self, run_id: str, after: int = 0, limit: int = 1000,
+                    *, event_types: tuple[str, ...] | None = None) -> list[dict]:
         with self.ws.session() as session:
             self._run(session, run_id)
+            filters = [RunEvent.run_id == run_id, RunEvent.event_id > after]
+            if event_types is not None:
+                filters.append(json_text(RunEvent.data, "type").in_(event_types))
             rows = session.scalars(
                 select(RunEvent)
-                .where(
-                    RunEvent.run_id == run_id,
-                    RunEvent.event_id > after,
-                )
+                .where(*filters)
                 .order_by(RunEvent.event_id)
                 .limit(max(1, min(limit, 5000)))
             )

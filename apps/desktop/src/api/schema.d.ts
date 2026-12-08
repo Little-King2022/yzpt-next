@@ -455,6 +455,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Conversation */
+        get: operations["search_conversation_api_v1_agent_sessions__session_id__search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}": {
         parameters: {
             query?: never;
@@ -676,6 +693,40 @@ export interface paths {
         };
         /** Tasks */
         get: operations["tasks_api_v1_agent_runs__run_id__tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/tasks/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tasks Batch */
+        post: operations["tasks_batch_api_v1_agent_tasks_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/runs/{run_id}/display": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Display */
+        get: operations["run_display_api_v1_agent_runs__run_id__display_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4364,6 +4415,29 @@ export interface components {
             /** Acknowledged At */
             acknowledged_at?: string | null;
         };
+        /** AgentDisplaySnapshot */
+        AgentDisplaySnapshot: {
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+            /** Workspace Id */
+            workspace_id: string;
+            /** Workspace Epoch */
+            workspace_epoch: string;
+            /** Run Id */
+            run_id: string;
+            /** Cursor */
+            cursor: number;
+            /** Events */
+            events: {
+                [key: string]: unknown;
+            }[];
+            /** Complete */
+            complete: boolean;
+        };
         /** AgentEventView */
         AgentEventView: {
             /**
@@ -4385,6 +4459,32 @@ export interface components {
             payload: {
                 [key: string]: unknown;
             };
+        };
+        /** AgentHistoryMatch */
+        AgentHistoryMatch: {
+            /** Run Id */
+            run_id: string;
+            /** Block Id */
+            block_id: string;
+            /** Kind */
+            kind: string;
+            /** Text */
+            text: string;
+            /** Offset */
+            offset: number;
+        };
+        /** AgentHistorySearch */
+        AgentHistorySearch: {
+            /** Workspace Id */
+            workspace_id: string;
+            /** Workspace Epoch */
+            workspace_epoch: string;
+            /** Query */
+            query: string;
+            /** Total */
+            total: number;
+            /** Matches */
+            matches: components["schemas"]["AgentHistoryMatch"][];
         };
         /** AgentInput */
         AgentInput: {
@@ -10679,6 +10779,35 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** TaskBatchRequest */
+        TaskBatchRequest: {
+            /** Run Ids */
+            run_ids: string[];
+            /** Versions */
+            versions?: {
+                [key: string]: string;
+            };
+        };
+        /** TaskBatchResponse */
+        TaskBatchResponse: {
+            /** Workspace Id */
+            workspace_id: string;
+            /** Workspace Epoch */
+            workspace_epoch: string;
+            /** Runs */
+            runs: components["schemas"]["TaskBatchRun"][];
+        };
+        /** TaskBatchRun */
+        TaskBatchRun: {
+            /** Run Id */
+            run_id: string;
+            /** Version */
+            version: string;
+            /** Changed */
+            changed: boolean;
+            /** Tasks */
+            tasks?: components["schemas"]["TaskView"][] | null;
+        };
         /** TaskDetail */
         TaskDetail: {
             task: components["schemas"]["CvTaskView"];
@@ -14264,6 +14393,98 @@ export interface operations {
             };
         };
     };
+    search_conversation_api_v1_agent_sessions__session_id__search_get: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentHistorySearch"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     rename_session_api_v1_agent_sessions__session_id__put: {
         parameters: {
             query?: never;
@@ -16087,6 +16308,184 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskView"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    tasks_batch_api_v1_agent_tasks_batch_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBatchResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    run_display_api_v1_agent_runs__run_id__display_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+                "x-agent-scope"?: string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDisplaySnapshot"];
                 };
             };
             /** @description Bad Request */

@@ -19,6 +19,7 @@ from .artifacts import (
 from .attachments import AttachmentRegister, Attachments, AttachmentUpload, AttachmentView
 from .code_workspace import CodeDraft, CodeDraftStore, CodeDraftUpdate
 from .conversations import Conversations, FolderCreate, FolderView, SessionPatch
+from .display import AgentDisplaySnapshot, AgentHistorySearch, display_snapshot, search_history
 from .history import (
     MAX_ARCHIVE_BYTES,
     ChatHistory,
@@ -68,7 +69,15 @@ from .recommendations import RecommendationRequest, Recommendations
 from .references import ReferenceView, search_references
 from .repository import visible_runs
 from .runtime import AgentRuntimeService
-from .tasks import LogPage, TaskView, read_log, run_tasks
+from .tasks import (
+    LogPage,
+    TaskBatchRequest,
+    TaskBatchResponse,
+    TaskView,
+    batch_tasks,
+    read_log,
+    run_tasks,
+)
 from .tts import SpeechText, synthesize
 from .web import site_icon
 
@@ -188,6 +197,10 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     @router.get("/sessions/{session_id}/history", response_model=ChatHistory)
     def export_conversation(session_id: str):
         return export_history(runtime.repository, session_id)
+
+    @router.get("/sessions/{session_id}/search", response_model=AgentHistorySearch)
+    def search_conversation(session_id: str, q: str, limit: int = 100, offset: int = 0):
+        return search_history(runtime.repository, session_id, q, limit=limit, offset=offset)
 
     @router.post(
         "/history", response_model=HistoryImportResult, status_code=201,
@@ -364,6 +377,14 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
     def tasks(run_id: str):
         return run_tasks(runtime.repository, run_id)
 
+    @router.post("/tasks/batch", response_model=TaskBatchResponse)
+    def tasks_batch(body: TaskBatchRequest):
+        return batch_tasks(runtime.repository, body)
+
+    @router.get("/runs/{run_id}/display", response_model=AgentDisplaySnapshot)
+    def run_display(run_id: str):
+        return display_snapshot(runtime.repository, run_id)
+
     @router.get("/runs/{run_id}/executions/{execution_id}/logs/{stream}", response_model=LogPage)
     def execution_log(run_id: str, execution_id: str, stream: str, offset: int = 0,
                       limit: int = 65536):
@@ -376,7 +397,8 @@ def agent_router(runtime: AgentRuntimeService) -> APIRouter:
 
         runtime.repository.get_run(run_id)
         cursor = int(last_event_id) if last_event_id.isdigit() else max(after, 0)
-        return StreamingResponse(sse(runtime.repository, run_id, cursor, live_events=runtime.live_model_frames.events),
+        return StreamingResponse(sse(runtime.repository, run_id, cursor,
+                                     live_events=runtime.live_model_frames.events, batch_bytes=65536),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

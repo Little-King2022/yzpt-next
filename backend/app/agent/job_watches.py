@@ -76,7 +76,7 @@ class JobWatches:
             job_ids = sorted(set(job_ids))
             known = {ref["id"] for ref in references if ref.get("type") == "job"}
             conversation = ctx.deps.conversation_id
-            related = [item for item in self.runtime.repository.list_runs() if item["conversation_id"] == conversation]
+            related = self.runtime.repository.conversation_runs(conversation)
             owners = {item["id"] for item in related}
             known.update(identifier for item in related for identifier in item.get("job_watch_job_ids", []))
             watched = []

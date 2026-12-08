@@ -70,7 +70,7 @@ def test_historical_replay_reconstructs_thinking_state_at_cursor():
         def get_run(self, _run_id):
             return {'id': 'r', 'conversation_id': 't', 'status': 'completed'}
 
-        def list_events(self, _run_id, after=0, limit=1000):
+        def list_events(self, _run_id, after=0, limit=1000, **_kwargs):
             return [{'event_id': i, 'type': 'agui', 'payload': payload}
                     for i, payload in enumerate(payloads, 1) if i > after][:limit]
 
@@ -81,6 +81,42 @@ def test_historical_replay_reconstructs_thinking_state_at_cursor():
     resumed = asyncio.run(replay(3))
     assert '私密' not in complete and '推理' not in complete
     assert '推理' not in resumed and '答案' in resumed
+
+
+def test_filtered_reconnect_skips_prefix_but_keeps_late_terminal_patch(tmp_path):
+    import asyncio
+
+    from test_agent_persistence import workspace_at
+
+    from app.agent.agui import sse
+    from app.agent.repository import AgentRepository
+
+    ws = workspace_at(tmp_path / "filtered")
+    repo = AgentRepository(ws)
+    run = repo.create_run("filtered", {"prompt": "恢复"}, {})
+    repo.update_run(run["id"], public_identifiers_filtered=True)
+    first = repo.append_event(run["id"], "agui", {"type": "RUN_STARTED", "threadId": run["conversation_id"],
+                                                 "runId": run["id"]})
+    repo.update_run(run["id"], status="completed")
+    patch = {"type": "CUSTOM", "name": "late-repair", "value": {"state": "applied"}}
+    last = repo.append_event(run["id"], "agui", patch)
+    original = repo.list_events
+    pages = []
+
+    def tracked(run_id, after=0, limit=1000, **kwargs):
+        pages.append((after, kwargs.get("event_types")))
+        return original(run_id, after, limit, **kwargs)
+
+    repo.list_events = tracked
+
+    async def replay():
+        return "".join([item async for item in sse(repo, run["id"], first["event_id"])])
+
+    result = asyncio.run(replay())
+    assert "RUN_STARTED" not in result and "late-repair" in result
+    assert f"id: {last['event_id']}" in result
+    assert all(after >= first["event_id"] for after, kinds in pages if kinds is None)
+    ws.close()
 
 
 def test_fragmented_identifiers_preserve_code_public_codes_and_urls():

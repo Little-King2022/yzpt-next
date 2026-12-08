@@ -1,0 +1,446 @@
+{
+  "events": [
+    {
+      "type": "RUN_STARTED",
+      "threadId": "chat",
+      "runId": "run"
+    },
+    {
+      "type": "TEXT_MESSAGE_START",
+      "messageId": "failed",
+      "role": "assistant"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "failed",
+      "delta": "失败的"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "failed",
+      "delta": "临时回答"
+    },
+    {
+      "type": "REASONING_START",
+      "messageId": "reason"
+    },
+    {
+      "type": "REASONING_MESSAGE_CONTENT",
+      "messageId": "reason",
+      "delta": "公开"
+    },
+    {
+      "type": "REASONING_MESSAGE_CONTENT",
+      "messageId": "reason",
+      "delta": "过程"
+    },
+    {
+      "type": "CUSTOM",
+      "name": "yzpt.model_attempt_retracted",
+      "value": {
+        "messageIds": [
+          "failed",
+          "reason"
+        ]
+      }
+    },
+    {
+      "type": "TEXT_MESSAGE_START",
+      "messageId": "answer",
+      "role": "assistant"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "完整",
+      "timestamp": 100
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "原文",
+      "timestamp": 101
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "搜索",
+      "timestamp": 102
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "SCHEMA_INVALID_ONLY",
+      "timestamp": "invalid"
+    },
+    {
+      "type": "TOOL_CALL_START",
+      "toolCallId": "tool",
+      "toolCallName": "show_openui"
+    },
+    {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "tool",
+      "delta": "{\"value\":"
+    },
+    {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "tool",
+      "delta": "1}"
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "draft",
+      "activityType": "openui-draft",
+      "content": {
+        "surface_id": "surface",
+        "run_id": "run",
+        "program": "root = Card(\"草稿\")",
+        "actions": [],
+        "deleted": false,
+        "version": 0,
+        "tool_call_id": "tool",
+        "target_surface_id": "surface"
+      }
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "surface",
+      "activityType": "openui",
+      "content": {
+        "surface_id": "surface",
+        "run_id": "run",
+        "program": "root = Card(\"结果\")",
+        "actions": [],
+        "deleted": false,
+        "version": 1
+      }
+    },
+    {
+      "type": "TOOL_CALL_END",
+      "toolCallId": "tool"
+    },
+    {
+      "type": "TOOL_CALL_RESULT",
+      "messageId": "result",
+      "toolCallId": "tool",
+      "role": "tool",
+      "content": "{\"ok\":true}"
+    },
+    {
+      "type": "TOOL_CALL_START",
+      "toolCallId": "approval",
+      "toolCallName": "remove_file"
+    },
+    {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "approval",
+      "delta": "{\"path\":\""
+    },
+    {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "approval",
+      "delta": "中文 文件.txt\"}"
+    },
+    {
+      "type": "TOOL_CALL_END",
+      "toolCallId": "approval"
+    },
+    {
+      "type": "STATE_SNAPSHOT",
+      "snapshot": {
+        "plan": {
+          "step": "completed"
+        }
+      }
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "edit",
+      "activityType": "yzpt.code_change",
+      "content": {
+        "path": "中文 文件.txt",
+        "diff": "- before\n+ after",
+        "content_hash": "hash"
+      }
+    },
+    {
+      "type": "TEXT_MESSAGE_END",
+      "messageId": "answer"
+    },
+    {
+      "type": "RUN_FINISHED",
+      "threadId": "chat",
+      "runId": "run",
+      "outcome": {
+        "type": "interrupt",
+        "interrupts": [
+          {
+            "id": "approve",
+            "reason": "approval",
+            "toolCallId": "approval"
+          }
+        ]
+      }
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "surface",
+      "activityType": "openui",
+      "content": {
+        "surface_id": "surface",
+        "run_id": "run",
+        "program": "root = Card(\"迟到补丁\")",
+        "actions": [],
+        "deleted": false,
+        "version": 2
+      }
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "edit",
+      "activityType": "yzpt.code_change",
+      "replace": false,
+      "content": {
+        "path": "ignored",
+        "diff": "ignored",
+        "content_hash": "ignored"
+      }
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "终态后"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "补充"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "new-late",
+      "delta": "独立"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "交错"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "文本"
+    },
+    {
+      "type": "SUBAGENT_STARTED",
+      "subagentRunId": "child",
+      "name": "检查"
+    },
+    {
+      "type": "SUBAGENT_FINISHED",
+      "subagentRunId": "child"
+    }
+  ],
+  "compacted": [
+    {
+      "type": "RUN_STARTED",
+      "threadId": "chat",
+      "runId": "run"
+    },
+    {
+      "type": "TEXT_MESSAGE_START",
+      "messageId": "failed",
+      "role": "assistant"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "failed",
+      "delta": "失败的临时回答"
+    },
+    {
+      "type": "REASONING_START",
+      "messageId": "reason"
+    },
+    {
+      "type": "REASONING_MESSAGE_CONTENT",
+      "messageId": "reason",
+      "delta": "公开过程"
+    },
+    {
+      "type": "CUSTOM",
+      "name": "yzpt.model_attempt_retracted",
+      "value": {
+        "messageIds": [
+          "failed",
+          "reason"
+        ]
+      }
+    },
+    {
+      "type": "TEXT_MESSAGE_START",
+      "messageId": "answer",
+      "role": "assistant"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "完整原文搜索",
+      "timestamp": 100
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "SCHEMA_INVALID_ONLY",
+      "timestamp": "invalid"
+    },
+    {
+      "type": "TOOL_CALL_START",
+      "toolCallId": "tool",
+      "toolCallName": "show_openui"
+    },
+    {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "tool",
+      "delta": "{\"value\":1}"
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "draft",
+      "activityType": "openui-draft",
+      "content": {
+        "surface_id": "surface",
+        "run_id": "run",
+        "program": "root = Card(\"草稿\")",
+        "actions": [],
+        "deleted": false,
+        "version": 0,
+        "tool_call_id": "tool",
+        "target_surface_id": "surface"
+      }
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "surface",
+      "activityType": "openui",
+      "content": {
+        "surface_id": "surface",
+        "run_id": "run",
+        "program": "root = Card(\"结果\")",
+        "actions": [],
+        "deleted": false,
+        "version": 1
+      }
+    },
+    {
+      "type": "TOOL_CALL_END",
+      "toolCallId": "tool"
+    },
+    {
+      "type": "TOOL_CALL_RESULT",
+      "messageId": "result",
+      "toolCallId": "tool",
+      "role": "tool",
+      "content": "{\"ok\":true}"
+    },
+    {
+      "type": "TOOL_CALL_START",
+      "toolCallId": "approval",
+      "toolCallName": "remove_file"
+    },
+    {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "approval",
+      "delta": "{\"path\":\"中文 文件.txt\"}"
+    },
+    {
+      "type": "TOOL_CALL_END",
+      "toolCallId": "approval"
+    },
+    {
+      "type": "STATE_SNAPSHOT",
+      "snapshot": {
+        "plan": {
+          "step": "completed"
+        }
+      }
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "edit",
+      "activityType": "yzpt.code_change",
+      "content": {
+        "path": "中文 文件.txt",
+        "diff": "- before\n+ after",
+        "content_hash": "hash"
+      }
+    },
+    {
+      "type": "TEXT_MESSAGE_END",
+      "messageId": "answer"
+    },
+    {
+      "type": "RUN_FINISHED",
+      "threadId": "chat",
+      "runId": "run",
+      "outcome": {
+        "type": "interrupt",
+        "interrupts": [
+          {
+            "id": "approve",
+            "reason": "approval",
+            "toolCallId": "approval"
+          }
+        ]
+      }
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "surface",
+      "activityType": "openui",
+      "content": {
+        "surface_id": "surface",
+        "run_id": "run",
+        "program": "root = Card(\"迟到补丁\")",
+        "actions": [],
+        "deleted": false,
+        "version": 2
+      }
+    },
+    {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "edit",
+      "activityType": "yzpt.code_change",
+      "replace": false,
+      "content": {
+        "path": "ignored",
+        "diff": "ignored",
+        "content_hash": "ignored"
+      }
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "终态后补充"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "new-late",
+      "delta": "独立"
+    },
+    {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "answer",
+      "delta": "交错文本"
+    },
+    {
+      "type": "SUBAGENT_STARTED",
+      "subagentRunId": "child",
+      "name": "检查"
+    },
+    {
+      "type": "SUBAGENT_FINISHED",
+      "subagentRunId": "child"
+    }
+  ]
+}
