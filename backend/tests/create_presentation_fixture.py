@@ -43,15 +43,18 @@ def main():
         sensor = ws.list("sensor")[0]["id"]
         result["experiment"] = experiment["id"]
         context_test = "--workflow-context" in sys.argv
+        corrections_test = "--corrections" in sys.argv
         classic_result_test = "--classic-result" in sys.argv
         dates = [date(2025, 3, 20), date(2025, 4, 2), date(2025, 5, 10)]
         if classic_result_test:
             dates = dates[:1]
-        elif context_test:
+        elif context_test or corrections_test:
             dates = dates[:2]
         for index, observed_on in enumerate(dates):
             obs = ensure_observation(ws, experiment["id"], observed_on, sensor)
-            roles = ["rgb"] if context_test or classic_result_test else ["dsm", "rgb"] if index == 1 else ["rgb", "dsm"]
+            roles = ["rgb"] if context_test or classic_result_test or corrections_test else ["dsm", "rgb"] if index == 1 else ["rgb", "dsm"]
+            if corrections_test and index == 0:
+                roles = ["dsm", "rgb"]
             images = {}
             for role in roles:
                 path = directory / f"{observed_on}-{role}.tif"
@@ -61,6 +64,15 @@ def main():
                     values[0] = 45
                     values[1] = 180
                     values[2] = 65
+                if corrections_test and role == "rgb":
+                    # Repeatable high-contrast landmarks, translated in the second observation.
+                    rng = np.random.default_rng(753)
+                    for _ in range(500):
+                        x, y = rng.integers(15, 477, size=2)
+                        w, h = rng.integers(3, 22, size=2)
+                        values[:, y:y+h, x:x+w] = rng.integers(0, 256, size=(3, 1, 1))
+                    if index:
+                        values = np.roll(values, shift=(3, -5), axis=(1, 2))
                 with rasterio.open(path, "w", driver="GTiff", width=512, height=512, count=count,
                                    dtype="uint8", crs=crs,
                                    transform=from_origin(500000, 3300000, .1, .1)) as dst:

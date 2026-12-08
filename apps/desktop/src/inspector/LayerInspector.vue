@@ -4,7 +4,9 @@ import { computed, ref, watch } from 'vue'
 import { useWorkbench } from '../stores/workbench'
 import { t } from '../app/i18n'
 import { thumbnail } from '../app/thumbnails'
-import { bandList, bandPresets, sameBands } from '../map/raster'
+import CorrectionQuality from './CorrectionQuality.vue'
+import { bandList, bandPresets, formatRasterResolution, sameBands } from '../map/raster'
+import { api, unwrap } from '../api/client'
 
 const store = useWorkbench()
 const record = computed(() => store.activeDataset)
@@ -61,13 +63,41 @@ const size = computed(() => {
     ? `${(bytes / 1073741824).toFixed(2)} GB`
     : `${(bytes / 1048576).toFixed(1)} MB`
 })
-const resolution = computed(() => {
-  const value = record.value?.data.meta?.resolution?.[0]
-  if (!value) return '—'
-  return record.value?.data.crs === 'EPSG:4326'
-    ? `${value.toExponential(2)}°`
-    : `${value.toFixed(3)} m`
+const recordedUnit = computed(() => {
+  const meta = record.value?.data.meta
+  const provenance = meta?.provenance as { diagnostics?: { residual_unit?: string } } | undefined
+  return typeof meta?.horizontal_unit === 'string'
+    ? meta.horizontal_unit
+    : provenance?.diagnostics?.residual_unit
 })
+const queriedUnit = ref('')
+watch(
+  [() => record.value?.id, recordedUnit],
+  async ([id, unit], _, cleanup) => {
+    queriedUnit.value = ''
+    const crs = record.value?.data.crs
+    if (!raster.value || !id || !crs || unit || !record.value?.data.meta?.resolution?.length) return
+    let active = true
+    cleanup(() => {
+      active = false
+    })
+    const info = await store.perform(async () =>
+      unwrap(
+        await api().GET('/api/v1/crs/resolution', {
+          params: { query: { dataset_id: id, crs } },
+        }),
+      ),
+    )
+    if (active && info) queriedUnit.value = info.unit
+  },
+  { immediate: true },
+)
+const resolution = computed(() =>
+  formatRasterResolution(
+    record.value?.data.meta?.resolution,
+    recordedUnit.value || queriedUnit.value,
+  ),
+)
 const number = (value: number | undefined) =>
   value === undefined || value === null
     ? '—'
@@ -211,6 +241,7 @@ const number = (value: number | undefined) =>
         <dd class="mono">{{ record.data.crs || '—' }}</dd>
       </dl>
     </section>
+    <CorrectionQuality v-if="raster" :record="record" />
     <section v-if="raster && stats.length" class="inspector-section">
       <h3>{{ t('statistics') }}</h3>
       <table class="mini-table">

@@ -70,7 +70,7 @@ test('start → project → experiment → observation with imagery → grid plo
 
     // New project: folder → name is derived → region code.
     await choose(workspace)
-    await page.keyboard.press('ControlOrMeta+n')
+    await page.locator('.launcher-tile.primary').press('ControlOrMeta+n')
     const modal = page.getByRole('dialog')
     await modal.getByRole('button', { name: '选择', exact: true }).click()
     await expect(modal.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('中文 项目')
@@ -82,7 +82,11 @@ test('start → project → experiment → observation with imagery → grid plo
       'aria-pressed',
       'true',
     )
-    await expect(page.getByRole('textbox', { name: '任务目标', exact: true })).toBeDisabled()
+    const prompt = page.getByRole('textbox', { name: '任务目标', exact: true })
+    await expect(prompt).toBeEditable()
+    await prompt.fill('查看当前项目')
+    await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled()
+    await prompt.fill('')
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
     await expect(page.locator('.ribbon')).toBeVisible()
     await expect(page.locator('.overview h1')).toHaveText('育种验证项目')
@@ -516,8 +520,8 @@ test('start → project → experiment → observation with imagery → grid plo
     await tool.getByRole('button', { name: '重做', exact: true }).click()
     await expect(tool.locator('.control-points tbody tr')).toHaveCount(1)
     await tool.getByRole('button', { name: '从地图取点', exact: true }).click()
-    await at(0.5, 0.5)
-    await expect(tool.getByRole('spinbutton', { name: '源 X 1', exact: true })).not.toHaveValue('0')
+    await tool.locator('.pick-canvas').click()
+    await expect(tool.getByRole('spinbutton', { name: '源 X 1', exact: true })).not.toHaveValue('')
     await shot(page, 'desktop-m4-correction')
     await tool.getByRole('button', { name: '取消', exact: true }).last().click()
     await expect(tool).toHaveCount(0)
@@ -619,8 +623,8 @@ test('start → project → experiment → observation with imagery → grid plo
     await shot(page, 'desktop-light')
     await page.getByRole('button', { name: 'Agentic', exact: true }).click()
     await expect(page.locator('.conversation')).toBeVisible()
-    await page.locator('.primary-nav').getByRole('button', { name: '地图', exact: true }).click()
-    await expect(page.locator('.shared-evidence .map-canvas')).toBeAttached()
+    await page.locator('.context-panel').getByRole('tab', { name: '地图', exact: true }).click()
+    await expect(page.locator('.shared-evidence .map-canvas')).toBeVisible()
     await shot(page, 'agentic-light')
     await page.getByRole('button', { name: 'Classic', exact: true }).click()
     const viewSaved = page.waitForResponse(

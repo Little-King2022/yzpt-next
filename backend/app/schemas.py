@@ -105,6 +105,22 @@ class LayerStyle(BaseModel):
     order: int = 0
 
 
+class CalibrationBand(BaseModel):
+    index: int
+    name: str
+    colorinterp: str
+    scale: float | None
+    offset: float | None
+    unit: str | None
+
+
+class CalibrationHeader(BaseModel):
+    revision: str
+    bands: list[CalibrationBand]
+    physical_quantity: str | None
+    supported_inputs: list[Literal["digital_number", "toa_reflectance", "radiance"]]
+
+
 class DatasetMeta(BaseModel):
     model_config = ConfigDict(extra="allow")
     count: int = 0

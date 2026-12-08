@@ -1,4 +1,17 @@
 import type { RecordView } from '../stores/workbench'
+import { resolutionUnit } from '../app/crs'
+
+export function formatRasterResolution(values: number[] | undefined, unit?: string) {
+  if (!values?.length || values.some((value) => !Number.isFinite(value) || value <= 0)) return '—'
+  const formatted = new Intl.NumberFormat('zh-CN', {
+    maximumSignificantDigits: 6,
+    useGrouping: false,
+  })
+  const dimensions = values[1] && values[0] !== values[1] ? values.slice(0, 2) : [values[0]]
+  const size = dimensions.map((value) => formatted.format(value)).join(' × ')
+  const suffix = unit ? resolutionUnit(unit) : ''
+  return suffix === '°' ? size + suffix : [size, suffix].filter(Boolean).join(' ')
+}
 
 export interface BandInfo {
   index: number

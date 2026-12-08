@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from ..core import Settings, UserError, explicit_source_directories, now
 from ..db import MODEL_FRAME_PENDING, Workspace
-from ..services.observations import observation_summary
+from ..services.observations import observation_dataset_revisions, observation_summary
 from .clock import clock_instruction
 from .config import ModelConfiguration
 from .job_watches import JobWatches
@@ -246,6 +246,10 @@ class AgentRuntimeService:
                 "resolved_references": references, "attachments": attached,
                 "prompt_source_paths": prompt_sources,
             }
+            if observation_id and context.get("next_offset") is not None:
+                payload["extra_dataset_revisions"] = observation_dataset_revisions(
+                    self.ws, observation_id, context["next_offset"],
+                )
             run = self.repository.create_run(
                 body.request_id, payload, view.config.model_dump(mode="json")
             )
@@ -523,7 +527,7 @@ class AgentRuntimeService:
                     *([] if self.profile == "modelops" else [Toolset(toolset=enabled_tools(proposal_tools(read_only=True)), id="plot_proposals", defer_loading=True,
                             description="Read-only saved plot metadata and draft versions for independent checks; edits belong to the parent Agent"),
                     Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
-                            description="Preprocessing Jobs and native code with real evidence"),
+                            description="Raster calibration, atmospheric/geometric correction, registration, preprocessing Jobs and native code"),
                     Toolset(toolset=enabled_tools(phenotyping_tools(read_only=deps.read_only)),
                             id="phenotyping", defer_loading=True,
                             description="Scientific plot measurements, QC, coverage/ExG/indices and reproducible Recipes"),
@@ -556,7 +560,7 @@ class AgentRuntimeService:
                 Toolset(toolset=enabled_tools(proposal_tools()), id="plot_proposals", defer_loading=True,
                         description="Read saved plots and apply versioned task-authorized geometry or property edits; preserve conflicting manual drafts"),
                 Toolset(toolset=enabled_tools(compute_tools()), id="domain_compute", defer_loading=True,
-                        description="Implemented preprocessing, Job inspection and native execution"),
+                        description="Raster calibration, atmospheric/geometric correction, image registration, preprocessing, Job inspection and native execution"),
                 SubAgents(agents=[SubAgent(child,
                                            max_calls=2, on_failure="独立检查未完成，请查看实际状态")],
                           forward_usage=True, max_depth=2, event_stream_handler=child_events),
@@ -1186,6 +1190,11 @@ class AgentRuntimeService:
                         except UserError:
                             actual = None
                     changed = changed or actual is None or actual.get("revision") != item["revision"]
+                root_run = (self.repository.get_run(run["root_run_id"])
+                            if run.get("root_run_id") and run["root_run_id"] != run_id else run)
+                if extra := root_run.get("extra_dataset_revisions"):
+                    revisions = observation_dataset_revisions(self.ws, run["observation_id"])
+                    changed = changed or any(revisions.get(key) != value for key, value in extra.items())
                 if changed:
                     self.repository.acknowledge_control(run_id, request_id, "rejected")
                     raise UserError("观测版本已改变，请创建新任务", "revision_conflict", 409)

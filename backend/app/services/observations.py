@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, literal_column, select
 
-from ..db import Plot, Workspace
+from ..db import Entity, Plot, Workspace
 from ..schemas import Record
 
 
@@ -55,14 +55,29 @@ def saved_plot_counts(workspace: Workspace) -> dict[str, int]:
         ).all())
 
 
+def _observation_datasets(observation_id: str):
+    return select(Entity).where(
+        Entity.kind == "dataset", Entity.parent_id == observation_id, Entity.deleted_at.is_(None),
+    ).order_by(Entity.created_at, literal_column("entity.rowid"))
+
+
+def observation_dataset_revisions(workspace: Workspace, observation_id: str, offset: int = 0) -> dict[str, str]:
+    """Read only record identities and versions when freezing or verifying a run's input scope."""
+    query = _observation_datasets(observation_id).with_only_columns(Entity.id, Entity.updated_at)
+    with workspace.session() as session:
+        return dict(session.execute(query.offset(offset)).all())
+
+
 def observation_summary(
     workspace: Workspace, observation_id: str, offset: int = 0, limit: int = 50,
 ) -> ObservationSummary:
     record = Record.model_validate(workspace.get("observation", observation_id))
-    datasets = workspace.list("dataset", observation_id)
+    query = _observation_datasets(observation_id)
+    with workspace.session() as session:
+        dataset_count = session.scalar(query.order_by(None).with_only_columns(func.count(), maintain_column_froms=True))
+        page = [workspace.serialize(row) for row in session.scalars(query.offset(offset).limit(min(max(limit, 1), 100)))]
     sensor_id = getattr(record.data, "sensor_profile_id", None)
     sensor = workspace.get("sensor", sensor_id) if sensor_id else None
-    page = datasets[offset:offset + min(max(limit, 1), 100)]
     return ObservationSummary(
         id=record.id, name=record.name, experiment_id=record.parent_id or "",
         revision=record.updated_at, observed_at=record.data.observed_at,
@@ -78,8 +93,8 @@ def observation_summary(
             bbox=item["data"].get("bbox", []), size_bytes=item["data"].get("size_bytes", 0),
             metadata=bounded_metadata(item["data"].get("meta", {})),
             content_sha256=item["data"].get("sha256"),
-        ) for item in page], dataset_count=len(datasets),
-        next_offset=offset + len(page) if offset + len(page) < len(datasets) else None,
+        ) for item in page], dataset_count=dataset_count,
+        next_offset=offset + len(page) if offset + len(page) < dataset_count else None,
     )
 
 
@@ -88,7 +103,7 @@ def bounded_metadata(metadata: dict) -> dict:
     keys = {
         "width", "height", "count", "dtype", "nodata", "resolution", "pixel_size",
         "driver", "crs", "unit", "row_count", "plot_count", "source_dataset_id",
-        "data_role", "vertical_unit", "vertical_datum",
+        "data_role", "vertical_unit", "vertical_datum", "physical_quantity",
     }
     result = {
         key: value for key, value in metadata.items()

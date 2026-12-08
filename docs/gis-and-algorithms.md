@@ -43,7 +43,20 @@
 
 IO 作业取得 CPU 槽后计算 GDAL 块缓存：`clamp(available_mb × 0.15 / cpu_slots, 256, min(2048, total_mb × 0.10))`，向下取 64 MB 倍数。优先级为 `YZPT_JOB_GDAL_CACHE` > 手动 > 自动，手动范围 128 MB 至总内存一半；API 缓存 384 MB，自动标注沿自身策略。缓存预算随 Job 记录，不设全局内存通过上限。
 
-辐射／几何校正及空间配准只有草稿、控制点、CSV 和撤销交互，执行禁用。大气校正只有 `wip` 入口；不得用于宣称跨期影像已完成辐射或几何统一。
+## 影像校正
+
+Classic 从「数据处理 → 校正」选择工具、源栅格与方法。Agentic 可在已绑定观测的对话里读取波段头信息，补齐标定资料后提交同一作业。成功后，任务中心和观测图层可打开派生 COG。输出保留输入数据集、版本、参数、方法诊断和软件版本。原图可继续用于复核。
+
+| 工具 | 输入与方法 | 输出与检查 |
+|---|---|---|
+| 辐射校正 | 原始 DN 按传感器系数逐波段计算 `gain × DN + offset`。经验线法用至少两块具有不同亮度的标定板，按波段拟合平均 DN 与已知反射率 | Float32 辐亮度或反射率。记录系数、有效像元、超范围计数。经验线另有拟合 RMSE 与外推像元数 |
+| 大气校正 | DOS1 接受太阳高度角已校正的大气顶反射率，按存储比例读成物理值。6S 系数法接受入瞳辐亮度（W/(m²·sr·µm)）和对应采集条件、光谱响应下的逐波段 xa、xb、xc | 输出地表反射率估计。DOS1 默认取全景各波段最低 0.01% 分位，以 0.01 反射率作为暗目标，扣除超过此值的路径反射率。6S 系数法计算 `y=xa×L−xb`、`ρ=y/(1+xc×y)`。保留有效的负反射率和大于 1 的结果以供复核 |
+| 几何校正 | 已有地理参考的栅格，至少三对不共线的控制点。源坐标使用源 CRS，目标坐标使用指定目标 CRS，顺序为 X、Y。可指定输出像元大小与重采样方法 | 依据源像元坐标和目标控制点拟合一阶仿射变换，对原始波段重采样。保存变换参数、目标格网、逐点残差、总体和像素 RMSE |
+| 空间配准 | 选择移动影像和同试验的参考影像。手动模式接受各自 CRS 下的同名点。自动模式在缩略影像中进行 ORB 双向匹配和仿射 RANSAC 筛选，在分散的匹配点附近用归一化互相关和峰值插值细化位置 | 使用参考影像的精确 CRS、仿射格网和行列数，输出移动影像波段。记录匹配数、内点、亚像素精化数和所用位置。精化点覆盖不足时使用通过质控的初始匹配，纹理不足或无有效匹配时可改用手动点 |
+
+标定系数的物理量与单位来自传感器资料或标定实验，透明度波段只用于掩膜。已标为高程、温度、分类掩膜或表型指数的栅格不能参与光学定标。DOS1 依赖场景中存在适合的暗目标。6S 系数须在外部按观测几何、大气和气溶胶条件计算。三点仿射的残差自由度为零，检验定位精度需另留独立检查点。类别掩膜使用最近邻或众数重采样，保留类别图例。连续栅格可选双线性。
+
+方法参考包括 [GRASS 的辐射定标](https://github.com/OSGeo/grass/tree/main/imagery/i.landsat.toar)、[Remotior Sensus 的 DOS1](https://github.com/semiautomaticgit/remotior_sensus/blob/master/src/remotior_sensus/tools/preprocess_products.py)、[多板经验线参考实现](https://github.com/krupma06/uav_sensor_validation_workflow/blob/main/radiometric_converter.py)、[6S 系数实例](https://blog.rtwilson.com/mismatch-between-6s-atmospheric-correction-results-those-from-coefficients/)、[Rasterio 的重采样实现](https://github.com/rasterio/rasterio/blob/main/rasterio/rio/warp.py)和 [OpenCV 的特征匹配与一致性筛选](https://github.com/opencv/opencv/blob/5.x/doc/tutorials/features/akaze_tracking/akaze_tracking.markdown)。
 
 ## 表型测量
 

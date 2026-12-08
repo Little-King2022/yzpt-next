@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Callable
@@ -8,6 +9,7 @@ from typing import Callable
 import numpy as np
 import rasterio
 from rasterio.enums import Resampling
+from rasterio.errors import NotGeoreferencedWarning
 from rasterio.shutil import copy as raster_copy
 from rasterio.transform import from_origin
 from rasterio.vrt import WarpedVRT
@@ -18,6 +20,19 @@ from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
 
 from ..core import UserError
+
+
+def declared_band_units(source) -> tuple[str | None, ...]:
+    """Read band units without GDAL's fallback to a GeoTIFF vertical CRS axis unit."""
+    if source.driver != "GTiff" or not any(source.units):
+        return source.units
+    # GTiffRasterBand::GetUnitType falls through to the projection whenever the
+    # band has no UnitType. An independent header-only open retains UnitType
+    # metadata but intentionally suppresses georeferencing for this query.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        with rasterio.open(source.name, GEOREF_SOURCES="NONE") as header:
+            return header.units
 
 
 def native_grid(source, crs):

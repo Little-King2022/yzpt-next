@@ -41,7 +41,7 @@ Treat UI as a product, not a tutorial. Don't explain what the user can already u
 2. 新代码只放在本目录（`apps/`、`packages/`、`backend/`、`resources/`）。
 3. 决策以用户最新明确指令与 [现行决策](docs/decisions.md) 的现行决定为准；已有授权不重复询问。功能范围见[产品与功能](docs/product.md)，后续工作见[待办与验收](docs/backlog.md)。发现尚无决定的实质范围冲突时提出具体方案，不自行改产品方向。
 4. 新 Agent 产品方向按 D-43–D-78 的现行决定；传统业务语义的依据顺序：V2.0 设计稿（`..\DOC\参考资料\250218-...pdf`）> 旧代码实际行为 > 旧 README。发现不一致时记入[待办与验收](docs/backlog.md)的待决定项，不要悄悄选一个。
-5. **不写假数据、不做演示性固定结果**。未实现的功能通过命令 `flag` 处理（见[界面与交互](docs/interface.md)）：`wip` = 保留入口、不执行；`stub` = 打开完整交互界面但执行动作禁用（辐射校正、几何校正、空间配准，见 D-21）。
+5. **不写假数据、不做演示性固定结果**。未实现的功能通过命令 `flag` 处理（见[界面与交互](docs/interface.md)）：`wip` = 保留入口、不执行；`stub` = 打开完整交互界面但执行动作禁用。影像校正的执行口径见 D-21 和 [GIS 与算法](docs/gis-and-algorithms.md#影像校正)。
 6. 未经用户同意不执行 `svn` / `git` 的提交与推送；不把 `node_modules`、`.venv`、`dist`、`*.tif` 等纳入版本控制。
 7. **个人私有、非商业项目（D-33）**：不开源，**不考虑开源许可证与合规**——不加 SPDX 文件头、不做依赖许可证准入或扫描、不维护第三方声明。也**不做授权/注册码/机器指纹/试用限制**；不要把旧 `Registion/LL.Register` 的逻辑搬进来。
 8. **仓库卫生**：不提交密钥/令牌、旧 venv、旧闭源 DLL（新架构不需要）、GB 级影像。

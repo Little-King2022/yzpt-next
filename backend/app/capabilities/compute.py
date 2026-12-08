@@ -14,9 +14,10 @@ from ..agent.native import NativeExecutionRequest, NativeExecutionResult, Native
 from ..agent.proposals import ProposalPatch, ProposalView
 from ..core import UserError
 from ..preprocess.tools import Request as PreprocessRequest
-from ..schemas import ElevationMetadata, JobView
-from ..services.preprocessing import submit_preprocessing
+from ..schemas import CalibrationHeader, ElevationMetadata, JobView
+from ..services.preprocessing import CORRECTION_TITLES, calibration_header, submit_preprocessing
 from .context import AgentDependencies
+from .corrections import register_correction_tools
 
 
 class CapabilitySummary(BaseModel):
@@ -33,6 +34,29 @@ class CapabilitySummary(BaseModel):
 class NativeToolResult(BaseModel):
     execution: NativeExecutionResult
     artifact_ids: list[str]
+
+
+def _input_revision(
+    deps: AgentDependencies, dataset_id: str, frozen: dict[str, str], supplied: str | None,
+    derived: set[str], *, reference: bool, root_run: dict,
+) -> str:
+    revision = frozen.get(dataset_id)
+    if revision is None:
+        if dataset_id in derived and supplied:
+            return supplied
+        record = deps.workspace.get("dataset", dataset_id)
+        if record["parent_id"] != deps.observation_id and reference and supplied:
+            return supplied
+        # Older paginated snapshots persisted only the first page. The root timestamp was
+        # recorded under the same workspace lock; a later live revision cannot prove membership.
+        if (record["parent_id"] == deps.observation_id and deps.context.get("next_offset") is not None
+                and "extra_dataset_revisions" not in root_run and record["updated_at"] < root_run["created_at"]):
+            revision = record["updated_at"]
+        else:
+            raise UserError("输入未绑定，请读取派生产物版本或创建新任务", "input_not_bound", 409)
+    if supplied is not None and supplied != revision:
+        raise UserError("输入版本与当前任务绑定的版本不同", "revision_conflict", 409)
+    return revision
 
 
 def capability_catalog() -> list[CapabilitySummary]:
@@ -109,6 +133,21 @@ def agent_job_view(job: dict) -> JobView:
     """Keep immutable bulk input snapshots local, never in a model's tool response."""
     params = {key: value for key, value in job.get("params", {}).items() if not key.startswith("_")}
     result = job.get("result")
+    if params.get("tool") in CORRECTION_TITLES:
+        if points := params.pop("points", None):
+            params["point_count"] = len(points)
+        if result and result.get("datasets"):
+            brief = []
+            for dataset in result["datasets"]:
+                diagnostics = dataset.get("meta", {}).get("provenance", {}).get("diagnostics", {})
+                summary = {k: v for k, v in diagnostics.items() if k not in {"residuals", "matching", "bands"}}
+                if diagnostics.get("bands"):
+                    summary["bands"] = diagnostics["bands"][:32]
+                    summary["band_count"] = len(diagnostics["bands"])
+                if matching := diagnostics.get("matching"):
+                    summary["matching"] = {k: v for k, v in matching.items() if k != "points"}
+                brief.append({"id": dataset["id"], "name": dataset["name"], "diagnostics": summary})
+            result = result | {"datasets": brief}
     if str(params.get("op", "")).startswith("image_study_"):
         params.pop("rows", None)
         if isinstance(request := params.get("request"), dict) and "script" in request:
@@ -129,6 +168,15 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
     tools = FunctionToolset[AgentDependencies]()
 
     @tools.tool
+    def read_calibration_header(ctx: RunContext[AgentDependencies], dataset_id: str) -> CalibrationHeader:
+        """Read band order, alpha, stored scale/offset, units and known physical quantity before correction."""
+        ctx.deps.check_binding()
+        try:
+            return calibration_header(ctx.deps.workspace, dataset_id)
+        except UserError as error:
+            raise ModelRetry(error.title) from error
+
+    @tools.tool
     async def submit_preprocess(
         ctx: RunContext[AgentDependencies], request: PreprocessRequest,
         input_revisions: dict[str, str] | None = None,
@@ -136,7 +184,8 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
         """Submit an implemented preprocessing operation through the same service as Classic.
 
         Returns a persistent Job reference. Call await_jobs to continue when the Job finishes.
-        Does not implement radiometric/geometric correction, registration or phenotype measurements.
+        For raster corrections use calibrate_raster, correct_atmosphere, correct_geometry or
+        register_raster. These expose the individual methods and their physical inputs directly.
         """
         deps = ctx.deps
         deps.check_binding()
@@ -167,10 +216,11 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
 
                     repository = AgentRepository(deps.workspace)
                     current_run = repository.get_run(ctx.run_id or deps.run_id)
-                    allowed_owners.update(
-                        run["id"] for run in repository.list_runs()
-                        if run["root_run_id"] == current_run["root_run_id"]
-                    )
+                    root_id = current_run["root_run_id"]
+                    root_run = current_run if current_run["id"] == root_id else repository.get_run(root_id)
+                    allowed_owners.update(repository.run_ids_in_root(root_id))
+                    frozen = {dataset["id"]: dataset["revision"] for dataset in deps.context.get("datasets", [])}
+                    frozen.update(root_run.get("extra_dataset_revisions", {}))
                     derived = set()
                     for job in deps.jobs.list():
                         if job.get("owner_run_id") in allowed_owners and job["state"] == "succeeded":
@@ -178,16 +228,13 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
                             derived.update(result.get("dataset_ids", []))
                             if result.get("dataset_id"):
                                 derived.add(result["dataset_id"])
-                    for item in request.params.inputs:
+                    for index, item in enumerate(request.params.inputs):
                         if item.dataset_id:
-                            saved = next((dataset for dataset in deps.context.get("datasets", [])
-                                          if dataset["id"] == item.dataset_id), None)
-                            if saved:
-                                revisions[item.dataset_id] = saved["revision"]
-                            elif item.dataset_id in derived and (input_revisions or {}).get(item.dataset_id):
-                                revisions[item.dataset_id] = input_revisions[item.dataset_id]
-                            else:
-                                raise UserError("输入未绑定，请读取派生产物版本或创建新任务", "input_not_bound", 409)
+                            revisions[item.dataset_id] = _input_revision(
+                                deps, item.dataset_id, frozen, (input_revisions or {}).get(item.dataset_id),
+                                derived, reference=request.params.tool == "registration" and index == 1,
+                                root_run=root_run,
+                            )
                 result = submit_preprocessing(
                     deps.workspace, deps.jobs, deps.access, deps.plots, request,
                     operation_key=key, owner_run_id=ctx.run_id or deps.run_id, request_hash=digest,
@@ -201,6 +248,8 @@ def compute_tools() -> FunctionToolset[AgentDependencies]:
             return agent_job_view(result)
         except UserError as error:
             raise ModelRetry(error.title) from error
+
+    register_correction_tools(tools, submit_preprocess)
 
     @tools.tool
     def read_job(ctx: RunContext[AgentDependencies], job_id: str) -> JobView:

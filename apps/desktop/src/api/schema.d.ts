@@ -3533,6 +3533,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/datasets/{identifier}/calibration-header": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Calibration Header */
+        get: operations["get_calibration_header_api_v1_datasets__identifier__calibration_header_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/crs": {
         parameters: {
             query?: never;
@@ -5688,6 +5705,58 @@ export interface components {
              */
             max_seconds: number;
         };
+        /** Atmospheric */
+        Atmospheric: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "atmospheric";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "dos1" | "sixs_coefficients";
+            /**
+             * Input Quantity
+             * @enum {string}
+             */
+            input_quantity: "toa_reflectance" | "radiance";
+            /**
+             * Dark Percentile
+             * @description Lower-tail percentile in percent
+             * @default 0.01
+             */
+            dark_percentile: number;
+            /**
+             * Dark Reflectance
+             * @default 0.01
+             */
+            dark_reflectance: number;
+            /** Xa */
+            xa?: number[] | null;
+            /** Xb */
+            xb?: number[] | null;
+            /** Xc */
+            xc?: number[] | null;
+        };
         /** AttachmentMember */
         AttachmentMember: {
             /** Name */
@@ -6156,6 +6225,32 @@ export interface components {
             /** Heartbeat Updated At */
             heartbeat_updated_at: string;
         };
+        /** CalibrationBand */
+        CalibrationBand: {
+            /** Index */
+            index: number;
+            /** Name */
+            name: string;
+            /** Colorinterp */
+            colorinterp: string;
+            /** Scale */
+            scale: number | null;
+            /** Offset */
+            offset: number | null;
+            /** Unit */
+            unit: string | null;
+        };
+        /** CalibrationHeader */
+        CalibrationHeader: {
+            /** Revision */
+            revision: string;
+            /** Bands */
+            bands: components["schemas"]["CalibrationBand"][];
+            /** Physical Quantity */
+            physical_quantity: string | null;
+            /** Supported Inputs */
+            supported_inputs: ("digital_number" | "toa_reflectance" | "radiance")[];
+        };
         /** CandidateReference */
         CandidateReference: {
             /**
@@ -6324,6 +6419,22 @@ export interface components {
             trial_plot_uid: string;
             /** Inputs */
             inputs: components["schemas"]["ComparisonInput"][];
+        };
+        /**
+         * ControlPoint
+         * @description Source raster CRS coordinates and destination CRS coordinates, in traditional x/y order.
+         */
+        ControlPoint: {
+            /** Id */
+            id: string;
+            /** Src X */
+            src_x: number;
+            /** Src Y */
+            src_y: number;
+            /** Dst X */
+            dst_x: number;
+            /** Dst Y */
+            dst_y: number;
         };
         /** Convert */
         Convert: {
@@ -7368,6 +7479,43 @@ export interface components {
              * @default 0
              */
             order: number;
+        };
+        /** Geometric */
+        Geometric: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * Method
+             * @default affine
+             * @constant
+             */
+            method: "affine";
+            /** Points */
+            points: components["schemas"]["ControlPoint"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "geometric";
+            /** Crs */
+            crs: string;
+            /** Resolution */
+            resolution?: number | null;
         };
         /** Geometry */
         Geometry: {
@@ -9002,6 +9150,13 @@ export interface components {
              */
             aggregation: "mean";
         };
+        /** PanelReading */
+        PanelReading: {
+            /** Dn */
+            dn: number[];
+            /** Reflectance */
+            reflectance: number[];
+        };
         /** PathRequest */
         PathRequest: {
             /** Path */
@@ -9572,6 +9727,44 @@ export interface components {
             /** Source Proposal Id */
             source_proposal_id?: string | null;
         };
+        /** Radiometric */
+        Radiometric: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "radiometric";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "gain_offset" | "empirical_line";
+            /** Output Quantity */
+            output_quantity?: ("radiance" | "toa_reflectance" | "surface_reflectance") | null;
+            /** Gains */
+            gains?: number[] | null;
+            /** Offsets */
+            offsets?: number[] | null;
+            /** Panels */
+            panels?: components["schemas"]["PanelReading"][] | null;
+        };
         /** RasterFactor */
         RasterFactor: {
             /** Dataset Id */
@@ -10022,6 +10215,42 @@ export interface components {
              */
             training_gsd_cm?: number | null;
         };
+        /**
+         * Registration
+         * @description Place the source on the exact grid of the second (reference) input.
+         */
+        Registration: {
+            /** Observation Id */
+            observation_id: string;
+            /** Target Observation Id */
+            target_observation_id?: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["Input"][];
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Resampling
+             * @default nearest
+             * @enum {string}
+             */
+            resampling: "nearest" | "bilinear" | "cubic" | "average" | "mode";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tool: "registration";
+            /**
+             * Method
+             * @default affine
+             * @enum {string}
+             */
+            method: "affine" | "automatic";
+            /** Points */
+            points?: components["schemas"]["ControlPoint"][];
+        };
         /** RegressionMetrics */
         RegressionMetrics: {
             /** N */
@@ -10191,7 +10420,7 @@ export interface components {
              */
             type: "preprocess";
             /** Params */
-            params: components["schemas"]["Reproject"] | components["schemas"]["Resample"] | components["schemas"]["Standardize"] | components["schemas"]["Mosaic"] | components["schemas"]["Stack"] | components["schemas"]["Clip"] | components["schemas"]["PlotSplit"] | components["schemas"]["Convert"];
+            params: components["schemas"]["Reproject"] | components["schemas"]["Resample"] | components["schemas"]["Standardize"] | components["schemas"]["Mosaic"] | components["schemas"]["Stack"] | components["schemas"]["Clip"] | components["schemas"]["PlotSplit"] | components["schemas"]["Convert"] | components["schemas"]["Radiometric"] | components["schemas"]["Atmospheric"] | components["schemas"]["Geometric"] | components["schemas"]["Registration"];
         };
         /** Resample */
         Resample: {
@@ -33069,6 +33298,93 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_calibration_header_api_v1_datasets__identifier__calibration_header_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationHeader"];
+                };
             };
             /** @description Bad Request */
             400: {

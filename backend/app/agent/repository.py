@@ -209,6 +209,8 @@ class AgentRepository:
                 "replaces_run_id": payload.get("replaces_run_id"),
                 "task_id": payload.get("task_id"),
             }
+            if "extra_dataset_revisions" in payload:
+                data["extra_dataset_revisions"] = payload["extra_dataset_revisions"]
             session.add(
                 AgentRun(
                     id=identifier,
@@ -271,6 +273,12 @@ class AgentRepository:
                 row.data for row in session.scalars(select(AgentRun))
                 if row.data.get("conversation_id") != "bot-heartbeat-internal"
             ]
+
+    def run_ids_in_root(self, root_run_id: str) -> set[str]:
+        with self.ws.session() as session:
+            return set(session.scalars(select(AgentRun.id).where(
+                json_text(AgentRun.data, "root_run_id") == root_run_id,
+            )))
 
     def job_watch_runs(self) -> list[dict]:
         with self.ws.session() as session:
@@ -617,6 +625,8 @@ class AgentRepository:
                     "job_watch_job_ids": [],
                     "job_watch_mode": None,
                 }
+                # Descendants resolve off-page bindings from the original root snapshot.
+                data.pop("extra_dataset_revisions", None)
                 successor = AgentRun(
                     id=identifier,
                     request_id=request_id,

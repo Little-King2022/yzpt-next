@@ -135,8 +135,110 @@ class Convert(Base):
     add_to_observation: bool = False
 
 
+class PanelReading(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    dn: list[float] = Field(min_length=1)
+    reflectance: list[Annotated[float, Field(ge=0, le=1)]] = Field(min_length=1)
+
+
+class ControlPoint(BaseModel):
+    """Source raster CRS coordinates and destination CRS coordinates, in traditional x/y order."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    id: str = Field(min_length=1, max_length=128)
+    src_x: float
+    src_y: float
+    dst_x: float
+    dst_y: float
+
+
+class Correction(Base):
+    @model_validator(mode="after")
+    def correction_inputs(self):
+        expected = 2 if self.tool == "registration" else 1
+        if (len(self.inputs) != expected or any(not item.dataset_id or item.bands is not None
+                                               for item in self.inputs)
+                or len({item.dataset_id for item in self.inputs}) != expected):
+            raise ValueError("请选择源栅格的所有波段，配准另需一幅不同的参考栅格")
+        return self
+
+
+class Radiometric(Correction):
+    tool: Literal["radiometric"]
+    method: Literal["gain_offset", "empirical_line"]
+    output_quantity: Literal["radiance", "toa_reflectance", "surface_reflectance"] | None = None
+    gains: list[float] | None = None
+    offsets: list[float] | None = None
+    panels: list[PanelReading] | None = Field(default=None, min_length=2)
+
+    @model_validator(mode="after")
+    def calibration(self):
+        if self.method == "gain_offset":
+            if (not self.gains or not self.offsets or len(self.gains) != len(self.offsets)
+                    or not self.output_quantity or self.panels is not None):
+                raise ValueError("请逐波段给出增益、偏移和定标后的物理量")
+        elif (not self.panels or self.gains is not None or self.offsets is not None
+              or self.output_quantity not in (None, "surface_reflectance")):
+            raise ValueError("经验线法需要至少两块标定板的实测 DN 与已知反射率")
+        return self
+
+
+class Atmospheric(Correction):
+    tool: Literal["atmospheric"]
+    method: Literal["dos1", "sixs_coefficients"]
+    input_quantity: Literal["toa_reflectance", "radiance"]
+    dark_percentile: float = Field(default=0.01, gt=0, le=5, description="Lower-tail percentile in percent")
+    dark_reflectance: float = Field(default=0.01, ge=0, lt=1)
+    xa: list[float] | None = None
+    xb: list[float] | None = None
+    xc: list[float] | None = None
+
+    @model_validator(mode="after")
+    def atmospheric_method(self):
+        if self.method == "dos1":
+            if self.input_quantity != "toa_reflectance" or any(v is not None for v in (self.xa, self.xb, self.xc)):
+                raise ValueError("DOS1 需要已校正太阳高度角的大气顶反射率")
+        elif (self.input_quantity != "radiance" or not self.xa or not self.xb or not self.xc
+              or len({len(self.xa), len(self.xb), len(self.xc)}) != 1):
+            raise ValueError("6S 校正需要入瞳辐亮度以及逐波段的大气系数 xa、xb、xc")
+        return self
+
+
+class SpatialCorrection(Correction):
+    method: Literal["affine"] = "affine"
+    points: list[ControlPoint] = Field(min_length=3, max_length=4096)
+
+
+class Geometric(SpatialCorrection):
+    tool: Literal["geometric"]
+    crs: str
+    resolution: float | None = Field(default=None, gt=0)
+
+    @field_validator("crs")
+    @classmethod
+    def valid_target_crs(cls, value: str):
+        return Reproject.valid_crs(value)
+
+
+class Registration(Correction):
+    """Place the source on the exact grid of the second (reference) input."""
+
+    tool: Literal["registration"]
+    method: Literal["affine", "automatic"] = "affine"
+    points: list[ControlPoint] = Field(default_factory=list, max_length=4096)
+
+    @model_validator(mode="after")
+    def registration_points(self):
+        if self.method == "affine" and len(self.points) < 3:
+            raise ValueError("手动配准至少需要三对控制点")
+        if self.method == "automatic" and self.points:
+            raise ValueError("使用已有控制点时请选择手动配准")
+        return self
+
+
 Parameters = Annotated[
-    Reproject | Resample | Standardize | Mosaic | Stack | Clip | PlotSplit | Convert,
+    Reproject | Resample | Standardize | Mosaic | Stack | Clip | PlotSplit | Convert
+    | Radiometric | Atmospheric | Geometric | Registration,
     Field(discriminator="tool"),
 ]
 

@@ -91,6 +91,7 @@ pnpm api:generate
 | 变量／测量／分析 | [test_phenotyping.py](../backend/tests/test_phenotyping.py)、[test_analysis.py](../backend/tests/test_analysis.py) |
 | 工作流／精确导航 | [test_trial_workflow.py](../backend/tests/test_trial_workflow.py)、[test_entity_navigation.py](../backend/tests/test_entity_navigation.py) |
 | 株高 | [test_plant_height.py](../backend/tests/test_plant_height.py)、[plant-height.spec.ts](../apps/desktop/tests/e2e/plant-height.spec.ts) |
+| 四项影像校正 | [作业、COG 与真实供应商可选测试](../backend/tests/test_correction_jobs.py)、[辐射与大气数值](../backend/tests/test_radiometry_corrections.py)、[控制点与格网](../backend/tests/test_spatial_corrections.py)、[自动配准精度](../backend/tests/test_registration_matching_precision.py)、[跨页影像版本绑定](../backend/tests/test_agent_paged_inputs.py)、[Classic](../apps/desktop/tests/e2e/corrections.spec.ts)、[Agentic](../apps/desktop/tests/e2e/correction-agent.spec.ts)。可选真实模型测试通过 `YZPT_CORRECTION_LIVE_CONFIG` 指向已有配置，以独立临时工作区运行。 |
 | 双模式／草稿／批次 | [trial-workflow.spec.ts](../apps/desktop/tests/e2e/trial-workflow.spec.ts)、[workflow-context.spec.ts](../apps/desktop/tests/e2e/workflow-context.spec.ts)、[classic-navigation.spec.ts](../apps/desktop/tests/e2e/classic-navigation.spec.ts) |
 | 真实表型与科学扩展 | [accept_phenotyping.py](../resources/tools/accept_phenotyping.py)、[accept_science_extensions.py](../resources/tools/accept_science_extensions.py) |
 | 原生计算／Proposal | [accept_agent_compute.py](../resources/tools/accept_agent_compute.py)、[accept_agent_proposal.py](../resources/tools/accept_agent_proposal.py) |

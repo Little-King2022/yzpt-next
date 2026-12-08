@@ -1,8 +1,16 @@
 import type { components } from '../api/schema'
-import type { TextKey } from './i18n'
+import { t, type TextKey } from './i18n'
 
 export type Parameters = components['schemas']['Request']['params']
-export type ToolId = Parameters['tool']
+export type ToolId = Exclude<
+  Parameters['tool'],
+  'radiometric' | 'geometric' | 'registration' | 'atmospheric'
+>
+export function preprocessingTitle(id?: string): string {
+  if (id === 'geometric' || id === 'registration' || id === 'radiometric' || id === 'atmospheric')
+    return t(id)
+  return id && Object.hasOwn(tools, id) ? t(tools[id as ToolId].title) : ''
+}
 export interface ToolField {
   key: string
   label: TextKey

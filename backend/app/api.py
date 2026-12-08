@@ -816,6 +816,12 @@ def create_app(
 
         cv_service.delete_model(modelops_workspace, identifier)
 
+    @api.get(PREFIX + "/datasets/{identifier}/calibration-header", response_model=s.CalibrationHeader)
+    def get_calibration_header(identifier: str):
+        from .services.preprocessing import calibration_header
+
+        return calibration_header(ws, identifier)
+
     @api.get(PREFIX + "/crs", response_model=list[s.CrsOption])
     def search_crs(q: str = "", near: str | None = None):
         from .preprocess.crs import search
@@ -841,7 +847,7 @@ def create_app(
     @api.put(PREFIX + "/tool-drafts/{observation_id}/{tool}", response_model=s.ToolDraft)
     def save_tool_draft(observation_id: str, tool: str, body: s.ToolDraft):
         ws.get("observation", observation_id)
-        if tool not in ("radiometric", "geometric", "registration"):
+        if tool not in ("radiometric", "geometric", "registration", "atmospheric"):
             raise UserError("校正工具无效", "invalid_tool")
         key = f"tool:{tool}:{observation_id}"
         records = [record for record in ws.list("draft", observation_id) if record["code"] == key]

@@ -40,7 +40,7 @@ describe('M4 tool declarations', () => {
     expect(validFields('resample', { ...defaults('resample'), resampling: 'invalid' })).toBe(false)
     expect(validFields('convert', defaults('convert'))).toBe(false)
   })
-  it('gates plot splitting on saved plots and a raster and honors correction flags', async () => {
+  it('gates plot splitting on saved plots and opens all four correction tools with a raster', async () => {
     setActivePinia(createPinia())
     const store = useWorkbench(),
       commands = useCommands()
@@ -77,16 +77,12 @@ describe('M4 tool declarations', () => {
     ]
     expect(commands.enabled(split)).toBe(true)
     expect(split.featureId).toBe('F-PRE-04')
-    for (const id of ['radiometric', 'geometric', 'registration']) {
+    for (const id of ['radiometric', 'geometric', 'registration', 'atmospheric']) {
       const command = commands.byId[`correction.${id}`]
-      expect(command.flag).toBe('stub')
+      expect(command.flag).toBeUndefined()
       await commands.execute(command.id)
       expect(store.dialog).toBe(`correction:${id}`)
     }
-    store.dialog = null
-    await commands.execute('correction.atmospheric')
-    expect(store.dialog).toBeNull()
-    expect(commands.byId['correction.atmospheric'].flag).toBe('wip')
   })
 })
 describe('control points', () => {

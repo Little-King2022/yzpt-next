@@ -5,6 +5,43 @@ from ..db import Workspace
 from ..jobs import Jobs
 from ..plots import Plots
 from ..preprocess.tools import Request
+from ..schemas import CalibrationBand, CalibrationHeader
+
+CORRECTION_TITLES = {
+    "radiometric": "辐射校正", "geometric": "几何校正",
+    "registration": "空间配准", "atmospheric": "大气校正",
+}
+
+
+def calibration_header(workspace: Workspace, identifier: str) -> CalibrationHeader:
+    import math
+
+    import rasterio
+
+    from ..preprocess.kernel import declared_band_units
+    from ..preprocess.radiometry import supported_inputs
+
+    with workspace.lock:
+        record = workspace.get("dataset", identifier)
+        data = record["data"]
+        if data.get("kind") != "raster":
+            raise UserError("请选择栅格影像", "invalid_input")
+        try:
+            with rasterio.open(inside(workspace.require(), data["path_rel"])) as src:
+                bands = [CalibrationBand(
+                    index=i + 1, name=name or f"Band {i + 1}", colorinterp=color.name,
+                    scale=scale if math.isfinite(scale) else None,
+                    offset=offset if math.isfinite(offset) else None, unit=unit,
+                ) for i, (name, color, scale, offset, unit) in enumerate(zip(
+                    src.descriptions, src.colorinterp, src.scales, src.offsets, declared_band_units(src), strict=True))]
+                meta = data.get("meta", {})
+                quantity = meta.get("physical_quantity") or src.tags().get("YZPT_QUANTITY")
+                allowed = supported_inputs(meta.get("data_role"), quantity,
+                                           [band.unit for band in bands if band.colorinterp != "alpha"])
+                return CalibrationHeader(revision=record["updated_at"], bands=bands,
+                                         physical_quantity=quantity, supported_inputs=allowed)
+        except rasterio.errors.RasterioIOError as error:
+            raise UserError("无法读取栅格影像的波段信息", "input_unreadable") from error
 
 
 def _submit_preprocessing(
@@ -19,12 +56,29 @@ def _submit_preprocessing(
     target = ws.get("observation", params.get("target_observation_id") or observation["id"])
     if target["parent_id"] != observation["parent_id"]:
         raise UserError("目标观测须属于同一实验", "experiment_mismatch")
-    for item in params["inputs"]:
+    for index, item in enumerate(params["inputs"]):
         if item.get("dataset_id"):
             dataset = ws.get("dataset", item["dataset_id"])
-            if dataset["data"].get("kind") != "raster" or dataset["parent_id"] != observation["id"]:
+            reference = params["tool"] == "registration" and index == 1
+            if reference and ws.get("observation", dataset["parent_id"])["parent_id"] != observation["parent_id"]:
+                raise UserError("参考影像须属于同一试验", "experiment_mismatch")
+            if dataset["data"].get("kind") != "raster" or (not reference and dataset["parent_id"] != observation["id"]):
                 raise UserError("须选择当前观测的栅格数据集", "invalid_input")
             item.update(path_rel=dataset["data"]["path_rel"], name=dataset["name"])
+            if params["tool"] in CORRECTION_TITLES:
+                item["revision"] = dataset["updated_at"]
+                if index == 0:
+                    meta = dataset["data"].get("meta", {})
+                    if params["tool"] in {"radiometric", "atmospheric"}:
+                        header = calibration_header(ws, dataset["id"])
+                        if params.get("input_quantity", "digital_number") not in header.supported_inputs:
+                            raise UserError("源影像的类型、单位或物理量不适用于本次光学校正", "quantity_mismatch")
+                    elif meta.get("data_role") in {"plot_mask", "semantic_class_mask"} and params["resampling"] not in {"nearest", "mode"}:
+                        raise UserError("类别影像请使用最近邻或众数重采样", "categorical_resampling")
+                    params["_source_metadata"] = {k: meta[k] for k in (
+                        "bands", "physical_quantity", "unit", "data_role", "vertical_datum", "vertical_unit",
+                        "classes", "class_colors",
+                    ) if k in meta}
         else:
             if params["tool"] != "convert":
                 raise UserError("该工具须选择工作区数据集", "invalid_input")
@@ -54,7 +108,10 @@ def _submit_preprocessing(
         "convert": "格式转换", "standardize": "标准统一", "mosaic": "田块拼接",
         "plot_split": "小区分割", "clip": "影像裁剪", "reproject": "投影转换",
         "resample": "重采样", "stack": "数据合成",
+        **CORRECTION_TITLES,
     }
+    if params["tool"] in CORRECTION_TITLES and not params["name"].strip():
+        params["name"] = f'{params["inputs"][0]["name"]} · {titles[params["tool"]]}'
     if request_hash:
         params["_agent_request_hash"] = request_hash
     options = {}

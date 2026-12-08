@@ -524,19 +524,18 @@ function createRegistry(store: Store) {
           : 'workspace.open && observation.open',
       run: dialog(`preprocess:${id}`),
     })
-  for (const [id, featureId, flag, icon] of [
-    ['radiometric', 'F-PRE-05', 'stub', 'color'],
-    ['geometric', 'F-PRE-06', 'stub', 'frame'],
-    ['registration', 'F-PRE-07', 'stub', 'target'],
-    ['atmospheric', 'F-GIS-14', 'wip', 'weather_sunny'],
+  for (const [id, featureId, icon] of [
+    ['radiometric', 'F-PRE-05', 'color'],
+    ['geometric', 'F-PRE-06', 'frame'],
+    ['registration', 'F-PRE-07', 'target'],
+    ['atmospheric', 'F-GIS-14', 'weather_sunny'],
   ] as const)
     add({
       id: `correction.${id}`,
       title: id,
       icon,
       featureId,
-      flag,
-      when: 'workspace.open && observation.open',
+      when: 'workspace.open && observation.open && data.raster',
       run: dialog(`correction:${id}`),
     })
   for (const [id, title, tab, icon, featureId] of [

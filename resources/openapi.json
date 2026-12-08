@@ -29644,6 +29644,115 @@
         }
       }
     },
+    "/api/v1/datasets/{identifier}/calibration-header": {
+      "get": {
+        "summary": "Get Calibration Header",
+        "operationId": "get_calibration_header_api_v1_datasets__identifier__calibration_header_get",
+        "parameters": [
+          {
+            "name": "identifier",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifier"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrationHeader"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
     "/api/v1/crs": {
       "get": {
         "summary": "Search Crs",
@@ -39229,6 +39338,138 @@
         ],
         "title": "AsrStatus"
       },
+      "Atmospheric": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "atmospheric",
+            "title": "Tool"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "dos1",
+              "sixs_coefficients"
+            ],
+            "title": "Method"
+          },
+          "input_quantity": {
+            "type": "string",
+            "enum": [
+              "toa_reflectance",
+              "radiance"
+            ],
+            "title": "Input Quantity"
+          },
+          "dark_percentile": {
+            "type": "number",
+            "maximum": 5.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Dark Percentile",
+            "description": "Lower-tail percentile in percent",
+            "default": 0.01
+          },
+          "dark_reflectance": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "minimum": 0.0,
+            "title": "Dark Reflectance",
+            "default": 0.01
+          },
+          "xa": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xa"
+          },
+          "xb": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xb"
+          },
+          "xc": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xc"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool",
+          "method",
+          "input_quantity"
+        ],
+        "title": "Atmospheric"
+      },
       "AttachmentMember": {
         "properties": {
           "name": {
@@ -40600,6 +40841,111 @@
         ],
         "title": "BotSoulView"
       },
+      "CalibrationBand": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "colorinterp": {
+            "type": "string",
+            "title": "Colorinterp"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "name",
+          "colorinterp",
+          "scale",
+          "offset",
+          "unit"
+        ],
+        "title": "CalibrationBand"
+      },
+      "CalibrationHeader": {
+        "properties": {
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          },
+          "bands": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationBand"
+            },
+            "type": "array",
+            "title": "Bands"
+          },
+          "physical_quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Physical Quantity"
+          },
+          "supported_inputs": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "digital_number",
+                "toa_reflectance",
+                "radiance"
+              ]
+            },
+            "type": "array",
+            "title": "Supported Inputs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "bands",
+          "physical_quantity",
+          "supported_inputs"
+        ],
+        "title": "CalibrationHeader"
+      },
       "CandidateReference": {
         "properties": {
           "source": {
@@ -41045,6 +41391,43 @@
           "inputs"
         ],
         "title": "ComparisonRequest"
+      },
+      "ControlPoint": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "src_x": {
+            "type": "number",
+            "title": "Src X"
+          },
+          "src_y": {
+            "type": "number",
+            "title": "Src Y"
+          },
+          "dst_x": {
+            "type": "number",
+            "title": "Dst X"
+          },
+          "dst_y": {
+            "type": "number",
+            "title": "Dst Y"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "src_x",
+          "src_y",
+          "dst_x",
+          "dst_y"
+        ],
+        "title": "ControlPoint",
+        "description": "Source raster CRS coordinates and destination CRS coordinates, in traditional x/y order."
       },
       "Convert": {
         "properties": {
@@ -43881,6 +44264,96 @@
           "updated_at"
         ],
         "title": "FolderView"
+      },
+      "Geometric": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "method": {
+            "type": "string",
+            "const": "affine",
+            "title": "Method",
+            "default": "affine"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ControlPoint"
+            },
+            "type": "array",
+            "maxItems": 4096,
+            "minItems": 3,
+            "title": "Points"
+          },
+          "tool": {
+            "type": "string",
+            "const": "geometric",
+            "title": "Tool"
+          },
+          "crs": {
+            "type": "string",
+            "title": "Crs"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "points",
+          "tool",
+          "crs"
+        ],
+        "title": "Geometric"
       },
       "Geometry": {
         "properties": {
@@ -48233,6 +48706,35 @@
         ],
         "title": "PairingRequest"
       },
+      "PanelReading": {
+        "properties": {
+          "dn": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Dn"
+          },
+          "reflectance": {
+            "items": {
+              "type": "number",
+              "maximum": 1.0,
+              "minimum": 0.0
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Reflectance"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dn",
+          "reflectance"
+        ],
+        "title": "PanelReading"
+      },
       "PathRequest": {
         "properties": {
           "path": {
@@ -49657,6 +50159,131 @@
         ],
         "title": "ProposalView"
       },
+      "Radiometric": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "radiometric",
+            "title": "Tool"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "gain_offset",
+              "empirical_line"
+            ],
+            "title": "Method"
+          },
+          "output_quantity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "radiance",
+                  "toa_reflectance",
+                  "surface_reflectance"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Quantity"
+          },
+          "gains": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gains"
+          },
+          "offsets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offsets"
+          },
+          "panels": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PanelReading"
+                },
+                "type": "array",
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Panels"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool",
+          "method"
+        ],
+        "title": "Radiometric"
+      },
       "RasterFactor": {
         "properties": {
           "dataset_id": {
@@ -50825,6 +51452,81 @@
         ],
         "title": "RegisterRequest"
       },
+      "Registration": {
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "title": "Observation Id"
+          },
+          "target_observation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Observation Id"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Input"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "resampling": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "bilinear",
+              "cubic",
+              "average",
+              "mode"
+            ],
+            "title": "Resampling",
+            "default": "nearest"
+          },
+          "tool": {
+            "type": "string",
+            "const": "registration",
+            "title": "Tool"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "affine",
+              "automatic"
+            ],
+            "title": "Method",
+            "default": "affine"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ControlPoint"
+            },
+            "type": "array",
+            "maxItems": 4096,
+            "title": "Points"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "observation_id",
+          "inputs",
+          "tool"
+        ],
+        "title": "Registration",
+        "description": "Place the source on the exact grid of the second (reference) input."
+      },
       "RegressionMetrics": {
         "properties": {
           "n": {
@@ -51281,16 +51983,32 @@
               },
               {
                 "$ref": "#/components/schemas/Convert"
+              },
+              {
+                "$ref": "#/components/schemas/Radiometric"
+              },
+              {
+                "$ref": "#/components/schemas/Atmospheric"
+              },
+              {
+                "$ref": "#/components/schemas/Geometric"
+              },
+              {
+                "$ref": "#/components/schemas/Registration"
               }
             ],
             "title": "Params",
             "discriminator": {
               "propertyName": "tool",
               "mapping": {
+                "atmospheric": "#/components/schemas/Atmospheric",
                 "clip": "#/components/schemas/Clip",
                 "convert": "#/components/schemas/Convert",
+                "geometric": "#/components/schemas/Geometric",
                 "mosaic": "#/components/schemas/Mosaic",
                 "plot_split": "#/components/schemas/PlotSplit",
+                "radiometric": "#/components/schemas/Radiometric",
+                "registration": "#/components/schemas/Registration",
                 "reproject": "#/components/schemas/Reproject",
                 "resample": "#/components/schemas/Resample",
                 "stack": "#/components/schemas/Stack",
