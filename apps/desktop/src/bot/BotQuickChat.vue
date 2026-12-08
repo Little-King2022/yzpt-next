@@ -18,10 +18,10 @@ const { dictation, finishing, toggleVoice } = useDictation(input, toRef(agent, '
 const voice = () => workbench.perform(toggleVoice)
 const history = ref<HTMLElement>()
 const recent = computed(() => agent.botTurns.slice(-3))
-watch(() => recent.value.map(run => [run.id, run.status] as const), entries => {
+watch(() => ({ revision: agent.followingRevision, entries: recent.value.map(run => [run.id, run.status] as const) }), ({ entries }) => {
   for (const [id, status] of entries) {
     const transcript = agent.transcripts.get(id)
-    if (status === 'running' || status === 'queued' || !transcript || !['finished', 'error'].includes(transcript.status))
+    if (['running', 'queued', 'waiting_job'].includes(status) || !transcript || !['finished', 'error'].includes(transcript.status))
       agent.follow(id)
   }
 }, { immediate: true })

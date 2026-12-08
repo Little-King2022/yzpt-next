@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { computed, reactive } from 'vue'
 
 const fetchMock = vi.hoisted(() => vi.fn())
 vi.mock('../../src/api/client', () => ({ authorizedFetch: fetchMock }))
@@ -11,12 +12,23 @@ import {
   followRun,
   parseEvent,
   parseFrame,
+  restoreTranscript,
   type Block,
 } from '../../src/agentic/agui'
 import { toolIcon, toolLabel } from '../../src/agentic/toolNames'
 
 // Emitted by backend/tests/test_agentic_workspace.py through the real Harness and AG-UI encoder.
 const fixture = readFileSync(resolve('tests/fixtures/pydantic-agui.sse'), 'utf8')
+
+it('restores compact display events exactly like the full public event stream', () => {
+  const fixture = JSON.parse(readFileSync(resolve('../../backend/tests/fixtures/display_events.json'), 'utf8'))
+  const before = restoreTranscript('run', 199, fixture.events)
+  const after = restoreTranscript('run', 199, fixture.compacted)
+  expect(after).toEqual(before)
+  applyEvent(after, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'late', delta: 'tail' })
+  applyEvent(before, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'late', delta: 'tail' })
+  expect(after).toEqual(before)
+})
 
 function stream(text: string, chunk = 97) {
   const bytes = new TextEncoder().encode(text)
@@ -32,6 +44,55 @@ function stream(text: string, chunk = 97) {
 }
 
 describe('AG-UI client', () => {
+  it('keeps indexed blocks reactive across retraction, replacement and draft removal', () => {
+    const transcript = reactive(emptyTranscript('run'))
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'shared', delta: 'first' })
+    applyEvent(transcript, { type: 'REASONING_MESSAGE_START', messageId: 'shared' })
+    applyEvent(transcript, { type: 'TOOL_CALL_START', toolCallId: 'shared', toolCallName: 'read_file' })
+    const text = computed(() => transcript.blocks.find((block) => block.kind === 'text'))
+    const visible = computed(() => text.value?.kind === 'text' ? text.value.text : '')
+    expect(visible.value).toBe('first')
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'shared', delta: ' second' })
+    expect(visible.value).toBe('first second')
+    applyEvent(transcript, {
+      type: 'ACTIVITY_SNAPSHOT', activityType: 'openui-draft', messageId: 'draft',
+      content: { tool_call_id: 'shared', target_surface_id: 'surface' },
+    })
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'later', delta: 'later' })
+    applyEvent(transcript, { type: 'TOOL_CALL_RESULT', toolCallId: 'shared', content: '{}' })
+    applyEvent(transcript, {
+      type: 'CUSTOM', name: 'yzpt.model_attempt_retracted', value: { messageIds: ['shared'] },
+    })
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'shared', delta: 'replacement' })
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'later', delta: ' updated' })
+    expect(visible.value).toBe('later updated')
+    expect(transcript.blocks).toEqual([
+      { kind: 'tool', id: 'shared', name: 'read_file', args: '', result: '{}', status: 'done' },
+      { kind: 'text', id: 'later', text: 'later updated', streaming: true },
+      { kind: 'text', id: 'shared', text: 'replacement', streaming: true },
+    ])
+    transcript.blocks = JSON.parse(JSON.stringify(transcript.blocks))
+    applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'later', delta: ' restored' })
+    expect(visible.value).toBe('later updated restored')
+  })
+
+  it('preserves the first duplicate subagent and keeps a replaced draft indexed by its new kind', () => {
+    const transcript = reactive(emptyTranscript('run'))
+    for (const name of ['first', 'second'])
+      applyEvent(transcript, { type: 'SUBAGENT_STARTED', subagentRunId: 'child', name })
+    applyEvent(transcript, { type: 'SUBAGENT_FINISHED', subagentRunId: 'child' })
+    expect(transcript.blocks.map((block) => 'status' in block && block.status)).toEqual(['done', 'running'])
+    applyEvent(transcript, {
+      type: 'ACTIVITY_SNAPSHOT', activityType: 'openui-draft', messageId: 'draft',
+      content: { tool_call_id: 'tool', target_surface_id: 'surface' },
+    })
+    const surface = { surface_id: 'surface', program: 'root = Stack([])', version: 1 }
+    applyEvent(transcript, { type: 'ACTIVITY_SNAPSHOT', activityType: 'openui', messageId: 'surface', content: surface })
+    applyEvent(transcript, { type: 'ACTIVITY_SNAPSHOT', activityType: 'openui', messageId: 'surface', content: { ...surface, version: 2 } })
+    expect(transcript.blocks.at(-1)).toMatchObject({ kind: 'surface', id: 'surface', viewKey: 'draft', content: { version: 2 } })
+    expect(transcript.blocks).toHaveLength(3)
+  })
+
   it('retracts only the failed model attempt before showing its replacement', () => {
     const transcript = emptyTranscript('run')
     applyEvent(transcript, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'previous', delta: '已保存' })
@@ -205,6 +266,19 @@ describe('AG-UI client', () => {
     await followRun(transcript, new AbortController().signal)
     expect(JSON.stringify(transcript.blocks)).toBe(blocks)
     expect(fetchMock.mock.calls[1][0]).toContain(`after=${cursor}`)
+  })
+
+  it('notifies visible consumers once per received batch and ignores duplicate-only batches', async () => {
+    const transcript = emptyTranscript('run')
+    const onUpdate = vi.fn()
+    const text = fixture.trimEnd() + '\n\n'
+    fetchMock.mockResolvedValue(stream(text, new TextEncoder().encode(text).length))
+    await followRun(transcript, new AbortController().signal, onUpdate)
+    expect(onUpdate).toHaveBeenCalledOnce()
+    onUpdate.mockClear()
+    fetchMock.mockResolvedValue(stream(text, 97))
+    await followRun(transcript, new AbortController().signal, onUpdate)
+    expect(onUpdate).not.toHaveBeenCalled()
   })
 
   it('reconnects a completed turn to a patch appended to its durable transcript', async () => {

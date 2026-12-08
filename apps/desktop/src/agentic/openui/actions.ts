@@ -3,6 +3,7 @@ import type { ActionConfig } from '@openuidev/vue-lang'
 import type { ComputedRef, InjectionKey } from 'vue'
 
 export const OPENUI_SCOPE_KEY: InjectionKey<ComputedRef<string | undefined>> = Symbol('openui-scope')
+export const OPENUI_VIEW_KEY: InjectionKey<ComputedRef<Record<string, unknown>>> = Symbol('openui-view')
 
 /** Only application media references and inline images; no remote URLs. */
 export function mediaUrl(src: unknown): string | null {

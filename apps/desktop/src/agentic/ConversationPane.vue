@@ -16,8 +16,12 @@ import TaskRecommendations from './TaskRecommendations.vue'
 import UserMessageActions from './UserMessageActions.vue'
 import AgentProposal from '../agent/components/AgentProposal.vue'
 import { parseChannelPrompt } from './channelPrompt'
+import { followsAfterScroll } from './conversationScroll'
 import { useAgentic } from './workspace'
 import { mt, type ModelopsKey } from '../modelops/zh-CN'
+import VirtualHistory from './VirtualHistory.vue'
+import HistorySearch from './HistorySearch.vue'
+import { useReadAloud } from './readAloud'
 
 const AgentTurn = defineAsyncComponent(() => import('./AgentTurn.vue'))
 const props = withDefaults(defineProps<{ workshop?: boolean; available?: boolean }>(), {
@@ -35,6 +39,13 @@ const scroller = ref<HTMLElement>(),
   composerDockHeight = ref(136),
   atBottom = ref(true),
   unread = ref(false)
+const history = ref<InstanceType<typeof VirtualHistory>>()
+let historyIntent = false
+let resumeFollowing = false
+let copyAll = false
+let fullSelection: { anchor: Node | null; focus: Node | null; start: number; end: number } | undefined
+let locationRequest = 0
+const speech = useReadAloud()
 const observedLive = shallowRef(new Set<string>())
 // The turn view loads on demand. Record live runs before that chunk can finish loading.
 watch(
@@ -57,12 +68,21 @@ watch(
 const session = computed(() => props.available
   ? runState.sessionRecords.find((item) => item.id === agent.conversationId)
   : undefined)
-const proposalsFor = (runId: string) => runState.proposals.filter((item) => item.run_id === runId)
-const inputsFor = (runId: string) =>
-  runState.controls.filter(
-    (control) =>
-      control.action === 'input' && control.run_id === runId && typeof control.payload?.prompt === 'string',
-  )
+function groupByRun<T extends { run_id: string }>(items: T[]) {
+  const grouped = new Map<string, T[]>()
+  for (const item of items) {
+    const group = grouped.get(item.run_id)
+    if (group) group.push(item)
+    else grouped.set(item.run_id, [item])
+  }
+  return grouped
+}
+const proposalsByRun = computed(() => groupByRun(runState.proposals))
+const inputsByRun = computed(() => groupByRun(
+  runState.controls.filter((control) => control.action === 'input' && typeof control.payload?.prompt === 'string'),
+))
+const proposalsFor = (runId: string) => proposalsByRun.value.get(runId) ?? []
+const inputsFor = (runId: string) => inputsByRun.value.get(runId) ?? []
 const inputState = (input: components['schemas']['AgentControlView']): TextKey =>
   input.status === 'pending'
     ? 'queued'
@@ -72,41 +92,153 @@ const inputState = (input: components['schemas']['AgentControlView']): TextKey =
         ? 'failed'
         : 'received'
 // Scroll follows new content unless the reader moved up; a pill offers the jump back.
-const signature = computed(() =>
-  agent.turns
-    .map((run) => {
-      const value = agent.transcripts.get(run.id)
-      const last = value?.blocks.at(-1)
-      return `${run.id}:${value?.blocks.length}:${last && 'text' in last ? last.text.length : ''}:${run.status}`
-    })
-    .join('|'),
-)
+let scrollFrame = 0
+let previousScrollTop = 0
+function scheduleBottom() {
+  if (scrollFrame) return
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0
+    if (atBottom.value) void bottom()
+  })
+}
 function scroll() {
   const host = scroller.value
-  if (host) atBottom.value = host.scrollHeight - host.scrollTop - host.clientHeight < 64
+  if (host) {
+    if (atBottom.value || resumeFollowing)
+      atBottom.value = followsAfterScroll(atBottom.value, previousScrollTop, host.scrollTop,
+        host.scrollHeight - host.scrollTop - host.clientHeight)
+    previousScrollTop = host.scrollTop
+    if (historyIntent && !atBottom.value && host.scrollTop < 280) loadOlder()
+  }
   if (atBottom.value) unread.value = false
 }
+function scrollIntent(event: WheelEvent | KeyboardEvent) {
+  if ((event.target as Element).closest('input, textarea, [contenteditable="true"]')) return
+  if ('deltaY' in event || ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) historyIntent = true
+  if ('key' in event && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    event.preventDefault()
+    if (scroller.value) {
+      const range = document.createRange()
+      range.selectNodeContents(scroller.value)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      copyAll = true
+      const selection = window.getSelection()!
+      fullSelection = { anchor: selection.anchorNode, focus: selection.focusNode, start: selection.anchorOffset, end: selection.focusOffset }
+    }
+    return
+  }
+  if ('key' in event && !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return
+  const upward = 'deltaY' in event
+    ? event.deltaY < 0
+    : ['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)
+  resumeFollowing = !upward
+  if (upward && !(event.target as Element).closest('input, textarea, [contenteditable="true"]')) {
+    // Prepending during this wheel must not turn a previously clamped gesture into a scroll.
+    if ('deltaY' in event && scroller.value && scroller.value.scrollTop <= 0) event.preventDefault()
+    atBottom.value = false
+    if (scroller.value && scroller.value.scrollTop < 280) loadOlder()
+    else history.value?.hold()
+  }
+}
+function loadOlder() {
+  history.value?.hold()
+  historyIntent = true
+  resumeFollowing = false
+  atBottom.value = false
+  agent.loadOlderHistory()
+}
 async function bottom(smooth = false) {
+  void smooth
+  historyIntent = false
+  resumeFollowing = false
+  atBottom.value = true
   await nextTick()
-  scroller.value?.scrollTo({ top: scroller.value.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+  await history.value?.bottom()
+  previousScrollTop = scroller.value?.scrollTop ?? 0
   atBottom.value = true
   unread.value = false
 }
-watch(signature, () => (atBottom.value ? void bottom() : (unread.value = true)))
+function requestVisible(ids: string[]) { if (historyIntent) agent.requestHistory(ids) }
+function copy(event: ClipboardEvent) {
+  if (!copyAll) { agent.cancelHistoryCopy(); return }
+  event.preventDefault()
+  void workbench.perform(agent.copyConversation)
+}
+function selectionChanged() {
+  if (!copyAll || !fullSelection) return
+  const selection = window.getSelection()
+  if (!selection || selection.anchorNode !== fullSelection.anchor || selection.focusNode !== fullSelection.focus ||
+    selection.anchorOffset !== fullSelection.start || selection.focusOffset !== fullSelection.end) {
+    copyAll = false
+    agent.cancelHistoryCopy()
+  }
+}
+async function locateHistory(match: components['schemas']['AgentHistoryMatch']) {
+  const request = ++locationRequest
+  const scope = agent.historyScopeKey
+  if (!agent.revealHistory(match.run_id)) return
+  atBottom.value = false
+  historyIntent = false
+  resumeFollowing = false
+  await nextTick()
+  await history.value?.locate(match.run_id)
+  if (!agent.historyReady(match.run_id)) await new Promise<void>(resolve => {
+    const done = () => { stop(); clearTimeout(timer); resolve() }
+    const stop = watch(() => [agent.historyReady(match.run_id), agent.historyScopeKey],
+      ([ready, key]) => { if (ready || key !== scope) done() })
+    const timer = setTimeout(done, 30000)
+  })
+  if (request !== locationRequest || scope !== agent.historyScopeKey) return
+  if (['tool', 'reasoning', 'activity', 'subagent'].includes(match.kind)) {
+    const view = agent.turnView(match.run_id)
+    view.open['bot-progress'] = true
+    for (const block of agent.transcript(match.run_id).blocks) view.open[block.id] = true
+    view.details[match.block_id] = true
+  }
+  if (match.kind === 'code-change') agent.turnView(match.run_id).open['code:' + match.block_id] = true
+  await nextTick()
+  await history.value?.locate(match.run_id)
+  await new Promise(requestAnimationFrame)
+  const row = scroller.value?.querySelector(`[data-run="${CSS.escape(match.run_id)}"]`)
+  const target = match.kind === 'input' ? scroller.value?.querySelector(`[data-virtual-run="${CSS.escape(match.run_id)}"] [data-input="${CSS.escape(match.block_id)}"]`)
+    : match.kind === 'error' ? row?.querySelector('.turn-error')
+    : match.block_id ? row?.querySelector(`[data-block="${CSS.escape(match.block_id)}"]`) : row
+  if (target && scroller.value) {
+    history.value?.align(target, 24)
+    target.classList.add('history-search-focus')
+    setTimeout(() => target.classList.remove('history-search-focus'), 2400)
+  }
+}
+watch([() => agent.transcriptRevision, () => agent.visibleTurns],
+  () => (atBottom.value ? scheduleBottom() : (unread.value = true)))
 watch(
-  () => agent.conversationId,
+  () => agent.historyScopeKey,
   () => {
+    locationRequest++
+    copyAll = false
+    historyIntent = false
+    if (speech.current.value) void speech.stop(speech.current.value).catch(() => undefined)
     editing.value = false
     void bottom()
   },
 )
 let observer: ResizeObserver | undefined
 onMounted(() => {
-  observer = new ResizeObserver(() => atBottom.value && void bottom())
+  document.addEventListener('copy', agent.cancelHistoryCopy, true)
+  document.addEventListener('selectionchange', selectionChanged)
+  observer = new ResizeObserver(() => atBottom.value && scheduleBottom())
   const content = scroller.value?.firstElementChild
   if (content) observer.observe(content)
 })
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  document.removeEventListener('copy', agent.cancelHistoryCopy, true)
+  document.removeEventListener('selectionchange', selectionChanged)
+  locationRequest++
+  if (speech.current.value) void speech.stop(speech.current.value).catch(() => undefined)
+  observer?.disconnect()
+  cancelAnimationFrame(scrollFrame)
+})
 watch(
   composerDock,
   (node, _, onCleanup) => {
@@ -116,7 +248,7 @@ watch(
       if (!next || next === composerDockHeight.value) return
       const keepBottom = atBottom.value
       composerDockHeight.value = next
-      if (keepBottom) void bottom()
+      if (keepBottom) scheduleBottom()
     }
     syncHeight()
     const dockObserver = new ResizeObserver(syncHeight)
@@ -297,6 +429,8 @@ const cvStarters = computed(() => {
         </button>
       </template>
       <template v-if="available">
+        <HistorySearch v-if="agent.turns.length" @locate="locateHistory" />
+        <button v-if="agent.turns.length" class="agent-icon-button" :aria-label="t('copyConversation')" :title="t('copyConversation')" @click="workbench.perform(agent.copyConversation)"><Icon name="copy" :size="16" /></button>
         <button v-if="agent.canContinue" class="header-action" :disabled="agent.submitting" @click="requestContinue">{{ t('continueRun') }}</button>
         <button v-if="agent.active" class="header-action" :disabled="agent.pausing || agent.cancelling" @click="workbench.perform(agent.pause)">{{ t(agent.pausing ? 'pausing' : 'pauseRun') }}</button>
         <button v-if="!workshop && agent.selected?.observation_id" class="agent-icon-button" :aria-label="t('manualTakeover')" :title="t('manualTakeover')" @click="workbench.perform(() => agent.handoff('takeover'))"><Icon name="hand_left" :size="17" /></button>
@@ -306,7 +440,7 @@ const cvStarters = computed(() => {
         <button class="agent-icon-button" :aria-label="t(panel.panelOpen ? 'closePanel' : 'openPanel')" :title="t(panel.panelOpen ? 'closePanel' : 'openPanel')" :aria-pressed="panel.panelOpen" @click="panel.togglePanel()"><Icon name="panel_right" :size="17" /></button>
       </slot>
     </header>
-    <div ref="scroller" class="messages selectable-text" @scroll="scroll">
+    <div ref="scroller" class="messages selectable-text" tabindex="0" @scroll="scroll" @wheel="scrollIntent" @keydown="scrollIntent" @copy="copy" @pointerdown="copyAll = false; agent.cancelHistoryCopy()" @click.capture="agent.cancelHistoryCopy()">
       <div v-show="available" class="conversation-column">
         <div v-if="!agent.turns.length" class="agentic-empty">
           <BotSprite v-if="!workshop && workbench.appearance.showPet" class="welcome-pet" :motion="pet.motion"
@@ -330,13 +464,17 @@ const cvStarters = computed(() => {
             </button>
           </div>
         </div>
-        <template v-for="run in available ? agent.turns : []" :key="run.id">
+        <button v-if="agent.hasOlderHistory" class="history-older" @click="loadOlder">{{ t('loadOlderHistory') }}</button>
+        <VirtualHistory :key="agent.historyScopeKey" ref="history" :runs="available ? agent.visibleTurns : []" :host="scroller" :scope-key="agent.historyScopeKey" :following="atBottom" @range="requestVisible">
+          <template #default="{ run }">
           <AgentTurn
+            v-if="agent.historyReady(run.id)"
             :run="run"
             :transcript="agent.transcript(run.id)"
             :observed-live="observedLive.has(run.id)"
           />
-          <article v-for="input in inputsFor(run.id)" :key="input.request_id" class="turn">
+          <div v-else class="history-placeholder" :data-history-pending="run.id"><span class="spinner small" /></div>
+          <article v-for="input in inputsFor(run.id)" :key="input.request_id" :data-input="input.request_id" class="turn">
             <div class="user-block" :class="{ 'from-wechat': parseChannelPrompt(String(input.payload?.prompt || '')).channel === 'wechat' }">
               <div class="user-bubble agent-message user supplemental-input" :class="{ 'from-wechat': parseChannelPrompt(String(input.payload?.prompt || '')).channel === 'wechat' }">
                 <span class="status-tag">{{ t(inputState(input)) }}</span>
@@ -349,14 +487,15 @@ const cvStarters = computed(() => {
             </div>
           </article>
           <AgentProposal v-for="proposal in proposalsFor(run.id)" :key="proposal.id" :proposal="proposal" />
-        </template>
+          </template>
+        </VirtualHistory>
         <TaskRecommendations v-if="!workshop" :disabled="!composer?.recommendationReady"
           @send="composer?.sendRecommendation($event)" @edit="composer?.editRecommendation($event)" />
         <p v-if="agent.streamError" class="turn-error" role="alert"><Icon name="error_circle" :size="14" />{{ agent.streamError.message }}</p>
       </div>
     </div>
     <Transition name="jump-pill">
-      <button v-if="available && unread" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t('newMessages') }}</button>
+      <button v-if="available && !atBottom" class="jump-latest" @click="bottom(true)"><Icon name="chevron_down" :size="14" />{{ t(unread ? 'newMessages' : 'jumpLatest') }}</button>
     </Transition>
     <div v-if="available" ref="composerDock" class="composer-dock">
       <div v-if="!workshop && workbench.appearance.showPet && agent.turns.length" class="composer-pet-rail">
@@ -370,4 +509,8 @@ const cvStarters = computed(() => {
 <style scoped>
 .welcome-pet { --pet-width: 90px; }
 .composer-pet-rail { container-type: inline-size; max-width: 780px; width: calc(100% - 76px); margin: 0 auto -2px; padding-left: 10px; pointer-events: none; }
+.messages { overflow-anchor: none; }
+.history-placeholder { min-height: 180px; display: grid; place-items: center; }
+.history-older { display: block; margin: 4px auto 16px; border: 0; background: transparent; color: var(--yz-muted); font: inherit; cursor: pointer; }
+:deep(.history-search-focus) { outline: 2px solid color-mix(in srgb, var(--yz-accent) 45%, transparent); outline-offset: 5px; border-radius: 4px; }
 </style>

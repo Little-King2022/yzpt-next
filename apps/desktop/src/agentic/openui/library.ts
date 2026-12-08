@@ -18,7 +18,7 @@ import {
 } from '@openuidev/vue-lang'
 import { ElDialog } from 'element-plus'
 import type { z } from 'zod'
-import { computed, defineComponent, h, inject, onBeforeUnmount, ref, type Component, type VNodeChild } from 'vue'
+import { computed, defineComponent, h, inject, onBeforeUnmount, onMounted, ref, watch, type Component, type Ref, type VNodeChild } from 'vue'
 import AgentMarkdown from '../../agent/components/AgentMarkdown.vue'
 import type { ClassicEntityTarget, ClassicTarget } from '../../app/classicNavigation'
 import { t } from '../../app/i18n'
@@ -31,7 +31,7 @@ import ImageStudyResultCard from '../../modelops/ImageStudyResultCard.vue'
 import ModelCandidateCard from '../../modelops/ModelCandidateCard.vue'
 import { webUrl } from '../webSources'
 import { useAgentic } from '../workspace'
-import { actionPlan, mediaUrl, OPENUI_SCOPE_KEY } from './actions'
+import { actionPlan, mediaUrl, OPENUI_SCOPE_KEY, OPENUI_VIEW_KEY } from './actions'
 import { ROOT, componentGroups, definitions, type ComponentName } from './schema'
 
 type Props = Record<string, unknown>
@@ -53,15 +53,37 @@ function stateless(name: string, render: Render): Component<ComponentRenderProps
 const children = (props: Props, renderNode: (value: unknown) => unknown) =>
   list(props.children).map((child) => renderNode(child) as VNodeChild)
 
+/** Local presentation state belongs to the surface, not to a recycled renderer instance. */
+function surfaceValue<T extends number | boolean>(kind: string, initial: T) {
+  const state = inject(OPENUI_VIEW_KEY, undefined)
+  const host = ref<HTMLElement>()
+  const value = ref<number | boolean>(initial) as Ref<T>
+  let key = ''
+  onMounted(() => {
+    const path: number[] = []
+    let node = host.value
+    while (node?.parentElement && !node.classList.contains('openui-surface')) {
+      path.unshift([...node.parentElement.children].indexOf(node))
+      node = node.parentElement
+    }
+    key = `${kind}:${path.join('.')}`
+    const saved = state?.value[key]
+    if (typeof saved === typeof initial) value.value = saved as T
+  })
+  watch(value, next => { if (key && state) state.value[key] = next })
+  onBeforeUnmount(() => { if (key && state) state.value[key] = value.value })
+  return { host, value }
+}
+
 const Tabs = defineComponent({
   name: 'OpenUiTabs',
   props: { props: { type: Object, required: true }, renderNode: { type: Function, required: true } },
   setup(input) {
-    const active = ref(0)
+    const { host, value: active } = surfaceValue<number>('tabs', 0)
     return () => {
       const items = list((input.props as Props).items) as { props?: Props }[]
       const current = items[active.value]?.props
-      return h('div', { class: 'ou-tabs' }, [
+      return h('div', { ref: host, class: 'ou-tabs' }, [
         h('div', { class: 'ou-tablist', role: 'tablist' }, items.map((item, index) =>
           h('button', {
             type: 'button', role: 'tab', 'aria-selected': active.value === index,
@@ -78,10 +100,10 @@ const Dialog = defineComponent({
   name: 'OpenUiDialog',
   props: { props: { type: Object, required: true }, renderNode: { type: Function, required: true } },
   setup(input) {
-    const open = ref(false)
+    const { host, value: open } = surfaceValue<boolean>('dialog', false)
     return () => {
       const props = input.props as Props
-      return h('div', { class: 'ou-dialog' }, [
+      return h('div', { ref: host, class: 'ou-dialog' }, [
         h('button', { type: 'button', class: 'ou-button', onClick: () => (open.value = true) }, str(props.label)),
         h(ElDialog, {
           modelValue: open.value, 'onUpdate:modelValue': (value: boolean) => (open.value = value),

@@ -1,14 +1,15 @@
 import { defineStore, storeToRefs } from 'pinia'
 import { computed, reactive, ref, watch } from 'vue'
 import type { components } from '../api/schema'
-import { api, BOT_MAIN_SESSION_ID, homeScope, scopeHeader, unwrap, type AgentScope } from '../api/client'
+import { api, BOT_MAIN_SESSION_ID, homeScope, modelopsScope, scopeHeader, unwrap, type AgentScope } from '../api/client'
 import { t } from '../app/i18n'
 import { useWorkbench } from './workbench'
 import { useRuns } from './runs'
 import { useBot } from './bot'
 import { useWorkbenchMode } from './mode'
-import { emptyTranscript, followRun, type Block, type Transcript } from '../agentic/agui'
+import { emptyTranscript, followRun, restoreTranscript, type Block, type Transcript } from '../agentic/agui'
 import { isRestartNoise } from '../shell/restartQuiet'
+import { historyTurnText } from '../agentic/historyText'
 
 export const BOT_CONVERSATION_ID = BOT_MAIN_SESSION_ID
 
@@ -51,7 +52,20 @@ export const useAgent = defineStore('agent', () => {
   const submitting = ref(false),
     sendingControl = ref<'cancel' | 'pause' | null>(null)
   const transcripts = reactive(new Map<string, Transcript>())
+  const transcriptRevision = ref(0)
+  const followingRevision = ref(0)
   const following = new Map<string, AbortController>()
+  const historyRequests = new Set<AbortController>()
+  const historyQueue = new Set<string>()
+  const historySlots = new Set<AbortController>()
+  const historyLoading = reactive(new Set<string>())
+  const replayedHistory = reactive(new WeakSet<Transcript>())
+  const requestedHistory = reactive(new Set<string>())
+  const requestedInGeneration = new Set<string>()
+  const historyFirstId = ref('')
+  let followGeneration = 0
+  let clipboardOperation = 0
+  let historyTimer: ReturnType<typeof setTimeout> | undefined
   const streamError = ref<Error | null>(null)
   const references = ref<Reference[]>([]),
     attachments = ref<Attachment[]>([]),
@@ -180,6 +194,31 @@ export const useAgent = defineStore('agent', () => {
         ? 'modelops'
         : null,
   )
+  function binding(scope: AgentScope | null) {
+    return scope === 'home' ? runState.homeBinding : scope === 'modelops' ? runState.modelopsBinding
+      : { workspace_id: runState.workspaceId, workspace_epoch: runState.workspaceEpoch }
+  }
+  function scopeForRun(id: string): AgentScope | null {
+    return homeScope.runs.has(id) ? 'home' : modelopsScope.runs.has(id) ? 'modelops' : null
+  }
+  const historyScopeKey = computed(() => JSON.stringify([
+    conversationScope.value, binding(conversationScope.value), conversationId.value,
+  ]))
+  type TurnView = { open: Record<string, boolean>; details: Record<string, boolean>; editing: boolean; draft: string }
+  type SurfaceView = { form: Record<string, unknown>; ui: Record<string, unknown>; submitted: boolean; busy: boolean }
+  const turnViews = reactive(new Map<string, TurnView>())
+  const surfaceViews = reactive(new Map<string, SurfaceView>())
+  function viewKey(runId: string) { return JSON.stringify([scopeForRun(runId), binding(scopeForRun(runId)), runId]) }
+  function turnView(runId: string): TurnView {
+    const key = viewKey(runId)
+    if (!turnViews.has(key)) turnViews.set(key, { open: {}, details: {}, editing: false, draft: '' })
+    return turnViews.get(key)!
+  }
+  function surfaceView(runId: string, surfaceId: string, version: number): SurfaceView {
+    const key = JSON.stringify([viewKey(runId), surfaceId, version])
+    if (!surfaceViews.has(key)) surfaceViews.set(key, { form: {}, ui: {}, submitted: false, busy: false })
+    return surfaceViews.get(key)!
+  }
   const selected = computed(() => runs.value.find((run) => run.id === selectedId.value))
   function conversationTurns(id: string) {
     const branch: AgentRun[] = []
@@ -195,6 +234,116 @@ export const useAgent = defineStore('agent', () => {
     return branch
   }
   const turns = computed(() => conversationTurns(conversationId.value))
+  /** Metadata is cheap. Only explicitly requested rows are restored/subscribed. */
+  const visibleTurns = computed(() => {
+    const all = turns.value
+    const first = all.findIndex(run => run.id === historyFirstId.value)
+    return all.slice(first < 0 ? Math.max(0, all.length - 3) : first)
+  })
+  const hasOlderHistory = computed(() => turns.value.length > visibleTurns.value.length)
+  function historyReady(id: string) {
+    const value = transcripts.get(id)
+    return !!value && (replayedHistory.has(value) || ACTIVE.includes(runs.value.find(run => run.id === id)?.status ?? ''))
+  }
+  function requestHistory(ids: string[]) {
+    const branch = new Set(turns.value.map(run => run.id))
+    for (const id of [...ids].reverse()) {
+      if (!branch.has(id)) continue
+      requestedHistory.add(id)
+      if (!requestedInGeneration.has(id)) follow(id)
+    }
+  }
+  function loadOlderHistory() {
+    const first = turns.value.length - visibleTurns.value.length
+    if (first <= 0) return
+    const head = visibleTurns.value[0]?.id
+    if (head && (historyQueue.has(head) || historyLoading.has(head))) return
+    const page = turns.value.slice(Math.max(0, first - 6), first)
+    historyFirstId.value = page[0].id
+    requestHistory(page.map(run => run.id))
+  }
+  function revealHistory(runId: string) {
+    const index = turns.value.findIndex(run => run.id === runId)
+    if (index < 0) return false
+    const page = turns.value.slice(Math.max(0, index - 1), index + 2)
+    const start = turns.value.length - visibleTurns.value.length
+    if (index < start) historyFirstId.value = page[0].id
+    requestHistory(page.map(run => run.id))
+    return true
+  }
+  async function display(runId: string, signal: AbortSignal) {
+    const scope = scopeForRun(runId)
+    const expected = { ...binding(scope) }
+    const snapshot = unwrap(await api().GET('/api/v1/agent/runs/{run_id}/display', {
+      params: { path: { run_id: runId } }, headers: scopeHeader(scope), signal,
+    }))
+    const current = binding(scope)
+    if (snapshot.version !== 1 || snapshot.run_id !== runId ||
+      (expected.workspace_id && snapshot.workspace_id !== expected.workspace_id) ||
+      (expected.workspace_epoch && snapshot.workspace_epoch !== expected.workspace_epoch) ||
+      expected.workspace_id !== current.workspace_id || expected.workspace_epoch !== current.workspace_epoch)
+      throw new DOMException('History binding changed', 'AbortError')
+    return restoreTranscript(runId, snapshot.cursor, snapshot.events)
+  }
+  async function searchHistory(query: string, offset: number, signal: AbortSignal) {
+    const key = historyScopeKey.value
+    const expected = { ...binding(conversationScope.value) }
+    const result = unwrap(await api().GET('/api/v1/agent/sessions/{session_id}/search', {
+      params: { path: { session_id: conversationId.value }, query: { q: query, offset, limit: 30 } },
+      headers: scopeHeader(conversationScope.value), signal,
+    }))
+    if (key !== historyScopeKey.value || signal.aborted ||
+      (expected.workspace_id && result.workspace_id !== expected.workspace_id) ||
+      (expected.workspace_epoch && result.workspace_epoch !== expected.workspace_epoch)) return null
+    return result
+  }
+  /** Explicit copy can read any old run without mounting it or loading intervening history. */
+  async function answerText(runId: string) {
+    const key = historyScopeKey.value
+    const controller = new AbortController()
+    historyRequests.add(controller)
+    try {
+      const live = ACTIVE.includes(runs.value.find(run => run.id === runId)?.status ?? '')
+      const value = live && transcripts.has(runId) ? transcripts.get(runId)! : await display(runId, controller.signal)
+      if (controller.signal.aborted || key !== historyScopeKey.value) return null
+      return value.blocks.filter((block): block is Extract<Block, { kind: 'text' }> => block.kind === 'text')
+        .map(block => block.text).join('\n\n')
+    } catch (error) {
+      if (controller.signal.aborted || key !== historyScopeKey.value) return null
+      throw error
+    } finally { historyRequests.delete(controller) }
+  }
+  function cancelHistoryCopy() {
+    clipboardOperation++
+    for (const controller of historyRequests) controller.abort()
+  }
+  async function copyAnswer(runId: string) {
+    cancelHistoryCopy()
+    const operation = clipboardOperation
+    const text = await answerText(runId)
+    if (text !== null && operation === clipboardOperation) await navigator.clipboard.writeText(text)
+  }
+  async function copyConversation() {
+    cancelHistoryCopy()
+    const operation = clipboardOperation
+    const key = historyScopeKey.value
+    const epoch = followGeneration
+    const list = [...turns.value]
+    const controls = [...runState.controls]
+    const text = Array<string>(list.length)
+    let next = 0
+    let cancelled = false
+    await Promise.all(Array.from({ length: 2 }, async () => {
+      while (next < list.length && !cancelled && operation === clipboardOperation && epoch === followGeneration && key === historyScopeKey.value) {
+        const index = next++, run = list[index]
+        const answer = await answerText(run.id)
+        if (answer === null) { cancelled = true; return }
+        text[index] = historyTurnText(run, answer, controls)
+      }
+    }))
+    if (!cancelled && operation === clipboardOperation && epoch === followGeneration && key === historyScopeKey.value)
+      await navigator.clipboard.writeText(text.join('\n\n'))
+  }
   const botTurns = computed(() => conversationTurns(BOT_CONVERSATION_ID))
   const quickDraft = ref('')
   const quickSending = ref(false)
@@ -220,7 +369,7 @@ export const useAgent = defineStore('agent', () => {
       ),
   )
   const streaming = computed(() =>
-    turns.value.some((run) => transcripts.get(run.id)?.status === 'running'),
+    turns.value.some((run) => ACTIVE.includes(run.status) && transcripts.get(run.id)?.status === 'running'),
   )
 
   function title(run: AgentRun) {
@@ -249,30 +398,111 @@ export const useAgent = defineStore('agent', () => {
     openedRequests.add(request.id + path)
     void workbench.perform(() => workbench.openRecentWorkspace(path))
   }
-  /** Follows a run's AG-UI stream; idempotent and resumable from the durable cursor. */
+  function scheduleHistory() {
+    if (historyTimer !== undefined || !historyQueue.size) return
+    const epoch = followGeneration
+    // A task boundary lets the latest completed turn paint before another old replay starts.
+    historyTimer = setTimeout(() => {
+      historyTimer = undefined
+      if (epoch !== followGeneration) return
+      const byId = new Map(runs.value.map(run => [run.id, run]))
+      const ordered = [...historyQueue].sort((a, b) => {
+        const left = byId.get(a), right = byId.get(b)
+        return Number(right?.conversation_id === conversationId.value) - Number(left?.conversation_id === conversationId.value) ||
+          (right?.created_at ?? '').localeCompare(left?.created_at ?? '') ||
+          (right?.archive_index ?? 0) - (left?.archive_index ?? 0)
+      })
+      for (const id of ordered) {
+        if (historySlots.size >= 2) break
+        historyQueue.delete(id)
+        if (byId.has(id)) startFollowing(id, true)
+      }
+    }, 0)
+  }
+  /** Live runs bypass the bounded history queue, including Classic's independent Bot preview. */
   function follow(runId: string) {
+    requestedInGeneration.add(runId)
+    const live = ACTIVE.includes(runs.value.find(run => run.id === runId)?.status ?? '')
+    const pending = following.get(runId)
+    if (pending) {
+      if (live) {
+        replayedHistory.add(transcript(runId))
+        if (historySlots.delete(pending)) scheduleHistory()
+      }
+      return
+    }
+    if (live) {
+      historyQueue.delete(runId)
+      startFollowing(runId, false)
+    } else {
+      historyQueue.add(runId)
+      scheduleHistory()
+    }
+  }
+  /** Follows a run's AG-UI stream; idempotent and resumable from the durable cursor. */
+  function startFollowing(runId: string, history: boolean) {
     if (following.has(runId)) return
     const run = runs.value.find((item) => item.id === runId)
     const live = ACTIVE.includes(run?.status ?? '')
     const controller = new AbortController()
     following.set(runId, controller)
     const epoch = generation
+    const displayEpoch = followGeneration
     const value = transcript(runId)
+    if (live || ['finished', 'error'].includes(value.status)) replayedHistory.add(value)
+    if (history) {
+      historySlots.add(controller)
+      historyLoading.add(runId)
+    }
     void (async () => {
       try {
-        await followRun(value, controller.signal)
+        if (value.cursor === 0) {
+          try {
+            const restored = await display(runId, controller.signal)
+            if (controller.signal.aborted || displayEpoch !== followGeneration || epoch !== generation) return
+            Object.assign(value, restored)
+            replayedHistory.add(value)
+            transcriptRevision.value++
+          } catch (error) {
+            if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return
+            // The original replay remains the recovery path for an unavailable snapshot.
+          }
+        }
+        await followRun(value, controller.signal, () => {
+          if (run?.conversation_id === conversationId.value && epoch === generation && displayEpoch === followGeneration && !controller.signal.aborted)
+            transcriptRevision.value++
+        })
+        if (controller.signal.aborted || displayEpoch !== followGeneration || epoch !== generation) return
+        replayedHistory.add(value)
         if (run?.conversation_id === conversationId.value) streamError.value = null
-        if (live && value.status === 'finished' && !controller.signal.aborted)
+        if (live && value.status === 'finished')
           openRequestedProject(value)
       } catch (error) {
-        if (run?.conversation_id === conversationId.value && !controller.signal.aborted && epoch === generation && !isRestartNoise(error))
+        if (run?.conversation_id === conversationId.value && !controller.signal.aborted && epoch === generation && displayEpoch === followGeneration && !isRestartNoise(error)) {
+          replayedHistory.add(value)
           streamError.value = error instanceof Error ? error : new Error(String(error))
+        }
       } finally {
-        if (following.get(runId) === controller) following.delete(runId)
+        if (following.get(runId) === controller) {
+          following.delete(runId)
+          historyLoading.delete(runId)
+        }
+        historySlots.delete(controller)
+        if (displayEpoch === followGeneration) scheduleHistory()
       }
     })()
   }
   function stopFollowing() {
+    followGeneration++
+    followingRevision.value++
+    clearTimeout(historyTimer)
+    historyTimer = undefined
+    historyQueue.clear()
+    requestedInGeneration.clear()
+    historySlots.clear()
+    historyLoading.clear()
+    for (const controller of historyRequests) controller.abort()
+    historyRequests.clear()
     for (const controller of following.values()) controller.abort()
     following.clear()
   }
@@ -280,11 +510,22 @@ export const useAgent = defineStore('agent', () => {
   watch(
     () => turns.value.map((run) => run.id + run.status),
     () => {
-      for (const run of turns.value) {
-        const value = transcripts.get(run.id)
-        if (!value || (['queued', 'running'].includes(run.status) && !following.has(run.id))) follow(run.id)
-        else if (value.status === 'running' && !following.has(run.id)) follow(run.id)
+      const branch = new Set(turns.value.map(run => run.id))
+      const obsolete = (id: string) => !branch.has(id) &&
+        runs.value.some(run => run.id === id && run.conversation_id === conversationId.value)
+      for (const id of historyQueue) if (obsolete(id)) historyQueue.delete(id)
+      for (const [id, controller] of following) if (obsolete(id)) {
+        controller.abort()
+        following.delete(id)
+        historySlots.delete(controller)
+        historyLoading.delete(id)
       }
+      for (const run of [...turns.value].reverse()) {
+        const value = transcripts.get(run.id)
+        const wanted = requestedHistory.has(run.id) || turns.value.slice(-3).some(item => item.id === run.id)
+        if (ACTIVE.includes(run.status) || (wanted && (!value || value.status === 'running' || value.status === 'idle'))) follow(run.id)
+      }
+      scheduleHistory()
       const newest = turns.value.at(-1)
       if (newest && selectedId.value !== newest.id && conversationId.value) {
         if (!selected.value || selected.value.conversation_id === conversationId.value)
@@ -311,6 +552,8 @@ export const useAgent = defineStore('agent', () => {
       // Keep durable transcripts, release display streams from the previous conversation.
       // Background tasks continue through the workspace event subscription.
       stopFollowing()
+      requestedHistory.clear()
+      historyFirstId.value = ''
       submittedRunId.value = ''
       reasoningEffort.value = 'default'
       deepSearch.value = false
@@ -324,7 +567,9 @@ export const useAgent = defineStore('agent', () => {
     streamError.value = null
     const list = turns.value
     selectedId.value = list.at(-1)?.id || ''
-    for (const run of list) follow(run.id)
+    // The viewport opens at the newest turn; queue its history ahead of older replay streams.
+    for (const run of [...list].reverse())
+      if (ACTIVE.includes(run.status) || list.slice(-3).some(item => item.id === run.id)) follow(run.id)
     if (id === BOT_CONVERSATION_ID) void useBot().markAllRead().catch(() => undefined)
     composerFocus.value++
   }
@@ -590,13 +835,14 @@ export const useAgent = defineStore('agent', () => {
     }
   }
   async function reconnect() {
-    for (const run of turns.value) {
-      following.get(run.id)?.abort()
-      following.delete(run.id)
-      follow(run.id)
-    }
+    stopFollowing()
+    for (const run of [...turns.value].reverse())
+      if (ACTIVE.includes(run.status) || requestedHistory.has(run.id) || turns.value.slice(-3).some(item => item.id === run.id)) follow(run.id)
   }
   async function newTask() {
+    stopFollowing()
+    requestedHistory.clear()
+    historyFirstId.value = ''
     submittedRunId.value = ''
     selectedId.value = ''
     conversationId.value = ''
@@ -636,7 +882,10 @@ export const useAgent = defineStore('agent', () => {
     generation++
     stopFollowing()
     transcripts.clear()
-    await newTask()
+    turnViews.clear()
+    surfaceViews.clear()
+    // Clear the old scope before a mounted QuickChat can react to followingRevision.
+    void newTask()
     runs.value = []
     runState.reset()
     config.value = null
@@ -780,10 +1029,25 @@ export const useAgent = defineStore('agent', () => {
     if (action === 'takeover') workbench.openDocument('map')
   }
   return {
+    transcriptRevision,
+    followingRevision,
+    historyScopeKey,
+    historyReady,
+    hasOlderHistory,
+    loadOlderHistory,
+    requestHistory,
+    revealHistory,
+    turnView,
+    surfaceView,
+    searchHistory,
+    copyAnswer,
+    copyConversation,
+    cancelHistoryCopy,
     runs,
     sessions,
     conversations,
     turns,
+    visibleTurns,
     botTurns,
     quickDraft,
     quickSending,

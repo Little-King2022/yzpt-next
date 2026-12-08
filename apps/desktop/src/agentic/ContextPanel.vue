@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import type { components } from '../api/schema'
-import { api, unwrap } from '../api/client'
+import { api, scopeHeader, unwrap } from '../api/client'
 import { useAgent } from '../stores/agent'
 import { useBot } from '../stores/bot'
 import { useSettingsDialog } from '../stores/settings'
@@ -62,6 +62,12 @@ const artifacts = computed(() =>
     (artifact) => typeof artifact.run_id === 'string' && conversationRuns.value.has(artifact.run_id),
   ),
 )
+const artifactsMounted = ref(false)
+watch(
+  () => panel.panelOpen && panel.tab === 'artifacts',
+  (visible) => { if (visible) artifactsMounted.value = true },
+  { immediate: true },
+)
 const children = computed(() =>
   runState.runs.filter((run) => run.parent_run_id && conversationRuns.value.has(run.parent_run_id)),
 )
@@ -73,33 +79,75 @@ const plan = computed(() => {
 
 // Tasks of every run in the conversation, refreshed as the transcripts change.
 const tasks = ref<Task[]>([])
-const taskSignature = computed(() =>
-  agent.turns.map((run) => `${run.id}:${run.status}:${agent.transcripts.get(run.id)?.blocks.length}`).join('|'),
-)
+const taskSignature = computed(() => agent.turns.map(run =>
+  `${run.id}:${run.status}:${runState.taskRevisions.get(run.id) ?? 0}`).join('|'))
+const taskVisible = computed(() => panel.panelOpen && ['progress', 'subagents'].includes(panel.tab))
+const taskPages = new Map<string, Task[]>()
+const taskVersions = new Map<string, string>()
+const taskFacts = new Map<string, string>()
 let timer: ReturnType<typeof setTimeout> | undefined
+let taskRequest: AbortController | undefined
+let taskDirty = false
+let taskScope = ''
+watch(taskVisible, (visible, prior) => { if (visible && !prior) taskFacts.clear() }, { flush: 'sync' })
 async function loadTasks() {
-  const ids = agent.turns.map((run) => run.id)
-  const pages = await Promise.all(
-    ids.map((id) =>
-      api()
-        .GET('/api/v1/agent/runs/{run_id}/tasks', { params: { path: { run_id: id } } })
-        .then(unwrap),
-    ),
-  )
-  tasks.value = pages.flat()
+  if (!taskVisible.value) return
+  if (taskRequest) { taskDirty = true; return }
+  const key = agent.historyScopeKey
+  const scope = agent.conversationScope
+  const expected = scope === 'home' ? runState.homeBinding : scope === 'modelops' ? runState.modelopsBinding
+    : { workspace_id: runState.workspaceId, workspace_epoch: runState.workspaceEpoch }
+  const facts = new Map(agent.turns.map(run => [run.id, `${run.status}:${runState.taskRevisions.get(run.id) ?? 0}`]))
+  const ids = agent.turns.filter(run => !taskVersions.has(run.id) || facts.get(run.id) !== taskFacts.get(run.id) ||
+    ['queued', 'running', 'waiting_job'].includes(run.status)).map(run => run.id)
+  if (!ids.length) return
+  const controller = new AbortController()
+  taskRequest = controller
+  taskDirty = false
+  try {
+    for (let start = 0; start < ids.length; start += 100) {
+      const batch = ids.slice(start, start + 100)
+      const page = unwrap(await api().POST('/api/v1/agent/tasks/batch', {
+        headers: scopeHeader(scope), signal: controller.signal,
+        body: { run_ids: batch, versions: Object.fromEntries(batch.filter(id => taskVersions.has(id)).map(id => [id, taskVersions.get(id)!])) },
+      }))
+      if (controller.signal.aborted || key !== agent.historyScopeKey ||
+        (expected.workspace_id && page.workspace_id !== expected.workspace_id) ||
+        (expected.workspace_epoch && page.workspace_epoch !== expected.workspace_epoch)) return
+      for (const item of page.runs) {
+        taskVersions.set(item.run_id, item.version)
+        taskFacts.set(item.run_id, facts.get(item.run_id) ?? '')
+        if (item.changed && item.tasks) taskPages.set(item.run_id, item.tasks)
+      }
+      tasks.value = agent.turns.flatMap(run => taskPages.get(run.id) ?? [])
+    }
+  } catch (error) {
+    if (!controller.signal.aborted && key === agent.historyScopeKey) throw error
+  } finally {
+    if (taskRequest === controller) taskRequest = undefined
+    if (key === agent.historyScopeKey && taskVisible.value &&
+      (taskDirty || agent.turns.some(run => ['queued', 'running', 'waiting_job'].includes(run.status))))
+      timer = setTimeout(() => void workbench.perform(loadTasks), taskDirty ? 100 : 1000)
+  }
 }
 watch(
-  [taskSignature, () => panel.tab, () => panel.panelOpen],
+  [taskSignature, taskVisible, () => agent.historyScopeKey],
   () => {
     clearTimeout(timer)
-    if (!panel.panelOpen || !['progress', 'subagents'].includes(panel.tab) || !agent.turns.length) {
-      if (!agent.turns.length) tasks.value = []
-      return
+    if (taskScope !== agent.historyScopeKey) {
+      taskScope = agent.historyScopeKey
+      taskRequest?.abort()
+      taskRequest = undefined
+      taskPages.clear(); taskVersions.clear(); taskFacts.clear()
+      tasks.value = []
     }
+    if (!taskVisible.value || !agent.turns.length) { taskRequest?.abort(); return }
+    tasks.value = agent.turns.flatMap(run => taskPages.get(run.id) ?? [])
     timer = setTimeout(() => void workbench.perform(loadTasks), 250)
   },
   { immediate: true },
 )
+onBeforeUnmount(() => { clearTimeout(timer); taskRequest?.abort() })
 const topTasks = computed(() => tasks.value.filter((task) => !task.parent_task_id))
 const childTasks = (id: string) => tasks.value.filter((task) => task.parent_task_id === id)
 const selectedTask = computed(() =>
@@ -295,7 +343,7 @@ function taskStateLabel(task: Task) {
           <div v-else-if="!(Array.isArray(plan.items) && plan.items.length)" class="panel-empty"><Icon name="task_list_square_ltr" :size="22" /><span>{{ t('emptyTaskRecords') }}</span></div>
         </template>
       </section>
-      <section v-show="panel.tab === 'artifacts'" class="panel-view">
+      <section v-if="artifactsMounted" v-show="panel.tab === 'artifacts'" class="panel-view">
         <AgentArtifact v-for="artifact in artifacts" :key="String(artifact.id)" :artifact="artifact" />
         <div v-if="!artifacts.length" class="panel-empty"><Icon name="cube" :size="22" /><span>{{ t('emptyArtifacts') }}</span></div>
       </section>

@@ -47,10 +47,21 @@ export const useRuns = defineStore('agent-runs', () => {
   let modelopsRevision = 0
   const versions = new Map<string, number>()
   const activeToolCalls = ref(new Map<string, Set<string>>())
+  const taskRevisions = ref(new Map<string, number>())
   function trackTools(event: { event: string; data: unknown }) {
-    if (!event.event.startsWith('tool.') && !event.event.startsWith('agent.')) return
+    if (!/^(tool\.|agent\.|subrun\.)/.test(event.event)) return
     const { run_id, toolCallId, status } = event.data as Record<string, unknown>
     if (typeof run_id !== 'string') return
+    const related = [run_id], visited = new Set<string>()
+    while (related.length) {
+      const id = related.pop()!
+      if (visited.has(id)) continue
+      visited.add(id)
+      taskRevisions.value.set(id, (taskRevisions.value.get(id) ?? 0) + 1)
+      const parent = runs.value.find(run => run.id === id)?.parent_run_id
+      if (parent) related.push(parent)
+      for (const run of runs.value) if (run.continuation_run_id === id) related.push(run.id)
+    }
     if (event.event.startsWith('agent.') && typeof status === 'string' && status !== 'running') {
       activeToolCalls.value.delete(run_id)
     } else if (typeof toolCallId === 'string') {
@@ -211,6 +222,7 @@ export const useRuns = defineStore('agent-runs', () => {
   function stop() {
     lifecycle++
     activeToolCalls.value.clear()
+    taskRevisions.value.clear()
     clearTimeout(homeTimer)
     clearTimeout(modelopsTimer)
     controller?.abort()
@@ -383,6 +395,7 @@ export const useRuns = defineStore('agent-runs', () => {
       controller.signal,
       String(snapshot.cursor),
       `/api/v1/events?workspace_epoch=${encodeURIComponent(snapshot.workspace_epoch)}`,
+      home ? 'home' : undefined,
     )
   }
   async function reloadSessions() {
@@ -421,6 +434,7 @@ export const useRuns = defineStore('agent-runs', () => {
   return {
     runs,
     activeToolCalls,
+    taskRevisions,
     controls,
     artifacts,
     sessionRecords,

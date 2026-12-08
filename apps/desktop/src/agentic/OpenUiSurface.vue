@@ -3,7 +3,7 @@ import { computed, provide, ref } from 'vue'
 import { BuiltinActionType, provideFormName, Renderer, type ActionEvent, type OpenUIError } from '@openuidev/vue-lang'
 import type { SurfaceContent } from './agui'
 import { library, NAVIGATION_COMPONENTS } from './openui/library'
-import { formValues, OPENUI_SCOPE_KEY } from './openui/actions'
+import { formValues, OPENUI_SCOPE_KEY, OPENUI_VIEW_KEY } from './openui/actions'
 import { webUrl } from './webSources'
 import { api, homeScope, modelopsScope, scopeHeader, unwrap, type AgentScope } from '../api/client'
 import { useAgent } from '../stores/agent'
@@ -15,8 +15,10 @@ import Icon from '../app/Icon.vue'
 const props = defineProps<{ surface: SurfaceContent; draft?: boolean }>()
 // Standalone controls have no form. A nested OpenUiForm supplies its own name.
 provideFormName(ref<string>())
-const submitted = ref(false)
-const busy = ref(false)
+const state = computed(() => useAgent().surfaceView(props.surface.run_id, props.surface.surface_id, props.surface.version))
+provide(OPENUI_VIEW_KEY, computed(() => state.value.ui))
+const submitted = computed(() => state.value.submitted)
+const busy = computed(() => state.value.busy)
 const workbench = useWorkbench()
 
 /** Pure navigation menus render as bare buttons instead of a framed card. */
@@ -49,7 +51,8 @@ provide(
 )
 
 async function send(event: ActionEvent) {
-  busy.value = true
+  const current = state.value
+  current.busy = true
   try {
     const context = event.params?.context
     const scope = surfaceScope()
@@ -67,9 +70,9 @@ async function send(event: ActionEvent) {
       }),
     )
     useRuns().upsert(run, scope)
-    submitted.value = true
+    current.submitted = true
   } finally {
-    busy.value = false
+    current.busy = false
   }
 }
 
@@ -106,6 +109,8 @@ function onError(errors: OpenUIError[]) {
         :response="surface.program"
         :library="library"
         :is-streaming="!!draft"
+        :initial-state="state.form"
+        :on-state-update="value => { state.form = value }"
         :on-action="onAction"
         :on-error="onError"
       />

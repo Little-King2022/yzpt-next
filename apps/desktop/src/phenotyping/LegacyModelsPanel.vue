@@ -42,6 +42,7 @@ const trainingGsd = computed(() => {
   const bounds = selectedModel.value?.applicability?.gsd_cm
   if (Array.isArray(bounds) && bounds.length === 2 && bounds[0] === bounds[1] &&
       typeof bounds[0] === 'number' && Number.isFinite(bounds[0]) && bounds[0] > 0) return bounds[0]
+  return undefined
 })
 const shownClasses = computed(() => semantic.value ? selectedModel.value?.classes : selected.value?.classes)
 const modelOptions = computed(() => [

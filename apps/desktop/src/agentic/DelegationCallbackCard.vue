@@ -65,7 +65,7 @@ function artifactIcon(path: string) {
 }
 
 const summaryEl = ref<HTMLElement | null>(null)
-const summaryOpen = ref(false)
+const summaryOpen = defineModel<boolean>('summaryOpen', { default: false })
 const summaryOverflow = ref(false)
 async function measure() {
   await nextTick()

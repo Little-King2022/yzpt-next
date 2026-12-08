@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentRun, Attachment } from '../stores/agent'
 import type { Block, Transcript } from './agui'
 import { t, format, type TextKey } from '../app/i18n'
@@ -15,7 +15,7 @@ import AttachmentChip from './AttachmentChip.vue'
 import AuthorizedImage from './AuthorizedImage.vue'
 import OfficeArtifact from './OfficeArtifact.vue'
 import { useRuns } from '../stores/runs'
-import { argumentHint, formatJson, toolIcon, toolLabel } from './toolNames'
+import { argumentHint, toolIcon, toolLabel, toolPresentation } from './toolNames'
 import { formatDuration, parseTime, useNow } from './time'
 import { BOT_CONVERSATION_ID, useAgent } from '../stores/agent'
 import { useWorkbench } from '../stores/workbench'
@@ -35,6 +35,9 @@ import ImageStudyResultCard from '../modelops/ImageStudyResultCard.vue'
 import { completedImageStudyIds, extractTurnJobIds, isSoloAwaitJobsSegment } from '../modelops/turnMonitor'
 
 const props = defineProps<{ run: AgentRun; transcript: Transcript; observedLive: boolean }>()
+const emit = defineEmits<{ ready: [id: string]; disposed: [id: string] }>()
+onMounted(() => emit('ready', props.run.id))
+onBeforeUnmount(() => emit('disposed', props.run.id))
 const developer = useDeveloper()
 const panel = useAgentic(),
   agent = useAgent(),
@@ -190,9 +193,9 @@ function stopSpeech() {
   void speech.stop(props.run.id).catch(() => undefined)
 }
 watch(() => agent.deepseekTtsAvailable, (available) => { if (!available) stopSpeech() })
-onBeforeUnmount(stopSpeech)
-
-const open = ref<Record<string, boolean>>({})
+// View recycling must not cancel playback or discard a user's edits/expanded records.
+const view = computed(() => agent.turnView(props.run.id))
+const open = computed(() => view.value.open)
 const expanded = (id: string, blocks: Block[]) =>
   open.value[id] ?? (!botTurn.value && live.value && blocks.some(isActive))
 function isActive(block: Block) {
@@ -314,8 +317,8 @@ async function replay(text: string) {
   }
   return workbench.perform(() => agent.submit(text, props.run))
 }
-const editing = ref(false),
-  draft = ref('')
+const editing = computed({ get: () => view.value.editing, set: value => { view.value.editing = value } }),
+  draft = computed({ get: () => view.value.draft, set: value => { view.value.draft = value } })
 function startEdit() {
   draft.value = userText.value
   editing.value = true
@@ -338,7 +341,7 @@ const action = computed(() => {
 </script>
 <template>
   <article class="turn" :data-run="run.id">
-    <DelegationCallbackCard v-if="delegationCallback && !run.answer_continuation" :callback="delegationCallback" :time="run.created_at" />
+    <DelegationCallbackCard v-if="delegationCallback && !run.answer_continuation" v-model:summary-open="open['delegation-summary']" :callback="delegationCallback" :time="run.created_at" />
     <div v-else-if="!run.answer_continuation && (userText || isWechatTurn || run.archived_attachments?.length)" class="user-block" :class="{ editing, 'from-wechat': isWechatTurn, 'has-attachments': run.attachments?.length, 'single-attachment': run.attachments?.length === 1 }">
     <div class="user-bubble agent-message user" :class="{ action: !!action, editing, 'from-wechat': isWechatTurn }">
       <div v-if="editing" class="user-edit">
@@ -380,6 +383,7 @@ const action = computed(() => {
       <template v-for="segment in segments" :key="segmentKey(segment)">
         <section
           v-if="segment.kind === 'steps'"
+          :data-block="segment.id"
           class="spine"
           :class="{ open: expanded(segment.id, segment.blocks), failed: failedSteps(segment.blocks), live: segment.blocks.some(isActive) }"
         >
@@ -397,28 +401,28 @@ const action = computed(() => {
           <div v-if="!botTurn || expanded(segment.id, segment.blocks)" class="spine-steps-wrap">
             <div class="spine-steps-inner">
               <ol class="spine-steps">
-                <li v-for="block in segment.blocks" :key="block.kind + block.id" :class="['step', block.kind, 'status' in block ? block.status : '', { active: isActive(block) }]">
+                <li v-for="block in segment.blocks" :key="block.kind + block.id" :data-block="block.id" :class="['step', block.kind, 'status' in block ? block.status : '', { active: isActive(block) }]">
                   <span class="step-icon"><Icon :name="stepIcon(block)" :size="13" /></span>
                   <div v-if="block.kind === 'tool'" class="tool-step" :class="{ 'has-inspector': !agent.workshopTaskId }">
-                    <details class="tool-activity" :open="botTurn" :data-tool="block.name" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
+                    <details class="tool-activity" :open="view.details[block.id] ?? botTurn" :data-tool="block.name" :data-block="block.id" @toggle="view.details[block.id] = ($event.target as HTMLDetailsElement).open" :class="{ failed: block.status === 'error', pending: block.status === 'running' || block.status === 'streaming' }">
                       <summary>
                         <span class="step-name">{{ toolLabel(block.name, block.args) }}</span>
-                        <span class="step-hint">{{ argumentHint(block.args) }}</span>
+                        <span class="step-hint">{{ toolPresentation(block).hint }}</span>
                         <Icon v-if="block.status === 'error'" name="error_circle" :size="14" />
                         <Icon name="chevron_down" :size="13" class="tool-chevron" />
                       </summary>
                       <div class="step-io">
-                        <span>{{ t('taskInput') }}</span><pre>{{ formatJson(block.args) }}</pre>
-                        <template v-if="block.result"><span>{{ t('taskOutput') }}</span><pre>{{ formatJson(block.result).slice(0, 4000) }}</pre></template>
+                        <span>{{ t('taskInput') }}</span><pre>{{ toolPresentation(block).input }}</pre>
+                        <template v-if="block.result"><span>{{ t('taskOutput') }}</span><pre>{{ toolPresentation(block).output }}</pre></template>
                       </div>
                     </details>
                     <button v-if="!agent.workshopTaskId" type="button" class="step-open" :aria-label="t('details')" :title="t('details')" @click="panel.openTask(run.id, block.id)"><Icon name="open" :size="13" /></button>
                   </div>
-                  <details v-else-if="block.kind === 'reasoning'" class="reasoning" :open="botTurn || isActive(block)">
+                  <details v-else-if="block.kind === 'reasoning'" class="reasoning" :data-block="block.id" :open="view.details[block.id] ?? (botTurn || isActive(block))" @toggle="view.details[block.id] = ($event.target as HTMLDetailsElement).open">
                     <summary><span class="step-name">{{ t('thinking') }}</span></summary>
                     <p>{{ block.text }}</p>
                   </details>
-                  <button v-else-if="block.kind === 'subagent'" type="button" class="subagent-step" @click="panel.show('subagents')">
+                  <button v-else-if="block.kind === 'subagent'" type="button" class="subagent-step" :data-block="block.id" @click="panel.show('subagents')">
                     <span class="step-name">{{ t('agentToolDelegate') }}</span><span class="step-hint">{{ block.name }}</span>
                   </button>
                   <span v-else-if="block.kind === 'activity'" class="step-name muted">{{ activityLabel(block.activityType) }}</span>
@@ -428,10 +432,11 @@ const action = computed(() => {
           </div>
         </section>
         <template v-else-if="segment.block.kind === 'code-change'">
-          <CodeChange :change="segment.block.content" :conversation-id="run.conversation_id" />
+          <CodeChange v-model:expanded="open['code:' + segment.block.id]" :data-block="segment.block.id" :change="segment.block.content" :conversation-id="run.conversation_id" />
           <RepairProgress v-if="repairTails.get(segment.block.id)" :repair-id="repairTails.get(segment.block.id)!" />
         </template>
         <AgentMarkdown v-else-if="segment.block.kind === 'text'"
+          :data-block="segment.block.id"
           :text="segment.block.text" :copyable="false"
           :streaming="live && segment.block.streaming" :reveal-on-mount="observedLive"
           :sources="sources" @citation="openSources" :class="{ streaming: live && segment.block.streaming }" />
@@ -441,6 +446,7 @@ const action = computed(() => {
           <span class="thinking-label">{{ format('activityModelRetry', `${segment.block.content.retry}/${segment.block.content.max_retries}`) }}</span>
         </div>
         <OpenUiSurface v-else-if="segment.block.kind === 'surface' || segment.block.kind === 'surface-draft'"
+          :data-block="segment.block.id"
           :surface="segment.block.content" :draft="segment.block.kind === 'surface-draft'" />
       </template>
       <ApprovalCard v-if="awaitingApproval" :run="run" />

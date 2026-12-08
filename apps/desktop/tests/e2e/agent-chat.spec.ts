@@ -285,10 +285,10 @@ test('Agentic edits, regenerates, continues and restores a Mermaid conversation'
     const homeRun = await homeRequest('/runs', 'POST', {
       request_id: 'global-chat', prompt: '全局试验记录',
     })
+    expect(homeRun.conversation_id).toBe('bot-main')
     await expect.poll(async () => (await homeRequest('/runs/' + homeRun.id)).status).toBe('completed')
-    await homeRequest('/sessions/' + homeRun.conversation_id, 'PATCH', { title: '全局试验会话' })
     await page.reload()
-    await page.locator('.conversation-entry .entry-open').filter({ hasText: '全局试验会话' }).click()
+    await page.getByTestId('nav-personal-bot').click()
     await page.getByRole('button', { name: '添加附件', exact: true }).click()
     await page.locator('.composer-tokens .attachment-open:enabled')
       .filter({ hasText: '田间记录.txt' }).click()

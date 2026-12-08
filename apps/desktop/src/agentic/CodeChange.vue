@@ -13,7 +13,7 @@ import { toolIcon } from './toolNames'
 const props = defineProps<{ change: CodeChangeContent; conversationId: string }>()
 const panel = useAgentic()
 const workbench = useWorkbench()
-const expanded = ref(false)
+const expanded = defineModel<boolean>('expanded', { default: false })
 const repair = ref<components['schemas']['RepairStatus']>()
 const loadingRepair = ref(false)
 const repairError = ref('')

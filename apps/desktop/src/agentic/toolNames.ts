@@ -416,3 +416,28 @@ export function formatJson(text: string | undefined) {
     return text
   }
 }
+
+type ToolInput = { args: string; result?: string }
+const toolPresentations = new WeakMap<ToolInput, {
+  args: string
+  result?: string
+  hint: string
+  input: string
+  output: string
+}>()
+
+/** Completed tool payloads stay unchanged while the following answer streams. */
+export function toolPresentation(block: ToolInput) {
+  const { args, result } = block
+  const prior = toolPresentations.get(block)
+  if (prior && prior.args === args && prior.result === result) return prior
+  const value = {
+    args,
+    result,
+    hint: prior?.args === args ? prior.hint : argumentHint(args),
+    input: prior?.args === args ? prior.input : formatJson(args),
+    output: prior && prior.result === result ? prior.output : formatJson(result).slice(0, 4000),
+  }
+  toolPresentations.set(block, value)
+  return value
+}

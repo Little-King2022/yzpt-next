@@ -70,6 +70,18 @@ export function emptyTranscript(runId: string): Transcript {
   return { runId, status: 'idle', blocks: [], state: {}, cursor: 0, invalidEvents: 0 }
 }
 
+/** Reuse the stream reducer for the server's compact public event prefix. */
+export function restoreTranscript(runId: string, cursor: number, events: Record<string, unknown>[]): Transcript {
+  const value = emptyTranscript(runId)
+  for (const source of events) {
+    const event = parseEvent(JSON.stringify(source))
+    if (event) applyEvent(value, event)
+    else value.invalidEvents++
+  }
+  value.cursor = cursor
+  return value
+}
+
 type Raw = Record<string, unknown> & { type: string }
 /** Internal Harness bookkeeping that carries no user-facing progress. */
 const HIDDEN_ACTIVITIES = new Set([
@@ -78,8 +90,47 @@ const HIDDEN_ACTIVITIES = new Set([
 ])
 const str = (value: unknown) => (typeof value === 'string' ? value : '')
 
+interface BlockIndex {
+  blocks: Block[]
+  length: number
+  positions: Map<Block['kind'], Map<string, number>>
+  drafts: Set<number>
+}
+
+// Store positions rather than block objects: reading through t.blocks keeps Vue's proxy
+// tracking intact, including when a plain transcript is subsequently made reactive.
+const blockIndexes = new WeakMap<Transcript, BlockIndex>()
+
+function indexBlock(index: BlockIndex, block: Block, position: number) {
+  let kind = index.positions.get(block.kind)
+  if (!kind) index.positions.set(block.kind, (kind = new Map()))
+  // Array.find returns the first match, including legacy duplicate subagent starts.
+  if (!kind.has(block.id)) kind.set(block.id, position)
+  if (block.kind === 'surface-draft') index.drafts.add(position)
+}
+
+function blockIndex(t: Transcript): BlockIndex {
+  let index = blockIndexes.get(t)
+  if (!index || index.blocks !== t.blocks || index.length !== t.blocks.length) {
+    index = { blocks: t.blocks, length: t.blocks.length, positions: new Map(), drafts: new Set() }
+    for (let position = 0; position < t.blocks.length; position++)
+      indexBlock(index, t.blocks[position], position)
+    blockIndexes.set(t, index)
+  }
+  return index
+}
+
+function appendBlock(t: Transcript, block: Block) {
+  const index = blockIndex(t)
+  const position = t.blocks.length
+  t.blocks.push(block)
+  indexBlock(index, block, position)
+  index.length = t.blocks.length
+}
+
 function find<K extends Block['kind']>(t: Transcript, kind: K, id: string) {
-  return t.blocks.find((block) => block.kind === kind && block.id === id) as
+  const position = blockIndex(t).positions.get(kind)?.get(id)
+  return (position === undefined ? undefined : t.blocks[position]) as
     | Extract<Block, { kind: K }>
     | undefined
 }
@@ -119,13 +170,13 @@ export function applyEvent(t: Transcript, event: Raw): void {
       break
     case EventType.TEXT_MESSAGE_START:
       if (!find(t, 'text', str(event.messageId)))
-        t.blocks.push({ kind: 'text', id: str(event.messageId), text: '', streaming: true })
+        appendBlock(t, { kind: 'text', id: str(event.messageId), text: '', streaming: true })
       break
     case EventType.TEXT_MESSAGE_CONTENT: {
       const block = find(t, 'text', str(event.messageId))
       if (block) block.text += str(event.delta)
       else
-        t.blocks.push({
+        appendBlock(t, {
           kind: 'text',
           id: str(event.messageId),
           text: str(event.delta),
@@ -141,7 +192,7 @@ export function applyEvent(t: Transcript, event: Raw): void {
     case EventType.REASONING_START:
     case EventType.REASONING_MESSAGE_START:
       if (!find(t, 'reasoning', str(event.messageId)))
-        t.blocks.push({ kind: 'reasoning', id: str(event.messageId), text: '', streaming: true })
+        appendBlock(t, { kind: 'reasoning', id: str(event.messageId), text: '', streaming: true })
       break
     case EventType.REASONING_MESSAGE_CONTENT: {
       const block = find(t, 'reasoning', str(event.messageId))
@@ -156,7 +207,7 @@ export function applyEvent(t: Transcript, event: Raw): void {
     }
     case EventType.TOOL_CALL_START:
       if (!find(t, 'tool', str(event.toolCallId)))
-        t.blocks.push({
+        appendBlock(t, {
           kind: 'tool',
           id: str(event.toolCallId),
           name: str(event.toolCallName),
@@ -195,15 +246,18 @@ export function applyEvent(t: Transcript, event: Raw): void {
         if (existing) existing.content = surface
         else {
           const index = t.blocks.findIndex((block) => block.kind === 'surface-draft' && block.target === surface.surface_id)
-          if (index < 0) t.blocks.push({ kind: 'surface', id, content: surface })
-          else t.blocks.splice(index, 1, { kind: 'surface', id, viewKey: t.blocks[index].id, content: surface })
+          if (index < 0) appendBlock(t, { kind: 'surface', id, content: surface })
+          else {
+            t.blocks.splice(index, 1, { kind: 'surface', id, viewKey: t.blocks[index].id, content: surface })
+            blockIndexes.delete(t)
+          }
         }
         removeDrafts(t, (draft) => draft.target === surface.surface_id)
       } else if (event.activityType === 'openui-draft') {
         const existing = find(t, 'surface-draft', id)
         const surface = content as unknown as SurfaceContent
         if (existing) existing.content = surface
-        else t.blocks.push({ kind: 'surface-draft', id, content: surface,
+        else appendBlock(t, { kind: 'surface-draft', id, content: surface,
           toolCallId: str(content.tool_call_id), target: str(content.target_surface_id) })
       } else if (event.activityType === 'yzpt.code_change') {
         if (typeof content.path !== 'string' || typeof content.diff !== 'string') break
@@ -223,17 +277,17 @@ export function applyEvent(t: Transcript, event: Raw): void {
         }
         const existing = find(t, 'code-change', id)
         if (existing && event.replace !== false) existing.content = change
-        else if (!existing) t.blocks.push({ kind: 'code-change', id, content: change })
+        else if (!existing) appendBlock(t, { kind: 'code-change', id, content: change })
       } else if (!HIDDEN_ACTIVITIES.has(str(event.activityType))) {
         const existing = find(t, 'activity', id)
         if (existing && event.replace !== false) existing.content = content
         else if (!existing)
-          t.blocks.push({ kind: 'activity', id, activityType: str(event.activityType), content })
+          appendBlock(t, { kind: 'activity', id, activityType: str(event.activityType), content })
       }
       break
     }
     case EventType.SUBAGENT_STARTED:
-      t.blocks.push({
+      appendBlock(t, {
         kind: 'subagent',
         id: str(event.subagentRunId),
         name: str(event.name),
@@ -260,9 +314,14 @@ function toolFailed(result: string) {
 }
 
 function removeDrafts(t: Transcript, matches: (draft: Extract<Block, { kind: 'surface-draft' }>) => boolean) {
-  for (let index = t.blocks.length - 1; index >= 0; index--) {
-    const block = t.blocks[index]
-    if (block.kind === 'surface-draft' && matches(block)) t.blocks.splice(index, 1)
+  const drafts = blockIndex(t).drafts
+  if (!drafts.size) return
+  for (const position of [...drafts].reverse()) {
+    const block = t.blocks[position]
+    if (block.kind === 'surface-draft' && matches(block)) {
+      t.blocks.splice(position, 1)
+      blockIndexes.delete(t)
+    }
   }
 }
 
@@ -302,7 +361,7 @@ export function parseFrame(frame: string): { id?: number; data?: string } {
  * Streams a run from `t.cursor`. Resolves when the server closes the stream (terminal run) or
  * the signal aborts. Reconnecting later resumes after the durable cursor without duplicates.
  */
-export async function followRun(t: Transcript, signal: AbortSignal): Promise<void> {
+export async function followRun(t: Transcript, signal: AbortSignal, onUpdate?: () => void): Promise<void> {
   const response = await authorizedFetch(
     `/api/v1/agent/runs/${encodeURIComponent(t.runId)}/agui?after=${t.cursor}`,
     { signal, headers: { Accept: 'text/event-stream' } },
@@ -314,6 +373,7 @@ export async function followRun(t: Transcript, signal: AbortSignal): Promise<voi
     const { value, done } = await reader.read()
     if (done) break
     buffer += value
+    let changed = false
     let index: number
     while ((index = buffer.search(/\r?\n\r?\n/)) >= 0) {
       const frame = buffer.slice(0, index)
@@ -327,7 +387,9 @@ export async function followRun(t: Transcript, signal: AbortSignal): Promise<voi
       const event = parseEvent(data)
       if (event) applyEvent(t, event)
       else t.invalidEvents++
+      changed = true
     }
+    if (changed) onUpdate?.()
   }
 }
 

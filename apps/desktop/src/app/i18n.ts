@@ -1,4 +1,10 @@
 export const zh = {
+  searchConversation: '搜索对话',
+  copyConversation: '复制对话',
+  historySearchFailed: '对话搜索失败，请重试。',
+  previousPage: '上一页',
+  loadOlderHistory: '更早消息',
+  jumpLatest: '回到最新',
   agentToolResultTable: '展示结果表格',
   agentToolResultSections: '展示分节结果',
   surfaceGenerating: '正在生成结果',
