@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import type { components } from '../api/schema'
 import { api, ensureOk, unwrap } from '../api/client'
 import { t } from '../app/i18n'
@@ -137,12 +137,45 @@ export const useBot = defineStore('personal-bot', () => {
     scheduleRefresh()
   }
 
-  async function loadDelegations(limit = 30) {
-    delegations.value = unwrap(
-      await api().GET('/api/v1/bot/delegations', { params: { query: { limit } } }),
-    )
-    return delegations.value
+  const delegationRequests = new Map<number, Promise<BotDelegationView[]>>()
+  let delegationRevision = 0
+  function loadDelegations(limit = 30, fresh = false): Promise<BotDelegationView[]> {
+    const pending = delegationRequests.get(limit)
+    if (pending && !fresh) return pending
+    const revision = ++delegationRevision
+    const request = (async () => {
+      const next = unwrap(
+        await api().GET('/api/v1/bot/delegations', { params: { query: { limit } } }),
+      )
+      if (revision === delegationRevision) delegations.value = next
+      return next
+    })().finally(() => {
+      if (delegationRequests.get(limit) === request) delegationRequests.delete(limit)
+    })
+    delegationRequests.set(limit, request)
+    return request
   }
+
+  const delegationPollers = new Set<symbol>()
+  let delegationTimer: ReturnType<typeof setInterval> | undefined
+  /** All visible progress cards share one refresh; the last card releases the timer. */
+  function watchDelegations() {
+    const subscriber = Symbol()
+    delegationPollers.add(subscriber)
+    delegationTimer ??= setInterval(() => void loadDelegations().catch(() => undefined), 2000)
+    return () => {
+      delegationPollers.delete(subscriber)
+      if (!delegationPollers.size) {
+        clearInterval(delegationTimer)
+        delegationTimer = undefined
+      }
+    }
+  }
+  onScopeDispose(() => {
+    clearTimeout(refreshTimer)
+    clearInterval(delegationTimer)
+    delegationPollers.clear()
+  })
 
   async function cancelDelegation(id: string) {
     const updated = unwrap(
@@ -150,7 +183,7 @@ export const useBot = defineStore('personal-bot', () => {
         params: { path: { delegation_id: id } },
       }),
     )
-    await Promise.all([loadDelegations(), refreshOverview()])
+    await Promise.all([loadDelegations(30, true), refreshOverview()])
     return updated
   }
 
@@ -365,6 +398,7 @@ export const useBot = defineStore('personal-bot', () => {
     deleteSchedule,
     runScheduleNow,
     loadDelegations,
+    watchDelegations,
     cancelDelegation,
     openDelegation,
     showConversation,

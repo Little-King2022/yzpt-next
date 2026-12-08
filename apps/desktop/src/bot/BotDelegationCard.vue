@@ -38,22 +38,16 @@ const attentionCount = computed(
 )
 const anyActive = computed(() => activeCount.value > 0)
 
-let pollTimer: ReturnType<typeof setInterval> | undefined
+let releasePolling: (() => void) | undefined
 
 function stopPolling() {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = undefined
-  }
+  releasePolling?.()
+  releasePolling = undefined
 }
 
 function syncPolling() {
   if (anyActive.value || anyMissing.value) {
-    if (!pollTimer) {
-      pollTimer = setInterval(() => {
-        void bot.loadDelegations().catch(() => undefined)
-      }, 2000)
-    }
+    releasePolling ??= bot.watchDelegations()
   } else {
     stopPolling()
   }
