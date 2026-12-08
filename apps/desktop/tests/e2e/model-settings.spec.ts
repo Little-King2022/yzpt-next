@@ -116,7 +116,7 @@ test('configures independent provider profiles and imports a real HTTP model cat
   catalog.listen(0, '127.0.0.1')
   await once(catalog, 'listening')
   const endpoint = `http://127.0.0.1:${(catalog.address() as { port: number }).port}/v1`
-  const app = await electron.launch({
+  const launch = () => electron.launch({
     args: [resolve('.')],
     env: {
       ...process.env,
@@ -124,7 +124,8 @@ test('configures independent provider profiles and imports a real HTTP model cat
       YZPT_USER_DATA: directory,
     },
   })
-  const page = await workbenchWindow(app)
+  let app = await launch()
+  let page = await workbenchWindow(app)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const dialog = page.locator('.settings-dialog')
@@ -179,11 +180,17 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await dialog.getByRole('button', { name: '配置 catalog-vision' }).click()
     await dialog.getByRole('switch', { name: '视觉输入' }).click()
     await dialog.getByRole('switch', { name: '推理强度可调' }).click()
+    await dialog.getByRole('button', { name: '配置 catalog-text' }).click()
+    await dialog.getByRole('switch', { name: '推理强度可调' }).click()
     await dialog.getByRole('switch', { name: '用于 Agentic' }).click()
     await commit()
 
     await add('备用供应商')
     await expect(dialog.getByRole('button', { name: '默认模型：catalog-vision' })).toHaveCount(0)
+    await dialog.getByRole('button', { name: '添加模型', exact: true }).click()
+    await dialog.getByRole('textbox', { name: '模型 ID' }).fill('catalog-vision')
+    await dialog.getByRole('textbox', { name: '模型 ID' }).press('Enter')
+    await dialog.getByRole('switch', { name: '推理强度可调' }).click()
     await dialog.getByRole('button', { name: '添加模型', exact: true }).click()
     await dialog.getByRole('textbox', { name: '模型 ID' }).fill('manual-model')
     await dialog.getByRole('textbox', { name: '模型 ID' }).press('Enter')
@@ -273,8 +280,20 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await expect(localGroup.getByRole('option', { name: 'catalog-vision', selected: true })).toBeVisible()
     await expect(backupGroup.getByRole('option', { name: 'manual-model' })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('composer-models.png'), animations: 'disabled' })
+    await backupGroup.getByRole('option', { name: 'catalog-vision' }).click()
+    await expect(effort).toHaveAttribute('aria-valuetext', '默认')
+    await effort.press('ArrowRight')
+    await expect(picker).toHaveAccessibleName(/推理强度 关闭/)
+    await chooseModel.click()
+    await localGroup.getByRole('option', { name: 'catalog-vision' }).click()
+    await expect(effort).toHaveAttribute('aria-valuetext', '高')
+    await chooseModel.click()
     await localGroup.getByRole('option', { name: 'catalog-text' }).click()
-    await expect(picker).toContainText('catalog-text')
+    await expect(effort).toHaveAttribute('aria-valuetext', '默认')
+    await effort.press('End')
+    await effort.press('ArrowLeft')
+    await expect(picker).toHaveAccessibleName(/catalog-text.*推理强度 中/)
+    await page.keyboard.press('Escape')
 
     // The personal assistant can pick a model before its first run. Project chats have their own choices.
     const workspace = join(directory, '模型选择工作区')
@@ -293,15 +312,18 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await page.reload()
     const newConversation = page.locator('.primary-nav .new')
     await newConversation.click()
-    await expect(picker).toContainText('catalog-vision')
+    await expect(picker).toHaveAccessibleName(/catalog-vision.*推理强度 高/)
     await openModelList()
     await localGroup.getByRole('option', { name: 'catalog-text' }).click()
-    await expect(picker).toContainText('catalog-text')
+    await expect(picker).toHaveAccessibleName(/catalog-text.*推理强度 中/)
+    await page.keyboard.press('Escape')
     const send = async (conversation: string) => {
       await page.getByRole('textbox', { name: '任务目标' }).fill(`核对本轮模型 ${conversation}`)
       await page.getByRole('button', { name: '发送', exact: true }).click()
     }
+    const submitted = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/v1/agent/runs'))
     await send('A')
+    expect((await submitted).postDataJSON().reasoning_effort).toBe('medium')
     await expect.poll(() => calls.at(0)).toEqual({ model: 'catalog-text', authorized: true })
     const context = page.getByRole('button', { name: '上下文窗口', exact: true })
     await context.hover()
@@ -367,6 +389,24 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await expect(page.getByRole('option', { name: /manual-model/ })).toHaveCount(0)
     await page.keyboard.press('Escape')
     expect(errors).toEqual([])
+
+    await app.close()
+    app = await launch()
+    page = await workbenchWindow(app)
+    const restoredPicker = page.getByRole('button', { name: /^模型 / })
+    await page.locator('.primary-nav .new').click()
+    await expect(restoredPicker).toHaveAccessibleName(/catalog-vision.*推理强度 高/)
+    await restoredPicker.click()
+    await page.getByRole('button', { name: '选择模型', exact: true }).click()
+    await page.getByRole('group', { name: '备用供应商' }).getByRole('option', { name: 'catalog-vision' }).click()
+    const restoredEffort = page.getByRole('slider', { name: '推理强度' })
+    await expect(restoredEffort).toHaveAttribute('aria-valuetext', '关闭')
+    await restoredEffort.press('Home')
+    await page.reload()
+    await restoredPicker.click()
+    await page.getByRole('button', { name: '选择模型', exact: true }).click()
+    await page.getByRole('group', { name: '备用供应商' }).getByRole('option', { name: 'catalog-vision' }).click()
+    await expect(restoredEffort).toHaveAttribute('aria-valuetext', '默认')
   } finally {
     finishFirstRun()
     try {

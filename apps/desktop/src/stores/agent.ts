@@ -28,6 +28,7 @@ export type SortMode = 'updated' | 'created' | 'title'
 
 const ACTIVE = ['queued', 'running', 'waiting_job']
 const SORT_KEY = 'yzpt.agentic.sort'
+const EFFORT_KEY = 'yzpt.agentic.reasoningEffort.'
 export const modelKey = (model?: ModelSelection | null) =>
   model ? JSON.stringify([model.profile_id, model.model_id]) : ''
 function savedSort(): SortMode {
@@ -37,6 +38,15 @@ function savedSort(): SortMode {
   } catch {
     return 'updated'
   }
+}
+function savedEffort(key: string): ReasoningEffort {
+  try {
+    const value = globalThis.localStorage?.getItem(EFFORT_KEY + key)
+    if (value === 'off' || value === 'low' || value === 'medium' || value === 'high') return value
+  } catch {
+    // Storage may be unavailable in the current renderer.
+  }
+  return 'default'
 }
 const RESUMABLE = ['paused', 'waiting_input', 'budget_exhausted', 'interrupted', 'failed']
 
@@ -69,7 +79,6 @@ export const useAgent = defineStore('agent', () => {
   const streamError = ref<Error | null>(null)
   const references = ref<Reference[]>([]),
     attachments = ref<Attachment[]>([]),
-    reasoningEffort = ref<ReasoningEffort>('default'),
     deepSearch = ref(false),
     webSearchEnabled = ref(true),
     deepseekTtsAvailable = ref(false),
@@ -102,6 +111,26 @@ export const useAgent = defineStore('agent', () => {
       ) ??
       modelChoices.value[0],
   )
+  const effortChoices = reactive(new Map<string, ReasoningEffort>())
+  const effortKey = computed(() => composerModel.value?.model.reasoning_effort_supported
+    ? modelKey(composerModel.value) : '')
+  const reasoningEffort = computed<ReasoningEffort>({
+    get() {
+      const key = effortKey.value
+      return key ? effortChoices.get(key) ?? savedEffort(key) : 'default'
+    },
+    set(value) {
+      const key = effortKey.value
+      if (!key) return
+      effortChoices.set(key, value)
+      try {
+        if (value === 'default') localStorage.removeItem(EFFORT_KEY + key)
+        else localStorage.setItem(EFFORT_KEY + key, value)
+      } catch {
+        // Keep the choice for this application session.
+      }
+    },
+  })
   /** Bumped whenever a conversation is opened or a new one started; the composer takes focus. */
   const composerFocus = ref(0)
   let pendingSubmission: components['schemas']['AgentRunCreate'] | undefined
@@ -135,7 +164,6 @@ export const useAgent = defineStore('agent', () => {
     const model = modelChoices.value.find((item) => modelKey(item) === key)
     if (!model || active.value || submitting.value || savingModel.value) return
     const id = conversationId.value
-    reasoningEffort.value = 'default'
     pendingSubmission = undefined
     pendingInputTarget = undefined
     if (botWithoutSession.value) {
@@ -565,7 +593,6 @@ export const useAgent = defineStore('agent', () => {
       requestedHistory.clear()
       historyFirstId.value = ''
       submittedRunId.value = ''
-      reasoningEffort.value = 'default'
       deepSearch.value = false
       references.value = []
       attachments.value = []
@@ -857,7 +884,6 @@ export const useAgent = defineStore('agent', () => {
     selectedId.value = ''
     conversationId.value = ''
     draftModel.value = ''
-    reasoningEffort.value = 'default'
     deepSearch.value = false
     pendingSubmission = undefined
     pendingInputTarget = undefined
