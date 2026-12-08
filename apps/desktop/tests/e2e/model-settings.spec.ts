@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test'
 import { workbenchWindow } from './workbench-window'
 import { serveRecommendations } from './recommendationFixture'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -176,6 +176,7 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await dialog.getByRole('button', { name: '默认模型：catalog-vision' }).click()
     await dialog.getByRole('button', { name: '配置 catalog-vision' }).click()
     await dialog.getByRole('switch', { name: '视觉输入' }).click()
+    await dialog.getByRole('switch', { name: '推理强度可调' }).click()
     await dialog.getByRole('switch', { name: '用于 Agentic' }).click()
     await commit()
 
@@ -208,13 +209,61 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await expect(providers.getByRole('button', { name: /备用供应商.*已启用/ })).toBeVisible()
     await expect(providers.getByRole('button', { name: /本地供应商.*已启用/ })).toBeVisible()
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
-    const picker = page.getByRole('combobox', { name: '选择模型' })
+    const picker = page.getByRole('button', { name: /^模型 / })
+    const chooseModel = page.getByRole('button', { name: '选择模型', exact: true })
+    const openModelList = async () => {
+      await picker.click()
+      if ((await picker.getAttribute('aria-label'))?.includes('推理强度')) await chooseModel.click()
+    }
     await expect(picker).toContainText('catalog-vision')
     await picker.click()
+    const effort = page.getByRole('slider', { name: '推理强度' })
+    await expect(effort).toHaveAttribute('aria-valuetext', '默认')
+    await effort.press('End')
+    await expect(picker).toHaveAccessibleName(/推理强度 高/)
+    const rail = (await effort.boundingBox())!
+    const railY = rail.y + rail.height / 2
+    await page.mouse.move(rail.x + rail.width - 12, railY)
+    await page.mouse.down()
+    await page.mouse.move(rail.x + rail.width - 26, railY, { steps: 5 })
+    await expect.poll(async () => Number(await effort.inputValue())).toBeLessThan(4)
+    await expect.poll(async () => Number(await effort.inputValue())).toBeGreaterThan(3.5)
+    await expect(effort).toHaveAttribute('aria-valuetext', '高')
+    await page.mouse.move(rail.x + rail.width * 0.45, railY, { steps: 8 })
+    await expect(effort).toHaveAttribute('aria-valuetext', '低')
+    await page.mouse.up()
+    await expect(effort).toHaveValue('2')
+    await effort.press('End')
+    await expect(page.locator('.model-picker-strength-value')).toHaveText('高')
+    await page.screenshot({ path: testInfo.outputPath('composer-effort.png'), animations: 'disabled' })
+    await chooseModel.click()
     const localGroup = page.getByRole('group', { name: '本地供应商' })
     const backupGroup = page.getByRole('group', { name: '备用供应商' })
-    await expect(localGroup.getByRole('option', { name: 'catalog-vision' })).toBeVisible()
+    await expect(localGroup.getByRole('option', { name: 'catalog-vision', selected: true })).toBeVisible()
     await expect(backupGroup.getByRole('option', { name: 'manual-model' })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('composer-models.png'), animations: 'disabled' })
+    await localGroup.getByRole('option', { name: 'catalog-text' }).click()
+    await expect(picker).toContainText('catalog-text')
+
+    // The personal assistant can pick a model before its first run. Project chats have their own choices.
+    const workspace = join(directory, '模型选择工作区')
+    await mkdir(workspace)
+    const connection = await page.evaluate(() => window.yzpt.backend())
+    await app.evaluate(({ dialog }, selected) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] })
+    }, workspace)
+    await page.evaluate(() => window.yzpt.dialogs.open('directory'))
+    const created = await fetch(`${connection.baseUrl}/api/v1/workspace/create`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: workspace, name: '模型选择检查', code: 'MODELS', region_code: '320682' }),
+    })
+    expect(created.ok, await created.text()).toBe(true)
+    await page.reload()
+    const newConversation = page.locator('.primary-nav .new')
+    await newConversation.click()
+    await expect(picker).toContainText('catalog-vision')
+    await openModelList()
     await localGroup.getByRole('option', { name: 'catalog-text' }).click()
     await expect(picker).toContainText('catalog-text')
     const send = async (conversation: string) => {
@@ -223,17 +272,26 @@ test('configures independent provider profiles and imports a real HTTP model cat
     }
     await send('A')
     await expect.poll(() => calls.at(0)).toEqual({ model: 'catalog-text', authorized: true })
+    const context = page.getByRole('button', { name: '上下文窗口', exact: true })
+    await context.hover()
+    const contextDetails = page.getByRole('tooltip', { name: /约 .*% 已用.*已用 .*标记/ })
+    await expect(contextDetails).toBeAttached()
+    await expect(page.locator('.composer-context-tooltip')).toBeInViewport()
+    await page.screenshot({ path: testInfo.outputPath('composer-context.png'), animations: 'disabled' })
+    await page.keyboard.press('Escape')
+    await expect(contextDetails).toHaveCount(0)
     const rows = page.locator('.agentic-sidebar .entry-open')
     await expect(rows).toHaveCount(1)
     const aId = await rows.first().getAttribute('data-row')
     const a = rows.and(page.locator(`[data-row="${aId}"]`))
     const b = rows.and(page.locator(`[data-row]:not([data-row="${aId}"])`))
     await expect(a.locator('.entry-dot')).toHaveAttribute('data-active', 'true')
-    await page.locator('.primary-nav .new').click()
+    await newConversation.click()
     await expect(picker).toContainText('catalog-vision')
-    await picker.click()
+    await openModelList()
     const backupModel = page.getByRole('group', { name: '备用供应商' }).getByRole('option', { name: 'manual-model' })
-    await backupModel.focus()
+    await page.getByRole('listbox', { name: '选择模型' }).press('End')
+    await expect(backupModel).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(picker).toContainText('manual-model')
     await send('B')
@@ -254,16 +312,18 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await b.click()
     await expect(picker).toContainText('manual-model')
     // A selection made after the last message is durable too.
-    await picker.click()
+    await openModelList()
     await localGroup.getByRole('option', { name: 'catalog-vision' }).click()
     await expect(picker).toContainText('catalog-vision')
+    await expect(effort).toBeInViewport()
+    await expect(page.getByRole('listbox', { name: '选择模型' })).toHaveCount(0)
     await page.reload()
     await b.click()
     await expect(picker).toContainText('catalog-vision')
     await a.click()
     await expect(picker).toContainText('catalog-text')
     await b.click()
-    await picker.click()
+    await openModelList()
     await backupGroup.getByRole('option', { name: 'manual-model' }).click()
     await expect(picker).toContainText('manual-model')
     await open()
@@ -272,7 +332,7 @@ test('configures independent provider profiles and imports a real HTTP model cat
     await commit()
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
     await expect(picker).toContainText('catalog-vision')
-    await picker.click()
+    await openModelList()
     await expect(page.getByRole('option', { name: /manual-model/ })).toHaveCount(0)
     await page.keyboard.press('Escape')
     expect(errors).toEqual([])

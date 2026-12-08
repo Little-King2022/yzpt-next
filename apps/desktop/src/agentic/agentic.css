@@ -330,16 +330,6 @@
   box-shadow: inset 0 0 0 1.5px var(--yz-rail-accent);
   border-radius: var(--yz-radius);
 }
-.model-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--yz-faint);
-  flex: none;
-}
-.model-dot.ready {
-  background: var(--yz-accent);
-}
 .el-dropdown-menu__item.checked {
   color: var(--yz-accent);
   font-weight: 600;
@@ -1459,6 +1449,7 @@
 }
 .composer {
   position: relative;
+  container: composer / inline-size;
   flex: none;
   max-width: 780px;
   width: calc(100% - 76px);
@@ -1770,44 +1761,11 @@
   color: var(--yz-danger);
   background: var(--yz-danger-soft);
 }
-.model-chip {
-  display: inline-flex;
+.composer-model-controls {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: 220px;
-  border: 0;
-  background: transparent;
-  color: var(--yz-muted);
-  font: inherit;
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: var(--yz-radius);
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.model-chip:hover {
-  background: var(--yz-hover);
-}
-.composer-model-picker {
+  gap: 4px;
   min-width: 0;
-  max-width: 230px;
-}
-.composer-model-picker .y-select-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.context-ring {
-  --ratio: 0;
-  width: 18px;
-  height: 18px;
-  margin: 0 6px;
-  border-radius: 50%;
-  background: conic-gradient(var(--yz-accent) calc(var(--ratio) * 360deg), var(--yz-border) 0);
-  -webkit-mask: radial-gradient(circle, transparent 5px, #000 5.5px);
-  mask: radial-gradient(circle, transparent 5px, #000 5.5px);
 }
 .send-button,
 .stop-button {

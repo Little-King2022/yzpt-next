@@ -6,10 +6,11 @@ import { useWorkbench } from '../stores/workbench'
 import { useWorkbenchMode } from '../stores/mode'
 import { t, type TextKey } from '../app/i18n'
 import Icon from '../app/Icon.vue'
-import YSelect from '../ui/YSelect.vue'
 import { submitsPrompt } from '../workbench/mode'
 import { useAgentic } from './workspace'
 import AttachmentChip from './AttachmentChip.vue'
+import ComposerContextMeter from './ComposerContextMeter.vue'
+import ComposerModelPicker from './ComposerModelPicker.vue'
 import VoiceScope from './VoiceScope.vue'
 import { mt } from '../modelops/zh-CN'
 
@@ -37,6 +38,7 @@ const modelOptions = computed(() => agent.modelChoices.map((item) => ({
   value: modelKey(item),
   label: item.model_id,
   group: { key: item.profile_id, label: item.profile_name },
+  effortSupported: item.model.reasoning_effort_supported,
 })))
 const workshop = computed(() => agent.conversationScope === 'modelops')
 const selection = computed(() => workshop.value || agent.globalConversation ? undefined : workbench.activeObservation)
@@ -46,11 +48,12 @@ const recommendationReady = computed(() => configured.value && !agent.submitting
 const canSend = computed(
   () => recommendationReady.value && !!prompt.value.trim(),
 )
-const usage = computed(() => agent.selected?.context_usage || {})
-const contextRatio = computed(() => {
-  const used = Number(usage.value.used_tokens_estimate || 0),
-    window = Number(usage.value.window_tokens || 0)
-  return window ? Math.min(1, used / window) : 0
+const contextUsage = computed(() => {
+  const usage = agent.selected?.context_usage
+  const used = Number(usage?.used_tokens_estimate)
+  const capacity = Number(usage?.window_tokens)
+  if (!Number.isFinite(used) || used < 0 || !Number.isFinite(capacity) || capacity <= 0) return null
+  return { used, capacity }
 })
 const refLabels: Record<string, TextKey> = {
   experiment: 'refExperiment',
@@ -351,21 +354,22 @@ defineExpose({ focus: () => input.value?.focus(), recommendationReady, sendRecom
         <Icon name="brain_circuit" :size="17" />
       </button>
       <span class="spacer" />
-      <YSelect
-        v-if="configured"
-        class="composer-model-picker"
-        variant="ghost"
-        :model-value="modelKey(agent.composerModel)"
-        :options="modelOptions"
-        :aria-label="t('modelPicker')"
-        :disabled="agent.active || agent.submitting || agent.savingModel"
-        @update:model-value="workbench.perform(() => agent.chooseModel($event))"
-      />
-      <button v-else type="button" class="model-chip" :title="t('modelConfiguration')" @click="panel.openSettings('model')">
-        <span class="model-dot" />{{ t('modelNotConfigured') }}
-      </button>
-      <YSelect v-if="model?.reasoning_effort_supported" v-model="agent.reasoningEffort" class="effort" variant="ghost" :options="effortOptions" :aria-label="t('reasoningEffort')" :title="t('reasoningEffort')" />
-      <span v-if="usage.window_tokens" class="context-ring" role="img" :aria-label="`${t('contextUsage')} ${Math.round(contextRatio * 100)}%`" :title="`${t('contextUsage')} ≈ ${Math.round(contextRatio * 100)}%`" :style="{ '--ratio': contextRatio }" />
+      <div class="composer-model-controls">
+        <ComposerContextMeter v-if="contextUsage" v-bind="contextUsage" />
+        <ComposerModelPicker
+          :model-id="modelKey(agent.composerModel)"
+          :model-label="agent.composerModel?.model_id ?? t('modelNotConfigured')"
+          :options="modelOptions"
+          :effort="agent.reasoningEffort"
+          :effort-options="effortOptions"
+          :effort-supported="!!model?.reasoning_effort_supported"
+          :switching="agent.active || agent.submitting || agent.savingModel"
+          :configured="configured"
+          @select="workbench.perform(() => agent.chooseModel($event))"
+          @effort="agent.reasoningEffort = $event"
+          @settings="panel.openSettings('model')"
+        />
+      </div>
       <button v-if="agent.active" type="button" class="stop-button" :aria-label="t('cancelRun')" :title="t('cancelRun')" :disabled="agent.cancelling" @click="workbench.perform(agent.cancel)"><span /></button>
       <button class="send-button" type="submit" :aria-label="t(agent.active ? 'supplementalInput' : 'sendMessage')" :title="t(agent.active ? 'supplementalInput' : 'sendMessage')" :disabled="!canSend"><Icon name="arrow_upload" :size="17" /></button>
     </div>

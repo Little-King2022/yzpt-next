@@ -90,6 +90,13 @@ export const useRuns = defineStore('agent-runs', () => {
       scheduleModelopsSync(lifecycle)
     }
     const index = runs.value.findIndex((item) => item.id === run.id)
+    if (!run.context_usage?.window_tokens) {
+      // A context event can arrive before the submission or status response reaches the store.
+      const contextUsage = events.value.slice().reverse().find((item) =>
+        item.run_id === run.id && item.type === 'context.updated',
+      )?.data ?? runs.value[index]?.context_usage
+      if (contextUsage?.window_tokens) run = { ...run, context_usage: contextUsage }
+    }
     if (index < 0) runs.value.push(run)
     else runs.value[index] = run
   }
@@ -155,7 +162,7 @@ export const useRuns = defineStore('agent-runs', () => {
       void eventStream((event) => {
         if (generation !== lifecycle) return
         trackTools(event)
-        if (/^(agent\.|session\.|subrun\.|control\.)/.test(event.event))
+        if (event.event === 'context.updated' || /^(agent\.|session\.|subrun\.|control\.)/.test(event.event))
           scheduleModelopsSync(generation)
       }, modelopsEvents.signal, String(snapshot.cursor), undefined, 'modelops')
     }
@@ -213,7 +220,7 @@ export const useRuns = defineStore('agent-runs', () => {
           const index = homeJobs.value.findIndex((item) => item.id === job.id)
           if (index < 0) homeJobs.value.push(job)
           else homeJobs.value[index] = job
-        } else if (/^(agent\.|session\.|subrun\.|control\.)/.test(event.event)) {
+        } else if (event.event === 'context.updated' || /^(agent\.|session\.|subrun\.|control\.)/.test(event.event)) {
           scheduleHomeSync(generation)
         }
       }, homeEvents.signal, String(snapshot.cursor), undefined, 'home')

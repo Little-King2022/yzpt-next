@@ -77,11 +77,17 @@ export const useAgent = defineStore('agent', () => {
     sort = ref<SortMode>(savedSort())
   const modelChoices = ref<ProfilesView['available_models']>([])
   const draftModel = ref('')
+  const botDraftModel = ref('')
   const savingModels = reactive(new Set<string>())
   const savingModel = computed(() => savingModels.has(conversationId.value))
+  // The Bot has a fixed ID before its first run creates a persisted session.
+  const botWithoutSession = computed(() => conversationId.value === BOT_CONVERSATION_ID &&
+    !runState.sessionRecords.some((item) => item.id === BOT_CONVERSATION_ID) &&
+    !sessions.value.some((run) => run.conversation_id === BOT_CONVERSATION_ID))
   const preferredModel = computed(() => {
     const id = conversationId.value
     if (!id) return draftModel.value
+    if (botWithoutSession.value) return botDraftModel.value
     const record = runState.sessionRecords.find((item) => item.id === id)
     const latestRun = sessions.value.find((run) => run.conversation_id === id)
     return modelKey(record?.model_selection ?? latestRun?.model_selection)
@@ -132,6 +138,10 @@ export const useAgent = defineStore('agent', () => {
     reasoningEffort.value = 'default'
     pendingSubmission = undefined
     pendingInputTarget = undefined
+    if (botWithoutSession.value) {
+      botDraftModel.value = key
+      return
+    }
     if (!id) {
       draftModel.value = key
       return

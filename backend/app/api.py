@@ -913,7 +913,9 @@ def create_app(
                     # Legacy Classic consumes the payload directly. Agent additionally needs
                     # the stable association, projected without changing Classic's shape.
                     data = item["data"]
-                    if item["event"].startswith(("agent.", "tool.", "plan.", "text.", "subrun.", "control.", "budget.")):
+                    if item["event"] == "context.updated" or item["event"].startswith(
+                        ("agent.", "tool.", "plan.", "text.", "subrun.", "control.", "budget.")
+                    ):
                         envelope = item.get("_envelope")
                         if envelope is None:
                             continue
