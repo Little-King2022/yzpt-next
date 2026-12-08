@@ -100,6 +100,25 @@ pnpm api:generate
 
 恢复改动要覆盖幂等、发布前后中断、事件重放、唯一后继、工作区切换和草稿冲突。原生／GDAL 改动要验证中文与空格路径、UTF-8、日志、取消和进程回收。真实输入、截图与报告放忽略的 `artifacts/`，不能污染原项目。
 
+## 性能对照
+
+先保存改动前源码，再用 SQLite backup API 从只读连接制作真实数据库快照。前后实现各用独立副本；不直接在用户项目上迁移、恢复任务或写入基准记录。不复制模型凭据，不启动外部渠道或主动任务。源码基线、私有数据、原始样本与报告放 `artifacts/performance/`。
+
+| 测量边界 | 入口 |
+|---|---|
+| 真实全局事件流：查询、投影、序列化与历史分页等待，不含网络 | `resources/tools/benchmark_event_stream.py`，`--source-root`、`--workspace`、`--output`，优化副本加 `--migrate` |
+| 任务视图、完整 AG-UI 回放、游标重连 | `resources/tools/benchmark_agent_performance.py`，`--code-root`、`--workspace`、`--output`、`--label` |
+| 真实公开检查点依次保存、保留管理与 SQLite 镜像 | `resources/tools/benchmark_agent_checkpoints.py`，`--source-run-directory` 只读，`--destination` 必须为新隔离目录 |
+| 真实事件的 Vue 响应式解析与归并，不含组件绘制 | `node resources/tools/benchmark_frontend.mjs --baseline <旧源码> --snapshots <快照目录> --output <报告>` |
+| 数据库查询、测量发布与迁移成本 | `resources/tools/benchmark_storage.py`，参数见 `--help` |
+| 真实影像完整 Job、测量和 COG 像元一致性 | `resources/tools/benchmark_phenotyping_job.py`，仅在隔离目录复制输入并输出成果 |
+| 原全量重放实现的 Electron 首屏与完整历史绘制 | `node resources/tools/benchmark_frontend_ui.mjs`，需要对应源码基线；按需加载的当前实现使用下一项脚本 |
+| 按需历史首屏、静置请求量与主动上滚加载 | `node resources/tools/benchmark_conversation_loading.mjs`；完整历史内容一致性与窗口 DOM 数量分别记录，不能把未请求的旧历史计为已加载 |
+| 显示快照服务端成本与真实前端投影等价 | `resources/tools/benchmark_display_snapshots.py --workspace <隔离副本> --output <新目录>`，随后 `node resources/tools/verify_display_snapshots.mjs <报告目录>` |
+| 单轮请求、任务批量初读及无变化的版本检查 | `resources/tools/benchmark_task_updates.py --workspace <隔离副本> --conversation <会话ID> --output <报告>`；比较相同任务内容与 SQL 次数 |
+
+Python 脚本用 `uv run --project backend python` 执行。先检查脚本参数，再明确每项工作负载和计时边界；前后使用相同输入、相同结果数量，比较结果哈希或完整内容。保留逐轮样本、首轮与后续差异、SQL 次数、硬件与源码版本。最终计时避免与其他重负载测试同时运行。首次迁移和索引空间成本另计，不混入稳定态查询耗时。局部指标达到 100 倍不等于桌面加载、模型响应、完整计算任务或整个系统达到 100 倍；这些必须分别实测。
+
 ## 文档维护
 
 每项事实只在一个主要位置维护：
