@@ -283,3 +283,9 @@ def result_matrix(workspace: Workspace, experiment_id: str) -> list[dict]:
         return sorted(output, key=lambda row: (row["created_at"], row["job_id"]), reverse=True)
 
 
+def trial_workflow(workspace: Workspace, experiment_id: str) -> dict:
+    workspace.get("experiment", experiment_id)
+    return {kind: [{"id": row["id"], "name": row["name"], "created_at": row["created_at"]}
+                   for row in workspace.list(kind, experiment_id)[-50:]]
+            for kind in ("trial_layout", "trial_assignment", "plot_comparison", "measurement_batch",
+                         "phenotype_result_set", "field_book", "field_pairing", "selection_set")}

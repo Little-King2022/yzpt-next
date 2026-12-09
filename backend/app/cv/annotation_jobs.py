@@ -6,7 +6,8 @@ import hashlib
 from pathlib import Path
 
 from ..core import Settings, UserError, inside
-from ..db import Entity, ToolEffect, Workspace
+from ..db import Entity, Workspace
+from ..jobs import job_by_operation
 from . import annotation_checks, annotations, dataset, hub, runtime, service
 from .annotation_schemas import AnnotationCheckRequest, SamAnnotationRequest
 
@@ -53,19 +54,6 @@ def _request_hash(op: str, dataset_id: str, request: dict) -> str:
     ).hexdigest()
 
 
-def _prior_job(ws: Workspace, key: str | None, request_hash: str) -> dict | None:
-    if key is None:
-        return None
-    with ws.session() as session:
-        effect = session.get(ToolEffect, key)
-        if effect is None:
-            return None
-        job = session.get(Entity, effect.job_id)
-        if job is None or job.data["params"].get("_agent_request_hash") != request_hash:
-            raise UserError("操作编号已用于不同任务参数", "operation_conflict", 409)
-        return job.data
-
-
 def _locked_test_hashes(ws: Workspace, task_id: str) -> set[str]:
     protected = set()
     for snapshot in ws.list("cv_snapshot", task_id):
@@ -94,7 +82,7 @@ def submit_checks(
     options = body.model_dump()
     request_hash = _request_hash(operation, dataset_id, options)
     with ws.lock:
-        if prior := _prior_job(ws, effect.get("operation_key"), request_hash):
+        if prior := job_by_operation(ws, effect.get("operation_key"), request_hash):
             return prior
         record, annotation, task, parent = _job_context(ws, dataset_id, body.base_revision)
         saved = annotations.read_revision(ws, parent)
@@ -151,7 +139,7 @@ def submit_sam(
     request = body.model_dump(exclude={"approved"})
     request_hash = _request_hash(operation, dataset_id, request)
     with ws.lock:
-        if prior := _prior_job(ws, effect.get("operation_key"), request_hash):
+        if prior := job_by_operation(ws, effect.get("operation_key"), request_hash):
             return prior
         record, annotation, task, parent = _job_context(ws, dataset_id, body.base_revision)
         spec = annotations.read_spec(ws, task["id"])

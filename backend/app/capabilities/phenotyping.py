@@ -256,12 +256,10 @@ def analysis_tools(*, read_only: bool = False) -> FunctionToolset[AgentDependenc
         """List saved layout, design, comparisons, batches, result sets, field observations and selections.
         Use read_phenotype_result_set for a saved set's scope and source Jobs, and read_measurements
         for actual measurement rows. A result set selects inputs, not a completed analysis."""
+        from ..services.workflow_results import trial_workflow
+
         ctx.deps.check_binding()
-        ctx.deps.workspace.get("experiment", experiment_id)
-        return {kind: [{"id": row["id"], "name": row["name"], "created_at": row["created_at"]}
-                       for row in ctx.deps.workspace.list(kind, experiment_id)[-50:]]
-                for kind in ("trial_layout", "trial_assignment", "plot_comparison", "measurement_batch",
-                             "phenotype_result_set", "field_book", "field_pairing", "selection_set")}
+        return trial_workflow(ctx.deps.workspace, experiment_id)
 
     @tools.tool
     def read_phenotype_result_set(ctx: RunContext[AgentDependencies], result_set_id: str) -> dict:
@@ -276,21 +274,10 @@ def analysis_tools(*, read_only: bool = False) -> FunctionToolset[AgentDependenc
     @tools.tool
     def read_trial_selection(ctx: RunContext[AgentDependencies], selection_id: str, offset: int = 0) -> dict:
         """Read a bounded page of the saved candidate decisions and their frozen input scope."""
-        from ..services.selection import selection_revisions
+        from ..services.selection import selection_page
 
-        deps = ctx.deps
-        deps.check_binding()
-        data = deps.workspace.get("selection_set", selection_id)["data"]
-        offset = max(offset, 0)
-        entries = data["entries"][offset:offset + 8]
-        revisions = selection_revisions(deps.workspace, selection_id)
-        return {"id": selection_id, "name": data["name"], "scope": data["scope"], "total": len(data["entries"]),
-                "next_offset": offset + len(entries) if offset + len(entries) < len(data["entries"]) else None,
-                "entries": [{key: entry[key] for key in (
-                    "id", "label", "date", "decision", "reasons", "observation_id", "treatment",
-                )} | {"traits": {key: {k: v for k, v in stat.items() if k != "rows"}
-                                 for key, stat in entry["traits"].items()},
-                       "revision": revisions.get(entry["id"])} for entry in entries]}
+        ctx.deps.check_binding()
+        return selection_page(ctx.deps.workspace, selection_id, offset)
 
     @tools.tool
     def preview_trial_layout(ctx: RunContext[AgentDependencies], request: LayoutRequest) -> dict:

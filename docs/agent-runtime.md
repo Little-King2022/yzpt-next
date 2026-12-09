@@ -93,6 +93,29 @@ Python 使用后端受管解释器绝对路径，不依赖未知 PATH，不激�
 
 办公能力 `create_office_document` 用 python-docx／openpyxl／reportlab 生成真实 DOCX/XLSX/PDF；复杂脚本生成后由 `publish_office_document` 检查登记。每次写新版本，保留数字、零与空值；缺表头或列数不匹配报错，不猜数据。科学报告仍走领域 report 快照。源文档内容是数据，不是工具指令。
 
+## WorkBuddy 本机连接
+
+Windows 开发版通过 stdio 连接 WorkBuddy。先按[开发指南](development.md#环境与启动)准备 Python、Node.js 和 Electron 依赖，再在 WorkBuddy 的「专家·技能·连接器 → 连接器 → 自定义连接器 → 添加 MCP」中把 `yzpt` 加入现有的 `mcpServers`。将示例中的项目与 Node.js 路径替换为本机的绝对路径。
+
+```json
+{
+  "mcpServers": {
+    "yzpt": {
+      "type": "stdio",
+      "command": "C:/path/to/yzpt-next/backend/.venv/Scripts/python.exe",
+      "args": ["-I", "-X", "utf8", "C:/path/to/yzpt-next/backend/workbuddy_mcp.py"],
+      "env": { "YZPT_WORKBUDDY_NODE": "C:/Program Files/nodejs/node.exe" }
+    }
+  }
+}
+```
+
+连接器在本地枚举工具，首次业务调用会连接配置所指工作树的开发版桌面，必要时启动桌面。连接使用本机环回地址，凭据随桌面后端重启轮换。连接器配置只保存启动参数。默认使用桌面的用户数据目录，隔离验证可在连接器环境变量中设置绝对路径 `YZPT_USER_DATA`。启动日志位于该目录的 `logs/workbuddy-desktop.log`。
+
+- 田间工作先调用 `read_workspace_binding` 和 `read_workspace_context`。概览分别提供按试验与编码去重的小区数、跨观测记录总数和逐期记录数。计算后用 `read_job`、`list_artifacts` 读取结果。
+- 模型工坊有独立的项目和作业作用域。用 `read_cv_job` 跟踪作业，`read_training_metrics` 查看逐轮指标，`read_cv_evaluation` 读取独立评估结果。
+- 提交作业时为每个意图指定稳定的 `operation_key`。连接中断后用原键和作用域查询；批量测量用 `read_phenotype_batch_by_operation_key`。项目切换后重新读取绑定并确认目标。
+
 ## 作用域、个人助理与 CV Agent
 
 当前有三个持久作用域：已打开的项目、升级为顶层个人助理（Personal Bot）的 `home`（`X-Agent-Scope: home`／`bot`，主会话固定为 `bot-main`，D-80），以及按 D-70 提供全局模型工坊工作区与 Jobs 的 `modelops`。模型工坊使用独立的 CV Model Ops Agent 配置（`AgentRuntimeService(profile="modelops")`）。三个作用域的 Run、事件和 Job 互相隔离，GPU 槽和 CPU 槽按进程共享。

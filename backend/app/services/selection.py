@@ -271,3 +271,17 @@ def field_pairing(workspace: Workspace, request: PairingRequest) -> dict:
             "r2": 1 - sum(value**2 for value in errors) / variance if variance else None,
             "validation": "matched_sample_descriptive",
         })
+
+
+def selection_page(workspace: Workspace, selection_id: str, offset: int = 0) -> dict:
+    data = workspace.get("selection_set", selection_id)["data"]
+    offset = max(offset, 0)
+    entries = data["entries"][offset:offset + 8]
+    revisions = selection_revisions(workspace, selection_id)
+    return {"id": selection_id, "name": data["name"], "scope": data["scope"], "total": len(data["entries"]),
+            "next_offset": offset + len(entries) if offset + len(entries) < len(data["entries"]) else None,
+            "entries": [{key: entry[key] for key in (
+                "id", "label", "date", "decision", "reasons", "observation_id", "treatment",
+            )} | {"traits": {key: {k: v for k, v in stat.items() if k != "rows"}
+                             for key, stat in entry["traits"].items()},
+                   "revision": revisions.get(entry["id"])} for entry in entries]}

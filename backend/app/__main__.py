@@ -8,6 +8,7 @@ import uvicorn
 from loguru import logger
 
 from .api import create_app
+from .workbuddy_discovery import advertise_endpoint
 
 
 def main() -> None:
@@ -33,8 +34,10 @@ def main() -> None:
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
     listener.listen(128)
-    print(f"YZPT_READY_PORT={listener.getsockname()[1]}", flush=True)
-    server.run(sockets=[listener])
+    port = listener.getsockname()[1]
+    with advertise_endpoint(config_dir, port):
+        print(f"YZPT_READY_PORT={port}", flush=True)
+        server.run(sockets=[listener])
 
 
 if __name__ == "__main__":

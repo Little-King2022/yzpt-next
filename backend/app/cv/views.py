@@ -80,6 +80,10 @@ def _summary(record: dict, keys: tuple[str, ...]) -> RecordSummary:
                          data={key: record["data"][key] for key in keys if key in record["data"]})
 
 
+def evaluation_summary(record: dict) -> RecordSummary:
+    return _summary(record, EVALUATION_KEYS)
+
+
 def task_detail(ws: Workspace, task_id: str) -> TaskDetail:
     view = task_view(ws, task_id)
     datasets = ws.list("cv_dataset", task_id)
@@ -113,7 +117,7 @@ def task_detail(ws: Workspace, task_id: str) -> TaskDetail:
         splits=[_summary(item, SPLIT_KEYS) for item in splits],
         training_runs=runs,
         candidates=[_summary(item, CANDIDATE_KEYS) for item in candidates],
-        evaluations=[_summary(item, EVALUATION_KEYS) for item in evaluations],
+        evaluations=[evaluation_summary(item) for item in evaluations],
         releases=[_summary(item, RELEASE_KEYS) for item in ws.list("model_release", task_id)],
         features=[FeatureSummary.model_validate(item["data"])
                   for item in ws.list("cv_feature_set", task_id)[-20:]],

@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, Request, Response
@@ -91,14 +91,19 @@ def create_app(
     home_runtime.bot_service = bot_service
     active_runtime = ActiveRuntime(agent_runtime, home_runtime, modelops_runtime, bot_service.delegations)
 
-    def create_mcp_app():
+    def create_mcp_app(*, workbuddy: bool = False):
         from .agent.mcp import create_mcp_server
 
-        return create_mcp_server(ws, jobs, access, plots).streamable_http_app(
+        return create_mcp_server(ws, jobs, access, plots, workbuddy=workbuddy).streamable_http_app(
             streamable_http_path="/", json_response=True, stateless_http=True,
         )
 
     mcp_app = LazyMCPApp(create_mcp_app)
+    workbuddy_token = os.environ.get("YZPT_WORKBUDDY_TOKEN")
+    workbuddy_app = (
+        LazyMCPApp(lambda: create_mcp_app(workbuddy=True))
+        if workbuddy_token and not secrets.compare_digest(workbuddy_token, token) else None
+    )
 
     def restore_project() -> None:
         last = settings.read().get("last_workspace")
@@ -125,7 +130,10 @@ def create_app(
         for runtime in (home_runtime, modelops_runtime, agent_runtime):
             runtime.job_watches.start()
         bot_service.start()
-        async with mcp_app.lifespan():
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(mcp_app.lifespan())
+            if workbuddy_app is not None:
+                await stack.enter_async_context(workbuddy_app.lifespan())
             try:
                 yield
             finally:
@@ -174,6 +182,8 @@ def create_app(
     from .cv_api import cv_router
 
     api.include_router(cv_router(modelops_workspace, modelops_jobs, modelops_events, access, settings))
+    if workbuddy_app is not None and workbuddy_token is not None:
+        api.mount(PREFIX + "/mcp/workbuddy", BearerProtectedApp(workbuddy_app, workbuddy_token))
     api.mount(PREFIX + "/mcp", BearerProtectedApp(mcp_app, token))
     maintenance_available = repair_enabled()
     repair_fence: str | None = os.environ.get("YZPT_REPAIR_VERIFY") if maintenance_available else None

@@ -161,6 +161,21 @@ def agent_job_view(job: dict) -> JobView:
         result = {"op": "image_study", "study_id": study["id"], "study": brief,
                   "summary": {"file_count": len(study.get("files", [])),
                               "next_tool": "read_image_study"}}
+    if job["type"] == "cv" and isinstance(result, dict):
+        references = {}
+        for key, id_field in (
+            ("cv_dataset", "dataset_id"),
+            ("annotation", "annotation_set_id"),
+            ("candidate", "candidate_id"),
+            ("evaluation", "evaluation_id"),
+            ("feature_set", "feature_set_id"),
+            ("applicability", "check_id"),
+        ):
+            record = result.get(key)
+            if isinstance(record, dict) and record.get("id"):
+                references[id_field] = record["id"]
+        if references:
+            result = result | {"summary": (result.get("summary") or {}) | references}
     return JobView.model_validate(job | {"params": params, "result": result})
 
 

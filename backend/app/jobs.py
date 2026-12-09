@@ -26,6 +26,24 @@ IO_KINDS = {"import", "vector_import", "vector_export", "preprocess", "phenotypi
             "legacy_models", "raster_regression"}
 
 
+def job_by_operation(
+    workspace: Workspace, key: str | None, request_hash: str | None = None,
+) -> dict | None:
+    """Resolve a persisted intent, optionally validating the original request."""
+    if key is None:
+        return None
+    with workspace.session() as session:
+        effect = session.get(ToolEffect, key)
+        if effect is None:
+            return None
+        job = session.get(Entity, effect.job_id)
+        if job is None or job.kind != "job" or (
+            request_hash is not None and job.data.get("params", {}).get("_agent_request_hash") != request_hash
+        ):
+            raise UserError("操作编号已用于不同任务参数", "operation_conflict", 409)
+        return job.data
+
+
 class WorkerProgress:
     """Bound same-phase progress traffic without dropping phase or final updates."""
 

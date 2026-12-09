@@ -56,6 +56,33 @@ class WorkspaceContext(BaseModel):
     observation_plot_count: int | None = Field(default=None, description="Saved plots in the run-bound observation; null if no observation is bound.")
 
 
+def workspace_context(workspace: Workspace, offset: int = 0, observation_id: str | None = None,
+                      experiment_id: str | None = None, *, allow_missing_binding: bool = False,
+                      filter_experiment: bool = False) -> WorkspaceContext:
+    """Saved project facts and a page of observations for both Agent and MCP callers."""
+    from ..services.project_context import project_facts
+    project = workspace.list("project")[0]
+    offset = max(offset, 0)
+    observations = list_observations(workspace, experiment_id if filter_experiment else None)
+    counts = saved_plot_counts(workspace)
+    page = observations[offset:offset + 50]
+    hierarchy = project_facts(workspace, observation_id, experiment_id,
+                              allow_missing_binding=allow_missing_binding)
+    return WorkspaceContext(
+        project_id=project["id"], project_name=project["name"],
+        observation_id=observation_id,
+        hierarchy=hierarchy,
+        observations=[ObservationRef(
+            id=item["id"], name=item["name"], experiment_id=item["parent_id"],
+            revision=item["updated_at"],
+            plot_count=counts.get(item["id"], 0),
+        ) for item in page], observation_count=len(observations),
+        saved_plot_count=hierarchy["project_plot_record_count"],
+        observation_plot_count=hierarchy["observation_plot_count"],
+        next_offset=offset + len(page) if offset + len(page) < len(observations) else None,
+    )
+
+
 def context_tools(*, code_workspace: bool = False, backend_maintenance: bool = False,
                   native_files: bool = False,
                   project_context: bool = True) -> FunctionToolset[AgentDependencies]:
@@ -108,27 +135,8 @@ def context_tools(*, code_workspace: bool = False, backend_maintenance: bool = F
         """
         deps = ctx.deps
         deps.check_binding()
-        from ..services.project_context import project_facts
-        project = deps.workspace.list("project")[0]
-        offset = max(offset, 0)
-        observations = list_observations(deps.workspace)
-        counts = saved_plot_counts(deps.workspace)
-        page = observations[offset:offset + 50]
-        hierarchy = project_facts(deps.workspace, deps.observation_id, deps.experiment_id,
-                                  allow_missing_binding=True)
-        return WorkspaceContext(
-            project_id=project["id"], project_name=project["name"],
-            observation_id=deps.observation_id,
-            hierarchy=hierarchy,
-            observations=[ObservationRef(
-                id=item["id"], name=item["name"], experiment_id=item["parent_id"],
-                revision=item["updated_at"],
-                plot_count=counts.get(item["id"], 0),
-            ) for item in page], observation_count=len(observations),
-            saved_plot_count=sum(counts.get(item["id"], 0) for item in observations),
-            observation_plot_count=hierarchy["observation_plot_count"],
-            next_offset=offset + len(page) if offset + len(page) < len(observations) else None,
-        )
+        return workspace_context(deps.workspace, offset, deps.observation_id, deps.experiment_id,
+                                 allow_missing_binding=True)
 
     @tools.tool
     def read_observation(

@@ -125,8 +125,13 @@ class MCPArtifactRef(BaseModel):
 
 
 def create_mcp_server(
-    workspace: Workspace, jobs: Jobs, access: Access, plots: Plots,
+    workspace: Workspace | None,
+    jobs: Jobs | None,
+    access: Access | None,
+    plots: Plots | None,
+    *,
+    workbuddy: bool = False,
 ) -> MCPServer:
     from .mcp_server import create_mcp_server as create
 
-    return create(workspace, jobs, access, plots)
+    return create(workspace, jobs, access, plots, workbuddy=workbuddy)

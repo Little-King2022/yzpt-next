@@ -262,6 +262,8 @@ export class Backend {
         ...this.environment(),
         YZPT_TOKEN: token,
         YZPT_DESKTOP_KEY: desktopKey,
+        YZPT_WORKBUDDY_TOKEN: app.isPackaged ? undefined : randomBytes(32).toString('hex'),
+        YZPT_WORKBUDDY_DESKTOP_PID: app.isPackaged ? undefined : String(process.pid),
         YZPT_REPAIR_VERIFY: verifyId,
         YZPT_ORIGINS: `${process.env.ELECTRON_RENDERER_URL || 'http://127.0.0.1:5173'},null`,
       },

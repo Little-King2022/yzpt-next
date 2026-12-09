@@ -111,9 +111,18 @@ def bounded_metadata(metadata: dict) -> dict:
     }
     for key in ("bands", "band_names", "band_descriptions", "resolution", "pixel_size"):
         value = metadata.get(key)
-        if isinstance(value, list):
-            result[key] = [
-                item[:200] if isinstance(item, str) else item
-                for item in value[:32] if item is None or isinstance(item, (str, int, float, bool))
-            ]
+        if not isinstance(value, list):
+            continue
+        projected = []
+        for item in value[:32]:
+            if key == "bands" and isinstance(item, dict):
+                band = {name: val[:200] if isinstance(val, str) else val
+                        for name, val in item.items()
+                        if name in {"index", "name", "role", "center_nm", "bandwidth_nm"}
+                        and (val is None or isinstance(val, (int, float, str, bool)))}
+                if band:
+                    projected.append(band)
+            elif item is None or isinstance(item, (int, float, str, bool)):
+                projected.append(item[:200] if isinstance(item, str) else item)
+        result[key] = projected
     return result

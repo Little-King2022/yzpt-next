@@ -8,8 +8,10 @@ import re
 from pathlib import Path
 from statistics import median
 
+from ..agent.repository import payload_hash
 from ..core import UserError, now, uid
 from ..db import Entity, Workspace
+from ..jobs import job_by_operation
 from . import dataset as cv_dataset
 from . import runtime
 from .embeddings import DEFAULT_REPO, DINOV3_HYPERPARAMETERS
@@ -93,6 +95,9 @@ def inspect_source(ws: Workspace, body: DatasetInspectRequest) -> DatasetSourceI
 def submit_import(ws: Workspace, jobs, body: DatasetImportRequest, *, operation_key: str | None = None,
                   owner_run_id: str | None = None) -> dict:
     root(ws)
+    request_hash = payload_hash({"op": "import_dataset", "request": body.model_dump()})
+    if prior := job_by_operation(ws, operation_key, request_hash):
+        return prior
     task = active_task(ws, body.task_id)
     source = None
     if body.path:
@@ -118,6 +123,7 @@ def submit_import(ws: Workspace, jobs, body: DatasetImportRequest, *, operation_
         "classes": classes,
         "dataset_id": uid(), "annotation_set_id": uid(),
     }
+    params["_agent_request_hash"] = request_hash
     if body.hub:
         from .hub import dataset_info
 
@@ -229,6 +235,7 @@ def _family(task_type: str, requested: str | None) -> str:
 def submit_training(ws: Workspace, jobs, body: TrainingRequest, *, operation_key: str | None = None,
                     owner_run_id: str | None = None) -> dict:
     root(ws)
+    request_hash = payload_hash({"op": "train", "request": body.model_dump()})
     split = ws.get("cv_split", body.split_id)
     snapshot = ws.get("cv_snapshot", split["data"]["snapshot_id"])
     task = active_task(ws, snapshot["parent_id"])
@@ -268,6 +275,7 @@ def submit_training(ws: Workspace, jobs, body: TrainingRequest, *, operation_key
         "base_file": base_file, "recipe": recipe, "device": slot_device,
         "runner_device": runner_device,
     }
+    params["_agent_request_hash"] = request_hash
     with ws.lock:
         job = jobs.submit("cv", f"训练 {task['name']}", params, operation_key=operation_key,
                           owner_run_id=owner_run_id)
@@ -287,6 +295,9 @@ def submit_training(ws: Workspace, jobs, body: TrainingRequest, *, operation_key
 def submit_resume(ws: Workspace, jobs, body: ResumeRequest, *, operation_key: str | None = None,
                   owner_run_id: str | None = None) -> dict:
     base = root(ws)
+    request_hash = payload_hash({"op": "resume", "request": body.model_dump()})
+    if prior := job_by_operation(ws, operation_key, request_hash):
+        return record_resumed_job(ws, prior)
     run = ws.get("cv_training_run", body.training_run_id)
     task = active_task(ws, run["parent_id"])
     previous = ws.get("job", run["data"]["job_id"])["data"]
@@ -304,12 +315,19 @@ def submit_resume(ws: Workspace, jobs, body: ResumeRequest, *, operation_key: st
         "resume": True, "resumed_from_job_id": previous["id"], "device": slot_device,
         "runner_device": runner_device, "split_sha256": split["data"]["sha256"],
         "snapshot_sha256": snapshot["data"]["sha256"]}
+    params["_agent_request_hash"] = request_hash
     with ws.lock:
         job = jobs.submit("cv", f"续训 {task['name']}", params, operation_key=operation_key,
                           owner_run_id=owner_run_id)
-        current = ws.get("cv_training_run", run["id"])
+        return record_resumed_job(ws, job)
+
+
+def record_resumed_job(ws: Workspace, job: dict) -> dict:
+    with ws.lock:
+        identifier = job["params"]["training_run_id"]
+        current = ws.get("cv_training_run", identifier)
         if job["id"] not in current["data"].get("job_ids", []):
-            ws.update("cv_training_run", run["id"], {
+            ws.update("cv_training_run", identifier, {
                 "job_id": job["id"], "job_ids": [*current["data"].get("job_ids", []), job["id"]]})
     return job
 
@@ -319,6 +337,9 @@ def submit_resume(ws: Workspace, jobs, body: ResumeRequest, *, operation_key: st
 def submit_evaluation(ws: Workspace, jobs, body: EvaluationRequest, *, operation_key: str | None = None,
                       owner_run_id: str | None = None) -> dict:
     root(ws)
+    request_hash = payload_hash({"op": "evaluate", "request": body.model_dump()})
+    if prior := job_by_operation(ws, operation_key, request_hash):
+        return prior
     candidate = ws.get("cv_candidate", body.candidate_id)
     task = active_task(ws, candidate["parent_id"])
     split = ws.get("cv_split", candidate["data"]["split_id"])
@@ -333,6 +354,7 @@ def submit_evaluation(ws: Workspace, jobs, body: EvaluationRequest, *, operation
         "snapshot_rel": snapshot["data"]["path_rel"], "snapshot_sha256": snapshot["data"]["sha256"],
         "device": slot_device, "runner_device": runner_device,
     }
+    params["_agent_request_hash"] = request_hash
     return jobs.submit("cv", f"独立评估 {task['name']}", params, operation_key=operation_key,
                        owner_run_id=owner_run_id)
 
