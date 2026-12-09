@@ -43,8 +43,10 @@ BLOCKED = {
 
 
 def lfs(relative: Path) -> bool:
-    """Bundled models may be large: they must be stored through Git LFS."""
-    if relative.parts[:2] != ("resources", "models"):
+    """Bundled models and example weights must be stored through Git LFS."""
+    folder = relative.parts[:2]
+    is_example_weight = folder == ("resources", "examples") and relative.suffix.lower() in {".onnx", ".pt"}
+    if folder != ("resources", "models") and not is_example_weight:
         return False
     result = subprocess.run(
         ["git", "check-attr", "filter", "--", relative.as_posix()],
