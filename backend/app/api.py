@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import secrets
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, Request, Response
@@ -23,6 +23,7 @@ from .asr import AsrRequest, AsrResult, AsrStatus, SpeechRecognizer
 from .core import Access, Settings, UserError, inside, merge_params
 from .db import MODEL_FRAME_PENDING, Workspace
 from .jobs import Events, Jobs
+from .mcp_server_settings import MCPServerSettings, MCPServerStatus, MCPServerUpdate
 from .parameters import layer_params
 from .plots import Plots, template, valid_crs
 from .preprocess.tools import Request as PreprocessRequest
@@ -90,20 +91,40 @@ def create_app(
     )
     home_runtime.bot_service = bot_service
     active_runtime = ActiveRuntime(agent_runtime, home_runtime, modelops_runtime, bot_service.delegations)
+    maintenance_available = repair_enabled()
+    repair_fence: str | None = os.environ.get("YZPT_REPAIR_VERIFY") if maintenance_available else None
+    active_mutations = 0
 
-    def create_mcp_app(*, workbuddy: bool = False):
+    @contextmanager
+    def fence_backend(method: str):
+        nonlocal active_mutations
+        if not maintenance_available or method in {"GET", "HEAD", "OPTIONS"}:
+            yield None
+            return
+        if repair_fence:
+            yield JSONResponse(
+                {"title": "Harness 正在自进化，请稍后重试", "code": "repair_draining", "status": 409},
+                status_code=409,
+                media_type="application/problem+json",
+            )
+            return
+        active_mutations += 1
+        try:
+            yield None
+        finally:
+            active_mutations -= 1
+
+    def create_mcp_app(*, external: bool = False):
         from .agent.mcp import create_mcp_server
 
-        return create_mcp_server(ws, jobs, access, plots, workbuddy=workbuddy).streamable_http_app(
+        return create_mcp_server(ws, jobs, access, plots, external=external).streamable_http_app(
             streamable_http_path="/", json_response=True, stateless_http=True,
         )
 
     mcp_app = LazyMCPApp(create_mcp_app)
-    workbuddy_token = os.environ.get("YZPT_WORKBUDDY_TOKEN")
-    workbuddy_app = (
-        LazyMCPApp(lambda: create_mcp_app(workbuddy=True))
-        if workbuddy_token and not secrets.compare_digest(workbuddy_token, token) else None
-    )
+    external_mcp_app = LazyMCPApp(lambda: create_mcp_app(external=True))
+    mcp_server_settings = MCPServerSettings(settings, external_mcp_app, fence_backend)
+    mcp_bridge_token = os.environ.get("YZPT_MCP_BRIDGE_TOKEN") or os.environ.get("YZPT_WORKBUDDY_TOKEN")
 
     def restore_project() -> None:
         last = settings.read().get("last_workspace")
@@ -130,13 +151,12 @@ def create_app(
         for runtime in (home_runtime, modelops_runtime, agent_runtime):
             runtime.job_watches.start()
         bot_service.start()
-        async with AsyncExitStack() as stack:
-            await stack.enter_async_context(mcp_app.lifespan())
-            if workbuddy_app is not None:
-                await stack.enter_async_context(workbuddy_app.lifespan())
+        async with mcp_app.lifespan(), external_mcp_app.lifespan():
             try:
+                await mcp_server_settings.start()
                 yield
             finally:
+                await mcp_server_settings.stop()
                 await bot_service.shutdown()
                 await agent_runtime.shutdown()
                 await home_runtime.shutdown()
@@ -182,27 +202,28 @@ def create_app(
     from .cv_api import cv_router
 
     api.include_router(cv_router(modelops_workspace, modelops_jobs, modelops_events, access, settings))
-    if workbuddy_app is not None and workbuddy_token is not None:
-        api.mount(PREFIX + "/mcp/workbuddy", BearerProtectedApp(workbuddy_app, workbuddy_token))
+    if mcp_bridge_token and not secrets.compare_digest(mcp_bridge_token, token):
+        bridge = BearerProtectedApp(mcp_server_settings.bridge, mcp_bridge_token)
+        api.mount(PREFIX + "/mcp/local", bridge)
+        api.mount(PREFIX + "/mcp/workbuddy", bridge)
     api.mount(PREFIX + "/mcp", BearerProtectedApp(mcp_app, token))
-    maintenance_available = repair_enabled()
-    repair_fence: str | None = os.environ.get("YZPT_REPAIR_VERIFY") if maintenance_available else None
-    active_mutations = 0
+
+    @api.get(PREFIX + "/mcp-server", response_model=MCPServerStatus)
+    async def get_mcp_server_settings(response: Response) -> MCPServerStatus:
+        response.headers["Cache-Control"] = "no-store"
+        return await mcp_server_settings.snapshot()
+
+    @api.put(PREFIX + "/mcp-server", response_model=MCPServerStatus)
+    async def put_mcp_server_settings(body: MCPServerUpdate, response: Response) -> MCPServerStatus:
+        response.headers["Cache-Control"] = "no-store"
+        return await mcp_server_settings.update(body)
 
     async def maintenance_fence(request: Request, call_next):
-        nonlocal active_mutations
-        if (not maintenance_available or request.method in {"GET", "HEAD", "OPTIONS"}
-                or request.url.path == "/shutdown"
-                or request.url.path.startswith("/internal/backend-maintenance/")):
+        path = request.url.path
+        if path == "/shutdown" or path.startswith("/internal/backend-maintenance/"):
             return await call_next(request)
-        if repair_fence:
-            return JSONResponse({"title": "Harness 正在自进化，请稍后重试", "code": "repair_draining", "status": 409},
-                                status_code=409, media_type="application/problem+json")
-        active_mutations += 1
-        try:
-            return await call_next(request)
-        finally:
-            active_mutations -= 1
+        with fence_backend(request.method) as blocked:
+            return blocked if blocked is not None else await call_next(request)
 
     if maintenance_available:
         api.middleware("http")(maintenance_fence)

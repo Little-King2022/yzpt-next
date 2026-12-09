@@ -31,7 +31,7 @@ Agentic 在“设置 → 模型”配置供应商和模型；未配置时 Classi
 
 Agentic 可承担同一目标，也可与 Classic 交替操作。材料身份、波段、单位、地面参考等缺失时，须按实际条件补齐；软件链路运行成功不代表农学精度已验证。
 
-Windows 开发版可通过 [WorkBuddy 本机连接](docs/agent-runtime.md#workbuddy-本机连接)查询已打开的试验、提交表型作业，以及训练和评估工坊模型。
+在「设置 → MCP Server」开启本机服务并复制连接配置。MCP 客户端可以查询已打开的试验、提交表型作业，以及训练和评估工坊模型。见 [MCP Server](docs/agent-runtime.md#mcp-server)。
 
 ## 文档导航
 

@@ -3,6 +3,7 @@
 import asyncio
 
 import pytest
+from test_mcp_bridge import enable_server
 from test_modelops import yolo_dataset
 from test_phenotyping import measurement_source as measurement_source  # noqa: PLC0414 (pytest fixture re-export)
 from test_plots import save_payload
@@ -13,14 +14,16 @@ from app.phenotyping import run
 from app.services.observations import bounded_metadata
 from app.services.phenotyping import prepare_measurement, publish_measurements
 
-ENDPOINT = "/api/v1/mcp/workbuddy/"
-HEADERS = {"Host": "127.0.0.1:8000", "Authorization": "Bearer test-workbuddy", "Accept": "application/json, text/event-stream"}
+ENDPOINT = "/api/v1/mcp/local/"
+HEADERS = {"Host": "127.0.0.1:8000", "Authorization": "Bearer test-external-mcp", "Accept": "application/json, text/event-stream"}
 
 
 @pytest.fixture
 def professional(monkeypatch, request):
-    monkeypatch.setenv("YZPT_WORKBUDDY_TOKEN", "test-workbuddy")
-    return request.getfixturevalue("client")
+    monkeypatch.setenv("YZPT_MCP_BRIDGE_TOKEN", "test-external-mcp")
+    client = request.getfixturevalue("client")
+    enable_server(client)
+    return client
 
 
 def rpc(client, method, params):
@@ -40,7 +43,7 @@ def call(client, name, **arguments):
 
 def test_cold_catalog_matches_protected_server(professional):
     client = professional
-    local = asyncio.run(create_mcp_server(None, None, None, None, workbuddy=True).list_tools())
+    local = asyncio.run(create_mcp_server(None, None, None, None, external=True).list_tools())
     listed = rpc(client, "tools/list", {})["result"]["tools"]
     assert {tool.name: tool.input_schema for tool in local} == {tool["name"]: tool["inputSchema"] for tool in listed}
     names = {tool["name"] for tool in listed}

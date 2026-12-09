@@ -36,6 +36,8 @@ flowchart TD
 
 主进程选择回环随机端口与启动 token，拉起 Python 并检查健康状态，随后向 renderer 提供连接信息。REST/SSE 使用认证连接；切片由后端窗口读取 COG。IPC 只处理系统能力，大文件只传路径、参数和引用。
 
+用户启用 [MCP Server](agent-runtime.md#mcp-server) 后，同一后端在独立的本机回环端口提供受 Bearer 认证的 Streamable HTTP。该端口复用领域服务、Job 与项目生命周期，只挂载外部 MCP。
+
 退出整个应用会回收后端与受管子进程。刷新页面、关闭会话页、切换模式或订阅断开均不等于取消 Run/Job。重开后按数据库、发布记录和进程事实对账，不承诺原位恢复已退出的进程。
 
 ## 代码地图

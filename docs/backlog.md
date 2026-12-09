@@ -37,7 +37,7 @@
 
 ## A6：CV 模型工坊与训练闭环
 
-按 D-70–D-75 与 [CV 模型工坊](cv-model-ops.md)分期实施。P1 基础与 P2 YOLO 闭环已接入服务、Job、CV Agent、桥接工具、MCP 只读工具与双模式界面；实现清单见专题页“实现状态”。开发版的外部客户端见 [WorkBuddy 本机连接](agent-runtime.md#workbuddy-本机连接)。
+按 D-70–D-75 与 [CV 模型工坊](cv-model-ops.md)分期实施。P1 基础与 P2 YOLO 闭环已接入服务、Job、CV Agent、桥接工具、MCP 与双模式界面；实现清单见专题页“实现状态”。外部客户端见 [MCP Server](agent-runtime.md#mcp-server)。
 
 2026-11-25 开发机记录（Windows 11、RTX 3060 12 GB、cv-train：torch 2.11.0+cu128 / ultralytics 8.4.218、代码为本次工作树）：公开 GWHD 麦穗数据（Project-AgML/wheat_head_counting 首个分片的前 400 张，cc-by-sa-4.0）经中文路径 YOLO 目录导入 → 快照 → 按图分组 280/60/60 → YOLO26n 640 训练 12 轮，第 2 轮后取消、从 `last.pt` 续训至完成 → 只读测试集评估：mAP50 0.833（ONNX 0.827）、计数 MAE 7.27 / RMSE 11.71 / bias −2.7 / R² 0.786（n=60）；应用 ONNX 解码与 PyTorch 计数对拍 MAE 0.05、最大差 1 → 注册 `gwhd-yolo-detect-v1` → 默认位置 `legacy:tiller_count` 切换与恢复。未覆盖：GWHD 子集按图分组（缺原始拍摄单元信息）、单一公开数据源，不代表本项目作物／视角的农学精度；YOLO26 本次导出为 anchors 布局，end-to-end 解码只有单元测试；未在干净安装包、macOS 与项目内真实小区数据上验收。
 

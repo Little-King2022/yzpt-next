@@ -8,7 +8,7 @@ import uvicorn
 from loguru import logger
 
 from .api import create_app
-from .workbuddy_discovery import advertise_endpoint
+from .mcp_discovery import advertise_endpoint
 
 
 def main() -> None:

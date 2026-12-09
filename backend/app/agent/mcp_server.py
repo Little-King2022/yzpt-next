@@ -90,7 +90,7 @@ def _expected_errors(function):
     return invoke
 
 
-class MCPWorkBuddyArtifactRef(MCPArtifactRef):
+class MCPExternalArtifactRef(MCPArtifactRef):
     local_path: str | None = None
 
 
@@ -154,31 +154,31 @@ def create_mcp_server(
     access: Access | None,
     plots: Plots | None,
     *,
-    workbuddy: bool = False,
+    external: bool = False,
 ) -> MCPServer:
-    """Build either the standard server or the WorkBuddy tool catalog.
+    """Build either the standard server or the external MCP tool catalog.
 
     A discovery-only catalog registers schemas without opening a workspace.
     """
     server = MCPServer(
         "yzpt-next",
         version="0.3.0",
-        title="表型解析领域能力",
+        title="MCP Server" if external else "表型解析领域能力",
         instructions="Use saved object revisions and persistent Job references. "
         "Metadata is bounded; raster pixels remain local. Tools share Classic services.",
     )
 
-    job_view = professional_job_view if workbuddy else agent_job_view
+    job_view = professional_job_view if external else agent_job_view
 
     def standard_tool(function):
-        return function if workbuddy else server.tool()(function)
+        return function if external else server.tool()(function)
 
-    def workbuddy_tool(function):
-        return server.tool()(function) if workbuddy else function
+    def external_tool(function):
+        return server.tool()(function) if external else function
 
     def project_job(job_id: str) -> dict:
         job = workspace.get("job", job_id)["data"]
-        if workbuddy and job["type"] not in {
+        if external and job["type"] not in {
             "preprocess", "phenotyping", "analysis", "report", "legacy_models", "pointcloud_traits", "raster_regression",
         }:
             raise UserError("该作业不属于田间专业计算", "job_scope_mismatch", 403)
@@ -190,13 +190,13 @@ def create_mcp_server(
             raise UserError("该作业不属于模型工坊专业计算", "job_scope_mismatch", 403)
         return job
 
-    def artifact_references(ws: Workspace, job_id: str) -> list[MCPWorkBuddyArtifactRef]:
+    def artifact_references(ws: Workspace, job_id: str) -> list[MCPExternalArtifactRef]:
         root = ws.require()
         references = []
         for item in ws.list("artifact", job_id):
             if is_private_artifact_record(root, item):
                 continue
-            reference = MCPWorkBuddyArtifactRef.model_validate(item["data"])
+            reference = MCPExternalArtifactRef.model_validate(item["data"])
             if reference.path_rel:
                 path = inside(root, reference.path_rel)
                 if path.is_file():
@@ -217,7 +217,8 @@ def create_mcp_server(
     def check_operation_key(key: str) -> str:
         if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", key):
             raise UserError("操作编号无效", "invalid_operation_key")
-        return ("workbuddy:" if workbuddy else "mcp:") + key
+        # Keep the original namespace so retries can recover jobs created by the earlier connector.
+        return ("workbuddy:" if external else "mcp:") + key
 
     @standard_tool
     @_expected_errors
@@ -229,7 +230,7 @@ def create_mcp_server(
                    "phenotyping", "phenotype_analysis", "science_extensions"}
         return [item.model_dump() for item in capability_catalog() if item.capability_id in exposed]
 
-    if workbuddy:
+    if external:
         @server.tool(name="discover_capabilities")
         async def discover_professional_tools() -> list[dict]:
             """List the actual field and workshop tools available in this connection."""
@@ -277,10 +278,10 @@ def create_mcp_server(
                 check_binding(binding)
             return workspace_context(workspace, offset, experiment_id=experiment_id, filter_experiment=True)
 
-    if workbuddy:
+    if external:
         server.tool(name="read_workspace_context")(read_professional_workspace_context)
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_experiments(binding: MCPWorkspaceBinding, offset: int = Field(default=0, ge=0)) -> dict:
         """Read a page of saved experiments in display order. Use each id to select its observations."""
@@ -304,7 +305,7 @@ def create_mcp_server(
         with workspace.lock:
             check_binding(binding)
             summary = observation_summary(workspace, observation_id, max(offset, 0))
-            if workbuddy:
+            if external:
                 for dataset in summary.datasets:
                     dataset.bbox = []
             return summary
@@ -379,7 +380,7 @@ def create_mcp_server(
         """Request cancellation; terminal state is returned only after process cleanup."""
         with workspace.lock:
             check_binding(binding)
-            if workbuddy:
+            if external:
                 project_job(job_id)
             return job_view(jobs.cancel(job_id))
 
@@ -397,17 +398,17 @@ def create_mcp_server(
             ]
 
     @_expected_errors
-    def list_professional_artifacts(job_id: str, binding: MCPWorkspaceBinding) -> list[MCPWorkBuddyArtifactRef]:
+    def list_professional_artifacts(job_id: str, binding: MCPWorkspaceBinding) -> list[MCPExternalArtifactRef]:
         """Read bounded registered artifact references, hashes and validation status."""
         with workspace.lock:
             check_binding(binding)
             project_job(job_id)
             return artifact_references(workspace, job_id)
 
-    if workbuddy:
+    if external:
         server.tool(name="list_artifacts")(list_professional_artifacts)
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_job_by_operation_key(scope: Literal["project", "modelops"], operation_key: str,
                                   binding: MCPWorkspaceBinding | None = None) -> JobView | None:
@@ -422,7 +423,7 @@ def create_mcp_server(
             job = job_by_operation(target, check_operation_key(operation_key))
             return job_view(job) if job is not None else None
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_phenotype_batch_by_operation_key(operation_key: str, binding: MCPWorkspaceBinding) -> VersionedView | None:
         """Resolve a batch submission and its per-observation Jobs after a lost reply."""
@@ -439,7 +440,7 @@ def create_mcp_server(
                     return None
                 raise
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_phenotype_algorithms() -> list[AlgorithmView]:
         """Read available measurement methods, band requirements, formulas and units."""
@@ -447,7 +448,7 @@ def create_mcp_server(
 
         return catalog()
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_phenotype_recipes(binding: MCPWorkspaceBinding, offset: int = Field(default=0, ge=0)) -> list[RecipeView]:
         """Read up to 100 saved measurement recipes with versioned parameters."""
@@ -457,7 +458,7 @@ def create_mcp_server(
             check_binding(binding)
             return list_recipes(workspace)[offset:offset + 100]
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_trial_workflow(experiment_id: str, binding: MCPWorkspaceBinding) -> dict:
         """List saved batches, result sets, field data and selections for the selected trial."""
@@ -467,7 +468,7 @@ def create_mcp_server(
             check_binding(binding)
             return trial_workflow(workspace, experiment_id)
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_phenotype_result_set(result_set_id: str, binding: MCPWorkspaceBinding) -> dict:
         """Read coverage, source Jobs and frozen observations of one saved result set."""
@@ -477,7 +478,7 @@ def create_mcp_server(
             check_binding(binding)
             return result_set_summary(workspace, result_set_id).model_dump()
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_trial_selection(selection_id: str, binding: MCPWorkspaceBinding, offset: int = 0) -> dict:
         """Read one page of candidate decisions with revisions, criteria and scientific evidence."""
@@ -487,7 +488,7 @@ def create_mcp_server(
             check_binding(binding)
             return selection_page(workspace, selection_id, offset)
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def list_phenotype_analyses(binding: MCPWorkspaceBinding, offset: int = Field(default=0, ge=0)) -> dict:
         """List published analysis references for comparison, interpretation or reporting."""
@@ -655,7 +656,7 @@ def create_mcp_server(
             values = list_measurements(workspace, observation_id=observation_id)
             return [MeasurementView.model_validate(row) for row in values[max(offset, 0):max(offset, 0) + 100]]
 
-    if workbuddy:
+    if external:
         @server.tool(name="read_measurements")
         @_expected_errors
         def read_measurement_summaries(observation_id: str, binding: MCPWorkspaceBinding,
@@ -695,7 +696,7 @@ def create_mcp_server(
             check_binding(binding)
             return AnalysisView.model_validate(workspace.get("analysis", analysis_id)["data"])
 
-    if workbuddy:
+    if external:
         @server.tool(name="read_phenotype_analysis")
         @_expected_errors
         def read_analysis_summary(analysis_id: str, binding: MCPWorkspaceBinding) -> dict:
@@ -858,7 +859,7 @@ def create_mcp_server(
 
         ws, _jobs = workshop()
         detail = task_detail(ws, task_id)
-        if not workbuddy:
+        if not external:
             return detail.model_dump()
         return detail.model_dump(exclude={
             "task": {"conversation_ids", "origin"},
@@ -883,7 +884,7 @@ def create_mcp_server(
         """Report the separately installed cv-train runtime (torch, CUDA, devices)."""
         from ..cv.runtime import status
 
-        return status().model_dump(exclude={"path", "interpreter"} if workbuddy else set())
+        return status().model_dump(exclude={"path", "interpreter"} if external else set())
 
     @server.tool()
     @_expected_errors
@@ -989,7 +990,7 @@ def create_mcp_server(
         ws, _jobs = workshop()
         return service.inspect_source(ws, request).model_dump()
 
-    if workbuddy:
+    if external:
         def inspect_cv_dataset_source(request: DatasetInspectRequest) -> dict:
             return inspect_cv_dataset_source_request(request)
     else:
@@ -1008,7 +1009,7 @@ def create_mcp_server(
         return job_view(service.submit_import(
             ws, model_jobs, request, operation_key=check_operation_key(operation_key)))
 
-    if workbuddy:
+    if external:
         def import_cv_dataset(request: DatasetImportRequest, operation_key: str) -> JobView:
             return import_cv_dataset_request(request, operation_key)
     else:
@@ -1024,7 +1025,7 @@ def create_mcp_server(
         ws, _jobs = workshop()
         return service.create_snapshot(ws, request)
 
-    if workbuddy:
+    if external:
         def create_cv_snapshot(request: SnapshotRequest) -> dict:
             return create_cv_snapshot_request(request)
     else:
@@ -1040,7 +1041,7 @@ def create_mcp_server(
         ws, _jobs = workshop()
         return service.create_split(ws, request)
 
-    if workbuddy:
+    if external:
         def create_cv_split(request: SplitRequest) -> dict:
             return create_cv_split_request(request)
     else:
@@ -1058,7 +1059,7 @@ def create_mcp_server(
             ws, model_jobs, request,
             operation_key=check_operation_key(operation_key)))
 
-    if workbuddy:
+    if external:
         def submit_cv_training(request: TrainingRequest, operation_key: str) -> JobView:
             return submit_cv_training_request(request, operation_key)
     else:
@@ -1067,23 +1068,23 @@ def create_mcp_server(
 
     server.tool(description=submit_cv_training_request.__doc__)(_expected_errors(submit_cv_training))
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_cv_job(job_id: str) -> JobView:
         """Read a persistent model workshop Job by id, independently of the open field project."""
         ws, _jobs = workshop()
         return job_view(workshop_job(ws, job_id))
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
-    def list_cv_artifacts(job_id: str) -> list[MCPWorkBuddyArtifactRef]:
+    def list_cv_artifacts(job_id: str) -> list[MCPExternalArtifactRef]:
         """Read registered workshop result files, hashes and validation status for one Job."""
         ws, _jobs = workshop()
         with ws.lock:
             workshop_job(ws, job_id)
             return artifact_references(ws, job_id)
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def cancel_cv_job(job_id: str) -> JobView:
         """Cancel a workshop Job. For training, wait for a persisted checkpoint before requesting cancellation."""
@@ -1092,7 +1093,7 @@ def create_mcp_server(
             workshop_job(ws, job_id)
             return job_view(model_jobs.cancel(job_id))
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_training_metrics(training_run_id: str, last: int = Field(default=20, ge=1, le=300)) -> list[dict]:
         """Read the latest per-epoch validation metrics for one workshop training run."""
@@ -1101,7 +1102,7 @@ def create_mcp_server(
         ws, _jobs = workshop()
         return training_metrics(ws, training_run_id)[-last:]
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def resume_cv_training(request: ResumeRequest, operation_key: str) -> JobView:
         """Resume an interrupted workshop run from its persisted checkpoint and original split."""
@@ -1112,7 +1113,7 @@ def create_mcp_server(
             return job_view(service.submit_resume(ws, model_jobs, request,
                                                         operation_key=check_operation_key(operation_key)))
 
-    @workbuddy_tool
+    @external_tool
     @_expected_errors
     def read_cv_evaluation(evaluation_id: str) -> dict:
         """Read the independent test metrics, count errors, ONNX parity and report reference."""
@@ -1161,7 +1162,7 @@ def create_mcp_server(
             ws, model_jobs, request,
             operation_key=check_operation_key(operation_key)))
 
-    if workbuddy:
+    if external:
         def submit_cv_evaluation(request: EvaluationRequest, operation_key: str) -> JobView:
             return submit_cv_evaluation_request(request, operation_key)
     else:
@@ -1177,7 +1178,7 @@ def create_mcp_server(
         ws, _jobs = workshop()
         return service.register_candidate(ws, request).model_dump()
 
-    if workbuddy:
+    if external:
         def register_cv_model(request: RegisterRequest) -> dict:
             return register_cv_model_request(request)
     else:

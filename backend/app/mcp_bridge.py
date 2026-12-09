@@ -21,7 +21,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from .workbuddy_discovery import ROOT, Endpoint, desktop_profile, process_alive, read_endpoint
+from .mcp_discovery import ROOT, Endpoint, desktop_profile, process_alive, read_endpoint
 
 STARTUP_TIMEOUT = 75
 
@@ -29,11 +29,19 @@ STARTUP_TIMEOUT = 75
 class DesktopUnavailable(Exception):
     """The request could not reach a compatible desktop."""
 
+    def __init__(self, message: str, code: str = "desktop_unavailable") -> None:
+        super().__init__(message)
+        self.code = code
+
 
 def desktop_node() -> str:
-    node = os.environ.get("YZPT_WORKBUDDY_NODE") or shutil.which("node")
+    node = (
+        os.environ.get("YZPT_MCP_BRIDGE_NODE")
+        or os.environ.get("YZPT_WORKBUDDY_NODE")
+        or shutil.which("node")
+    )
     if not node or not Path(node).is_absolute() or not Path(node).is_file():
-        raise DesktopUnavailable("找不到 Node.js，请检查 WorkBuddy 连接器环境")
+        raise DesktopUnavailable("找不到 Node.js，请检查 MCP 连接器环境")
     return node
 
 
@@ -41,7 +49,7 @@ def run_desktop(profile: Path, node: str) -> subprocess.Popen:
     desktop = ROOT / "apps/desktop"
     cli = desktop / "node_modules/electron-vite/bin/electron-vite.js"
     if not cli.is_file():
-        raise DesktopUnavailable("固定工作树缺少桌面依赖，请检查 WorkBuddy 连接器环境")
+        raise DesktopUnavailable("固定工作树缺少桌面依赖，请检查 MCP 连接器环境")
     logs = profile / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
@@ -49,7 +57,7 @@ def run_desktop(profile: Path, node: str) -> subprocess.Popen:
         env.pop(name, None)
     env["YZPT_USER_DATA"] = str(profile)
     flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    with (logs / "workbuddy-desktop.log").open("ab") as log:
+    with (logs / "mcp-bridge-desktop.log").open("ab") as log:
         return subprocess.Popen(
             [node, str(cli), "dev"], cwd=desktop, env=env, stdin=subprocess.DEVNULL,
             stdout=log, stderr=log, creationflags=flags, start_new_session=os.name != "nt",
@@ -67,8 +75,8 @@ def start_desktop(profile: Path) -> subprocess.Popen | None:
     import pythoncom
     from win32com.client import Dispatch
 
-    shortcut = profile / "workbuddy-desktop.lnk"
-    arguments = ["-I", "-X", "utf8", str(ROOT / "backend/workbuddy_mcp.py"),
+    shortcut = profile / "mcp-bridge-desktop.lnk"
+    arguments = ["-I", "-X", "utf8", str(ROOT / "backend/mcp_server.py"),
                  "--launch-desktop", str(profile), node]
     pythoncom.CoInitialize()
     try:
@@ -103,8 +111,8 @@ def ensure_endpoint(profile: Path) -> Endpoint:
     if endpoint:
         return endpoint
     profile.mkdir(parents=True, exist_ok=True)
-    # Concurrent WorkBuddy sessions must not start two Vite processes in one working tree.
-    lock = FileLock(str(profile / "workbuddy-mcp.start.lock"))
+    # Concurrent MCP client sessions must not start two Vite processes in one working tree.
+    lock = FileLock(str(profile / "mcp-bridge.start.lock"))
     deadline = time.monotonic() + STARTUP_TIMEOUT
     try:
         with lock.acquire(timeout=STARTUP_TIMEOUT):
@@ -118,11 +126,11 @@ def ensure_endpoint(profile: Path) -> Endpoint:
                     child = start_desktop(profile)
                     started = True
                 if child is not None and child.poll() is not None:
-                    raise DesktopUnavailable("固定工作树桌面未启动，请检查已有 yzpt 实例和 workbuddy-desktop.log")
+                    raise DesktopUnavailable("固定工作树桌面未启动，请检查已有 yzpt 实例和 mcp-bridge-desktop.log")
                 time.sleep(0.2)
     except Timeout:
         pass
-    raise DesktopUnavailable("等待 yzpt 桌面就绪超时，请检查已有实例及 workbuddy-desktop.log")
+    raise DesktopUnavailable("等待 yzpt 桌面就绪超时，请检查已有实例及 mcp-bridge-desktop.log")
 
 
 @asynccontextmanager
@@ -138,17 +146,29 @@ async def desktop_client(profile: Path):
         except Exception as error:
             raise DesktopUnavailable("无法启动固定工作树桌面，请检查系统桌面和连接器配置") from error
         stack = AsyncExitStack()
+        service_status = None
+
+        async def record_service_status(response: httpx2.Response) -> None:
+            nonlocal service_status
+            if response.status_code == 503:
+                service_status = response.headers.get("X-YZPT-MCP-Status")
+
         try:
             http = await stack.enter_async_context(httpx2.AsyncClient(
                 headers={"Authorization": "Bearer " + endpoint.token}, trust_env=False,
                 timeout=httpx2.Timeout(60, connect=2),
+                event_hooks={"response": [record_service_status]},
             ))
             transport = streamable_http_client(endpoint.url, http_client=http, terminate_on_close=False)
             remote = await stack.enter_async_context(Client(transport, mode="legacy"))
         except Exception:
             await stack.aclose()
+            if service_status == "disabled":
+                raise DesktopUnavailable("MCP Server 已关闭，请在设置中开启", "mcp_server_disabled") from None
+            if service_status == "unavailable":
+                raise DesktopUnavailable("MCP Server 未运行，请检查设置中的服务状态", "mcp_server_unavailable") from None
             if time.monotonic() >= deadline:
-                raise DesktopUnavailable("yzpt 专业 MCP 连接失败，请检查桌面后端状态") from None
+                raise DesktopUnavailable("MCP Server 连接失败，请检查桌面后端状态") from None
             await asyncio.sleep(0.25)
             continue
         async with stack:
@@ -161,7 +181,7 @@ def failure(message: str, code: str, **fields: Any) -> types.CallToolResult:
     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=value)])
 
 
-class WorkBuddyBridge:
+class MCPBridge:
     def __init__(self, profile: Path):
         self.profile = profile
         self.tools: dict[str, types.Tool] | None = None
@@ -172,7 +192,7 @@ class WorkBuddyBridge:
 
             # Registration builds the same public schemas as the live endpoint. Domain
             # functions are never called here and no database or workspace is opened.
-            server = create_mcp_server(None, None, None, None, workbuddy=True)
+            server = create_mcp_server(None, None, None, None, external=True)
             self.tools = {tool.name: tool for tool in await server.list_tools()}
         return self.tools
 
@@ -186,7 +206,7 @@ class WorkBuddyBridge:
         try:
             return await self.send(name, arguments)
         except DesktopUnavailable as error:
-            return failure(str(error), "desktop_unavailable")
+            return failure(str(error), error.code)
         except Exception:
             pass
         # A lost response is ambiguous, even when the HTTP client reported a timeout.
@@ -226,7 +246,7 @@ class WorkBuddyBridge:
 
 
 async def serve() -> None:
-    bridge = WorkBuddyBridge(desktop_profile())
+    bridge = MCPBridge(desktop_profile())
 
     async def list_tools(_context, _params):
         return types.ListToolsResult(tools=list((await bridge.catalog()).values()))
@@ -235,7 +255,7 @@ async def serve() -> None:
         return await bridge.call(params.name, params.arguments or {})
 
     server = Server(
-        "yzpt", version="0.3.0", title="作物表型与模型工坊",
+        "yzpt", version="0.3.0", title="MCP Server",
         instructions=(
             "田间操作先读取当前项目绑定。模型工坊独立运行。提交计算后用对应作用域的作业编号查询成果。"
             "跨期比较按实际指标、样本数、配对关系和预检质量解释。显著性、农学性状和测量精度的结论各需相应检验或独立实测支持。"

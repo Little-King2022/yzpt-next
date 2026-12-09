@@ -4,7 +4,7 @@ import { confirmAction } from '../app/confirm'
 import { t } from '../app/i18n'
 
 export type SettingsTab =
-  'bot' | 'channels' | 'model' | 'speech' | 'memory' | 'appearance' | 'general' | 'about'
+  'bot' | 'channels' | 'model' | 'mcp-server' | 'speech' | 'memory' | 'appearance' | 'general' | 'about'
 
 /** One settings window for both workbench modes; opened from the title bar or Ctrl+,. */
 export const useSettingsDialog = defineStore('settingsDialog', () => {

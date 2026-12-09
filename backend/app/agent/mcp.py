@@ -130,8 +130,8 @@ def create_mcp_server(
     access: Access | None,
     plots: Plots | None,
     *,
-    workbuddy: bool = False,
+    external: bool = False,
 ) -> MCPServer:
     from .mcp_server import create_mcp_server as create
 
-    return create(workspace, jobs, access, plots, workbuddy=workbuddy)
+    return create(workspace, jobs, access, plots, external=external)

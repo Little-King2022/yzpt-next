@@ -13,18 +13,20 @@ import uvicorn
 from mcp import Client, StdioServerParameters, types
 from mcp.server import MCPServer
 from pydantic import BaseModel
+from starlette.responses import JSONResponse
 
-from app import workbuddy_bridge as bridge
-from app import workbuddy_discovery as discovery
+from app import mcp_bridge as bridge
+from app import mcp_discovery as discovery
 from app.agent.ui import BearerProtectedApp
 
 
-def test_cold_stdio_lists_professional_schema_without_desktop(tmp_path):
+@pytest.mark.parametrize("entry", ["mcp_server.py", "workbuddy_mcp.py"])
+def test_cold_stdio_lists_external_schema_without_desktop(tmp_path, entry):
     profile = tmp_path / "冷枚举 中文"
 
     async def run():
         params = StdioServerParameters(
-            command=sys.executable, args=["-I", "-X", "utf8", str(discovery.ROOT / "backend/workbuddy_mcp.py")],
+            command=sys.executable, args=["-I", "-X", "utf8", str(discovery.ROOT / "backend" / entry)],
             env={"YZPT_USER_DATA": str(profile)},
         )
         async with Client(params, mode="legacy") as client:
@@ -40,12 +42,12 @@ def test_cold_stdio_lists_professional_schema_without_desktop(tmp_path):
 
 
 @contextmanager
-def probe_server(profile, value, monkeypatch):
+def probe_server(profile, value, monkeypatch, *, service_status=None):
     import secrets
 
     token = secrets.token_hex(32)
-    monkeypatch.setenv("YZPT_WORKBUDDY_TOKEN", token)
-    monkeypatch.setenv("YZPT_WORKBUDDY_DESKTOP_PID", str(os.getpid()))
+    monkeypatch.setenv("YZPT_MCP_BRIDGE_TOKEN", token)
+    monkeypatch.setenv("YZPT_MCP_BRIDGE_DESKTOP_PID", str(os.getpid()))
     server = MCPServer("bridge-test")
 
     class Probe(BaseModel):
@@ -56,12 +58,19 @@ def probe_server(profile, value, monkeypatch):
         return Probe(value=value)
 
     app = server.streamable_http_app(
-        streamable_http_path="/api/v1/mcp/workbuddy/", json_response=True, stateless_http=True,
+        streamable_http_path="/api/v1/mcp/local/", json_response=True, stateless_http=True,
     )
+
+    async def probe_app(scope, receive, send):
+        if service_status and scope["type"] == "http":
+            await JSONResponse({}, status_code=503, headers={"X-YZPT-MCP-Status": service_status})(scope, receive, send)
+        else:
+            await app(scope, receive, send)
+
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
-    runner = uvicorn.Server(uvicorn.Config(BearerProtectedApp(app, token), log_level="error", lifespan="on"))
+    runner = uvicorn.Server(uvicorn.Config(BearerProtectedApp(probe_app, token), log_level="error", lifespan="on"))
     thread = threading.Thread(target=runner.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     try:
@@ -78,7 +87,7 @@ def probe_server(profile, value, monkeypatch):
 
 def test_bridge_reconnects_to_rotated_port_and_credential(tmp_path, monkeypatch):
     profile = tmp_path / "连接 测试"
-    connector = bridge.WorkBuddyBridge(profile)
+    connector = bridge.MCPBridge(profile)
     connector.tools = {"read_probe": types.Tool(name="read_probe", input_schema={"type": "object"})}
     monkeypatch.setattr(bridge, "start_desktop", lambda *_: pytest.fail("Desktop already running"))
     for value in (1, 2):
@@ -86,6 +95,17 @@ def test_bridge_reconnects_to_rotated_port_and_credential(tmp_path, monkeypatch)
             actual = asyncio.run(connector.call("read_probe", {}))
             assert actual.structured_content == {"value": value}, actual
         assert not (profile / discovery.DESCRIPTOR).exists()
+
+
+@pytest.mark.parametrize("status", ["disabled", "unavailable"])
+def test_bridge_reports_service_status_without_reconnect(tmp_path, monkeypatch, status):
+    profile = tmp_path / "连接 设置"
+    connector = bridge.MCPBridge(profile)
+    connector.tools = {"read_probe": types.Tool(name="read_probe", input_schema={"type": "object"})}
+    with probe_server(profile, 1, monkeypatch, service_status=status):
+        result = asyncio.run(asyncio.wait_for(connector.call("read_probe", {}), timeout=5))
+    assert result.is_error
+    assert json.loads(result.content[0].text)["code"] == f"mcp_server_{status}"
 
 
 def test_concurrent_cold_calls_start_only_one_desktop(tmp_path, monkeypatch):
@@ -114,7 +134,7 @@ def test_concurrent_cold_calls_start_only_one_desktop(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("found", [True, False])
 def test_lost_submission_is_looked_up_without_replay(tmp_path, monkeypatch, found):
-    connector = bridge.WorkBuddyBridge(tmp_path)
+    connector = bridge.MCPBridge(tmp_path)
     connector.tools = {"submit_cv_training": types.Tool(name="submit_cv_training", input_schema={})}
     calls = []
 
@@ -136,40 +156,57 @@ def test_lost_submission_is_looked_up_without_replay(tmp_path, monkeypatch, foun
         assert outcome["code"] == "operation_outcome_unknown"
 
 
+def enable_server(client):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    response = client.put("/api/v1/mcp-server", json={"enabled": True, "port": port})
+    assert response.is_success and response.json()["running"], response.text
+    return port
+
+
 def test_both_protected_mcp_mounts_keep_separate_lazy_lifecycles(monkeypatch, request):
     calls = []
 
-    def create(*_args, workbuddy):
-        calls.append(workbuddy)
-        return MCPServer("workbuddy" if workbuddy else "desktop")
+    def create(*_args, external):
+        calls.append(external)
+        return MCPServer("external" if external else "desktop")
 
-    monkeypatch.setenv("YZPT_WORKBUDDY_TOKEN", "separate-workbuddy-token")
+    monkeypatch.setenv("YZPT_MCP_BRIDGE_TOKEN", "separate-external-token")
     monkeypatch.setattr("app.agent.mcp.create_mcp_server", create)
     client = request.getfixturevalue("client")
     assert not calls
 
     base = "/api/v1/mcp/"
-    professional = base + "workbuddy/"
+    professional = base + "local/"
     rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
     basic_headers = {"Host": "127.0.0.1:8000", "Accept": "application/json, text/event-stream"}
-    workbuddy_headers = basic_headers | {"Authorization": "Bearer separate-workbuddy-token"}
-    assert client.post(base, json=rpc, headers=workbuddy_headers).status_code == 401
+    external_headers = basic_headers | {"Authorization": "Bearer separate-external-token"}
+    assert client.post(base, json=rpc, headers=external_headers).status_code == 401
     assert client.post(professional, json=rpc, headers=basic_headers).status_code == 401
+    disabled = client.post(professional, json=rpc, headers=external_headers)
+    assert disabled.status_code == 503 and disabled.headers["X-YZPT-MCP-Status"] == "disabled"
+    port = enable_server(client)
     assert not calls
 
     for _ in range(2):
-        response = client.post(professional, json=rpc, headers=workbuddy_headers)
+        response = client.post(professional, json=rpc, headers=external_headers)
         assert response.json()["result"]["tools"] == [], response.text
     assert calls == [True]
 
     response = client.post(base, json=rpc, headers=basic_headers)
     assert response.json()["result"]["tools"] == [], response.text
     assert calls == [True, False]
+    legacy = client.post(base + "workbuddy/", json=rpc, headers=external_headers)
+    assert legacy.json()["result"]["tools"] == [], legacy.text
+    assert calls == [True, False]
+    assert client.put("/api/v1/mcp-server", json={"enabled": False, "port": port}).is_success
+    assert client.post(professional, json=rpc, headers=external_headers).status_code == 503
 
 
 def test_endpoint_metadata_failure_does_not_stop_desktop_backend(tmp_path, monkeypatch):
-    monkeypatch.setenv("YZPT_WORKBUDDY_TOKEN", "d" * 64)
-    monkeypatch.setenv("YZPT_WORKBUDDY_DESKTOP_PID", str(os.getpid()))
+    monkeypatch.setenv("YZPT_MCP_BRIDGE_TOKEN", "d" * 64)
+    monkeypatch.setenv("YZPT_MCP_BRIDGE_DESKTOP_PID", str(os.getpid()))
 
     def locked(*_args):
         raise PermissionError("test descriptor is locked")

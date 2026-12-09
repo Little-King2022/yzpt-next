@@ -1,4 +1,4 @@
-"""Per-profile loopback discovery for the development desktop's professional MCP endpoint."""
+"""Per-profile loopback discovery for the development desktop's local MCP bridge."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from .agent.credentials import _dpapi, write_local_file
 from .core import UserError
 
 ROOT = Path(__file__).resolve().parents[2]
-DESCRIPTOR = "workbuddy-mcp.endpoint"
+DESCRIPTOR = "mcp-bridge.endpoint"
 
 
 def desktop_profile() -> Path:
@@ -41,7 +41,7 @@ class Endpoint:
 
     @property
     def url(self) -> str:
-        return f"http://127.0.0.1:{self.port}/api/v1/mcp/workbuddy/"
+        return f"http://127.0.0.1:{self.port}/api/v1/mcp/local/"
 
 
 def process_alive(pid: int, created: float) -> bool:
@@ -67,8 +67,8 @@ def read_endpoint(profile: Path) -> Endpoint | None:
 @contextmanager
 def advertise_endpoint(profile: Path, port: int):
     """Advertise only an Electron-owned backend. Unrelated API processes have no descriptor."""
-    token = os.environ.get("YZPT_WORKBUDDY_TOKEN")
-    desktop_pid = os.environ.get("YZPT_WORKBUDDY_DESKTOP_PID")
+    token = os.environ.get("YZPT_MCP_BRIDGE_TOKEN")
+    desktop_pid = os.environ.get("YZPT_MCP_BRIDGE_DESKTOP_PID")
     if not token or not desktop_pid:
         yield
         return
@@ -81,7 +81,7 @@ def advertise_endpoint(profile: Path, port: int):
         data = json.dumps(asdict(endpoint)).encode()
         write_local_file(path, _dpapi(data, True) if os.name == "nt" else data)
     except (OSError, UserError, ValueError, psutil.Error):
-        logger.warning("WorkBuddy MCP endpoint could not be published")
+        logger.warning("Local MCP bridge endpoint could not be published")
         yield
         return
     try:
@@ -91,4 +91,4 @@ def advertise_endpoint(profile: Path, port: int):
             try:
                 path.unlink(missing_ok=True)
             except OSError:
-                logger.warning("WorkBuddy MCP endpoint could not be removed")
+                logger.warning("Local MCP bridge endpoint could not be removed")
